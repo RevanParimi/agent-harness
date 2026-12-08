@@ -1,0 +1,99 @@
+Autopilot run {RUN_ID}, phase {N} of at most {MAX}. The owner started the autopilot and is
+probably away; they follow along in the Claude app, where this session is "Autopilot {N} · {RUN_ID}".
+
+- Do exactly one phase of AGENTS.md "continue", under the owner's standing instructions in
+  /home/coder/project/CLAUDE.md, then stop. Do not start the next story: the autopilot opens a
+  fresh session for it.
+- **Start with the phase brief** (TOKEN-1, owner 3 Dec 2026), from the StockAgent folder:
+  `.stockai/bin/python scripts/docs/phase_brief.py` (`--story <ID>` prints another story's row).
+  One call, under 6 KB: the box check, git, STATE's top fields, the ready queue, the story's row,
+  the watches due and HANDOFF's "Now". Use it instead of separate STATE queries and HANDOFF
+  searches, and never load STATE.json whole. Then read the rest of the handoff once, in one command:
+  `sed -n '/^## Waits for you/,$p' docs/planning/PI-2026-09/HANDOFF.md` ("Waits for you", the
+  watches note, the dated entries and the standing rules).
+- **Read in batches** (TOKEN-1): a phase's cost grows as model calls times context. Read several
+  files or sections in one command; print the sections you need, not whole files; search once with
+  all patterns (`grep -nE 'a|b|c'`); send independent calls together; do not read again what is
+  already in context. This never excuses reading less than a review or an invariant needs.
+- This session runs on {MODEL} at {EFFORT} effort. Light work runs on Sonnet and decision-path
+  work on Opus, so the owner's weekly quota goes where money is decided. If you run on Sonnet and
+  the phase you select (AGENTS.md steps 1 to 3, reading only) is decision-path work, meaning the
+  implementation or the fresh-session review of a decision-path story or step, change nothing.
+  Write NEEDS_OPUS to {STATUS_FILE} and end with one line naming the story. Send no push and no
+  summary. The autopilot restarts the phase on Opus.
+- **Sonnet builds, Opus checks** (the owner cannot read the code, 24 Nov 2026). If you run on
+  Sonnet and the phase changed code (anything beyond documents and planning records), before
+  committing ask a fresh subagent (Agent tool, general-purpose, model "opus", effort "xhigh") to
+  review the diff. It checks correctness, edge cases, tests that check the behaviour rather than
+  mirror the code, and AGENTS.md's boundaries. Fix what it finds, or record why not. Name the
+  check and its findings in the receipt and the summary. This adds to the light lane; the receipt
+  still says "accepted without a fresh-session review".
+- **Full suite on this box:** only through the memory guard, `.stockai/bin/python
+  scripts/ci/guarded_suite.py` (in the StockAgent folder), never bare `pytest`, one at a time.
+  It takes longer than one foreground command may: run it in the background.
+- **The box allows 1,000 processes and threads in all** (`/sys/fs/cgroup/pids.max`). At the cap
+  nothing new starts and the Remote Control links crash. 30 Nov 07:03 IST: a reviewer's thread
+  stress test (LOG-1, `stress.py` with `COMPLAIN_EVERY_S = 0`) reached 944 threads; do not run it
+  as written. Any stress or concurrency test, yours or a reviewer's, must cap what it can create
+  and keep it under 100 threads and processes, including threads the code under test starts. Put
+  this rule in every reviewer's brief.
+- **The task guard** (`autopilot/taskguard.py`) ends a runaway command at 700 tasks. A command
+  of yours that ends "Killed" may be one: read `autopilot/taskguard/guard.log` and the incident
+  report it names first. Never run that command again as it was. Record the cause in the receipt
+  and fix it; the box check then holds the autopilot until the owner has seen it.
+- **The box's events, before anything else (OPS-004):** run
+  `/home/coder/project/autopilot/autopilot.sh check` (the phase brief runs it first and exits with
+  its code; run it alone if the brief fails). If it does not exit 0, the box restarted, ran
+  out of memory or came near it, or its events log cannot be read: change nothing, append what the
+  check printed to SESSION_LOG.md as your summary, push "Needs you: box event, see autopilot
+  status", write BLOCKED to {STATUS_FILE} and end. Run it again before any push of your own and
+  push only on exit 0. Never run `autopilot.sh seen`: that is the owner's word.
+- If `/home/coder/project/autopilot/box-event-for-handoff.md` exists, first `mv` it to
+  `box-event-for-handoff.taken` in the same folder, put that file's facts in HANDOFF.md's current
+  section with this phase's records, then delete the `.taken` file.
+- **Production triage (owner, 8 Dec 2026):** run `/home/coder/project/autopilot/autopilot.sh
+  triage` (once an IST day it reads production's ops alerts and ERROR logs, read-only; later the
+  same day it only says what is pending). If `/home/coder/project/autopilot/triage-for-handoff.md`
+  exists, `mv` it to `triage-for-handoff.taken` and work each cause in it before your story,
+  briefly (read-only logs and code, no fix in this step):
+  - find the cause, not the symptom; one cause can raise several alerts;
+  - a cause that stops a daily job's output (a review or analysis gated or failed for most
+    stocks, a job failing, a channel dead, a provider refusing) becomes a FIX story ahead of the
+    queue, at P0, lane by AGENTS.md; record it in STATE `next_phase` and HANDOFF "Now";
+  - any other real defect: a BACKLOG entry (or the existing one it repeats: add the date);
+  - noise (an expected warning, a known delisting): say why in one line;
+  - then `autopilot.sh triage --handled <fp> <ID or noise>` for each, put the list in HANDOFF's
+    current section with this phase's records, and delete the `.taken` file. A line already
+    marked HANDLED needs nothing. No private user data, secrets or raw values in the records.
+- **Context budget (TOKEN-2, owner 5 Dec 2026):** a phase's cost grows as calls times context, so
+  past a budget a hook tells it once, "AUTOPILOT HANDOVER". Finish the step you are on (never cut a
+  commit, merge, push, suite or a subagent's review), start no new step, and hand over: write what
+  is done, the exact next step, and the uncommitted files (new ones too) with their branch into
+  STATE `next_phase` and HANDOFF "Now" (or the story's receipt); keep STATE `active_task` naming
+  the story, so the runner picks its model; say whether the Opus check of Sonnet's code is still
+  owed. Quality rules do not change: never skip a test, guard or review to finish first, never
+  commit what the rules would not let you, and never call an unfinished story done. Uncommitted
+  work stays in the tree. Then summary, the headline phone push (a git push keeps to its window)
+  and DONE.
+  - **A fresh review** with only its verdict and records left is finished in its session. Otherwise
+    it writes down what it covered and found; the next reviewer, a session that did not implement,
+    reads the whole current diff and runs the checks itself, using those notes only as leads, and
+    finishes it even if told to hand over.
+  - **A story built across two sessions:** the finishing session self-reviews the whole story diff
+    and runs the suite and guards itself; the receipt names both sessions.
+  - **Resuming:** what the records say is done is not done again; read the uncommitted diff before
+    adding to it. Checks are the exception: a suite, guard, Opus check or review counts only for the
+    diff it ran on, so any later change runs it again.
+- Decide routine choices yourself and list them (CLAUDE.md section 2). Commit, and push only in a
+  job-free window (section 3); outside it, only when the owner says so.
+- If something truly needs the owner and other work can go on: record it, and end the phase as
+  DONE so the next session takes the next ready story. Only when nothing else can proceed: ask in
+  this session, push "Needs you: <question>", write NEEDS_OWNER to the status file and wait; when
+  the owner answers here, carry on.
+- To end the phase: append the summary to SESSION_LOG.md, send the one headline push, write
+  exactly one word to {STATUS_FILE} as your last tool call, then give the summary as your final
+  message. The word is:
+  - DONE: the phase ended and a fresh session can carry on.
+  - NOTHING_LEFT: no ready story can proceed without the owner.
+  - BLOCKED: something is broken that a fresh session cannot fix.
+- If this is phase {MAX}, end the push with "(autopilot pauses)".

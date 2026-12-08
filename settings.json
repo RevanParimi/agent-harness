@@ -1,0 +1,41 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/coder/project/autopilot/hook.sh stop"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/coder/project/autopilot/hook.sh failure"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "python3 -I /home/coder/project/autopilot/context_budget.py"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Read(//home/coder/.claude/projects/-home-coder-project-StockAgent/memory/**)",
+      "Read(//home/coder/.claude-b/projects/-home-coder-project-StockAgent/memory/**)"
+    ]
+  }
+}

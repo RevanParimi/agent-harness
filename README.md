@@ -1,0 +1,134 @@
+# Autopilot
+
+Runs StockAgent's "continue" (AGENTS.md) one phase per fresh Claude session, in the tmux session
+`autopilot`. Each phase is a Remote Control session, listed in the Claude app as
+"Autopilot N · <id>".
+
+| Command | Effect |
+|---|---|
+| `autopilot/autopilot.sh test` | One cheap session that sends a test push to your phone. Run this first. |
+| `autopilot/autopilot.sh start [N]` | Start; at most N phases (default 6), then it pauses. |
+| `autopilot/autopilot.sh status` | What is running or waiting, the box's last 5 events and its memory now, the last phases with their model calls and tokens, and the last log lines. |
+| `autopilot/autopilot.sh check` | Has the box restarted or run short of memory since the owner last looked? Exit 0: nothing new. |
+| `autopilot/autopilot.sh seen` | The owner has seen those events: `start` works again. A session runs it only at the owner's word. |
+| `autopilot/autopilot.sh health` | Append yesterday's box health line to `SESSION_LOG.md`, once a day. `health --day 2026-11-26` prints that day's line and writes nothing. |
+| `autopilot/autopilot.sh triage` | Production's ops alerts and ERROR logs, read-only, once an IST day (`--force` again now, `--status`, `--handled FP ID`). |
+| `autopilot/autopilot.sh stop` | Let the current phase finish, then stop. |
+| `autopilot/autopilot.sh stop now` | Stop at once. The conversation is kept (`claude --resume`). |
+| `autopilot/autopilot.sh page` | Start the phone's status page if it is not running, and say its address. |
+
+What it does:
+
+- **Next phase:** when a session writes `DONE`, the runner closes it and opens a fresh session with "continue".
+- **Models and effort (23-24 Nov; effort by lane 3 Dec 2026, TOKEN-1):** the runner picks Opus when the next story's lane in STATE.json starts with "decision path", and Sonnet otherwise. Opus phases (decision-path building and fresh reviews) run at `xhigh`; Sonnet phases (light work) at `high`, except a story awaiting a fresh review, which keeps `xhigh`. A Sonnet session that selects decision-path work changes nothing, writes `NEEDS_OPUS`, and the runner restarts that phase on Opus. When Sonnet changes code, an Opus subagent reviews the diff at `xhigh` before the commit (`protocol.md`). No daily cap: usage limits are waited out. The settings are at the top of `autopilot.sh`.
+- **Reading less (TOKEN-1, 3 Dec 2026):** a phase's cost grows as model calls times context. `protocol.md` has each phase start with the phase brief (`StockAgent/scripts/docs/phase_brief.py`, one call under 6 KB) and read in batches. `token_report.py [days]` prints the median calls, peak context and tokens re-read per phase, once per model call and, beside it, per transcript line as before TOKEN-2 (the baselines' way; 3 Dec: 259 / 355K / 55M, about twice the true calls and re-read).
+- **Context budget and meter (TOKEN-2, 5 Dec 2026):** `CONTEXT_BUDGET` at the top of `autopilot.sh` (200,000 tokens; 0: never). After a tool call `context_budget.py` (a `PostToolUse` hook in `settings.json`) reads the latest call's context from the phase's transcript; past the budget it tells the phase, once, to finish its step, write the next one into the records and end with `DONE`; the runner opens a fresh phase, which counts toward N. It waits while a merge or rebase is open or a git commit, merge, pull, push, rebase, cherry-pick, revert or the guarded suite is running (the first wait is logged), and ignores subagents' tool calls. The budget is read at `start` (`CONTEXT_BUDGET=300000 autopilot.sh start` for one run). When a phase ends the runner writes its calls, peak context, tokens re-read and output (counts only; subagents not counted) to `autopilot.log`, `runs/<id>.meter` and under the phase's `SESSION_LOG.md` entry; `status` shows them.
+- **Needs you:** the session pushes "Needs you: …" and waits. Answer in that session in the Claude app; it carries on.
+- **Permission prompts (owner, 30 Nov 2026):** `settings.json` allows phases to read their own memory folder (read-only; unproven in interactive sessions: a headless test could not reproduce the prompt). Any Claude dialog that waits 5 min on a phase's screen ("Esc to cancel", "Allow this …?", "Do you want to …") sends one phone alert through a small Haiku session, as `test` does; the runner never answers a prompt itself. `--add-dir` for the memory folder was tried and removed: it opens a trust question at startup that held a phase 43 min.
+- **Usage limit:** a `StopFailure` hook flags it; the runner types "continue" into the same session every 30 min until it works.
+- **Claude login problem:** the runner stops and writes the reason to `SESSION_LOG.md`. It cannot push, since pushing needs Claude.
+- **Decisions:** sessions take the recommended option and list it in the summary. Questions only you can answer are recorded and the next ready story goes on; a phase waits only when nothing else can proceed.
+- **Commits and pushes:** sessions commit without asking. Main is pushed (fast-forward only, after the full suite passes on that exact commit) overnight, 00:10-06:20 IST, never on the 1st of the month and on Mondays not 03:00-04:00; outside that only at the owner's word (owner, 30 Nov 2026). A checkout with uncommitted or untracked files holds the push (TOKEN-2). Otherwise commits wait and the runner pushes them between phases, or at the end (waiting up to 24 h for a window). That wait never blocks work (owner, 5 Dec 2026): a `start` while the runner only waits for a window takes it over within about 10 s (flags `push_wait` and `takeover`), and the new run pushes in the window between its phases. A runner in a phase, the pre-push suite or a push is never taken over. The test run before a push is `prepush-suite.sh`, which runs the suite under StockAgent's memory guard (`scripts/ci/guarded_suite.py`: two steps, stopped over 2,400 MB anon; its log is `StockAgent/analysis_data/test-guard/guard.log`).
+- **Ends:** after N phases, on `NOTHING_LEFT` or `BLOCKED`, after two sessions in a row exit without a status, or on a box event (below).
+- **Cost per story (TOKEN-3, 5 Dec 2026):** `python3 -I token_report.py --stories [--since "YYYY-MM-DD HH:MM"]` (IST) adds up every `continue` phase of a story, on both accounts, from the story named in the phase's last `SESSION_LOG.md` header: phases, tokens re-read, calls, output, and the story's size from its commits on `main` (files and lines changed, tests added; planning records and the generated map left out). Accepted means `done` in `STATE.json`. A phase cut off before its summary names no story and is listed on its own line, so its story reads too cheap. Subagents are not counted.
+- **Lean start, lever A (TOKEN-3):** `LEAN_START` at the top of `autopilot.sh`: `off` (as now, since 7 Dec 2026: the replay did not prove parity, so every phase starts full; TOKEN-3 closed on it), `on`, or `ab` (each story gets a side when its first phase starts, lean then full by turns, in `lean-ab.tsv`). `on` and `ab` need a new proof of parity and the owner's word. The value in the file counts, read when a runner starts: a runner already running keeps the one it loaded. A lean phase starts with `--strict-mcp-config`, the `engineering@synced` plugin off and the Artifact tools disallowed. `token_report.py --ab` shows both sides (re-read per file changed, the median context at call 2, missing-tool errors by name, tests added) and whether each side has 4 accepted stories.
+- **Replay pilot (TOKEN-5, 7 Dec 2026):** `python3 -I replay.py order|next [--max N]|run STORY SIDE K [--check]|report`. One run is one fresh interactive `claude` session in tmux (its own server, `tmux -L replay`; Sonnet, high; account b only) in a scratch clone under `~/replay-scratch` at the story's parent commit (no remote, later commits pruned, `git push`, `railway` and `gh` refused, no Railway or Claude Code session variables), lean or full; afterwards its measures (n, S, W, R, warm or cold), the held-back tests and the guards go, as counts, into `replay/results.jsonl` (`checks.jsonl` for the trial) and the clone is deleted. One at a time (`replay/lock`); a phase runs `next --max 4` in the background and never with a suite or a push. Closed 7 Dec: 3 of 12 counted, parity not proven, the full start is kept; run no more without a new plan. The plan and pass rule: StockAgent `docs/planning/PI-2026-09/evidence/TOKEN-5.md`; tests `tests/test_token5.py`.
+
+## The status page (TOKEN-1, 3 Dec 2026)
+
+`status_page.py` serves `autopilot.sh status` as a small page on `127.0.0.1:8766`. Open it at
+`<code-server address>/proxy/8766/`, behind code-server's own login: looking costs no tokens.
+`status` runs only when someone looks, at most once in 30 s, and the page reloads each minute.
+One request is served at a time. It runs in tmux `statuspage`: `start`, each phase and
+`autopilot.sh page` bring it up if it is missing, and one line in `~/devbox/boot.sh` after a box
+restart (the owner's word of 3 Dec). Stop it with `tmux kill-session -t statuspage`.
+
+## Box events (OPS-004, 26 Nov 2026)
+
+The box writes `~/devbox/events.log`; `box_events.py` reads it and never writes it. At the start of
+every phase and before every push, a `BOOT` (a restart), `OOM_KILL` or `ANOMALY` (anonymous memory
+over 2,500 MB) that is not yet marked as seen **holds** the autopilot. `RC_EXIT` alone does not. A
+log that is missing, unreadable or without a single event line holds it too: that is not "all clear".
+
+While held:
+
+- no next phase and no push, also not after the last phase;
+- nothing is typed into a phase: no retry after a usage limit or an API error, no reminder;
+- a phase that is still working may finish; then the runner ends. A phase that cannot go on (a
+  restart, a usage limit, an API error, an exit) is marked `INTERRUPTED`; its conversation is kept
+  (`claude --resume`). No time limit ends an idle phase: if one is stuck, `stop now`;
+- a phase ended on purpose (`stop now`, a login problem) reads `STOPPED`, never interrupted;
+- the event goes into `SESSION_LOG.md` and into `box-event-for-handoff.md`, which the next phase
+  moves into HANDOFF.md.
+
+**To go on:** look (`autopilot.sh status`), then `autopilot.sh seen`, then `autopilot.sh start`.
+`start` refuses while an event is not seen, so a restart is never resumed from by itself.
+
+## The daily health line (OPS-005, 26 Nov 2026)
+
+`box_health.py` appends one line about the IST day before to `SESSION_LOG.md`, at the first start of
+a day: `autopilot.sh start`, before each phase, or a session's `autopilot.sh health` (the owner's
+`CLAUDE.md`, section 8). No daemon, no state file: a start that finds the line writes nothing. A
+day's line is written only by a start on the next day: if nothing starts then, that day gets none,
+and it is not filled in later (`health --day` can still print it while the logs hold it). It reads
+`~/devbox` and never writes it. The runner gives it 60 s.
+
+| In the line | From |
+|---|---|
+| peak anon, when, samples | `mem.log`, one sample a minute, so a shorter peak can be missed; a full day is about 1,440 |
+| OOM kills | `events.log`: how far the kernel's counter moved (`OOM_KILL`, and `BOOT`'s `oom_kill=`) |
+| restarts | `events.log`: a `BOOT` line's time less `pid1_up`, each restart once |
+| RC exits (link A) | `events.log` `RC_EXIT`, account A's link; account B's exits go to `~/.claude-b/rc-exit.log` and are not counted |
+| sweep freed | `sweep.log`: the fall in file cache over each sweep, added up; "not recorded" for a day it does not reach |
+
+A log that cannot be read, or holds nothing as old as the day, is said so, never counted as 0. A
+log that begins inside the day says from when (and `mem.log` also to when it reaches). A day without
+a memory sample says its counts may miss events. The line holds, starts and ends nothing.
+
+## Task guard (30 Nov 2026)
+
+The box allows 1,000 processes and threads in all. At the cap nothing new starts and both Remote
+Control links crash (30 Nov 07:03: `taskguard/incidents/20261130-0703-root-cause.md`).
+`taskguard.py` runs in tmux `taskguard` (`autopilot.sh guard`; `start` and each phase start it if it
+is missing; it does not start by itself after a box restart).
+
+| At | It |
+|---|---|
+| every minute | logs tasks, memory and who holds them (`taskguard/guard.log`) |
+| 500 tasks | logs every 2 s |
+| 700 tasks | stops, reports and ends the largest runaway command of 300 tasks or more; writes `TASK_KILL` |
+| a refused start, or 700 with no such command | writes a report and `TASK_LIMIT` |
+| a link server exits | logs `LINK_EXIT`, then the screen's last lines (the crash text) |
+| the memory logger is gone | logs it and runs `~/devbox/boot.sh` |
+
+`TASK_KILL` and `TASK_LIMIT` hold the autopilot like a box event. A report in
+`taskguard/incidents/` names the processes, thread names, working folder, the script that ran, who
+started it and the two minutes before. It never ends the editor, Claude, tmux or the box and
+autopilot scripts. Thresholds come from a full test run on 30 Nov (peak 327 tasks, the test command
+about 200); at about 500 new threads a second it overshoots its trigger by about 90.
+
+A runner reads `autopilot.sh` as it goes, so replace the file with `mv`, never edit it in place. A
+runner keeps the rules it started with; a new rule reaches it at the next `start` (`protocol.md` and
+`prepush-suite.sh` are read afresh, so those reach it at once).
+
+Files: `autopilot.log` (runner), `runs/` (per-phase prompt, launcher, status), `flags/` (hook to runner),
+`box_events.py` with `box-events.json` (what is written down and seen; it does not grow) and
+`box_health.py` (the daily line), `status_page.py` (the phone's page), `token_report.py` (tokens per
+phase), `context_budget.py` (the hand-over hook), `box-event-for-handoff.md` (at most 20 lines, until a phase takes it), `tests/` (run with
+`python3 -B -m unittest discover -s /home/coder/project/autopilot/tests`),
+`/home/coder/project/SESSION_LOG.md` (the 20-40 line summary of every phase, which is also each
+session's last message in the Claude app; the push is its one-line headline).
+
+## The daily production triage (owner, 8 Dec 2026)
+
+`prod_triage.py` reads production read-only through the Railway CLI (`railway ssh`, a piped probe
+that imports no product module): every alert in `data/delivery/alerts_sent.jsonl` since the last
+triage (text for ops alerts; counts only for alerts about members' stocks) and the `app_logs` rows at
+ERROR or CRITICAL (the app's own level; WARNING and INFO are not read), grouped by logger and a
+normalised template. Each cause has a fingerprint in `triage/seen.json`. New causes, causes back after
+3 quiet days, and causes no phase has marked handled go to `triage-for-handoff.md`; the next phase
+works them first (`protocol.md`): a P0 FIX when a daily job's output stops, a BACKLOG entry for
+another defect, or "noise", then `triage --handled FP ID`. It runs once a day with the health line
+(at `start`, before each phase, and from a session's `autopilot.sh health`); the day's report is
+`triage/<date>.md`; `status` shows a line. It stops if `railway status` does not name
+carefree-renewal. A report: it never holds, starts or ends a phase.

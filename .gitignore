@@ -1,0 +1,21 @@
+# Run state and logs: they stay on the box
+runs/
+flags/
+backups/
+triage/
+taskguard/
+replay/
+__pycache__/
+*.pyc
+account
+autopilot.log
+last_suite.log
+lean-ab.tsv
+box-events.json
+box-events.lock
+box-event-for-handoff.*
+triage-for-handoff.*
+# The owner's own instructions stay out of git (CLAUDE.md says so; its archive too)
+CLAUDE-archive.md
+# One-off scripts
+chain-next-run.sh

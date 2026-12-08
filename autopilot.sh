@@ -1,0 +1,508 @@
+#!/usr/bin/env bash
+# StockAgent autopilot: AGENTS.md "continue", one phase per fresh Claude session, in tmux.
+# Each phase is a Remote Control session, so it shows in the Claude app and can push to the phone.
+#
+#   autopilot.sh start [N] [a|b]  start in tmux session "autopilot", at most N phases (default 6),
+#                            on account a (claude) or b (claude-b); default: the account of the caller
+#   autopilot.sh stop        let the current phase finish, then stop
+#   autopilot.sh stop now    stop at once (the running conversation is kept and can be resumed)
+#   autopilot.sh status      what is running, waiting or finished; the box's events and memory;
+#                            each last phase's model calls and tokens
+#   autopilot.sh test [a|b]  one cheap session that sends a test push to the phone
+#   autopilot.sh check       has the box restarted or run short of memory? (exit 0: nothing new)
+#   autopilot.sh seen        the owner has seen those events: the autopilot may start again
+#   autopilot.sh health      yesterday's box health line into SESSION_LOG.md, once a day
+#   autopilot.sh triage      production's ops alerts and ERROR logs, read-only, once a day
+#   autopilot.sh guard       start the task guard if it is not running, and show its log
+#   autopilot.sh page        start the phone's status page if it is not running, and say where it is
+set -u
+AP=$(dirname "$(readlink -f "$0")")
+REPO=${AUTOPILOT_REPO:-/home/coder/project/StockAgent}      # these overrides are for tests
+CLAUDE=${AUTOPILOT_CLAUDE:-/home/coder/.local/bin/claude}
+SES=autopilot
+LOG=$AP/autopilot.log
+FLAGS=$AP/flags
+OWNER_LOG=${AUTOPILOT_OWNER_LOG:-/home/coder/project/SESSION_LOG.md}
+PREPUSH=$AP/prepush-suite.sh   # the test run before a push; run afresh each time, so a story can change it
+HOLD_STORY=OPS-002             # owner, 26 Nov 2026: no push until the memory guard is merged
+MAX_DEFAULT=6
+LIMIT_RETRY_MIN=30   # while usage-limited, try again this often
+# Owner, 5 Dec 2026 (TOKEN-2): past this context a phase is asked, once, to finish its step, write
+# the next one into the records and end with DONE (context_budget.py, a PostToolUse hook); 0: never.
+CONTEXT_BUDGET=${CONTEXT_BUDGET:-200000}   # tokens
+# Lever A (TOKEN-3, owner 5 Dec 2026): a leaner start, without the connectors, the engineering
+# plugin and the Artifact tool, which phases hardly use. off: as before; on: every phase lean; ab:
+# the A/B, each story getting a side when its first phase starts (lean, full, by turns;
+# lean-ab.tsv). Anything else counts as off. In on and ab a phase's side is written to
+# runs/<id>.lean (on: lean, full: not); off writes nothing.
+# Off since 7 Dec 2026, and TOKEN-3 closed on it: the replay (TOKEN-5) did not prove a lean start
+# does the same work, and the owner's rule is to keep the full start then. Not to be set to on or
+# ab without a new proof of that and the owner's word.
+LEAN_START=${LEAN_START:-off}
+LEAN_ARGS="--strict-mcp-config --disallowedTools Artifact ArtifactData ArtifactComments"
+LEAN_PLUGIN=engineering@synced
+IDLE_NUDGE_MIN=15    # a turn that ended this long ago without a status gets one reminder
+# Owner, 30 Nov 2026 ("fix both"), after phases sat 3 h (28 Nov) and 7.5 h (29-30 Nov) on a
+# "read outside the working directories" prompt for their own memory notes:
+MEMORY_DIR=/home/coder/.claude/projects/-home-coder-project-StockAgent/memory    # the real folder
+MEMORY_LINK=/home/coder/.claude-b/projects/-home-coder-project-StockAgent/memory # account b's link to it
+PROMPT_ALERT_MIN=5   # a permission question on a phase's screen this long ─► one phone alert
+PROMPT_RE='Esc to cancel|Allow this [a-z ]+\?|Do you want to (proceed|make|create|allow|run)'  # any Claude dialog
+HEALTH_LIMIT_S=${AUTOPILOT_HEALTH_LIMIT_S:-60}   # the daily health line is given up after this (override: tests)
+GUARD=${AUTOPILOT_GUARD:-$AP/taskguard.py}        # the task guard (owner, 30 Nov 2026); absent in test copies
+# The box may use 2 CPUs but shows 48: without this, numpy and friends start a thread per CPU
+# (96 in one test process on 30 Nov). The suite before a push runs from here.
+export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-2} OMP_NUM_THREADS=${OMP_NUM_THREADS:-2}
+# The status page for the phone (TOKEN-1, 3 Dec 2026): looking costs no tokens. status_page.py;
+# absent in test copies. code-server shows it, behind its own login, at /proxy/<port>/.
+PAGE=${AUTOPILOT_PAGE:-$AP/status_page.py}
+PAGE_PORT=${AUTOPILOT_PAGE_PORT:-8766}
+# Models (owner, 23-24 Nov 2026: Opus everywhere used the Pro weekly limit in 3 days; quality
+# stays first, with an Opus check at xhigh on code Sonnet writes, see protocol.md) and effort by
+# lane (owner, 3 Dec 2026, TOKEN-1; until then every phase ran at xhigh):
+LIGHT_MODEL=sonnet   # light phases, records, pushes
+MONEY_MODEL=opus     # decision-path phases and fresh reviews
+LIGHT_EFFORT=high    # light phases
+MONEY_EFFORT=xhigh   # the decision-path model's phases, and any fresh review
+effort_for() {  # $1 model. A story awaiting its fresh review keeps xhigh whatever its lane
+  if [ "$1" = "$MONEY_MODEL" ] || [ "$(next_story status)" = review_required ]; then echo "$MONEY_EFFORT"
+  else echo "$LIGHT_EFFORT"; fi
+}
+# Accounts (owner, 26 Nov 2026): a = ~/.claude (claude), b = ~/.claude-b (claude-b). The owner
+# picks one per start; the runner never switches by itself.
+ACCOUNT_B_DIR=/home/coder/.claude-b
+ACCT=a
+acct_env() { [ "$1" = b ] && echo "export CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR" || echo "unset CLAUDE_CONFIG_DIR"; }
+caller_acct() { [ "${CLAUDE_CONFIG_DIR:-}" = "$ACCOUNT_B_DIR" ] && echo b || echo a; }
+mkdir -p "$AP/runs" "$FLAGS"
+
+now()  { TZ=Asia/Kolkata date '+%F %H:%M'; }
+log()  { echo "$(now) IST  $*" | tee -a "$LOG"; }
+note() { printf '\n### %s IST · autopilot\n- %s\n' "$(now)" "$*" >> "$OWNER_LOG"; }
+age_min() { [ -e "$1" ] && echo $(( ($(date +%s) - $(stat -c %Y "$1")) / 60 )) || echo -1; }
+word() { cat "$AP/runs/$1.status" 2>/dev/null | tr -d '[:space:]'; }   # $1 run id
+finished() { case "$(word "$1")" in DONE|NOTHING_LEFT|BLOCKED|NEEDS_OPUS) return 0 ;; esac; return 1; }
+mark_stopped() {  # $1 run id: ended on purpose, so no later box event calls it interrupted
+  finished "$1" || [ "$(word "$1")" = INTERRUPTED ] || echo STOPPED > "$AP/runs/$1.status"
+}
+send() { tmux send-keys -t "$SES:$1" -l "$2" 2>/dev/null; sleep 1; tmux send-keys -t "$SES:$1" Enter 2>/dev/null; }
+prompt_on_screen() { tmux capture-pane -p -t "$SES:$1" 2>/dev/null | grep -qE "$PROMPT_RE"; }
+alert_owner() {  # $1: under 200 characters. A small Haiku session sends one phone push, as `test` does
+  local pre; [ "$ACCT" = b ] && pre="CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR " || pre="env -u CLAUDE_CONFIG_DIR "
+  tmux kill-session -t apalert 2>/dev/null
+  tmux new-session -d -s apalert -c "$REPO" "${pre}CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 timeout 600 $CLAUDE --remote-control 'Autopilot alert' --model haiku --permission-mode auto 'Call PushNotification once with exactly this message, then reply FINISHED and do nothing else: $1'"
+}
+
+# Push window, IST (CLAUDE.md section 3; restored 30 Nov 2026: outside it only at the owner's word): every push redeploys the app, so only overnight,
+# 00:10-06:20, never on the 1st of the month, and on Mondays not 03:00-04:00.
+in_window() {
+  local d dom t
+  d=$(TZ=Asia/Kolkata date +%u); dom=$((10#$(TZ=Asia/Kolkata date +%d)))
+  t=$((10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M)))
+  [ "$dom" = 1 ] && return 1
+  (( t >= 10 && t < 380 )) || return 1
+  [ "$d" = 1 ] && (( t >= 180 && t < 240 )) && return 1
+  return 0
+}
+# The box's events (OPS-004; box_events.py reads ~/devbox/events.log and never writes it). A
+# restart, an out-of-memory kill or a memory anomaly the owner has not seen holds everything: no
+# next phase, nothing typed into a phase, no push. Anything but a clean answer holds too.
+box_check() {  # $1: check (default) or seen. Sets BOX_MSG; exit 0 only when nothing holds
+  local down=()
+  tmux has-session -t "$SES" 2>/dev/null || down=(--runner-down)
+  BOX_MSG=$(python3 -I "$AP/box_events.py" "${1:-check}" ${down[@]+"${down[@]}"} 2>&1)
+}
+box_gate() {  # $1: what would happen next. False, and logged, while the events hold it
+  box_check && return 0
+  log "$1 held: $(head -n 1 <<<"$BOX_MSG")"; return 1
+}
+# The daily health line (OPS-005; box_health.py): yesterday's box figures into the owner's log,
+# at the first start of a day. A report: it never holds, starts or ends anything.
+health_line() {
+  local out
+  out=$(timeout "$HEALTH_LIMIT_S" python3 -I "$AP/box_health.py" 2>&1) ||
+    log "box health line not written (exit $?): $(tail -n 1 <<<"$out")"
+  triage_daily
+}
+# The daily production triage (owner, 8 Dec 2026; prod_triage.py): ops alerts sent and ERROR rows,
+# read-only, once an IST day; new causes go to triage-for-handoff.md for the next phase to work.
+TRIAGE_LIMIT_S=${AUTOPILOT_TRIAGE_LIMIT_S:-200}
+triage_daily() {
+  [ -f "$AP/prod_triage.py" ] || return 0      # absent in test copies
+  local out
+  out=$(timeout "$TRIAGE_LIMIT_S" python3 -I "$AP/prod_triage.py" 2>&1)
+  case "$out" in "triage: last run"*) ;; *) log "$(tail -n 1 <<<"$out")" ;; esac
+}
+# The task guard ends a runaway command before the box's 1,000 tasks are used up, and logs why.
+guard_running() { tmux has-session -t '=taskguard' 2>/dev/null; }
+ensure_guard() {
+  [ -f "$GUARD" ] || return 0
+  guard_running && return 0
+  if tmux new-session -d -s taskguard "python3 -I '$GUARD'" 2>/dev/null; then log "task guard started"
+  else log "task guard could not be started"; fi
+}
+page_running() { tmux has-session -t '=statuspage' 2>/dev/null; }
+ensure_page() {
+  [ -f "$PAGE" ] || return 0
+  page_running && return 0
+  if tmux new-session -d -s statuspage "python3 -I '$PAGE' --port $PAGE_PORT --autopilot '$AP/autopilot.sh'" &&
+     sleep 1 && page_running; then      # a page that cannot use its port ends at once
+    log "status page started on port $PAGE_PORT"
+  else log "status page could not be started (is port $PAGE_PORT taken?)"; fi
+}
+page_url() {  # code-server's own address for a local port, when this shell knows it
+  local u=${VSCODE_PROXY_URI:-}
+  if [ -n "$u" ]; then echo "${u//'{{port}}'/$PAGE_PORT}"; else echo "<code-server address>/proxy/$PAGE_PORT/"; fi
+}
+ahead() { git -C "$REPO" rev-list --count origin/main..main 2>/dev/null || echo 0; }
+push_clear() {  # $1: a commit. True only if STATE.json in it says $HOLD_STORY is done; unreadable holds
+  git -C "$REPO" show "$1:docs/planning/PI-2026-09/STATE.json" 2>/dev/null | python3 -I -c '
+import json, sys
+tasks = json.load(sys.stdin)["tasks"]
+sys.exit(0 if any(t["id"] == sys.argv[1] and t["status"] == "done" for t in tasks) else 1)
+' "$HOLD_STORY" 2>/dev/null
+}
+maybe_push() {  # fast-forward pushes of main only, inside a window; never forces
+  [ "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" = main ] || return 0
+  git -C "$REPO" fetch -q origin main 2>/dev/null || { log "push: fetch failed"; return 0; }
+  local a; a=$(ahead); [ "$a" -gt 0 ] || return 0
+  box_gate "push of $a commit(s)" || return 0
+  local sha; sha=$(git -C "$REPO" rev-parse main)
+  push_clear "$sha" || { log "push: $a commit(s) held until $HOLD_STORY is done (owner, 26 Nov)"; return 0; }
+  in_window || { log "push: $a commit(s) wait for a job-free window"; return 0; }
+  git -C "$REPO" merge-base --is-ancestor origin/main main || { log "push: origin/main moved; left for a session to rebase"; return 0; }
+  local dirty                # untracked files too (TOKEN-2): the suite would run on them, the push not carry them
+  dirty=$(git -C "$REPO" status --porcelain 2>/dev/null) || { log "push: git status unreadable; next time"; return 0; }
+  [ -z "$dirty" ] || { log "push: uncommitted or untracked files in the checkout (first: $(head -n 1 <<<"$dirty" | cut -c4-)); next time"; return 0; }
+  log "push: full suite on ${sha:0:7} before pushing $a commit(s)"
+  local rc=0
+  (cd "$REPO" && "$PREPUSH" >"$AP/last_suite.log" 2>&1) || rc=$?
+  if [ "$rc" != 0 ]; then
+    box_gate "push of $a commit(s)" || return 0   # the run before the push met a box event
+    # 6: the guard ran nothing, another guarded run held the box (HARNESS-1); not a failed suite.
+    # Handed back to push_wait, which tries again instead of ending the run.
+    [ "$rc" = 6 ] && { log "push: another guarded run held the box; not pushed, next time (autopilot/last_suite.log)"; return 6; }
+    log "push: suite failed; not pushed (autopilot/last_suite.log)"
+    note "Push held: the full suite failed on ${sha:0:7}. See autopilot/last_suite.log."; return 0
+  fi
+  in_window || { log "push: the window closed during the suite; next window"; return 0; }
+  box_gate "push of $a commit(s)" || return 0     # an event during the suite
+  if git -C "$REPO" push -q origin "$sha:refs/heads/main" 2>>"$LOG"; then
+    log "pushed $a commit(s) to main"; note "Pushed $a waiting commit(s) to main in a job-free window (Railway redeploys)."
+  else log "push failed (see above)"; fi
+}
+push_wait() {  # at the end: wait up to 24 h for a window, then push what is waiting
+  # While it only sleeps here, the runner marks itself $FLAGS/push_wait, so `start` hands it
+  # $FLAGS/takeover and it becomes a new run at once (owner, 5 Dec 2026: waiting to push must
+  # never block a new start; a new run pushes between its phases and at its end anyway).
+  # The mark is off while it runs the pre-push suite or pushes, so nothing cuts those.
+  local i k
+  for i in $(seq 1 288); do
+    git -C "$REPO" fetch -q origin main 2>/dev/null
+    [ "$(ahead)" -gt 0 ] || return 0
+    box_gate "push of $(ahead) commit(s)" || return 0
+    push_clear main || { log "push: $(ahead) commit(s) held until $HOLD_STORY is done; not waiting for a window"; return 0; }
+    in_window && { maybe_push; [ $? = 6 ] || return 0; }   # 6: try again after the wait below
+    [ "$i" = 1 ] && log "runner waits for a job-free window to push $(ahead) commit(s); a start takes it over"
+    touch "$FLAGS/push_wait"
+    for k in $(seq 1 30); do
+      [ -f "$FLAGS/takeover" ] && { rm -f "$FLAGS/push_wait"; return 0; }
+      sleep 10
+    done
+    rm -f "$FLAGS/push_wait"
+  done
+}
+
+next_story() {  # $1: lane, status or id, of STATE's active story (else its next one); empty if unreadable
+  python3 -I - "$REPO/docs/planning/PI-2026-09/STATE.json" "$1" <<'PY' 2>/dev/null
+import json, sys
+s = json.load(open(sys.argv[1]))
+t = s.get("active_task") or s.get("next_task")
+t = t.get("id") if isinstance(t, dict) else t
+task = next((x for x in s.get("tasks", []) if x.get("id") == t), {})
+v = (task.get("review_lane") or task.get("lane")) if sys.argv[2] == "lane" else task.get(sys.argv[2])
+print((v or "").strip().lower()[:40])
+PY
+}
+lean_side() {  # the phase about to start: "on" (lean), "full" (the A/B's other side) or "off" (no A/B)
+  case "$LEAN_START" in on) echo on; return ;; ab) ;; *) echo off; return ;; esac
+  local story side ab=$AP/lean-ab.tsv
+  story=$(next_story id | tr 'a-z' 'A-Z')
+  [ -n "$story" ] || { echo off; return; }
+  side=$(awk -v s="$story" '$1 == s { print $2; exit }' "$ab" 2>/dev/null)
+  if [ -z "$side" ]; then
+    if [ "$(tail -n 1 "$ab" 2>/dev/null | cut -f2)" = on ]; then side=off; else side=on; fi
+    printf '%s\t%s\n' "$story" "$side" >> "$ab" || { echo off; return; }
+  fi
+  [ "$side" = on ] && echo on || echo full
+}
+lean_settings() {  # $1 where to write: the autopilot's settings with the unused plugin off
+  python3 -I - "$AP/settings.json" "$1" "$LEAN_PLUGIN" <<'PY' 2>/dev/null
+import json, sys
+s = json.load(open(sys.argv[1]))
+s.setdefault("enabledPlugins", {})[sys.argv[3]] = False
+json.dump(s, open(sys.argv[2], "w"), indent=1)
+PY
+}
+pick_model() {  # Opus when the next story's lane is the decision path, else Sonnet. A Sonnet
+                # session that selects decision-path work hands it back (NEEDS_OPUS).
+  case "$(next_story lane)" in decision*) echo "$MONEY_MODEL" ;; *) echo "$LIGHT_MODEL" ;; esac
+}
+
+# The meter (TOKEN-2): counts only, from the phase's own transcript, whose path the hooks wrote
+# down. It reports; it never holds, starts or ends anything.
+tokens_of() {  # $1 run id: its line, or fail with the reason
+  local t; t=$(cat "$AP/runs/$1.transcript" 2>/dev/null)
+  [ -n "$t" ] || { echo "no transcript recorded"; return 1; }
+  timeout 30 python3 -I "$AP/token_report.py" --phase "$t" 2>&1
+}
+started_as() {  # $1 run id: says so when it started lean (runs/<id>.lean holds on or full)
+  [ "$(cat "$AP/runs/$1.lean" 2>/dev/null)" != on ] || echo " · lean start"
+}
+handed() { [ ! -e "$AP/runs/$1.handover" ] || echo " · asked to hand over at $(cat "$AP/runs/$1.handover") tokens"; }
+meter() {  # $1 run id of a phase that is over
+  local out
+  out=$(tokens_of "$1") || { log "tokens $1: not measured: $(tail -n 1 <<<"$out")"; return 0; }
+  out=$out$(started_as "$1")$(handed "$1"); echo "$out" > "$AP/runs/$1.meter"
+  log "tokens $1: $out"
+  printf -- '- Tokens (autopilot %s): %s\n' "$1" "$out" >> "$OWNER_LOG"   # under the phase's entry
+}
+
+held_now() {  # uses run_phase's n and held. Once the events hold a phase they hold it to its end
+  [ "$held" = 1 ] && return 0
+  box_gate "phase $n: typing into it, the next phase and any push" && return 1
+  held=1; return 0
+}
+interrupt() {  # $1 run id, $2 why. Uses run_phase's n. Marks the phase and leaves it unresumed
+  echo INTERRUPTED > "$AP/runs/$1.status"
+  log "phase $n interrupted ($2); not resumed"
+  note "Phase $1 was interrupted ($2) while a box event holds the autopilot. It is not resumed; its conversation is kept (claude --resume)."
+  meter "$1"
+}
+
+run_phase() {  # $1 phase number, $2 max, $3 model. 0 go on, 1 stop the runner, 2 no status, 3 needs Opus,
+               # 4 a box event: stop the runner, push nothing.
+  local n=$1 max=$2 model=${3:-$LIGHT_MODEL} id w st s effort
+  effort=$(effort_for "$model")
+  id=$(TZ=Asia/Kolkata date +%m%d-%H%M)-p$n; [ -e "$AP/runs/$id.sh" ] && id=${id}b
+  w=p$n; st=$AP/runs/$id.status
+  rm -f "$FLAGS"/limit "$FLAGS"/retry "$FLAGS"/auth
+  sed -e "s#{RUN_ID}#$id#g; s#{N}#$n#g; s#{MAX}#$max#g; s#{STATUS_FILE}#$st#g; s#{MODEL}#$model#g; s#{EFFORT}#$effort#g" \
+      "$AP/protocol.md" > "$AP/runs/$id.prompt"
+  local lean settings=$AP/settings.json lean_args=""
+  lean=$(lean_side)
+  if [ "$lean" = on ]; then
+    if lean_settings "$AP/runs/$id.settings.json"; then settings=$AP/runs/$id.settings.json; lean_args=$LEAN_ARGS
+    else lean=full; log "phase $n: the lean settings could not be written; it starts as before"; fi
+  fi
+  [ "$lean" = off ] || echo "$lean" > "$AP/runs/$id.lean"
+  cat > "$AP/runs/$id.sh" <<EOF
+#!/usr/bin/env bash
+cd "$REPO" || exit 1
+export AUTOPILOT_RUN_ID="$id"
+export AUTOPILOT_CONTEXT_BUDGET="$CONTEXT_BUDGET" AUTOPILOT_PHASE_REPO="$REPO"
+$(acct_env "$ACCT")
+export CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1   # tmux input would count as "you are here" and skip pushes
+"$CLAUDE" --remote-control "Autopilot $n · $id · $model · $ACCT" --permission-mode auto \\
+  --model "$model" --effort "$effort" $lean_args \\
+  --settings "$settings" --add-dir /home/coder/project \\
+  --append-system-prompt "\$(cat "$AP/runs/$id.prompt")" "continue"
+touch "$AP/runs/$id.exited"
+sleep 3600
+EOF
+  chmod +x "$AP/runs/$id.sh"
+  tmux new-window -d -t "$SES" -n "$w" "$AP/runs/$id.sh"
+  log "phase $n started: $id on $model, effort $effort, $([ "$lean" = on ] && echo lean || echo full) start, account $ACCT (Claude app: 'Autopilot $n · $id · $model · $ACCT')"
+
+  local waiting=0 nudged=0 held=0 why pause prompt_since="" prompt_alerted=0
+  while :; do
+    sleep 20
+    if prompt_on_screen "$w"; then   # a permission question ends no turn, so the idle check cannot see it
+      [ -n "$prompt_since" ] || prompt_since=$(date +%s)
+      if [ $prompt_alerted = 0 ] && [ $(( $(date +%s) - prompt_since )) -ge $((PROMPT_ALERT_MIN * 60)) ]; then
+        log "phase $n has waited $PROMPT_ALERT_MIN min on a permission prompt; alerting the owner"
+        alert_owner "Needs you: Autopilot phase $n waits on a permission prompt. Answer it in the Claude app (Autopilot $n · $id) or tmux attach -t autopilot."
+        prompt_alerted=1
+      fi
+    else prompt_since=""; prompt_alerted=0; fi
+    held_now    # looked at on every turn, so an event is written down soon after it appears
+    s=$(tr -d '[:space:]' < "$st" 2>/dev/null)
+    case "$s" in
+      DONE|NOTHING_LEFT|BLOCKED|NEEDS_OPUS)
+        local k                                    # let it finish its summary message
+        for k in $(seq 1 60); do [ "$AP/runs/$id.stopped" -nt "$st" ] && break; sleep 10; done
+        send "$w" "/exit"; sleep 10; tmux kill-window -t "$SES:$w" 2>/dev/null
+        log "phase $n ended: $s"
+        meter "$id"                                # before any note of the runner's own
+        held_now && return 4
+        [ "$s" = DONE ] && return 0
+        [ "$s" = NEEDS_OPUS ] && return 3
+        note "Autopilot stopped: phase $n ended $s. See the entry above."; return 1 ;;
+      NEEDS_OWNER)
+        [ $waiting = 0 ] && log "phase $n waits for you: answer in the Claude app ('Autopilot $n · $id')"
+        waiting=1 ;;
+    esac
+    if [ -f "$FLAGS/auth" ]; then
+      log "Claude login problem ($(cat "$FLAGS/auth")); runner stops"
+      mark_stopped "$id"; meter "$id"
+      note "Autopilot stopped: Claude login problem on account $ACCT ($(cat "$FLAGS/auth")). Log in with '$([ "$ACCT" = b ] && echo claude-b || echo claude)' (claude auth login), then: autopilot.sh start"
+      return 1
+    elif [ -f "$FLAGS/limit" ] || [ -f "$FLAGS/retry" ]; then
+      if [ -f "$FLAGS/limit" ]; then why="usage limit"; pause=$((LIMIT_RETRY_MIN * 60)); rm -f "$FLAGS/limit"
+      else why="API error"; pause=300; rm -f "$FLAGS/retry"; fi
+      held_now && { finished "$id" && continue; interrupt "$id" "$why"; return 4; }
+      log "$why; trying again in $((pause / 60)) min"
+      sleep "$pause"
+      held_now && { finished "$id" && continue; interrupt "$id" "$why"; return 4; }   # an event during the wait
+      rm -f "$AP/runs/$id.stopped"; send "$w" "continue"; continue
+    fi
+    if [ -f "$AP/runs/$id.exited" ]; then
+      held_now && { finished "$id" && continue; interrupt "$id" "Claude exited without a status"; return 4; }
+      log "phase $n: Claude exited without a status"; tmux kill-window -t "$SES:$w" 2>/dev/null
+      meter "$id"
+      return 2
+    fi
+    if [ $waiting = 0 ] && [ $nudged = 0 ] && [ "$(age_min "$AP/runs/$id.stopped")" -ge $IDLE_NUDGE_MIN ]; then
+      if held_now; then   # no time limit ends it: "idle" may be a phase back at work after its own wait
+        log "phase $n idle without a status; not reminded, a box event holds. If it is stuck: autopilot.sh stop now"
+      else
+        send "$w" "Autopilot check: if this phase is finished, write the status file as the autopilot protocol says. If you need me, send the 'Needs you' push and write NEEDS_OWNER."
+        log "phase $n idle without a status; reminded once"
+      fi
+      nudged=1
+    fi
+  done
+}
+
+case "${1:-}" in
+  start)
+    takeover=0
+    if tmux has-session -t "$SES" 2>/dev/null; then
+      [ -f "$FLAGS/push_wait" ] || { echo "autopilot is already running"; exit 0; }
+      takeover=1                   # it only waits for a push window: the new run takes it over
+    fi
+    max=$MAX_DEFAULT; acct=$(caller_acct)
+    for a in "${@:2}"; do case "$a" in a|b) acct=$a ;; *[!0-9]*|'') echo "unknown argument: $a"; exit 1 ;; *) max=$a ;; esac; done
+    health_line                    # also when the start is refused
+    ensure_guard
+    ensure_page
+    box_check || { echo "$BOX_MSG"; echo "Not started."; exit 1; }
+    if [ "$acct" = b ]; then st=$(CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR "$CLAUDE" auth status 2>/dev/null); else st=$(env -u CLAUDE_CONFIG_DIR "$CLAUDE" auth status 2>/dev/null); fi
+    grep -q '"loggedIn": true' <<<"$st" || { echo "account $acct is not logged in: run $([ "$acct" = b ] && echo claude-b || echo claude) auth login"; exit 1; }
+    case "$CONTEXT_BUDGET" in ''|*[!0-9]*) echo "CONTEXT_BUDGET must be a number of tokens (0: never), not '$CONTEXT_BUDGET'"; exit 1 ;; esac
+    rm -f "$FLAGS"/stop; echo "$acct" > "$AP/account"
+    if [ $takeover = 1 ]; then
+      echo "$max $acct $CONTEXT_BUDGET" > "$FLAGS/takeover"
+      for k in $(seq 1 30); do     # the waiting runner looks every 10 s
+        [ -f "$FLAGS/takeover" ] || { echo "autopilot started on account $acct (at most $max phases), taking over the runner that waited to push; it still pushes in the window. Watch it: tmux attach -t $SES"; exit 0; }
+        tmux has-session -t "$SES" 2>/dev/null || break     # it ended meanwhile: start fresh below
+        sleep 2
+      done
+      rm -f "$FLAGS/takeover"
+      tmux has-session -t "$SES" 2>/dev/null && { echo "autopilot is already running (it began a push just now; start again after it)"; exit 0; }
+    fi
+    tmux new-session -d -s "$SES" -n runner -c "$REPO" "$AP/autopilot.sh _run $max $acct $CONTEXT_BUDGET"
+    echo "autopilot started on account $acct (at most $max phases). Watch it: tmux attach -t $SES" ;;
+  stop)
+    if [ "${2:-}" = now ]; then
+      if tmux has-session -t "$SES" 2>/dev/null; then
+        i=$(ls -t "$AP"/runs/*.sh 2>/dev/null | head -n 1); i=${i##*/}; i=${i%.sh}   # the phase running now
+        [ -n "$i" ] && [ ! -e "$AP/runs/$i.exited" ] && mark_stopped "$i"           # first: this may kill us
+        log "stopped at once by the owner"; tmux kill-session -t "$SES" 2>/dev/null
+      else echo "autopilot is not running"; fi
+    else
+      touch "$FLAGS/stop"; echo "autopilot stops after the current phase"
+    fi ;;
+  status)
+    box_check    # writes down a new event and marks a phase it cut off, before the list below
+    if tmux has-session -t "$SES" 2>/dev/null; then running=1
+      echo "RUNNING: $(tmux list-windows -t "$SES" -F '#W' | tr '\n' ' ')"
+    else running=0; echo "NOT RUNNING"; fi
+    [ -f "$FLAGS/stop" ] && echo "stop requested: ends after the current phase"
+    echo "account: $(cat "$AP/account" 2>/dev/null || echo a) (a = claude, b = claude-b)"
+    [ "$(ahead)" -gt 0 ] && ! push_clear main && echo "push: $(ahead) commit(s) held until $HOLD_STORY is done"
+    echo "--- box"; python3 -I "$AP/box_events.py" status 2>&1
+    if [ -f "$GUARD" ]; then
+      guard_running && g=running || g='NOT RUNNING (autopilot.sh guard starts it)'
+      echo "--- task guard: $g; tasks $(cat /sys/fs/cgroup/pids.current 2>/dev/null) of $(cat /sys/fs/cgroup/pids.max 2>/dev/null)"
+      [ -f "$AP/prod_triage.py" ] && echo "--- $(python3 -I "$AP/prod_triage.py" --status 2>&1 | tail -n 1)"
+      grep -E ' (TASK_KILL|TASK_LIMIT|LINK_EXIT|LINK_NOTE|MEMLOG_DOWN|ERROR) ' "$AP/taskguard/guard.log" 2>/dev/null | tail -n 4 | cut -c1-200
+    fi
+    echo "--- last phases"
+    ls -t "$AP"/runs/*.sh 2>/dev/null | head -5 | { newest=1; while read -r f; do
+      i=$(basename "$f" .sh); s=$(cat "$AP/runs/$i.status" 2>/dev/null)
+      if [ -z "$s" ]; then
+        if [ $running = 1 ] && [ $newest = 1 ] && [ ! -e "$AP/runs/$i.exited" ]; then s=running
+        else s="no status (not running)"; fi
+      fi
+      m=$(cat "$AP/runs/$i.meter" 2>/dev/null)
+      if [ -z "$m" ] && [ -e "$AP/runs/$i.transcript" ]; then    # running, or ended without the runner's meter
+        m=$(tokens_of "$i") && m="$m$(started_as "$i")$(handed "$i") (read now)" || m=""
+      fi
+      echo "  $i: $s${m:+ · $m}"; newest=0; done; }
+    echo "--- log"; tail -n 8 "$LOG" 2>/dev/null ;;
+  check)
+    box_check; rc=$?; echo "$BOX_MSG"; exit $rc ;;
+  seen)
+    box_check seen; rc=$?; echo "$BOX_MSG"; exit $rc ;;
+  health)
+    python3 -I "$AP/box_health.py" "${@:2}"; rc=$?
+    [ $# -gt 1 ] || triage_daily
+    exit $rc ;;
+  triage)
+    python3 -I "$AP/prod_triage.py" "${@:2}" ;;
+  guard)
+    ensure_guard
+    guard_running && echo "task guard: running" || echo "task guard: NOT RUNNING"
+    tail -n 12 "$AP/taskguard/guard.log" 2>/dev/null | cut -c1-220 ;;
+  page)
+    ensure_page
+    if page_running; then echo "status page: running, at $(page_url)"
+    else echo "status page: NOT RUNNING"; exit 1; fi ;;
+  test)
+    tmux kill-session -t aptest 2>/dev/null
+    acct=${2:-$(caller_acct)}; [ "$acct" = b ] && pre="CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR " || pre="env -u CLAUDE_CONFIG_DIR "
+    tmux new-session -d -s aptest -c "$REPO" "${pre}CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 $CLAUDE --remote-control 'Autopilot test' --model haiku --permission-mode auto 'The owner is testing phone notifications. Call PushNotification once with the message: Autopilot test - notifications work. Then reply FINISHED.'; sleep 900" \
+      && echo "test started: expect a push and an 'Autopilot test' session in the Claude app. Look: tmux attach -t aptest. Remove: tmux kill-session -t aptest" ;;
+  _run)
+    max=${2:-$MAX_DEFAULT}; ACCT=${3:-a}; n=0; fails=0; held_end=0
+    CONTEXT_BUDGET=${4:-$CONTEXT_BUDGET}   # as `start` read it: a running tmux server passes no environment on
+    rm -f "$FLAGS/push_wait" "$FLAGS/takeover"
+    log "runner started on account $ACCT (at most $max phases)"
+    while :; do
+      [ -f "$FLAGS/stop" ] && { log "stop requested; runner ends"; rm -f "$FLAGS/stop"; break; }
+      [ $n -ge "$max" ] && { log "ran $max phases; runner ends"; note "Autopilot paused after $max phases. Start again: autopilot.sh start"; break; }
+      health_line                  # a run that goes past midnight writes the new day's line
+      ensure_guard
+      ensure_page
+      box_gate "next phase" || { held_end=1; break; }
+      maybe_push
+      box_gate "next phase" || { held_end=1; break; }   # an event during the suite before a push
+      n=$((n + 1)); run_phase "$n" "$max" "$(pick_model)"; rc=$?
+      if [ $rc = 3 ]; then
+        box_gate "phase $n on $MONEY_MODEL" || { held_end=1; break; }
+        log "phase $n is decision-path work; restarting it on $MONEY_MODEL"
+        run_phase "$n" "$max" "$MONEY_MODEL"; rc=$?
+        [ $rc = 3 ] && { note "Autopilot stopped: phase $n asked for Opus while running on Opus. See autopilot/autopilot.log."; break; }
+      fi
+      [ $rc = 4 ] && { held_end=1; break; }
+      [ $rc = 1 ] && break
+      if [ $rc = 2 ]; then
+        fails=$((fails + 1))
+        [ $fails -ge 2 ] && { log "two phases in a row ended without a status; runner ends"; note "Autopilot stopped: two sessions in a row ended without a status. Look at: tmux attach -t $SES, or autopilot/autopilot.log"; break; }
+      else fails=0; fi
+    done
+    if [ $held_end = 0 ] && box_gate "any push at the end"; then
+      push_wait
+      if [ -f "$FLAGS/takeover" ]; then   # a start while it only waited to push: become that run
+        read -r t_max t_acct t_budget < "$FLAGS/takeover"; rm -f "$FLAGS/takeover" "$FLAGS/push_wait"
+        log "a start took over the runner that waited to push; it pushes in the window between phases"
+        exec "$AP/autopilot.sh" _run "$t_max" "$t_acct" "$t_budget"
+      fi
+    else
+      log "runner ends on a box event or an unreadable events log"
+      note "Autopilot stopped: a box event holds it, or the events log cannot be read. Nothing more starts or is pushed. Look: autopilot.sh status. When seen: autopilot.sh seen, then autopilot.sh start."
+    fi
+    tmux kill-session -t "$SES" 2>/dev/null ;;
+  *) sed -n '2,15p' "$0" ;;
+esac
