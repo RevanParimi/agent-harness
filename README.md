@@ -132,3 +132,9 @@ another defect, or "noise", then `triage --handled FP ID`. It runs once a day wi
 (at `start`, before each phase, and from a session's `autopilot.sh health`); the day's report is
 `triage/<date>.md`; `status` shows a line. It stops if `railway status` does not name
 carefree-renewal. A report: it never holds, starts or ends a phase.
+
+The rule behind it (owner, 8 Dec 2026): never pass whole logs to a model. Failures are logged at
+ERROR; a level filter and regular expressions find and group them; at most 30 causes a day (the
+largest first, at most 200,000 rows read) reach a phase, which turns each into a fix or a backlog
+entry. A triage that cannot read production (the app down, the CLI logged out, the wrong project)
+is a cause of its own, written once a day, and it tries again before the next phase.
