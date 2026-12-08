@@ -35,7 +35,11 @@
   "permissions": {
     "allow": [
       "Read(//home/coder/.claude/projects/-home-coder-project-StockAgent/memory/**)",
-      "Read(//home/coder/.claude-b/projects/-home-coder-project-StockAgent/memory/**)"
+      "Read(//home/coder/.claude-b/projects/-home-coder-project-StockAgent/memory/**)",
+      "Edit(//home/coder/.claude/projects/-home-coder-project-StockAgent/memory/**)",
+      "Write(//home/coder/.claude/projects/-home-coder-project-StockAgent/memory/**)",
+      "Edit(//home/coder/.claude-b/projects/-home-coder-project-StockAgent/memory/**)",
+      "Write(//home/coder/.claude-b/projects/-home-coder-project-StockAgent/memory/**)"
     ]
   }
 }

@@ -84,6 +84,9 @@ probably away; they follow along in the Claude app, where this session is "Autop
   - **Resuming:** what the records say is done is not done again; read the uncommitted diff before
     adding to it. Checks are the exception: a suite, guard, Opus check or review counts only for the
     diff it ran on, so any later change runs it again.
+- **Memory notes:** write them with the Write or Edit tool only (allowed in settings.json, owner
+  9 Dec 2026), never with a Bash redirect (`cat >>`, `echo >`, `tee`): a Bash write outside the
+  project waits on a permission prompt (9 Dec: 4.5 hours, overnight).
 - Decide routine choices yourself and list them (CLAUDE.md section 2). Commit, and push only in a
   job-free window (section 3); outside it, only when the owner says so.
 - If something truly needs the owner and other work can go on: record it, and end the phase as
