@@ -38,6 +38,10 @@ RAILWAY = os.environ.get("AUTOPILOT_RAILWAY", "/home/coder/.local/bin/railway")
 DIR = AP / "triage"
 SEEN = DIR / "seen.json"
 LAST = DIR / "last_run.json"
+RUNS = DIR / "runs.jsonl"              # one line per successful read: the observations' history
+OBS = DIR / "observations.json"        # detected, tasks, resolved: what a dashboard reads
+VERIFY_RUNS = 3         # a cause with a task is resolved after this many good reads without it
+STILL_DAYS = 3          # a cause with a task still seen this long after it was handled: shown again
 PENDING = AP / "triage-for-handoff.md"
 IST = timezone(timedelta(hours=5, minutes=30))
 QUIET_DAYS = 3          # a handled cause back after this many quiet days is shown again
@@ -190,9 +194,13 @@ def run(force: bool) -> int:
     seen = load(SEEN, {})
     causes = []
     for a in data.get("alerts", []):
+        # An alert is read by its day, so the next read can meet it again: count it once.
+        if a.get("date") in seen.get(fp("alert", a["kind"]), {}).get("dates", []):
+            continue
         causes.append({"fp": fp("alert", a["kind"]), "source": "ops alert",
                        "label": f"{a['kind']} ({a.get('severity')}, delivered={a.get('delivered')})",
-                       "count": 1, "detail": " ".join(str(a["raw_head"]).split())})
+                       "count": 1, "date": a.get("date"),
+                       "detail": " ".join(str(a["raw_head"]).split())})
     for e in data.get("errors", []):
         causes.append({"fp": fp("error", e["logger"], e["template"]), "source": "ERROR log",
                        "label": f"{e['level']} {e['logger']}",
@@ -203,6 +211,8 @@ def run(force: bool) -> int:
     for c in causes:
         m = merged.setdefault(c["fp"], dict(c, count=0))
         m["count"] += c["count"]
+        if c.get("date"):
+            m.setdefault("dates", set()).add(c["date"])
     pending = []
     for c in sorted(merged.values(), key=lambda c: -c["count"]):
         s = seen.get(c["fp"])
@@ -212,16 +222,36 @@ def run(force: bool) -> int:
             c["why"] = "not yet handled"
         elif (datetime.fromisoformat(today) - datetime.fromisoformat(s["last"])).days > QUIET_DAYS:
             c["why"] = f"back after {s['last']} (handled as {s['handled']})"
+        elif (s["handled"] != "noise"
+              and days_between(s.get("handled_on"), today) >= STILL_DAYS
+              and days_between(s.get("resurfaced_on"), today) >= STILL_DAYS):
+            c["why"] = (f"still seen {days_between(s.get('handled_on'), today)} days after it was "
+                        f"handled as {s['handled']}: is the fix deployed, and does it work?")
         else:
             c["why"] = ""
         if c["why"]:
             pending.append(c)
         s = seen.setdefault(c["fp"], {"first": today, "handled": "", "source": c["source"],
                                       "label": c["label"]})
+        if s.get("last") != today:
+            s["days"] = s.get("days", 0) + 1
         s["last"] = today
+        s["total"] = s.get("total", 0) + c["count"]
+        if c.get("dates"):
+            s["dates"] = sorted(set(s.get("dates", [])) | c["dates"])[-10:]
         if c["why"].startswith("back after"):
             s["handled"] = ""
+            s.pop("resolved_on", None)
+        if c["why"].startswith("still seen"):
+            s["resurfaced_on"] = today
     save(SEEN, seen)
+    with RUNS.open("a") as fh:
+        fh.write(json.dumps({"day": today, "until_utc": now.isoformat(),
+                             "alerts": len(data.get("alerts", [])),
+                             "error_rows": data.get("error_rows"), "causes": len(merged),
+                             "new": sum(c["why"] == "new" for c in merged.values()),
+                             "pending": len(pending)}) + "\n")
+    obs = observe()
 
     window = (f"{since.astimezone(IST):%d %b %H:%M} to {now.astimezone(IST):%d %b %H:%M} IST")
     lines = [f"# Production triage {today} ({window})", "",
@@ -230,7 +260,10 @@ def run(force: bool) -> int:
              "", f"- ops alerts: {len(data.get('alerts', []))}; other alerts (counts only): "
              f"{json.dumps(data.get('other_alerts', {}))}",
              f"- ERROR/CRITICAL rows: {data.get('error_rows', '?')} in {len(data.get('errors', []))} groups",
-             f"- causes to work: {len(pending)}"]
+             f"- causes to work: {len(pending)}",
+             f"- so far: {obs['totals']['detected']} causes detected, {obs['totals']['tasks']} "
+             f"with a task, {obs['totals']['resolved']} resolved, {obs['totals']['open']} not yet "
+             f"worked, {obs['totals']['noise']} noise"]
     lines += [f"- note: {n}" for n in data.get("notes", [])]
     if any("unreadable" in n or "no alerts_sent" in n or "capped" in n for n in data.get("notes", [])):
         lines.append("- **the read was partial (see the notes): find out why, as a cause of its own**")
@@ -256,6 +289,81 @@ def run(force: bool) -> int:
     print(f"triage {today}: {len(data.get('alerts', []))} ops alerts, "
           f"{data.get('error_rows', '?')} error rows; {len(pending)} cause(s) to work"
           + (f" -> {PENDING}" if pending else ""))
+    return 0
+
+
+def days_between(a: str | None, b: str) -> int:
+    """Whole days from IST date a to b; a large number when a is unset."""
+    if not a:
+        return 10 ** 6
+    return (datetime.fromisoformat(b) - datetime.fromisoformat(a)).days
+
+
+def runs() -> list[dict]:
+    out = []
+    try:
+        for line in RUNS.read_text().splitlines():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                continue
+    except OSError:
+        pass
+    return out
+
+
+def observe() -> dict:
+    """Observations for a dashboard (owner, 8 Dec 2026: how many detected, what they are, which
+    tasks were created, how many are resolved). Status per cause:
+      open      no phase has worked it yet
+      noise     worked, judged not a defect
+      task      a task (story or BACKLOG entry) holds it, and it was seen within the last
+                VERIFY_RUNS good reads
+      resolved  a task holds it and VERIFY_RUNS good reads since it was last seen did not see it
+                (absence counts only while the reads go on; a failed read is no evidence)
+    Writes triage/observations.json and returns it."""
+    seen, history = load(SEEN, {}), runs()
+    causes, tasks = [], {}
+    for f, s in sorted(seen.items(), key=lambda kv: kv[1].get("first", "")):
+        h = s.get("handled", "")
+        after = [r["day"] for r in history if r.get("day", "") > s.get("last", "")]
+        if not h:
+            status = "open"
+        elif h == "noise":
+            status = "noise"
+        elif len(after) >= VERIFY_RUNS:
+            status = "resolved"
+            s["resolved_on"] = after[VERIFY_RUNS - 1]
+        else:
+            status = "task"
+        if h and h != "noise":
+            tasks.setdefault(h, []).append(f)
+        causes.append({"fp": f, "status": status, "source": s.get("source"),
+                       "label": s.get("label"), "first": s.get("first"), "last": s.get("last"),
+                       "days_seen": s.get("days"), "total": s.get("total"), "task": h or None,
+                       "handled_on": s.get("handled_on"), "resolved_on": s.get("resolved_on")})
+    count = lambda st: sum(c["status"] == st for c in causes)
+    obs = {"generated": now_ist().isoformat(timespec="minutes"),
+           "totals": {"detected": len(causes), "open": count("open"), "tasks": len(tasks),
+                      "with_task": count("task") + count("resolved"), "resolved": count("resolved"),
+                      "noise": count("noise"), "reads": len(history)},
+           "tasks": {k: v for k, v in sorted(tasks.items())},
+           "causes": causes,
+           "reads": history[-30:]}
+    DIR.mkdir(exist_ok=True)
+    save(OBS, obs)
+    return obs
+
+
+def print_report() -> int:
+    o = observe()
+    t = o["totals"]
+    print(f"Production triage, {t['reads']} good read(s): {t['detected']} causes detected · "
+          f"{t['tasks']} task(s) created for {t['with_task']} · {t['resolved']} resolved · "
+          f"{t['open']} not yet worked · {t['noise']} noise")
+    for c in o["causes"]:
+        print(f"  {c['status']:<8} {c['fp']}  {c['task'] or '-':<9} {c['label']}  "
+              f"(first {c['first']}, last {c['last']}, {c['total'] or '?'} seen)")
     return 0
 
 
@@ -290,6 +398,7 @@ def handled(pairs: list[str]) -> int:
         seen[f]["handled"] = i
         seen[f]["handled_on"] = now_ist().date().isoformat()
     save(SEEN, seen)
+    observe()
     print(f"marked {len(pairs) // 2} handled")
     return 0
 
@@ -297,7 +406,10 @@ def handled(pairs: list[str]) -> int:
 def status_line() -> str:
     last = load(LAST, {})
     open_ = [k for k, v in load(SEEN, {}).items() if not v.get("handled")]
-    return (f"triage: last run {last.get('day', 'never')}, {len(open_)} cause(s) not yet handled"
+    t = load(OBS, {}).get("totals", {})
+    tally = (f" · {t.get('detected', 0)} detected, {t.get('tasks', 0)} tasks, "
+             f"{t.get('resolved', 0)} resolved" if t else "")
+    return (f"triage: last run {last.get('day', 'never')}, {len(open_)} cause(s) not yet handled{tally}"
             + (f"; {PENDING.name} waits for a phase" if PENDING.exists() else ""))
 
 
@@ -306,6 +418,8 @@ def main(argv: list[str]) -> int:
         if argv[1:2] == ["triage-failed"]:
             return 0
         return handled(argv[1:])
+    if argv[:1] == ["--report"]:
+        return print_report()
     if argv[:1] == ["--status"]:
         print(status_line())
         return 0

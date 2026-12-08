@@ -12,7 +12,7 @@ Runs StockAgent's "continue" (AGENTS.md) one phase per fresh Claude session, in 
 | `autopilot/autopilot.sh check` | Has the box restarted or run short of memory since the owner last looked? Exit 0: nothing new. |
 | `autopilot/autopilot.sh seen` | The owner has seen those events: `start` works again. A session runs it only at the owner's word. |
 | `autopilot/autopilot.sh health` | Append yesterday's box health line to `SESSION_LOG.md`, once a day. `health --day 2026-11-26` prints that day's line and writes nothing. |
-| `autopilot/autopilot.sh triage` | Production's ops alerts and ERROR logs, read-only, once an IST day (`--force` again now, `--status`, `--handled FP ID`). |
+| `autopilot/autopilot.sh triage` | Production's ops alerts and ERROR logs, read-only, once an IST day (`--force` again now, `--status`, `--report` the observations, `--handled FP ID`). |
 | `autopilot/autopilot.sh stop` | Let the current phase finish, then stop. |
 | `autopilot/autopilot.sh stop now` | Stop at once. The conversation is kept (`claude --resume`). |
 | `autopilot/autopilot.sh page` | Start the phone's status page if it is not running, and say its address. |
@@ -138,3 +138,16 @@ ERROR; a level filter and regular expressions find and group them; at most 30 ca
 largest first, at most 200,000 rows read) reach a phase, which turns each into a fix or a backlog
 entry. A triage that cannot read production (the app down, the CLI logged out, the wrong project)
 is a cause of its own, written once a day, and it tries again before the next phase.
+
+**Only what is new reaches a phase.** Each read starts where the last good one ended (at most 48 h
+back); an alert met again in the next window is counted once. A worked cause stays quiet, except:
+back after 3 quiet days (reopened), or a cause with a task still seen 3 days after it was worked
+("is the fix deployed, and does it work?", then every 3 days while it lasts). Noise stays quiet.
+
+**Observations** (owner, 8 Dec 2026, for the harness product's dashboard): every read updates
+`triage/observations.json` and appends to `triage/runs.jsonl`. Per cause: status (`open` not yet
+worked, `task` a story or BACKLOG entry holds it, `resolved` 3 good reads since without it, `noise`),
+first and last seen, days seen, total, the task, when it was worked and resolved; totals (detected,
+open, tasks, resolved, noise, reads); tasks to causes; the last 30 reads. A failed read is never
+evidence of a fix. `autopilot.sh triage --report` prints it. A cause from a weekly job can read
+resolved before its next run; if it comes back it reopens.

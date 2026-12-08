@@ -24,6 +24,8 @@ def load_module(tmp: Path):
     m.SEEN = m.DIR / "seen.json"
     m.LAST = m.DIR / "last_run.json"
     m.PENDING = tmp / "triage-for-handoff.md"
+    m.RUNS = m.DIR / "runs.jsonl"
+    m.OBS = m.DIR / "observations.json"
     m.railway_target_ok = lambda: None
     return m
 
@@ -136,6 +138,88 @@ class Triage(unittest.TestCase):
         sent = base64.b64decode(captured["cmd"][2].split()[1]).decode()
         self.assertIn(f"LIMIT {self.m.MAX_ROWS}", sent)
         self.assertNotIn("__", sent.replace("__name__", ""))
+
+
+class Observations(unittest.TestCase):
+    """Detected, tasks, resolved (owner, 8 Dec 2026), and causes that outlive their task."""
+
+    def setUp(self):
+        from datetime import datetime
+        self._tmp = tempfile.TemporaryDirectory()
+        self.m = load_module(Path(self._tmp.name))
+        self.day = "2026-12-08"
+        self.m.now_ist = lambda: datetime.fromisoformat(self.day + "T12:00:00+05:30")
+        self.data = {"alerts": [alert("job_partial_output_daily_review")],
+                     "errors": [error("yfinance", "delisted")], "notes": [], "error_rows": 3}
+        self.m.probe = lambda since: self.data
+        self.fa = self.m.fp("alert", "job_partial_output_daily_review")
+        self.fe = self.m.fp("error", "yfinance", "delisted")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def read(self, day, **data):
+        self.day = day
+        self.data.update(data)
+        if self.m.PENDING.exists():
+            self.m.PENDING.unlink()
+        self.assertEqual(self.m.main([]), 0)
+        return self.m.PENDING.read_text() if self.m.PENDING.exists() else ""
+
+    def obs(self):
+        return json.loads(self.m.OBS.read_text())
+
+    def test_an_alert_read_again_next_day_counts_once(self):
+        self.read("2026-12-08")
+        self.m.main(["--handled", self.fa, "FIX-059", self.fe, "noise"])
+        text = self.read("2026-12-09")                    # the same 8 Dec alert is in the window
+        self.assertEqual(text, "")
+        seen = json.loads(self.m.SEEN.read_text())
+        self.assertEqual(seen[self.fa]["total"], 1)
+        self.assertEqual(seen[self.fe]["total"], 6)       # an error row is read once per window
+
+    def test_totals_and_resolved_after_three_good_reads(self):
+        self.read("2026-12-08")
+        t = self.obs()["totals"]
+        self.assertEqual((t["detected"], t["open"], t["tasks"], t["resolved"]), (2, 2, 0, 0))
+        self.m.main(["--handled", self.fa, "FIX-059", self.fe, "noise"])
+        t = self.obs()["totals"]
+        self.assertEqual((t["open"], t["tasks"], t["noise"]), (0, 1, 1))
+        for d in ("2026-12-09", "2026-12-10"):
+            self.read(d, alerts=[], errors=[])
+        self.assertEqual(self.obs()["totals"]["resolved"], 0)
+        self.read("2026-12-11", alerts=[], errors=[])
+        o = self.obs()
+        self.assertEqual(o["totals"]["resolved"], 1)
+        c = next(c for c in o["causes"] if c["fp"] == self.fa)
+        self.assertEqual((c["status"], c["task"], c["resolved_on"]), ("resolved", "FIX-059", "2026-12-11"))
+        self.assertEqual(o["tasks"], {"FIX-059": [self.fa]})
+        self.assertEqual(len(o["reads"]), 4)
+
+    def test_a_failed_read_is_no_evidence_of_a_fix(self):
+        self.read("2026-12-08")
+        self.m.main(["--handled", self.fa, "FIX-059"])
+
+        def boom(since):
+            raise RuntimeError("down")
+        self.m.probe = boom
+        for d in ("2026-12-09", "2026-12-10", "2026-12-11"):
+            self.day = d
+            self.m.main([])
+        self.assertEqual(self.obs()["totals"]["resolved"], 0)
+
+    def test_a_cause_with_a_task_that_keeps_coming_is_shown_again(self):
+        self.read("2026-12-08")
+        self.m.main(["--handled", self.fa, "FIX-059", self.fe, "noise"])
+        errs = [error("yfinance", "delisted")]
+        al = lambda d: [dict(alert("job_partial_output_daily_review"), date=d)]
+        self.assertEqual(self.read("2026-12-09", alerts=al("2026-12-09"), errors=errs), "")
+        self.assertEqual(self.read("2026-12-10", alerts=al("2026-12-10"), errors=errs), "")
+        text = self.read("2026-12-11", alerts=al("2026-12-11"), errors=errs)
+        self.assertIn("still seen 3 days after it was handled as FIX-059", text)
+        self.assertNotIn("delisted", text)                # noise is not shown again
+        self.assertEqual(self.read("2026-12-12", alerts=al("2026-12-12"), errors=errs), "")
+        self.assertEqual(self.obs()["totals"]["resolved"], 0)
 
 
 if __name__ == "__main__":
