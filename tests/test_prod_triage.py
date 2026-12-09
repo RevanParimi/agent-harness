@@ -11,6 +11,8 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import unittest.mock
+from datetime import timedelta
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "prod_triage.py"
@@ -28,6 +30,8 @@ def load_module(tmp: Path):
     m.OBS = m.DIR / "observations.json"
     m.railway_target_ok = lambda: None
     m.witness = lambda: []                          # never the real Healthchecks API
+    m.real_http_read = m.http_read
+    m.http_read = lambda since: ([], [])                      # never the real Railway request log
     return m
 
 
@@ -141,6 +145,358 @@ class Triage(unittest.TestCase):
         self.assertNotIn("__", sent.replace("__name__", ""))
 
 
+def req(path, ms, status=200, hours_ago=1.0, method="GET"):
+    from datetime import datetime, timedelta, timezone
+    t = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc) - timedelta(hours=hours_ago)
+    return {"t": t.strftime("%Y-%m-%dT%H:%M:%S"), "method": method, "path": path, "status": status, "ms": ms}
+
+
+def now_utc():
+    from datetime import datetime, timezone
+    return datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+
+
+class HttpMetrics(unittest.TestCase):
+    """PERF-1: slow paths and slow failures become causes, like errors."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.m = load_module(self.tmp)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def causes(self, recs):
+        return self.m.http_causes(recs, now_utc())
+
+    def test_p95_over_three_seconds_is_a_cause(self):
+        recs = [req("/portfolio", 30000, 499)] * 2 + [req("/portfolio", 4000)] * 4 + [req("/portfolio", 900)] * 4
+        c, s = self.causes(recs)
+        slow = [x for x in c if x["label"] == "GET /portfolio slow"]
+        self.assertEqual(len(slow), 1)
+        self.assertIn("is over 3000 ms", slow[0]["detail"])
+        self.assertEqual(slow[0]["count"], 6)
+        self.assertEqual((s["requests"], s["paths"]), (10, 1))
+
+    def test_three_times_the_median_of_the_days_before_is_a_cause(self):
+        base = [req("/performance", 200, hours_ago=48 + i) for i in range(12)]
+        recent = [req("/performance", 900)] * 6
+        c, _ = self.causes(base + recent)
+        self.assertEqual(len(c), 1)
+        self.assertIn("3x its 12-request median of 200 ms", c[0]["detail"])
+
+    def test_a_small_change_in_a_fast_path_is_not_a_cause(self):
+        base = [req("/health", 40, hours_ago=48 + i) for i in range(12)]
+        c, _ = self.causes(base + [req("/health", 150)] * 6)       # 3.7x, but under the 500 ms floor
+        self.assertEqual(c, [])
+
+    def test_too_few_requests_are_not_judged_and_the_edges_are_exact(self):
+        c, _ = self.causes([req("/portfolio", 9000)] * 2)             # 2 < 3: not judged
+        self.assertEqual(c, [])
+        c, _ = self.causes([req("/portfolio", 9000)] * 3)             # exactly 3: judged
+        self.assertEqual(len(c), 1)
+        c, _ = self.causes([req("/portfolio", 3000)] * 6)             # exactly 3000 ms is not over it
+        self.assertEqual(c, [])
+        c, _ = self.causes([req("/portfolio", 3001)] * 6)
+        self.assertEqual(len(c), 1)
+        base = [req("/x", 100, hours_ago=48 + i) for i in range(9)]   # 9 before: no ratio rule
+        c, _ = self.causes(base + [req("/x", 2900)] * 6)
+        self.assertEqual(c, [])
+        base = [req("/x", 100, hours_ago=48 + i) for i in range(10)]  # exactly 10 before: the rule applies
+        c, _ = self.causes(base + [req("/x", 2900)] * 6)
+        self.assertEqual(len(c), 1)
+
+    def test_p95_is_not_the_maximum_for_twenty_or_more_requests(self):
+        # 19 fast, 1 slow (5 %): the 95th percentile is the 19th value, so the one slow request alone
+        # is not a slow path; two slow ones in 20 are.
+        c, _ = self.causes([req("/p", 100)] * 19 + [req("/p", 9000)])
+        self.assertEqual(c, [])
+        c, _ = self.causes([req("/p", 100)] * 18 + [req("/p", 9000)] * 2)
+        self.assertEqual(len(c), 1)
+        self.assertEqual(self.m._pct(list(range(1, 21)), 0.95), 19)
+        self.assertEqual(self.m._pct(list(range(1, 11)), 0.5), 5)
+
+    def test_the_ratio_rule_judges_p95_not_p50(self):
+        base = [req("/q", 200, hours_ago=48 + i) for i in range(12)]
+        # median of the new requests stays 200 ms, but 2 of 6 (p95) are 900 ms: 4.5x
+        c, _ = self.causes(base + [req("/q", 200)] * 4 + [req("/q", 900)] * 2)
+        self.assertEqual(len(c), 1)
+        self.assertIn("p95 900", c[0]["detail"])
+        self.assertEqual(c[0]["count"], 2)                            # only the requests over the line
+
+    def test_a_handled_http_cause_stays_quiet_and_an_unhandled_one_comes_back(self):
+        from datetime import datetime, timezone
+        self.m.probe = lambda since: {"alerts": [], "errors": [], "notes": [], "error_rows": 0}
+        t = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        self.m.http_read = lambda since: ([{"t": t, "method": "GET", "path": "/portfolio", "status": 200,
+                                            "ms": 8000}] * 6, [])
+        self.m.main([])
+        f = self.m.fp("http", "GET", "/portfolio", "slow")
+        self.assertIn(f, json.loads(self.m.SEEN.read_text()))
+        self.m.PENDING.unlink()
+        self.m.main(["--force"])                                      # not handled yet: shown again
+        self.assertIn("not yet handled", self.m.PENDING.read_text())
+        self.m.PENDING.unlink()
+        self.m.main(["--handled", f, "FIX-061"])
+        self.m.main(["--force"])                                      # the same fingerprint, same day
+        self.assertFalse(self.m.PENDING.exists())
+
+    def test_a_longer_window_since_the_last_read_judges_what_a_day_would_miss(self):
+        recs = [req("/portfolio", 30000, 499, hours_ago=40)] + [req("/portfolio", 100, hours_ago=2)] * 6
+        c, _ = self.m.http_causes(recs, now_utc(), now_utc() - timedelta(hours=48))
+        self.assertEqual(len([x for x in c if "ended 4xx/5xx" in x["label"]]), 1)
+        c, _ = self.m.http_causes(recs, now_utc(), now_utc() - timedelta(hours=24))
+        self.assertEqual([x for x in c if "ended 4xx/5xx" in x["label"]], [])    # a day: not seen
+        c, _ = self.m.http_causes(recs, now_utc(), now_utc() - timedelta(hours=1))
+        self.assertEqual([x for x in c if "ended 4xx/5xx" in x["label"]], [])    # never shorter than a day
+
+    def test_local_time_zones_cannot_shift_the_window(self):
+        from datetime import timezone as tz
+        ist = tz(timedelta(hours=5, minutes=30))
+        recs = [req("/portfolio", 30000, 499, hours_ago=23)] * 3
+        c, _ = self.m.http_causes(recs, now_utc().astimezone(ist), None)
+        self.assertEqual(len(c), 2)                                   # slow path and slow failures
+
+    def test_a_slow_failure_is_its_own_cause_even_when_few(self):
+        recs = [req("/portfolio", 100)] * 40 + [req("/portfolio", 30000, 499)]
+        c, _ = self.causes(recs)
+        err = [x for x in c if "ended 4xx/5xx" in x["label"]]
+        self.assertEqual(len(err), 1)
+        self.assertEqual(err[0]["count"], 1)
+        self.assertNotEqual(err[0]["fp"], self.m.fp("http", "GET", "/portfolio", "slow"))
+        self.assertEqual([x for x in c if "slow" in x["label"] and "ended" not in x["label"]], [])
+        c, _ = self.causes([req("/a", 30000, 200)] * 1 + [req("/a", 100)] * 6)   # slow but 200: not an error
+        self.assertEqual([x for x in c if "ended" in x["label"]], [])
+
+    def test_old_requests_do_not_count_as_recent_and_methods_are_apart(self):
+        c, _ = self.causes([req("/portfolio", 9000, hours_ago=30)] * 8)
+        self.assertEqual(c, [])
+        recs = [req("/p", 9000, method="POST")] * 6 + [req("/p", 50)] * 6
+        c, _ = self.causes(recs)
+        self.assertEqual([x["label"] for x in c], ["POST /p slow"])
+
+    def test_path_ids_are_folded_and_nothing_else_is_kept(self):
+        n = self.m.norm_path
+        self.assertEqual(n("/portfolio/cases/INFY?x=1"), "/portfolio/cases/:id")
+        self.assertEqual(n("/stocks/RELIANCE.NS/history"), "/stocks/:id/history")
+        self.assertEqual(n("/orders/12345"), "/orders/:id")
+        self.assertEqual(n("/orders/3f2b8c1e-9d4a-4e7b-8a1c-5d6e7f8a9b0c"), "/orders/:id")   # a uuid
+        self.assertEqual(n("/portfolio/cases/M%26M"), "/portfolio/cases/:id")               # encoded
+        self.assertEqual(n("/stocks/%5ENSEI/history"), "/stocks/:id/history")
+        self.assertEqual(n("/stocks/NIFTY%2050"), "/stocks/:id")          # an index name with a space
+        self.assertEqual(n("/ui/bootstrap"), "/ui/bootstrap")             # route words stay
+        self.assertEqual(n("/auth/me"), "/auth/me")
+        self.assertEqual(n("/portfolio/performance"), "/portfolio/performance")
+
+    def fake_railway(self, deployments, logs):
+        """Replace the CLI: `deployment list` lists deployments, `logs --http <id>` gives that one's lines."""
+        calls = []
+
+        class R:
+            def __init__(self, rc, out, err=""):
+                self.returncode, self.stdout, self.stderr = rc, out, err
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            if cmd[1] == "deployment":
+                return R(0, json.dumps(deployments))
+            rc, text = logs.get(cmd[3], (1, ""))
+            return R(rc, text, "boom" if rc else "")
+        patcher = unittest.mock.patch.object(self.m.subprocess, "run", run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def dep(self, i, days_ago, status="SUCCESS"):
+        t = now_utc() - timedelta(days=days_ago)
+        return {"id": i, "status": status, "createdAt": t.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+
+    def read(self, since_hours=24):
+        return self.m.real_http_read(now_utc() - timedelta(hours=since_hours), now=now_utc())
+
+    def test_http_read_keeps_only_the_five_fields_and_reads_every_deployment_in_the_window(self):
+        line = json.dumps({"timestamp": "2026-12-09T11:14:49.485404300Z", "method": "GET",
+                           "path": "/portfolio/cases/TCS", "httpStatus": 200, "totalDuration": 45,
+                           "srcIp": "1.2.3.4", "clientUa": "x", "requestId": "abc"})
+        deps = [self.dep("new", 0.5), self.dep("mid", 3), self.dep("old", 6.5),
+                self.dep("live-at-start", 9), self.dep("too-old", 20)]
+        calls = self.fake_railway(deps, {"new": (0, line + "\nnot json\n"), "mid": (0, line),
+                                         "old": (0, line), "live-at-start": (0, line),
+                                         "too-old": (0, line)})
+        recs, notes = self.read()
+        self.assertEqual(len(recs), 4)
+        self.assertEqual(recs[0], {"t": "2026-12-09T11:14:49", "method": "GET",
+                                   "path": "/portfolio/cases/:id", "status": 200, "ms": 45})
+        self.assertEqual(notes, [])
+        # newest first; every deployment of the 7 days and the one live when the window opened
+        self.assertEqual([c[3] for c in calls if c[1] == "logs"], ["new", "mid", "old", "live-at-start"])
+        self.assertTrue(all(c[1] in ("logs", "deployment") for c in calls))           # read-only verbs
+        self.assertTrue(all(c[1] != "logs" or "--http" in c for c in calls))
+
+    def test_more_than_five_deployments_are_read(self):
+        """Railway's metrics list only the newest 5; a busy deploy day must not lose the 24 h."""
+        deps = [self.dep(f"d{i}", i * 0.1) for i in range(12)]
+        line = json.dumps({"timestamp": "2026-12-09T11:00:00Z", "method": "GET", "path": "/a",
+                           "httpStatus": 200, "totalDuration": 9})
+        self.fake_railway(deps, {f"d{i}": (0, line) for i in range(12)})
+        recs, _ = self.read()
+        self.assertEqual(len(recs), 12)
+
+    def test_http_read_failure_of_the_newest_raises_but_an_old_one_is_skipped(self):
+        deps = [self.dep("old", 5), self.dep("new", 2)]
+        self.fake_railway(deps, {"new": (1, ""), "old": (0, "")})
+        with self.assertRaises(RuntimeError):
+            self.read()
+        self.fake_railway(deps, {"new": (0, ""), "old": (1, "")})
+        recs, notes = self.read()
+        self.assertEqual(recs, [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("baseline cut short", notes[0])
+        self.assertNotIn("partial", notes[0])
+
+    def test_http_read_with_no_deployments_raises(self):
+        self.fake_railway([], {})
+        with self.assertRaises(RuntimeError):
+            self.read()
+
+    def test_a_cap_that_cuts_the_judged_window_is_partial_and_one_that_cuts_the_baseline_is_a_note(self):
+        self.m.HTTP_LINES = 2
+        deps = [self.dep("new", 0.2)]
+        inside = "\n".join(json.dumps({"timestamp": f"2026-12-09T0{h}:00:00Z", "method": "GET",
+                            "path": "/a", "httpStatus": 200, "totalDuration": 9}) for h in (7, 8))
+        self.fake_railway(deps, {"new": (0, inside)})
+        recs, notes = self.read()
+        self.assertEqual(len(recs), 2)
+        self.assertIn("the read is partial", notes[0])            # the oldest kept is inside 24 h
+        outside = "\n".join(json.dumps({"timestamp": f"2026-12-0{d}T08:00:00Z", "method": "GET",
+                             "path": "/a", "httpStatus": 200, "totalDuration": 9}) for d in (5, 6))
+        self.fake_railway(deps, {"new": (0, outside)})
+        recs, notes = self.read()
+        self.assertEqual(len(recs), 2)
+        self.assertNotIn("partial", notes[0])                     # only the baseline is cut: a plain note
+        self.assertIn("reaches back to", notes[0])
+
+    def test_a_hung_call_is_bounded_and_an_old_deployment_that_hangs_is_a_note(self):
+        import subprocess as sp
+        deps = [self.dep("new", 2), self.dep("old", 5)]
+        line = json.dumps({"timestamp": "2026-12-09T11:00:00Z", "method": "GET", "path": "/a",
+                           "httpStatus": 200, "totalDuration": 9})
+        seen_timeouts = []
+
+        class R:
+            returncode, stderr = 0, ""
+
+            def __init__(self, out):
+                self.stdout = out
+
+        def run(cmd, **kw):
+            seen_timeouts.append(kw.get("timeout"))
+            if cmd[1] == "deployment":
+                return R(json.dumps(deps))
+            if cmd[3] == "old":
+                raise sp.TimeoutExpired(cmd, kw["timeout"])
+            return R(line)
+        with unittest.mock.patch.object(self.m.subprocess, "run", run):
+            recs, notes = self.read()
+        self.assertEqual(len(recs), 1)
+        self.assertIn("baseline cut short", notes[0])
+        self.assertTrue(all(t is not None and t <= self.m.HTTP_CALL_S for t in seen_timeouts))
+
+    def test_removed_and_removing_deployments_are_read_but_one_that_never_served_is_not(self):
+        deps = [self.dep("new", 0.2, "SUCCESS"), self.dep("gone", 0.5, "REMOVED"),
+                self.dep("going", 0.6, "REMOVING"), self.dep("built", 0.7, "BUILDING"),
+                self.dep("skipped", 0.8, "SKIPPED"), self.dep("failed", 0.9, "FAILED")]
+        line = json.dumps({"timestamp": "2026-12-09T11:00:00Z", "method": "GET", "path": "/a",
+                           "httpStatus": 200, "totalDuration": 9})
+        calls = self.fake_railway(deps, {k: (0, line) for k in ("new", "gone", "going", "built", "skipped", "failed")})
+        recs, _ = self.read()
+        self.assertEqual([c[3] for c in calls if c[1] == "logs"], ["new", "gone", "going"])
+        self.assertEqual(len(recs), 3)
+
+    def test_a_failed_previous_deployment_inside_the_judged_window_is_partial(self):
+        """A deploy 2 h ago: the one before served 22 of the judged 24 h. Its failure is not a baseline note."""
+        deps = [self.dep("new", 0.08), self.dep("prev", 3), self.dep("older", 5)]
+        line = json.dumps({"timestamp": "2026-12-09T11:00:00Z", "method": "GET", "path": "/a",
+                           "httpStatus": 200, "totalDuration": 9})
+        self.fake_railway(deps, {"new": (0, line), "prev": (1, ""), "older": (1, "")})
+        _, notes = self.read()
+        self.assertEqual(len(notes), 2)
+        self.assertIn("unreadable for deployment prev", notes[0])
+        self.assertIn("the read is partial", notes[0])
+        self.assertNotIn("partial", notes[1])             # 'older' was not live in the window: baseline only
+        self.assertIn("baseline cut short", notes[1])
+
+    def test_a_hang_on_the_previous_deployment_inside_the_window_is_partial(self):
+        import subprocess as sp
+        deps = [self.dep("new", 0.08), self.dep("prev", 3)]
+        line = json.dumps({"timestamp": "2026-12-09T11:00:00Z", "method": "GET", "path": "/a",
+                           "httpStatus": 200, "totalDuration": 9})
+
+        class R:
+            returncode, stderr = 0, ""
+
+            def __init__(self, out):
+                self.stdout = out
+
+        def run(cmd, **kw):
+            if cmd[1] == "deployment":
+                return R(json.dumps(deps))
+            if cmd[3] == "prev":
+                raise sp.TimeoutExpired(cmd, 1)
+            return R(line)
+        with unittest.mock.patch.object(self.m.subprocess, "run", run):
+            _, notes = self.read()
+        self.assertIn("the read is partial", notes[0])
+
+    def test_the_cap_check_uses_the_same_window_start_as_the_judgement(self):
+        """Last read 7 h ago, but the judged window is still a day: a cap that keeps only the last 15 h loses 9 h."""
+        self.m.HTTP_LINES = 2
+        lines = "\n".join(json.dumps({"timestamp": f"2026-12-08T2{h}:00:00Z", "method": "GET", "path": "/a",
+                            "httpStatus": 200, "totalDuration": 9}) for h in (3, 4))       # 15-16 h before now
+        self.fake_railway([self.dep("new", 0.2)], {"new": (0, lines)})
+        _, notes = self.read(since_hours=7)
+        self.assertIn("the read is partial", notes[0])
+
+    def test_a_forced_rerun_minutes_after_a_read_still_judges_a_whole_day(self):
+        recs = [req("/portfolio", 30000, 499, hours_ago=10)] + [req("/portfolio", 100, hours_ago=2)] * 6
+        c, _ = self.m.http_causes(recs, now_utc(), now_utc() - timedelta(hours=1))
+        self.assertEqual(len([x for x in c if "ended 4xx/5xx" in x["label"]]), 1)
+
+    def test_the_deadline_stops_the_read(self):
+        self.m.HTTP_DEADLINE_S = 0
+        self.fake_railway([self.dep("new", 0.2)], {"new": (0, "")})
+        with self.assertRaises(RuntimeError):
+            self.read()
+
+    def test_triage_reports_http_causes_and_a_failed_read_is_a_partial_note(self):
+        from datetime import datetime, timezone
+        self.m.probe = lambda since: {"alerts": [], "errors": [], "notes": [], "error_rows": 0}
+        t = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        slow = [{"t": t, "method": "GET", "path": "/portfolio", "status": 200, "ms": 8000}] * 6
+        self.m.http_read = lambda since: (slow, [])
+        self.assertEqual(self.m.main([]), 0)
+        text = self.m.PENDING.read_text()
+        self.assertIn("HTTP metrics · GET /portfolio slow", text)
+        self.assertIn("HTTP, judged window: 6 requests on 1 paths, 1 flagged", text)
+        self.m.PENDING.unlink()
+
+        def boom(since):
+            raise RuntimeError("railway logs --http failed (exit 1): not logged in")
+        self.m.http_read = boom
+        self.assertEqual(self.m.main(["--force"]), 0)        # a note, not a failed triage
+        text = self.m.PENDING.read_text()
+        self.assertIn("http metrics unreadable", text)
+        self.assertIn("the read was partial", text)
+
+    def test_hitting_the_line_cap_is_a_partial_read(self):
+        from datetime import datetime, timezone
+        self.m.probe = lambda since: {"alerts": [], "errors": [], "notes": [], "error_rows": 0}
+        self.m.http_read = lambda since: ([], ["http requests capped at 3 lines for deployment abc: the read is partial"])
+        self.m.main([])
+        self.assertIn("capped at 3 lines", self.m.PENDING.read_text())
+
+
 class Observations(unittest.TestCase):
     """Detected, tasks, resolved (owner, 8 Dec 2026), and causes that outlive their task."""
 
@@ -196,6 +552,31 @@ class Observations(unittest.TestCase):
         self.assertEqual((c["status"], c["task"], c["resolved_on"]), ("resolved", "FIX-059", "2026-12-11"))
         self.assertEqual(o["tasks"], {"FIX-059": [self.fa]})
         self.assertEqual(len(o["reads"]), 4)
+
+    def test_a_blind_http_sensor_is_no_evidence_that_an_http_cause_is_fixed(self):
+        f = self.m.fp("http", "GET", "/portfolio", "slow")
+        self.m.http_read = lambda since: ([{"t": "2026-12-08T06:00:00", "method": "GET",
+                                            "path": "/portfolio", "status": 200, "ms": 9000}] * 4, [])
+        self.m.http_causes = lambda recs, now, since=None: ([{
+            "fp": f, "source": "HTTP metrics", "label": "GET /portfolio slow", "count": 4,
+            "detail": "d"}], {"requests": 4, "paths": 1, "causes": 1})
+        self.read("2026-12-08")
+        self.m.main(["--handled", f, "FIX-061"])
+        self.m.http_causes = lambda recs, now, since=None: ([], {"requests": 5, "paths": 1, "causes": 0})
+        self.read("2026-12-09", alerts=[], errors=[])
+        self.read("2026-12-10", alerts=[], errors=[])
+        # three days with the sensor blind: no evidence, so the cause is not resolved
+        def boom(since):
+            raise RuntimeError("down")
+        self.m.http_read = boom
+        self.read("2026-12-11", alerts=[], errors=[])
+        self.read("2026-12-12", alerts=[], errors=[])
+        c = next(c for c in self.obs()["causes"] if c["fp"] == f)
+        self.assertEqual(c["status"], "task")                         # 2 sighted reads after, 2 blind
+        self.m.http_read = lambda since: ([], [])
+        self.read("2026-12-13", alerts=[], errors=[])
+        c = next(c for c in self.obs()["causes"] if c["fp"] == f)
+        self.assertEqual(c["status"], "resolved")                     # the third sighted read
 
     def test_a_failed_read_is_no_evidence_of_a_fix(self):
         self.read("2026-12-08")

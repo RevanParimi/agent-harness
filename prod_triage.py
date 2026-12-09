@@ -12,6 +12,11 @@ Once an IST day, read production, read-only, through the Railway CLI:
   * the witness (SA-042, owner 9 Dec 2026): Healthchecks.io checks that are down, with the body
     of their last failure ping (e.g. "partial:reviews 42/43"), read with the read-only API key in
     ~/.hc_api_key. A job that never ran sends no app alert; only the witness sees it.
+  * the app's HTTP requests of the last 7 days (PERF-1, owner 9 Dec 2026: "add such things which
+    are not errors"), read with `railway logs --http --json`: per method and path, p50 and p95 of
+    the last 24 h. A path whose p95 is over 3 s, or over 3x its median of the 6 days before, and
+    every request that ended 4xx/5xx after more than 10 s, becomes a cause like an error. Path
+    ids are folded to ":id"; no client address, agent or request id is kept.
 Each cause gets a fingerprint. One not seen before, one back after 3 quiet days, one no phase
 has marked handled yet, and an alert or witness that comes again with a different text after it
 was handled (8 Dec "1/43" was FIX-059; 9 Dec "42/43" is what is left, owner 9 Dec 2026) go into triage-for-handoff.md, which the next phase works (protocol.md):
@@ -29,10 +34,13 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import re
 import subprocess
 import sys
+import time
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -55,6 +63,18 @@ LIMIT_S = int(os.environ.get("AUTOPILOT_TRIAGE_LIMIT_S", "150"))
 MAX_CAUSES = 30         # at most this many causes go to a phase a day; the rest are counted
 HC_KEY = Path(os.environ.get("AUTOPILOT_HC_KEY_FILE", str(Path.home() / ".hc_api_key")))
 HC_API = "https://healthchecks.io/api/v3"
+HTTP_DAYS = 7           # PERF-1: the window read; the last 24 h are judged against the 6 days before
+HTTP_LINES = 5000       # request lines read at most per deployment (the CLI refuses 10,000); hitting it is a partial read
+HTTP_P95_MS = 3000      # a path with a p95 over this is a cause
+HTTP_RATIO = 3          # ... or over this many times its median of the days before
+HTTP_FLOOR_MS = 500     # the ratio rule only counts above this: 40 ms to 150 ms is not a defect
+HTTP_MIN_RECENT = 3     # requests a path needs in the judged window (the app serves about 60 a day on 40 paths)
+# deployment states that never took traffic (REMOVED, REMOVING, SUCCESS, CRASHED ... did; FAILED is a build or deploy that failed)
+NEVER_SERVED = {"BUILDING", "QUEUED", "INITIALIZING", "WAITING", "SKIPPED", "NEEDS_APPROVAL", "FAILED"}
+HTTP_CALL_S = 30        # one Railway call at most; the whole HTTP read shares HTTP_DEADLINE_S
+HTTP_DEADLINE_S = 60      # the triage runs under `timeout` 200: probe 150 s is its own bound, so keep this short
+HTTP_MIN_BASE = 10      # requests a path needs in the days before for the ratio rule
+HTTP_SLOW_ERR_MS = 10000  # a 4xx/5xx that took longer than this is a cause (a client giving up)
 MAX_ROWS = 200000       # ERROR rows read at most per run (owner, 8 Dec: never whole logs to a model)
 
 # Runs in production under `python -B -`: standard library only, no product module (BACKLOG
@@ -198,6 +218,153 @@ def witness() -> list[dict]:
     return out
 
 
+_ID_SEG = re.compile(r"^(\d+|[0-9a-fA-F-]{16,}|\^?[A-Z][A-Z0-9&.\-_ ]{1,19})$")
+
+
+def norm_path(path: str) -> str:
+    """A request path with ids folded: numbers, uuids and tickers (also URL-encoded, M%26M) become ':id'."""
+    segs = path.split("?", 1)[0].split("/")
+    return "/".join(":id" if _ID_SEG.match(urllib.parse.unquote(sg)) else sg for sg in segs) or "/"
+
+
+def judged_start(since: datetime | None, now: datetime) -> datetime:
+    """Where the judged HTTP window begins: the last read if that is older than a day, else a day back."""
+    now = now.astimezone(timezone.utc)
+    return min(since.astimezone(timezone.utc) if since else now, now - timedelta(hours=24))
+
+
+def _railway(args: list[str], timeout: int = LIMIT_S) -> subprocess.CompletedProcess:
+    return subprocess.run([RAILWAY, *args], cwd=REPO, capture_output=True, text=True, timeout=timeout)
+
+
+def http_read(since: datetime, days: int = HTTP_DAYS, now: datetime | None = None) -> tuple[list[dict], list[str]]:
+    """The app's HTTP requests of the last `days`, read-only, through the Railway CLI.
+    `railway logs --http` shows one deployment's requests (newest `--lines` kept; 10,000 is
+    refused), so the deployments created in the window, and the one live at its start, are listed
+    with `railway deployment list` and each is read. The newest must read; an older one that will
+    not is skipped (it only feeds the baseline). Calls are short and share one deadline, so a hung
+    CLI cannot take the whole triage with it. Raises if unreadable. Only method, normalised path,
+    status, duration and time are kept. Returns (records, notes): a deployment that hit the line
+    cap is a "partial" note only when its oldest kept request is newer than `since` (the judged
+    window is then cut short); otherwise it only shortens the baseline, which is a plain note."""
+    start = time.monotonic()
+
+    def call(args: list[str]):
+        left = HTTP_DEADLINE_S - (time.monotonic() - start)
+        if left <= 1:
+            raise RuntimeError(f"http read passed its {HTTP_DEADLINE_S} s deadline")
+        return _railway(args, timeout=min(HTTP_CALL_S, left))
+
+    r = call(["deployment", "list", "--limit", "50", "--json"])
+    try:
+        deps = sorted(json.loads(r.stdout), key=lambda d: d["createdAt"], reverse=True)
+        deps = [{"id": d["id"], "t": str(d["createdAt"])[:19]} for d in deps
+                if d.get("status") not in NEVER_SERVED]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        deps = []
+    if not deps:
+        tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no output"]
+        raise RuntimeError(f"railway deployment list gave none (exit {r.returncode}): {tail[0][:160]}")
+    win = ((now or datetime.now(timezone.utc)) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    keep = [d for d in deps if d["t"] >= win]
+    older = [d for d in deps if d["t"] < win]
+    if older:
+        keep.append(older[0])                       # the one that was live when the window opened
+    out: list[dict] = []
+    notes: list[str] = []
+    cut = judged_start(since, now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S")
+    for i, d in enumerate(keep):
+        # in the judged window: the newest, or one that was live when the next newer was created
+        # after the window opened. A failure there loses part of the window; elsewhere, baseline only.
+        inside = i == 0 or keep[i - 1]["t"] > cut
+        try:
+            r = call(["logs", "--http", str(d["id"]), "--since", f"{days}d", "--lines", str(HTTP_LINES),
+                      "--json"])
+        except (RuntimeError, subprocess.TimeoutExpired):
+            if i == 0:
+                raise
+            notes.append(f"http metrics unreadable for deployment {str(d['id'])[:8]}: ran past its deadline; "
+                         f"the read is partial" if inside else
+                         "http baseline cut short: a read ran past its deadline")
+            break
+        got = []
+        for line in r.stdout.splitlines():
+            try:
+                o = json.loads(line)
+                got.append({"t": str(o["timestamp"])[:19], "method": str(o["method"]),
+                            "path": norm_path(str(o["path"])), "status": int(o["httpStatus"]),
+                            "ms": int(o["totalDuration"])})
+            except (ValueError, KeyError, TypeError):
+                continue
+        if r.returncode != 0 and not got:
+            tail = (r.stderr or r.stdout).strip().splitlines()[-1:] or ["no output"]
+            msg = f"railway logs --http failed (exit {r.returncode}): {tail[0][:160]}"
+            if i == 0:
+                raise RuntimeError(msg)
+            notes.append(f"http metrics unreadable for deployment {str(d['id'])[:8]}: {msg}; the read is partial"
+                         if inside else f"http baseline cut short: deployment {str(d['id'])[:8]} did not read")
+            continue
+        if len(got) >= HTTP_LINES:
+            oldest = min(g["t"] for g in got)
+            if oldest > cut:
+                notes.append(f"http requests capped at {HTTP_LINES} lines for deployment {str(d['id'])[:8]} "
+                             f"and its oldest kept request ({oldest}) is inside the judged window: "
+                             f"the read is partial")
+            else:
+                notes.append(f"http baseline reaches back to {oldest} for deployment {str(d['id'])[:8]} "
+                             f"(the line cap); the judged window is whole")
+        out += got
+    return out, notes
+
+
+def _pct(vals: list[int], q: float) -> int:
+    v = sorted(vals)
+    return v[min(len(v) - 1, max(0, math.ceil(round(q * len(v), 9)) - 1))]
+
+
+def http_causes(recs: list[dict], now: datetime, since: datetime | None = None) -> tuple[list[dict], dict]:
+    """Causes from a week of requests: the judged window (from `since`, at least the last 24 h)
+    against the days before it."""
+    now = now.astimezone(timezone.utc)
+    cut = judged_start(since, now).strftime("%Y-%m-%dT%H:%M:%S")
+    recent: dict[tuple, list[int]] = {}
+    base: dict[tuple, list[int]] = {}
+    slow_err: dict[tuple, list[int]] = {}
+    for r in recs:
+        k = (r["method"], r["path"])
+        if r["t"] >= cut:
+            recent.setdefault(k, []).append(r["ms"])
+            if r["status"] >= 400 and r["ms"] > HTTP_SLOW_ERR_MS:
+                slow_err.setdefault(k, []).append(r["ms"])
+        else:
+            base.setdefault(k, []).append(r["ms"])
+    causes = []
+    for k, v in sorted(recent.items()):
+        if len(v) < HTTP_MIN_RECENT:
+            continue
+        p50, p95 = _pct(v, 0.5), _pct(v, 0.95)
+        b = base.get(k, [])
+        med = _pct(b, 0.5) if len(b) >= HTTP_MIN_BASE else None
+        why, line = [], HTTP_P95_MS
+        if p95 > HTTP_P95_MS:
+            why.append(f"p95 {p95} ms is over {HTTP_P95_MS} ms")
+        if med is not None and p95 > HTTP_FLOOR_MS and p95 > HTTP_RATIO * med:
+            why.append(f"p95 {p95} ms is over {HTTP_RATIO}x its {len(b)}-request median of {med} ms")
+            line = min(line, max(HTTP_FLOOR_MS, HTTP_RATIO * med))
+        if why:
+            causes.append({"fp": fp("http", k[0], k[1], "slow"), "source": "HTTP metrics",
+                           "label": f"{k[0]} {k[1]} slow", "count": sum(x > line for x in v),
+                           "detail": f"{'; '.join(why)} (judged window: {len(v)} requests, p50 {p50} ms)"})
+    for k, v in sorted(slow_err.items()):
+        causes.append({"fp": fp("http", k[0], k[1], "slow-error"), "source": "HTTP metrics",
+                       "label": f"{k[0]} {k[1]} ended 4xx/5xx after over {HTTP_SLOW_ERR_MS // 1000} s",
+                       "count": len(v),
+                       "detail": f"{len(v)} request(s), slowest {max(v)} ms (a client giving up, or a "
+                                 f"worker stuck)"})
+    return causes, {"requests": sum(map(len, recent.values())), "paths": len(recent),
+                    "causes": len(causes)}
+
+
 def railway_target_ok() -> str | None:
     r = subprocess.run([RAILWAY, "status"], cwd=REPO, capture_output=True, text=True, timeout=60)
     if "responsible-motivation" in r.stdout:
@@ -230,8 +397,16 @@ def run(force: bool) -> int:
         down = []
         data.setdefault("notes", []).append(f"witness unreadable: {type(e).__name__}: {str(e)[:120]}")
 
+    http_c, http_sum = [], None
+    try:
+        recs, http_notes = http_read(since)
+        data.setdefault("notes", []).extend(http_notes)
+        http_c, http_sum = http_causes(recs, now, since)
+    except Exception as e:  # one more sensor: its failure is a note, never the triage's
+        data.setdefault("notes", []).append(f"http metrics unreadable: {type(e).__name__}: {str(e)[:120]}")
+
     seen = load(SEEN, {})
-    causes = []
+    causes = list(http_c)
     for a in data.get("alerts", []):
         # An alert is read by its day, so the next read can meet it again: count it once.
         if a.get("date") in seen.get(fp("alert", a["kind"]), {}).get("dates", []):
@@ -308,6 +483,7 @@ def run(force: bool) -> int:
         fh.write(json.dumps({"day": today, "until_utc": now.isoformat(),
                              "alerts": len(data.get("alerts", [])),
                              "error_rows": data.get("error_rows"), "causes": len(merged),
+                             "http_requests": http_sum["requests"] if http_sum else None,
                              "new": sum(c["why"] == "new" for c in merged.values()),
                              "pending": len(pending)}) + "\n")
     obs = observe()
@@ -315,18 +491,21 @@ def run(force: bool) -> int:
     window = (f"{since.astimezone(IST):%d %b %H:%M} to {now.astimezone(IST):%d %b %H:%M} IST")
     lines = [f"# Production triage {today} ({window})", "",
              "Read-only, at the owner's word (8 Dec 2026; CLAUDE.md section 9): ops alerts sent, "
-             "app_logs rows at ERROR or CRITICAL, and the witness's checks that are down. Nothing "
+             "app_logs rows at ERROR or CRITICAL, the witness's checks that are down, and slow HTTP paths. Nothing "
              "written, sent or spent in production.",
              "", f"- ops alerts: {len(data.get('alerts', []))}; other alerts (counts only): "
              f"{json.dumps(data.get('other_alerts', {}))}",
              f"- ERROR/CRITICAL rows: {data.get('error_rows', '?')} in {len(data.get('errors', []))} groups",
              f"- witness checks down: {len(down)}",
+             (f"- HTTP, judged window: {http_sum['requests']} requests on {http_sum['paths']} paths, "
+              f"{http_sum['causes']} flagged" if http_sum else "- HTTP metrics: not read"),
              f"- causes to work: {len(pending)}",
              f"- so far: {obs['totals']['detected']} causes detected, {obs['totals']['tasks']} "
              f"with a task, {obs['totals']['resolved']} resolved, {obs['totals']['open']} not yet "
              f"worked, {obs['totals']['noise']} noise"]
     lines += [f"- note: {n}" for n in data.get("notes", [])]
-    if any("unreadable" in n or "no alerts_sent" in n or "capped" in n for n in data.get("notes", [])):
+    partial = any("unreadable" in n or "no alerts_sent" in n or "capped" in n for n in data.get("notes", []))
+    if partial:
         lines.append("- **the read was partial (see the notes): find out why, as a cause of its own**")
     lines += ["", "## Causes to work", ""]
     if len(pending) > MAX_CAUSES:
@@ -342,14 +521,14 @@ def run(force: bool) -> int:
                   for c in known]
     report = "\n".join(lines) + "\n"
     (DIR / f"{today}.md").write_text(report)
-    if pending:
+    if pending or partial:       # a partial read reaches a phase even with no cause (PERF-1)
         with PENDING.open("a") as fh:
             fh.write(report.split("## Known and handled")[0] + "\n")
     save(LAST, {"day": today, "until_utc": now.isoformat(), "pending": len(pending),
                 "alerts": len(data.get("alerts", [])), "error_rows": data.get("error_rows")})
     print(f"triage {today}: {len(data.get('alerts', []))} ops alerts, "
           f"{data.get('error_rows', '?')} error rows; {len(pending)} cause(s) to work"
-          + (f" -> {PENDING}" if pending else ""))
+          + (f" -> {PENDING}" if pending or partial else ""))
     return 0
 
 
@@ -387,7 +566,8 @@ def observe() -> dict:
     causes, tasks = [], {}
     for f, s in sorted(seen.items(), key=lambda kv: kv[1].get("first", "")):
         h = s.get("handled", "")
-        after = [r["day"] for r in history if r.get("day", "") > s.get("last", "")]
+        after = [r["day"] for r in history if r.get("day", "") > s.get("last", "")
+                 and (s.get("source") != "HTTP metrics" or r.get("http_requests") is not None)]
         if not h:
             status = "open"
         elif h == "noise":

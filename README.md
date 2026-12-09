@@ -129,7 +129,16 @@ ERROR or CRITICAL (the app's own level; WARNING and INFO are not read), grouped 
 normalised template. Since 9 Dec it also reads the witness (SA-042): Healthchecks.io checks that are
 down, with their last failure ping's body (e.g. `partial:reviews 42/43`), through the API key in
 `~/.hc_api_key` (never printed); a job that never ran sends no app alert, so only the witness sees
-it; an unreadable witness is a note (the read was partial), never a failed triage. Each cause has a fingerprint in `triage/seen.json`. New causes, causes back after
+it; an unreadable witness is a note (the read was partial), never a failed triage.
+Since 9 Dec (PERF-1, owner: "add such things which are not errors") it also reads the app's HTTP
+requests of the last 7 days with `railway logs --http --json`, one call per deployment in the window (listed with `railway deployment list`; the CLI shows one
+deployment's requests, keeps the newest 5,000 lines and refuses more; the whole read has a 100 s deadline): per method and path, p50 and p95 of
+the judged window (the last 24 h, or since the last read if longer). A path (at least 3 requests) with p95 over 3 s, or over 3x its median of the days
+before (at least 10 requests, and over 500 ms), and every 4xx/5xx that took over 10 s, is a cause
+like an error (source "HTTP metrics"). Path ids are folded to `:id`; only method, path, status,
+duration and time are kept. An unreadable read, or a capped one whose kept lines do not reach the judged window, is a note and the partial banner (a cap that only shortens the baseline is a plain note), and a
+partial read reaches a phase even with no cause. The first sensor of devops-product's
+HARNESS-ARCHITECTURE 2.5; the phone-size synthetic check is a later card. Each cause has a fingerprint in `triage/seen.json`. New causes, causes back after
 3 quiet days, and causes no phase has marked handled go to `triage-for-handoff.md`; the next phase
 works them first (`protocol.md`): a P0 FIX when a daily job's output stops, a BACKLOG entry for
 another defect, or "noise", then `triage --handled FP ID`. It runs once a day with the health line
