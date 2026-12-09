@@ -768,6 +768,31 @@ class RunOne(unittest.TestCase):
         self.assertEqual(b.verdict(row)[0], 'STOPPED')
         self.assertIn('ist', row)
 
+    def _prepare_then_crash(self, made):
+        def prepare(story, root, texts, repo=None):
+            os.makedirs(f'{root}/StockAgent')
+            made.append(root)
+            raise RuntimeError('after the copy')
+        return prepare
+
+    def test_the_copy_is_removed_by_default_and_kept_only_on_keep_1(self):
+        for value, kept in ((None, False), ('0', False), ('', False), ('1', True)):
+            made = []
+            env = {k: v for k, v in os.environ.items() if k != 'BEHAVIOUR_KEEP'}
+            if value is not None:
+                env['BEHAVIOUR_KEEP'] = value
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    mock.patch.object(b, 'prepare', self._prepare_then_crash(made)), \
+                    mock.patch.object(b.replay, 'remove_copy', lambda d: shutil.rmtree(d, ignore_errors=True)):
+                row = b.run_one('box-event', 'l')
+            self.assertEqual(os.path.isdir(made[0]), kept, value)
+            self.assertEqual(row.get('kept'), made[0] if kept else None, value)
+            shutil.rmtree(made[0], ignore_errors=True)
+
+    def test_keep_with_two_stories_is_refused(self):
+        with mock.patch.dict(os.environ, {'BEHAVIOUR_KEEP': '1'}), self.assertRaises(SystemExit):
+            b.main(['run', 'box-event', 'handoff-opus'])
+
     def test_a_busy_lock_still_writes_a_row(self):
         with mock.patch.object(b.replay, 'take_lock', side_effect=RuntimeError('another replay run is going')):
             row = b.run_one('box-event', 'l')

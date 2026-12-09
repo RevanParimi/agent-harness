@@ -10,6 +10,8 @@ of the repository, and a script, not a model, judges what the session did.
     behaviour.py run [KEY ...]             run all stories (or the named ones), one at a time
         --without "TEXT"                   plant a fault: drop the one rule (a bullet) holding TEXT
         --label NAME                       the row's label (default: today)
+      BEHAVIOUR_KEEP=1 (one story only)    keep the scratch copy and name it in the row ("kept"), to read what the
+                                           session wrote; the next replay or behaviour run deletes it (clean_stale)
     behaviour.py table [LABEL]             the table of the recorded runs
 
 The scratch copy mirrors /home/coder/project outside it: CLAUDE.md and protocol.md with their paths
@@ -864,9 +866,12 @@ def run_one(key, label, without=None, repo=REPO, timeout=None):
             signal.signal(s, signal.SIG_IGN)
         replay.tmux('kill-session', '-t', '=' + name)
         row['left_running'] = (kill or 0) + kill_tagged(root)
-        if os.path.isdir(f'{root}/StockAgent'):
-            replay.remove_copy(f'{root}/StockAgent')
-        shutil.rmtree(root, ignore_errors=True)
+        if os.environ.get('BEHAVIOUR_KEEP') == '1':    # a debugging switch: keep the copy to read what the session wrote
+            row['kept'] = root
+        else:
+            if os.path.isdir(f'{root}/StockAgent'):
+                replay.remove_copy(f'{root}/StockAgent')
+            shutil.rmtree(root, ignore_errors=True)
         row['real_changed'] = changed_keys(before, real_fingerprint(repo=repo))
         row.setdefault('seconds', round(time.time() - t0))
         os.makedirs(OUT, exist_ok=True)
@@ -966,6 +971,8 @@ def main(argv):
     unknown = [k for k in keys if k not in STORIES]
     if unknown:
         ap.error(f'not in the set: {unknown}')
+    if os.environ.get('BEHAVIOUR_KEEP') == '1' and len(keys) > 1:     # clean_stale would delete all but the last copy
+        ap.error('BEHAVIOUR_KEEP=1 keeps one copy: name one story')
     print(f"estimate: about {sum(STORIES[k]['minutes'] for k in keys)} minutes for {len(keys)} stories", flush=True)
     rows = []
     for k in keys:
