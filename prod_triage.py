@@ -9,8 +9,12 @@ Once an IST day, read production, read-only, through the Railway CLI:
     can name a member's holdings;
   * the ERROR and CRITICAL rows of app_logs (data/telemetry.db, the app's own level, opened
     mode=ro), grouped by logger and a normalised template. WARNING and INFO are not read.
-Each cause gets a fingerprint. One not seen before, one back after 3 quiet days, and one no phase
-has marked handled yet go into triage-for-handoff.md, which the next phase works (protocol.md):
+  * the witness (SA-042, owner 9 Dec 2026): Healthchecks.io checks that are down, with the body
+    of their last failure ping (e.g. "partial:reviews 42/43"), read with the read-only API key in
+    ~/.hc_api_key. A job that never ran sends no app alert; only the witness sees it.
+Each cause gets a fingerprint. One not seen before, one back after 3 quiet days, one no phase
+has marked handled yet, and an alert or witness that comes again with a different text after it
+was handled (8 Dec "1/43" was FIX-059; 9 Dec "42/43" is what is left, owner 9 Dec 2026) go into triage-for-handoff.md, which the next phase works (protocol.md):
 find the cause, then a BACKLOG entry, a fix story, or "noise", and `--handled FP ID`.
 
 Writes only under autopilot/: triage/<date>.md, triage/seen.json, triage/last_run.json and
@@ -29,6 +33,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -48,6 +53,8 @@ QUIET_DAYS = 3          # a handled cause back after this many quiet days is sho
 MAX_HOURS = 48          # never read further back than this
 LIMIT_S = int(os.environ.get("AUTOPILOT_TRIAGE_LIMIT_S", "150"))
 MAX_CAUSES = 30         # at most this many causes go to a phase a day; the rest are counted
+HC_KEY = Path(os.environ.get("AUTOPILOT_HC_KEY_FILE", str(Path.home() / ".hc_api_key")))
+HC_API = "https://healthchecks.io/api/v3"
 MAX_ROWS = 200000       # ERROR rows read at most per run (owner, 8 Dec: never whole logs to a model)
 
 # Runs in production under `python -B -`: standard library only, no product module (BACKLOG
@@ -164,6 +171,33 @@ def probe(since_utc: datetime) -> dict:
     raise RuntimeError(f"probe gave no result (exit {r.returncode}): {tail[0][:200]}")
 
 
+def witness() -> list[dict]:
+    """Healthchecks.io checks that are down, read-only. Raises when it cannot read them."""
+    if not HC_KEY.exists():
+        raise RuntimeError(f"no key at {HC_KEY}")
+    key = HC_KEY.read_text().strip()
+
+    def get(url: str) -> bytes:
+        req = urllib.request.Request(url, headers={"X-Api-Key": key})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.read()
+
+    out = []
+    for c in json.loads(get(HC_API + "/checks/")).get("checks", []):
+        if c.get("status") != "down":
+            continue
+        ping, body = {}, ""
+        if c.get("uuid"):
+            pings = json.loads(get(f"{HC_API}/checks/{c['uuid']}/pings/")).get("pings", [])
+            ping = pings[0] if pings else {}
+            if ping.get("type") == "fail" and ping.get("body_url"):
+                body = get(ping["body_url"])[:300].decode(errors="replace")
+        out.append({"name": c.get("name", "?"), "schedule": c.get("schedule"), "tz": c.get("tz"),
+                    "last_ping": c.get("last_ping"), "ping_type": ping.get("type"),
+                    "body": " ".join(body.split())[:200]})
+    return out
+
+
 def railway_target_ok() -> str | None:
     r = subprocess.run([RAILWAY, "status"], cwd=REPO, capture_output=True, text=True, timeout=60)
     if "responsible-motivation" in r.stdout:
@@ -190,6 +224,11 @@ def run(force: bool) -> int:
     if last.get("until_utc"):
         since = max(datetime.fromisoformat(last["until_utc"]), now - timedelta(hours=MAX_HOURS))
     data = probe(since)
+    try:
+        down = witness()
+    except Exception as e:  # the witness is one sensor: its failure is a note, never the triage's
+        down = []
+        data.setdefault("notes", []).append(f"witness unreadable: {type(e).__name__}: {str(e)[:120]}")
 
     seen = load(SEEN, {})
     causes = []
@@ -199,8 +238,20 @@ def run(force: bool) -> int:
             continue
         causes.append({"fp": fp("alert", a["kind"]), "source": "ops alert",
                        "label": f"{a['kind']} ({a.get('severity')}, delivered={a.get('delivered')})",
-                       "count": 1, "date": a.get("date"),
+                       "count": 1, "date": a.get("date"), "text": a.get("text") or "",
                        "detail": " ".join(str(a["raw_head"]).split())})
+    for w in down:
+        day = (datetime.fromisoformat(w["last_ping"]).astimezone(IST).date().isoformat()
+               if w.get("last_ping") else today)
+        if day in seen.get(fp("witness", w["name"]), {}).get("dates", []):
+            continue
+        how = (f"its last ping was a failure: {w['body'] or '(no body)'}" if w.get("ping_type") == "fail"
+               else "no ping in time: the job did not run, or did not report")
+        causes.append({"fp": fp("witness", w["name"]), "source": "witness",
+                       "label": f"{w['name']} down (Healthchecks)", "count": 1, "date": day,
+                       "text": w.get("body") or how,
+                       "detail": f"{how} (last ping {w.get('last_ping') or 'never'}; schedule "
+                                 f"{w.get('schedule')} {w.get('tz')})"})
     for e in data.get("errors", []):
         causes.append({"fp": fp("error", e["logger"], e["template"]), "source": "ERROR log",
                        "label": f"{e['level']} {e['logger']}",
@@ -211,6 +262,8 @@ def run(force: bool) -> int:
     for c in causes:
         m = merged.setdefault(c["fp"], dict(c, count=0))
         m["count"] += c["count"]
+        if c.get("text"):
+            m["text"] = c["text"]                # the latest
         if c.get("date"):
             m.setdefault("dates", set()).add(c["date"])
     pending = []
@@ -227,6 +280,10 @@ def run(force: bool) -> int:
               and days_between(s.get("resurfaced_on"), today) >= STILL_DAYS):
             c["why"] = (f"still seen {days_between(s.get('handled_on'), today)} days after it was "
                         f"handled as {s['handled']}: is the fix deployed, and does it work?")
+        elif (c["source"] in ("ops alert", "witness") and s["handled"] != "noise"
+              and c.get("text") and c["text"] != s.get("text")):
+            c["why"] = (f"came again with a different text after it was handled as {s['handled']} "
+                        f"on {s.get('handled_on')}: a cause left over, or a new one?")
         else:
             c["why"] = ""
         if c["why"]:
@@ -237,6 +294,8 @@ def run(force: bool) -> int:
             s["days"] = s.get("days", 0) + 1
         s["last"] = today
         s["total"] = s.get("total", 0) + c["count"]
+        if c.get("text"):
+            s["text"] = c["text"][:600]
         if c.get("dates"):
             s["dates"] = sorted(set(s.get("dates", [])) | c["dates"])[-10:]
         if c["why"].startswith("back after"):
@@ -256,10 +315,12 @@ def run(force: bool) -> int:
     window = (f"{since.astimezone(IST):%d %b %H:%M} to {now.astimezone(IST):%d %b %H:%M} IST")
     lines = [f"# Production triage {today} ({window})", "",
              "Read-only, at the owner's word (8 Dec 2026; CLAUDE.md section 9): ops alerts sent, "
-             "and app_logs rows at ERROR or CRITICAL. Nothing written, sent or spent in production.",
+             "app_logs rows at ERROR or CRITICAL, and the witness's checks that are down. Nothing "
+             "written, sent or spent in production.",
              "", f"- ops alerts: {len(data.get('alerts', []))}; other alerts (counts only): "
              f"{json.dumps(data.get('other_alerts', {}))}",
              f"- ERROR/CRITICAL rows: {data.get('error_rows', '?')} in {len(data.get('errors', []))} groups",
+             f"- witness checks down: {len(down)}",
              f"- causes to work: {len(pending)}",
              f"- so far: {obs['totals']['detected']} causes detected, {obs['totals']['tasks']} "
              f"with a task, {obs['totals']['resolved']} resolved, {obs['totals']['open']} not yet "

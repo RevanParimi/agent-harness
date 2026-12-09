@@ -620,6 +620,44 @@ class Runner(Sandbox):
         self.assertEqual(self.unpushed(), 1)
         self.assert_held_end(phases=1)
 
+    def fake_rescue(self, body: str) -> None:
+        """rescue.py in the sandbox, run as `python3 -I rescue.py --root PID --kill|--list|--busy`."""
+        (self.ap / "rescue.py").write_text("import os, sys, time\nfrom pathlib import Path\nargs = sys.argv[1:]\n" + body + "\n")
+
+    def test_an_idle_phase_waiting_in_vain_is_rescued_not_reminded(self):
+        """9 Dec 2026: rescue ends the stale wait loops, and Claude goes on by itself."""
+        self.scenario("phase1.sh", 'touch -d "20 minutes ago" "$STOPPED"')
+        self.fake_rescue(
+            "if '--kill' not in args: sys.exit(1)\n"
+            "print('ended pid 99 (stale wait loop of this phase, 2 h 43 min): until ! pgrep -f x')\n"
+            f"runs = Path({str(self.ap / 'runs')!r})\n"
+            "for f in runs.glob('*.sh'):\n"
+            "    st = runs / (f.stem + '.status')\n"
+            "    if not st.exists():\n"
+            "        st.write_text('DONE\\n'); time.sleep(0.05); (runs / (f.stem + '.stopped')).touch()")
+        self.run_autopilot(max_phases=1)
+        self.assertIn("rescue ended what it waited on in vain", self.runner_log())
+        self.assertIn("ended pid 99", self.runner_log())
+        self.assertNotIn("Autopilot check", self.typed())
+
+    def test_a_phase_stuck_past_the_alert_time_with_nothing_running_alerts_the_owner(self):
+        self.scenario("phase1.sh", 'touch -d "2 hours ago" "$STOPPED"')
+        self.fake_rescue("sys.exit(1)")                                 # nothing stale, nothing running
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: "alerting the owner" in self.runner_log(), "the stuck phase to be alerted")
+        self.assertIn("reminded (1 of 3)", self.runner_log())
+        self.assertEqual(self.ap_sh("stop", "now").returncode, 0)
+        self.wait_for(lambda: not self.running(), "the runner to end")
+
+    def test_a_long_idle_phase_whose_shells_run_work_is_not_alerted(self):
+        self.scenario("phase1.sh", 'touch -d "2 hours ago" "$STOPPED"')
+        self.fake_rescue("sys.exit(0 if '--busy' in args else 1)")
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: "run real work: no alert" in self.runner_log(), "the busy phase to be let be")
+        self.assertNotIn("alerting the owner", self.runner_log())
+        self.assertEqual(self.ap_sh("stop", "now").returncode, 0)
+        self.wait_for(lambda: not self.running(), "the runner to end")
+
     def test_stop_now_marks_the_running_phase_stopped_and_a_later_event_leaves_it(self):
         self.scenario("phase1.sh", ":")                                  # a phase still working
         self.assertEqual(self.ap_sh("start", "3").returncode, 0)

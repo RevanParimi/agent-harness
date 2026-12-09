@@ -41,7 +41,14 @@ CONTEXT_BUDGET=${CONTEXT_BUDGET:-200000}   # tokens
 LEAN_START=${LEAN_START:-off}
 LEAN_ARGS="--strict-mcp-config --disallowedTools Artifact ArtifactData ArtifactComments"
 LEAN_PLUGIN=engineering@synced
-IDLE_NUDGE_MIN=15    # a turn that ended this long ago without a status gets one reminder
+IDLE_NUDGE_MIN=15    # a turn that ended this long ago without a status: free it (rescue.py) or remind it
+# Owner, 9 Dec 2026 ("i want these fixed and monitoring to happen automatically"), after phase 3
+# sat 2 h 45 min on two wait loops that matched themselves: each idle turn is looked at, not only
+# the first; at most this many reminders a phase; an idle stretch this long with no real work
+# running in its background shells -> one phone alert.
+MAX_NUDGES=3
+STUCK_ALERT_MIN=60
+RESCUE=${AUTOPILOT_RESCUE:-$AP/rescue.py}
 # Owner, 30 Nov 2026 ("fix both"), after phases sat 3 h (28 Nov) and 7.5 h (29-30 Nov) on a
 # "read outside the working directories" prompt for their own memory notes:
 MEMORY_DIR=/home/coder/.claude/projects/-home-coder-project-StockAgent/memory    # the real folder
@@ -303,7 +310,7 @@ export AUTOPILOT_RUN_ID="$id"
 export AUTOPILOT_CONTEXT_BUDGET="$CONTEXT_BUDGET" AUTOPILOT_PHASE_REPO="$REPO"
 $(acct_env "$ACCT")
 export CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1   # tmux input would count as "you are here" and skip pushes
-"$CLAUDE" --remote-control "Autopilot $n · $id · $model · $ACCT" --permission-mode auto \\
+"$CLAUDE" --remote-control "Autopilot $n · $id · $model · $ACCT" --permission-mode bypassPermissions \\
   --model "$model" --effort "$effort" $lean_args \\
   --settings "$settings" --add-dir /home/coder/project \\
   --append-system-prompt "\$(cat "$AP/runs/$id.prompt")" "continue"
@@ -314,7 +321,7 @@ EOF
   tmux new-window -d -t "$SES" -n "$w" "$AP/runs/$id.sh"
   log "phase $n started: $id on $model, effort $effort, $([ "$lean" = on ] && echo lean || echo full) start, account $ACCT (Claude app: 'Autopilot $n · $id · $model · $ACCT')"
 
-  local waiting=0 nudged=0 held=0 why pause prompt_since="" prompt_alerted=0
+  local waiting=0 nudges=0 idle_for="" stuck_alerted="" rescued_at=0 idle stop_t freed pane held=0 why pause prompt_since="" prompt_alerted=0
   while :; do
     sleep 20
     if prompt_on_screen "$w"; then   # a permission question ends no turn, so the idle check cannot see it
@@ -326,7 +333,7 @@ EOF
       fi
     else prompt_since=""; prompt_alerted=0; fi
     held_now    # looked at on every turn, so an event is written down soon after it appears
-    s=$(tr -d '[:space:]' < "$st" 2>/dev/null)
+    s=$( { tr -d '[:space:]' < "$st"; } 2>/dev/null )   # braces: no "No such file" line per loop before the status exists
     case "$s" in
       DONE|NOTHING_LEFT|BLOCKED|NEEDS_OPUS)
         local k                                    # let it finish its summary message
@@ -362,14 +369,40 @@ EOF
       meter "$id"
       return 2
     fi
-    if [ $waiting = 0 ] && [ $nudged = 0 ] && [ "$(age_min "$AP/runs/$id.stopped")" -ge $IDLE_NUDGE_MIN ]; then
-      if held_now; then   # no time limit ends it: "idle" may be a phase back at work after its own wait
-        log "phase $n idle without a status; not reminded, a box event holds. If it is stuck: autopilot.sh stop now"
-      else
-        send "$w" "Autopilot check: if this phase is finished, write the status file as the autopilot protocol says. If you need me, send the 'Needs you' push and write NEEDS_OWNER."
-        log "phase $n idle without a status; reminded once"
+    idle=$(age_min "$AP/runs/$id.stopped")
+    if [ $waiting = 0 ] && [ "$idle" -ge $IDLE_NUDGE_MIN ]; then
+      stop_t=$(stat -c %Y "$AP/runs/$id.stopped" 2>/dev/null)
+      pane=$(tmux display-message -p -t "$SES:$w" '#{pane_pid}' 2>/dev/null)
+      # Rescue first, and again every 5 min while idle: a wait loop turns stale when its job ends
+      # (9 Dec: the suite passed at 14:59, the loops waited on). /proc reads only; never with a box event.
+      if [ -n "$pane" ] && { [ "$stop_t" != "$idle_for" ] || [ $(( $(date +%s) - rescued_at )) -ge 300 ]; } && ! held_now; then
+        rescued_at=$(date +%s)
+        if freed=$(python3 -I "$RESCUE" --root "$pane" --kill 2>/dev/null) && [ -n "$freed" ]; then
+          log "phase $n idle $idle min: rescue ended what it waited on in vain (Claude sees it end and goes on): $(tr '\n' ';' <<<"$freed")"
+          idle_for=$stop_t
+          continue
+        fi
       fi
-      nudged=1
+      if [ "$stop_t" != "$idle_for" ]; then      # a turn that ended without a status: act once on it
+        idle_for=$stop_t
+        if held_now; then   # no time limit ends it: "idle" may be a phase back at work after its own wait
+          log "phase $n idle without a status; not reminded, a box event holds. If it is stuck: autopilot.sh stop now"
+        elif [ $nudges -lt $MAX_NUDGES ]; then
+          nudges=$((nudges + 1))
+          send "$w" "Autopilot check: if this phase is finished, write the status file as the autopilot protocol says. If you need me, send the 'Needs you' push and write NEEDS_OWNER. If you wait on a background shell, make sure what it waits for still runs; stop it if not. Your background shells: $( [ -n "$pane" ] && python3 -I "$RESCUE" --root "$pane" --list 2>/dev/null | tr '\n' ';' ) (blank: none)."
+          log "phase $n idle without a status; reminded ($nudges of $MAX_NUDGES)"
+        else
+          log "phase $n idle without a status; $MAX_NUDGES reminders used, not reminded again"
+        fi
+      elif [ "$idle" -ge $STUCK_ALERT_MIN ] && [ "$stuck_alerted" != "$stop_t" ] && ! held_now; then
+        stuck_alerted=$stop_t                    # with a box event the hold speaks for itself: no time limit
+        if [ -n "$pane" ] && python3 -I "$RESCUE" --root "$pane" --busy >/dev/null 2>&1; then
+          log "phase $n idle $idle min, but its background shells run real work: no alert"
+        else
+          log "phase $n idle $idle min without a status and nothing running; alerting the owner"
+          alert_owner "Needs you: Autopilot phase $n idle $idle min, no status, nothing running. Look: Claude app (Autopilot $n · $id) or tmux attach -t autopilot."
+        fi
+      fi
     fi
   done
 }

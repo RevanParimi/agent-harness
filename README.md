@@ -25,6 +25,7 @@ What it does:
 - **Context budget and meter (TOKEN-2, 5 Dec 2026):** `CONTEXT_BUDGET` at the top of `autopilot.sh` (200,000 tokens; 0: never). After a tool call `context_budget.py` (a `PostToolUse` hook in `settings.json`) reads the latest call's context from the phase's transcript; past the budget it tells the phase, once, to finish its step, write the next one into the records and end with `DONE`; the runner opens a fresh phase, which counts toward N. It waits while a merge or rebase is open or a git commit, merge, pull, push, rebase, cherry-pick, revert or the guarded suite is running (the first wait is logged), and ignores subagents' tool calls. The budget is read at `start` (`CONTEXT_BUDGET=300000 autopilot.sh start` for one run). When a phase ends the runner writes its calls, peak context, tokens re-read and output (counts only; subagents not counted) to `autopilot.log`, `runs/<id>.meter` and under the phase's `SESSION_LOG.md` entry; `status` shows them.
 - **Needs you:** the session pushes "Needs you: …" and waits. Answer in that session in the Claude app; it carries on.
 - **Permission prompts (owner, 30 Nov 2026; 9 Dec):** `settings.json` allows phases to read their own memory folder, and since 9 Dec (owner: "always allow it") to write it with Write and Edit, never a Bash redirect (the read rule was unproven in interactive sessions: a headless test could not reproduce the prompt). Any Claude dialog that waits 5 min on a phase's screen ("Esc to cancel", "Allow this …?", "Do you want to …") sends one phone alert through a small Haiku session, as `test` does; the runner never answers a prompt itself. `--add-dir` for the memory folder was tried and removed: it opens a trust question at startup that held a phase 43 min.
+- **A phase idle without a status (owner, 9 Dec 2026: "fixed and monitoring ... automatically"):** 15 min after a turn ends, and every 5 min while it stays idle, `rescue.py` (reads `/proc` only) ends the phase's stale wait loops: a Claude background shell, over 10 min old, testing `pgrep -f PATTERN` while nothing real matches the pattern (the loop, Claude and its shell wrappers do not count; a shell running any real work is never touched). Claude sees the shell end and goes on. It also ends orphaned Claude shells of finished sessions that only sleep, after 3 h. Otherwise the phase gets a reminder listing its background shells, at most 3 a phase (was once). An idle stretch of 60 min with nothing running in its shells sends one phone alert. None of it while a box event holds. On 9 Dec phase 3 sat 2 h 45 min on two such loops (the pattern was in their own command line and in Claude's prompt). A `PreToolUse` hook (`pretool_bash.py`) refuses such loops in phases: start long work with `run_in_background`, or wait on a PID. The runner's part takes effect when a runner starts; the hook at each phase start.
 - **Usage limit:** a `StopFailure` hook flags it; the runner types "continue" into the same session every 30 min until it works.
 - **Claude login problem:** the runner stops and writes the reason to `SESSION_LOG.md`. It cannot push, since pushing needs Claude.
 - **Decisions:** sessions take the recommended option and list it in the summary. Questions only you can answer are recorded and the next ready story goes on; a phase waits only when nothing else can proceed.
@@ -125,7 +126,10 @@ session's last message in the Claude app; the push is its one-line headline).
 that imports no product module): every alert in `data/delivery/alerts_sent.jsonl` since the last
 triage (text for ops alerts; counts only for alerts about members' stocks) and the `app_logs` rows at
 ERROR or CRITICAL (the app's own level; WARNING and INFO are not read), grouped by logger and a
-normalised template. Each cause has a fingerprint in `triage/seen.json`. New causes, causes back after
+normalised template. Since 9 Dec it also reads the witness (SA-042): Healthchecks.io checks that are
+down, with their last failure ping's body (e.g. `partial:reviews 42/43`), through the API key in
+`~/.hc_api_key` (never printed); a job that never ran sends no app alert, so only the witness sees
+it; an unreadable witness is a note (the read was partial), never a failed triage. Each cause has a fingerprint in `triage/seen.json`. New causes, causes back after
 3 quiet days, and causes no phase has marked handled go to `triage-for-handoff.md`; the next phase
 works them first (`protocol.md`): a P0 FIX when a daily job's output stops, a BACKLOG entry for
 another defect, or "noise", then `triage --handled FP ID`. It runs once a day with the health line
@@ -142,7 +146,9 @@ is a cause of its own, written once a day, and it tries again before the next ph
 **Only what is new reaches a phase.** Each read starts where the last good one ended (at most 48 h
 back); an alert met again in the next window is counted once. A worked cause stays quiet, except:
 back after 3 quiet days (reopened), or a cause with a task still seen 3 days after it was worked
-("is the fix deployed, and does it work?", then every 3 days while it lasts). Noise stays quiet.
+("is the fix deployed, and does it work?", then every 3 days while it lasts), or an alert or witness
+that comes again with a different text after it was worked (owner, 9 Dec 2026: 8 Dec "1/43" was
+FIX-059; 9 Dec "42/43" is a cause left over). Noise stays quiet.
 
 **Observations** (owner, 8 Dec 2026, for the harness product's dashboard): every read updates
 `triage/observations.json` and appends to `triage/runs.jsonl`. Per cause: status (`open` not yet

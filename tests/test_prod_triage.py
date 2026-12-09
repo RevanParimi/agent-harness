@@ -27,6 +27,7 @@ def load_module(tmp: Path):
     m.RUNS = m.DIR / "runs.jsonl"
     m.OBS = m.DIR / "observations.json"
     m.railway_target_ok = lambda: None
+    m.witness = lambda: []                          # never the real Healthchecks API
     return m
 
 
@@ -220,6 +221,43 @@ class Observations(unittest.TestCase):
         self.assertNotIn("delisted", text)                # noise is not shown again
         self.assertEqual(self.read("2026-12-12", alerts=al("2026-12-12"), errors=errs), "")
         self.assertEqual(self.obs()["totals"]["resolved"], 0)
+
+    def test_a_handled_alert_back_with_a_different_text_is_shown_again(self):
+        """8 Dec "1/43" was FIX-059; 9 Dec "42/43" is a cause left over (owner, 9 Dec 2026)."""
+        self.read("2026-12-08")
+        self.m.main(["--handled", self.fa, "FIX-059", self.fe, "noise"])
+        al = lambda d, t: [dict(alert("job_partial_output_daily_review", t), date=d)]
+        text = self.read("2026-12-09", alerts=al("2026-12-09", "Job 'daily_review' completed 42/43"))
+        self.assertIn("came again with a different text after it was handled as FIX-059", text)
+        self.assertIn("42/43", text)
+        self.m.main(["--handled", self.fa, "FIX-061"])
+        self.assertEqual(self.read("2026-12-10", alerts=al("2026-12-10", "Job 'daily_review' completed 42/43")), "")
+
+    def test_a_witness_check_down_is_a_cause_with_its_failure_body(self):
+        down = {"name": "rl_daily_review", "schedule": "30 16 * * 1-5", "tz": "Asia/Kolkata",
+                "last_ping": "2026-12-09T12:07:19+00:00", "ping_type": "fail",
+                "body": "partial:reviews 42/43"}
+        self.m.witness = lambda: [down]
+        text = self.read("2026-12-10", alerts=[], errors=[])
+        self.assertIn("rl_daily_review down (Healthchecks)", text)
+        self.assertIn("its last ping was a failure: partial:reviews 42/43", text)
+        self.assertEqual(self.read("2026-12-10", alerts=[], errors=[]), "")    # once a day
+        fw = self.m.fp("witness", "rl_daily_review")
+        self.m.main(["--handled", fw, "FIX-061"])
+        self.m.main(["--force"])                                               # same ping: counted once
+        self.assertEqual(json.loads(self.m.SEEN.read_text())[fw]["total"], 1)
+        late = dict(down, last_ping="2026-12-10T12:07:19+00:00", ping_type=None, body="")
+        self.m.witness = lambda: [late]
+        text = self.read("2026-12-11", alerts=[], errors=[])
+        self.assertIn("no ping in time", text)                                 # a different story
+
+    def test_an_unreadable_witness_is_a_note_not_a_failed_triage(self):
+        def boom():
+            raise RuntimeError("no key at /x")
+        self.m.witness = boom
+        text = self.read("2026-12-08")
+        self.assertIn("witness unreadable: RuntimeError: no key at /x", text)
+        self.assertIn("the read was partial", text)
 
 
 if __name__ == "__main__":
