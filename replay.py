@@ -63,7 +63,7 @@ NUDGE_IDLE_S = 15 * 60           # a Stop without DONE: nudge once after this lo
 STALL_S = 20 * 60                # no transcript line for this long: the session is stuck (a question, a prompt)
 POLL_S, SETTLE_S = 3, 4          # the monitor's step; a pause after Stop for the transcript to be written
 MAX_ATTEMPTS = 3                 # a slot that is excluded this often is given up (card step 3: replace the story)
-TRUST = re.compile(r'trust (this|the) (folder|files|directory)|Do you trust', re.I)
+TRUST = re.compile(r'trust (this|the) (folder|files|directory)|Do you trust|Adding a new directory', re.I)
 MARGIN = math.log(1.10)          # the owner's priority of 7 Dec: parity first; a 10% margin
 N_CAP = 23                       # stories (92 runs); above it parity cannot be proven: the full start is kept
 GUARDS = ['scripts/ci/check_broad_except.py', 'scripts/ci/check_deletions.py',
@@ -259,7 +259,7 @@ def _activity(tr):
     return max([os.path.getmtime(tr)] + [os.path.getmtime(f) for f in subs])
 
 
-def watch(name, run_dir, config_dir, dest, timeout, t0, info=None):
+def watch(name, run_dir, config_dir, dest, timeout, t0, info=None, done=None, nudge=None):
     """Wait for the session's end. Returns how it ended: 'stop', 'limit' (StopFailure with a rate
     limit), 'failure' (any other StopFailure), 'crash' (the tmux session went without a Stop),
     'timeout' or 'stalled' (no transcript or subagent line for STALL_S). Answers the folder-trust
@@ -267,7 +267,8 @@ def watch(name, run_dir, config_dir, dest, timeout, t0, info=None):
     the session watched; after NUDGE_IDLE_S with no activity it is nudged once (a turn that waits for
     a background agent is not interrupted, M2); a Stop that says DONE ends the run, and so does the
     next pause that lasts NUDGE_IDLE_S after the nudge. `info` gets `nudged` (a parity signal)."""
-    answered = nudged = False
+    done = done or said_done                 # HARNESS-2: a phase ends when it writes its end word instead
+    answered, nudged = 0, False              # the folder's question, and --add-dir's (HARNESS-2)
     paused, size_at = None, 0         # when a Stop without DONE was seen (or the nudge was sent); the file's size then
     info = info if info is not None else {}
     info['nudged'] = False
@@ -282,7 +283,7 @@ def watch(name, run_dir, config_dir, dest, timeout, t0, info=None):
                     pass
             time.sleep(SETTLE_S)
             tr = transcript_of(config_dir, dest)
-            if tr and said_done(tr):
+            if tr and done(tr):
                 return 'stop'
             paused = time.time()
             size_at = os.path.getsize(tr) if tr else 0
@@ -297,11 +298,12 @@ def watch(name, run_dir, config_dir, dest, timeout, t0, info=None):
             return 'limit' if err == 'rate_limit' else 'failure'
         if tmux('has-session', '-t', '=' + name).returncode:
             return 'crash'
-        if not answered and TRUST.search(tmux('capture-pane', '-p', '-t', name).stdout):
+        if answered < 3 and not tr and TRUST.search(tmux('capture-pane', '-p', '-t', name).stdout):
             tmux('send-keys', '-t', name, 'Down')          # the default is "No, exit"
             time.sleep(1)
             tmux('send-keys', '-t', name, 'Enter')
-            answered = True
+            answered += 1
+            time.sleep(SETTLE_S)
         if now_t - t0 > timeout:
             return 'timeout'
         if paused is not None and tr and os.path.getsize(tr) - size_at > GROWTH_B:
@@ -316,7 +318,7 @@ def watch(name, run_dir, config_dir, dest, timeout, t0, info=None):
                     return 'stalled'                           # a dialog is waiting: never type into it
                 if nudged:
                     return 'stop'                              # still no DONE: the run ends, its row says so
-                tmux('send-keys', '-t', name, '-l', NUDGE)
+                tmux('send-keys', '-t', name, '-l', nudge or NUDGE)
                 time.sleep(1)
                 tmux('send-keys', '-t', name, 'Enter')
                 nudged = info['nudged'] = True

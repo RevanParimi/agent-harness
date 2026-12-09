@@ -5,6 +5,7 @@ backups/
 triage/
 taskguard/
 replay/
+behaviour/
 __pycache__/
 *.pyc
 account
