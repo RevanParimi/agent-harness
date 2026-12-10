@@ -20,6 +20,9 @@ checkout has uncommitted files or the autopilot runs (a running phase takes the 
 After WAIT_H hours it gives up for the day, says so in SESSION_LOG.md and fails the witness; the
 list stays for the next phase. `autopilot.sh evening off` stops it until `evening on`.
 State: flags/evening.json. The ping key is never printed.
+
+The same loop keeps the harness log fresh (agentlog.py, every LOG_EVERY_MIN minutes; no model, no
+network): Claude Code deletes transcripts after 30 days, the log keeps what they said.
 """
 from __future__ import annotations
 
@@ -53,6 +56,8 @@ WAIT_H = 6              # how long a list waits for a free checkout before the d
 READ_LIMIT_S = 300      # prod_triage.py bounds its own calls; this is the outer bound
 START_LIMIT_S = 400     # `start` may first write the health line and take over a waiting runner
 TICK_S = 60
+LOG_EVERY_MIN = 30      # agentlog.py collect
+LOG_LIMIT_S = 900
 
 
 def now_ist() -> datetime:
@@ -189,6 +194,15 @@ def tick(now: datetime | None = None) -> None:
     save(state)
 
 
+def collect_log(said: str) -> str:
+    """One pass of the harness log. Returns the failure already written down, so it is said once."""
+    rc, out = command(["nice", sys.executable, "-I", str(AP / "agentlog.py"), "collect"], LOG_LIMIT_S)
+    last = "" if rc == 0 else (out.splitlines() or ["no output"])[-1][:160]
+    if last and not said:
+        log(f"the harness log was not collected whole (exit {rc}): {last}")
+    return last
+
+
 def status_line(now: datetime | None = None) -> str:
     now = now or now_ist()
     state = load()
@@ -213,8 +227,14 @@ def main(argv: list[str]) -> int:
         tick()
         return 0
     log(f"scheduler up; daily at {RUN_AT[0]}:{RUN_AT[1]:02d} IST")
-    said = ""
+    said, log_said, log_at = "", "", 0.0
     while True:
+        if time.monotonic() - log_at >= LOG_EVERY_MIN * 60 or not log_at:
+            log_at = time.monotonic()
+            try:
+                log_said = collect_log(log_said)
+            except Exception:         # never in the triage's way
+                pass
         try:
             tick()
             said = ""

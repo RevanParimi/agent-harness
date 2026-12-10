@@ -1,5 +1,6 @@
 # Run state and logs: they stay on the box
 runs/
+logs/
 flags/
 backups/
 triage/

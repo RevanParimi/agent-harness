@@ -153,6 +153,14 @@ class Scheduler(unittest.TestCase):
         self.at(18, 30)
         self.assertTrue(self.m.TAKEN.exists())
 
+    def test_the_harness_log_is_collected_and_a_failure_is_said_once(self):
+        answers = [(1, "2 failed"), (1, "2 failed"), (0, "fine"), (1, "again")]
+        self.m.command = lambda args, limit_s, cwd=None: (self.assertEqual(args[-1], "collect"), answers.pop(0))[1]
+        said = ""
+        for _ in range(4):
+            said = self.m.collect_log(said)
+        self.assertEqual(self.m.LOG.read_text().count("was not collected whole"), 2)
+
     def test_off_means_off(self):
         self.m.OFF.touch()
         self.at(18, 30)
