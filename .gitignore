@@ -19,5 +19,7 @@ box-event-for-handoff.*
 triage-for-handoff.*
 # The owner's own instructions stay out of git (CLAUDE.md says so; its archive too)
 CLAUDE-archive.md
+# The owner's requests, in their words
+INBOX.md
 # One-off scripts
 chain-next-run.sh

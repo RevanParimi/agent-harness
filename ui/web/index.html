@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harness · Tonight</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<canvas id="glass" aria-hidden="true"></canvas>
+<div id="app">
+  <nav id="side" aria-label="Pages">
+    <div id="logo"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8B5BE0"/><stop offset="1" stop-color="#25A9B4"/></linearGradient></defs><path d="M5 25V9a4 4 0 0 1 8 0v12a4 4 0 0 0 8 0V5" fill="none" stroke="url(#lg)" stroke-width="5" stroke-linecap="round"/></svg>Harness</div>
+    <a id="tonight" href="index.html" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10.5z"/></svg>Tonight<b hidden></b></a>
+    <div id="run"></div>
+  </nav>
+  <div id="main">
+    <header>
+      <div><h1 aria-live="polite">Reading the night…</h1><p id="sub"></p></div>
+      <div id="night"></div>
+    </header>
+    <p id="stale" role="alert" hidden></p>
+    <div id="page"></div>
+  </div>
+</div>
+<div id="tip" hidden></div>
+<script src="logic.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

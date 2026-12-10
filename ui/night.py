@@ -33,6 +33,10 @@ REVIEW = re.compile(r"((second|another) )?(fresh )?review\b")      # at the star
 SENT_BACK = re.compile(r"changes[ _]requested|sent back|not accepted|rejected")
 HANDED = re.compile(r"hand(ed)?[ -]?over|in progress|not yet (accepted|committed|finished)")
 ASKED = re.compile(r"\b(blocked|waits?|waiting)\b.*\b(you|your|the owner)\b")
+PART = re.compile(r"\b(?:slice|stage|step|part|phase) (\d+|(?-i:[A-Z])\b)(?: of (\d+))?", re.I)   # one part of a task
+# the line most phases open with: it says nothing of the work
+HOUSEKEEPING = re.compile(r"(?:ran the )?(?:box check|phase brief)\b", re.I)
+ONE_WAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 
 def stamp(t: datetime) -> str:
@@ -50,6 +54,8 @@ def night_of(t: datetime) -> str:
 
 
 def window(day: str) -> tuple[datetime, datetime]:
+    if not ONE_WAY.fullmatch(day):      # fromisoformat takes other spellings, which then compare wrongly as text
+        raise ValueError(f"a night is written YYYY-MM-DD, not {day!r}")
     d = date.fromisoformat(day)
     start = datetime(d.year, d.month, d.day, 18, tzinfo=IST).astimezone(timezone.utc)
     return start, start + timedelta(minutes=MINUTES)
@@ -82,9 +88,13 @@ def title_parts(title: str) -> tuple[str, str, str]:
 
 
 def story_key(story: str) -> str:
-    """"WEB-41 (stage 2)" and "WEB-41" are one task; a name without a number is its own."""
+    """"WEB-41 (stage 2)", "triage + WEB-41" and "WEB-41" are one task. A name that begins with no id
+    and holds none, or several, is its own."""
     found = STORY_ID.match(story or "")
-    return found.group(0) if found else (story or "").strip()
+    if found:
+        return found.group(0)
+    named = set(STORY_ID.findall(story or ""))
+    return named.pop() if len(named) == 1 else (story or "").strip()
 
 
 def section(body: str, name: str) -> str | None:
@@ -148,10 +158,14 @@ def result_of(status: str | None, alive: bool, title: str | None) -> str:
 
 
 def finished(result: str, title: str | None) -> bool:
-    """The task, not the session: a build that still waits for its review is not finished."""
+    """The task, not the session: a build that still waits for its review is not finished, and
+    neither is a task of which only a part is done ("slice 4 of 4" is its last part)."""
     if result != "done" or not title:
         return False
-    state = title_parts(title)[2].lower()
+    subject, step, state = title_parts(title)
+    if any(number != total for number, total in PART.findall(f"{subject} · {step}")):
+        return False
+    state = state.lower()
     return state.startswith(("done", "accepted")) and "review" not in state
 
 
@@ -214,7 +228,7 @@ def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[
             "finished": finished(result, summary["title"] if summary else None),
             "to_opus": to_opus,
             "status": row["status"],
-            "note": did[0] if did else None,
+            "note": next((d for d in did if not HOUSEKEEPING.match(d)), did[0] if did else None),
             "done_items": did,
             "has_session": row["session_id"] is not None,
             "cost_usd": row["cost_usd"],

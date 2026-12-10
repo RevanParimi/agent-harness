@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""The harness's Tonight page (HARNESS-UI-1): the last night of the autopilot, from the harness log.
+
+    python3 ui/server.py [--port 8768]
+
+It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py) and writes nothing. The
+page asks no other site for anything. One request is served at a time, so it can never pile up
+threads. The font is the locked design's, kept outside this repository; without it the page uses
+the device's own.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import sys
+from datetime import date
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import night  # noqa: E402
+
+PORT = 8768
+CLIENT_LIMIT_S = 10      # a client that sends nothing cannot hold the page
+FONT = HERE.parents[1] / "harness-ui" / "fonts" / "outfit.woff2"
+FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/page.css": ("page.css", "text/css; charset=utf-8"),
+    "/logic.js": ("logic.js", "text/javascript; charset=utf-8"),
+    "/page.js": ("page.js", "text/javascript; charset=utf-8"),
+}
+HEADERS = {
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; "
+                               "base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+
+def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        timeout = CLIENT_LIMIT_S
+
+        def send(self, status: int, kind: str, body: bytes) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            for name, value in HEADERS.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def send_json(self, status: int, data: dict) -> None:
+            self.send(status, "application/json; charset=utf-8", json.dumps(data, ensure_ascii=False).encode())
+
+        def do_GET(self) -> None:
+            url = urlsplit(self.path)
+            if url.path == "/night.json":
+                self.night_json(parse_qs(url.query).get("night", [None])[0])
+            elif url.path in FILES:
+                name, kind = FILES[url.path]
+                self.send(200, kind, (HERE / "web" / name).read_bytes())
+            elif url.path == "/outfit.woff2" and font.is_file():
+                self.send(200, "font/woff2", font.read_bytes())
+            else:
+                self.send(404, "text/plain; charset=utf-8", b"Not here.\n")
+
+        def night_json(self, day: str | None) -> None:
+            if day is not None:
+                try:
+                    night.window(day)
+                except (ValueError, OverflowError):
+                    self.send_json(400, {"error": "A night is a date, like 2027-03-10."})
+                    return
+            try:
+                data = night.night_data(db, day)
+            except Exception as exc:  # the page must say it could not read, never look like a quiet night
+                print(f"night.json: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                what = "The harness log cannot be read." if isinstance(exc, sqlite3.Error) else "The night cannot be worked out."
+                self.send_json(503, {"error": what})
+                return
+            self.send_json(200, data)
+
+        def log_message(self, *args) -> None:   # one line a minute from an open page is noise
+            pass
+
+    return HTTPServer(("127.0.0.1", port), Handler)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Serve the harness's Tonight page on this machine.")
+    ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--db", type=Path, default=night.DB)
+    ap.add_argument("--font", type=Path, default=FONT)
+    args = ap.parse_args(argv)
+    httpd = make_server(args.port, db=args.db, font=args.font)
+    print(f"Tonight page on http://127.0.0.1:{httpd.server_address[1]}/", flush=True)
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        httpd.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -19,7 +19,8 @@ One session per row of `phases`, joined to its `sessions` row. `totals.no_sessio
 
 ## The phase's summary
 The newest `summaries` row with the phase's run id, leaving out hand-written ones (a title with a `manual` part,
-or just `autopilot`). A title reads `TASK · step · lane · state`. The note is the first bullet of "What I did".
+or just `autopilot`). A title reads `TASK · step · lane · state`. The note is the first bullet of "What I did"
+that does not open with "Box check" or "Phase brief" (unless there is no other).
 
 ## Kind of work (first that fits)
 | Kind | When |
@@ -43,7 +44,9 @@ or just `autopilot`). A title reads `TASK · step · lane · state`. The note is
 | completed | otherwise |
 
 `finished` is about the task, not the session: completed **and** the state starts with "done" or "accepted" and
-mentions no review. A build that waits for its review is a completed session of an unfinished task.
+mentions no review. A build that waits for its review is a completed session of an unfinished task. So is one
+part of a task: a task or step naming a slice, stage, step, part or phase with a number or a capital letter
+("step B") finishes nothing, unless it is the last ("slice 4 of 4").
 
 A phase with no summary shows what its status word says (`DONE` is "completed") and no task or kind. That is
 every phase before 5 Dec 2026, when summaries began to carry the run id.
@@ -55,7 +58,7 @@ minutes after it ended (the runner restarts the same phase on Opus), and carries
 The "Needs you" part of a summary, unless it starts with "nothing" or "none". It shows on the night of the phase
 that asked; a phase of the daytime counts to the night that had just ended. It is **settled**, and disappears, once any later summary of the same task has its own "Needs you"
 part (nothing, or a newer question): a hand-written one counts too. A task is its id (`WEB-41 (stage 2)` is
-`WEB-41`; its watch `WEB-41-W1` is a task of its own). Not covered: an answer that no later summary of that task records; the question stays on that night.
+`WEB-41`, and so is `triage + WEB-41`; its watch `WEB-41-W1` is a task of its own). Not covered: an answer that no later summary of that task records; the question stays on that night.
 
 ## Pushes and usage-limit pauses
 From the runner's lines in `events`. A push runs from "push: full suite on …" (at most 90 minutes before) to
@@ -64,8 +67,20 @@ phase starts, or 30 minutes after the last retry (the runner writes no line when
 `collected_at` says how fresh the night is.
 
 ## For the page
-A session's `end` and its context minutes can pass 840 (it ran past 08:00): the page clips them. A session
-that began before 18:00 is on no night, even if it ran into one.
+A session's `end` and its context minutes can pass 840 (it ran past 08:00): the page clips them for drawing
+and for "time worked", and says the real length and end in words. A session that began before 18:00 is on no
+night, even if it ran into one.
+
+## What the page says (`web/logic.js`, tests `tests/test_ui_page.py`)
+- **A task** is every session of one task id on this night. It is **finished** if one of them finished it and no
+  later one was sent back, failed or needs the owner. A session with no task recorded counts as a session only.
+- **Headline:** tasks finished, sessions failed, questions waiting. "New question" and "Nothing new needs you":
+  only questions asked on this night are counted; earlier ones stay on their own night.
+- **Time worked** is the time any session was running (overlaps once), as a share of the night, or of the hours
+  gone while it runs. **Reviews accepted** counts only reviews that gave a verdict (completed or sent back).
+- **Cost** leaves out running sessions and those with none recorded, and says how many.
+- **The chart** draws no bar for a figure that was not recorded, and says how many have none.
+- **"Running"** is as of the log's last reading, up to half an hour old, and says that time.
 
 ## Left out
 The mock-up's step strip (Read, Plan, Write, Test) and its A/B choice: the log does not hold them. Task titles in

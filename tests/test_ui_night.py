@@ -149,6 +149,58 @@ class Results(Base):
         self.check(title, "build", "handed", False, status="STOPPED")
         self.check(title, "build", "you", False, status="NOTHING_LEFT")
 
+    def test_one_part_of_a_task_that_is_done_does_not_finish_the_task(self):
+        for title in ("WEB-41 (slice 1) + two small errands · implement · light · done",
+                      "WEB-41 · stage 2, phase 3: the importer · decision path · done",
+                      "WEB-41 step 1 the counter · light · done",
+                      "WEB-41 · slice 2 of 4 · light · done"):
+            with self.subTest(title):
+                self.assertFalse(night.finished("done", title))
+
+    def test_the_last_part_and_a_title_that_names_no_part_still_finish_it(self):
+        for title in ("WEB-41 · slice 4 of 4 · light · done",
+                      "WEB-41 · fresh review of slice 4 of 4 · decision path · accepted",
+                      "WEB-41 · implement · light · done"):
+            with self.subTest(title):
+                self.assertTrue(night.finished("done", title))
+
+    def test_a_part_named_by_a_letter_does_not_finish_the_task_either(self):
+        self.assertFalse(night.finished("done", "WEB-41 · step B wiring · light · done"))
+        self.assertTrue(night.finished("done", "WEB-41 · step by step guide · light · done"))
+
+    def test_a_task_is_its_id_also_when_words_come_before_it(self):
+        self.assertEqual(night.story_key("triage + WEB-41 (the menu)"), "WEB-41")
+        self.assertEqual(night.story_key("WEB-41 (stage 2) + checks for API-7"), "WEB-41")
+        # a name that lists several tasks and starts with none of them stays whole
+        self.assertEqual(night.story_key("records for WEB-41 and API-7"), "records for WEB-41 and API-7")
+
+    def test_a_night_is_written_one_way_only(self):
+        for odd in ("20270310", "2027-W10-3", "2027-3-10"):
+            with self.subTest(odd), self.assertRaises(ValueError):
+                night.window(odd)
+
+    def test_the_note_passes_over_every_wording_of_the_housekeeping_line(self):
+        for first in ("Phase brief and box check: nothing new.", "Ran the phase brief: all clear."):
+            with self.subTest(first):
+                self.setUp()
+                self.phase("r", "2027-03-10T14:00:00Z", "2027-03-10T14:20:00Z")
+                self.summary("r", "2027-03-10T14:19:00Z", "WEB-41 · implement · light · done", "WEB-41", did=first)
+                self.assertEqual(self.read()["sessions"][0]["note"], "A second thing.")
+
+    def test_the_note_passes_over_the_housekeeping_line(self):
+        self.phase("r", "2027-03-10T14:00:00Z", "2027-03-10T14:20:00Z")
+        self.summary("r", "2027-03-10T14:19:00Z", "WEB-41 · implement · light · done", "WEB-41",
+                     did="Box check clear, inbox empty.")
+        got = self.read()["sessions"][0]
+        self.assertEqual(got["note"], "A second thing.")
+        self.assertEqual(len(got["done_items"]), 2)
+
+    def test_a_housekeeping_line_alone_is_still_the_note(self):
+        self.phase("r", "2027-03-10T14:00:00Z", "2027-03-10T14:20:00Z")
+        self.add("summaries", id="only", ts="2027-03-10T14:19:00Z", title="WEB-41 · implement · light · done",
+                 story="WEB-41", run_id="r", body="**What I did**\n- Box check clear.\n")
+        self.assertEqual(self.read()["sessions"][0]["note"], "Box check clear.")
+
     def test_a_session_without_a_summary_says_so_instead_of_guessing(self):
         got = self.one(None)
         self.assertEqual((got["work"], got["story"], got["note"], got["result"], got["finished"]),
