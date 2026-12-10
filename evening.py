@@ -22,7 +22,8 @@ list stays for the next phase. `autopilot.sh evening off` stops it until `evenin
 State: flags/evening.json. The ping key is never printed.
 
 The same loop keeps the harness log fresh (agentlog.py, every LOG_EVERY_MIN minutes; no model, no
-network): Claude Code deletes transcripts after 30 days, the log keeps what they said.
+network): Claude Code deletes transcripts after 30 days, the log keeps what they said. It
+also moves the owner's finished grants out of CLAUDE.md (grants.py).
 """
 from __future__ import annotations
 
@@ -203,6 +204,15 @@ def collect_log(said: str) -> str:
     return last
 
 
+def tidy_grants(said: str) -> str:
+    """The owner's finished grants leave CLAUDE.md (grants.py). What it says is logged when it changes."""
+    _, out = command([sys.executable, "-I", str(AP / "grants.py"), "tidy"], 90)
+    last = (out.splitlines() or ["no output"])[-1][:160]
+    if last != said and not last.startswith("0 finished"):
+        log(last)
+    return last
+
+
 def status_line(now: datetime | None = None) -> str:
     now = now or now_ist()
     state = load()
@@ -227,12 +237,13 @@ def main(argv: list[str]) -> int:
         tick()
         return 0
     log(f"scheduler up; daily at {RUN_AT[0]}:{RUN_AT[1]:02d} IST")
-    said, log_said, log_at = "", "", 0.0
+    said, log_said, grants_said, log_at = "", "", "", 0.0
     while True:
         if time.monotonic() - log_at >= LOG_EVERY_MIN * 60 or not log_at:
             log_at = time.monotonic()
             try:
                 log_said = collect_log(log_said)
+                grants_said = tidy_grants(grants_said)
             except Exception:         # never in the triage's way
                 pass
         try:

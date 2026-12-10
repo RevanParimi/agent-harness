@@ -497,6 +497,7 @@ case "${1:-}" in
       echo "--- task guard: $g; tasks $(cat /sys/fs/cgroup/pids.current 2>/dev/null) of $(cat /sys/fs/cgroup/pids.max 2>/dev/null)"
       [ -f "$AP/prod_triage.py" ] && echo "--- $(python3 -I "$AP/prod_triage.py" --status 2>&1 | tail -n 1)"
       [ -f "$EVENING" ] && echo "--- $(python3 -I "$EVENING" --status 2>&1 | tail -n 1)$(evening_running || [ -f "$FLAGS/evening_off" ] || echo ' · NOT RUNNING (autopilot.sh evening starts it)')"
+      [ -f "$AP/grants.py" ] && echo "--- $(python3 -I "$AP/grants.py" status 2>&1 | tail -n 1)"
       [ -f "$AP/agentlog.py" ] && echo "--- $(python3 -I "$AP/agentlog.py" status 2>&1 | tail -n 1)"
       grep -E ' (TASK_KILL|TASK_LIMIT|LINK_EXIT|LINK_NOTE|MEMLOG_DOWN|ERROR) ' "$AP/taskguard/guard.log" 2>/dev/null | tail -n 4 | cut -c1-200
     fi

@@ -171,6 +171,11 @@ next run. `start`, each phase and `page` bring the scheduler up if it is missing
 runs `page`, so it is back after a box restart. Known limit: a review that never started turns DOWN
 only at 19:30 (its 3 h grace), so Discord says it that evening and the triage a day later.
 
+The same loop, every 30 minutes, collects the harness log (`agentlog.py`, see `LOGGING.md`) and moves the
+owner's finished grants out of CLAUDE.md section 9 (`grants.py`): each bullet there ends with
+`[standing]`, `[until: <task ids or a date>]` or `[done: ...]`; a finished one goes word for word to the
+archive, an unknown id counts as open, and `status` names bullets without a tag.
+
 The rule behind it (owner, 8 Dec 2026): never pass whole logs to a model. Failures are logged at
 ERROR; a level filter and regular expressions find and group them; at most 30 causes a day (the
 largest first, at most 200,000 rows read) reach a phase, which turns each into a fix or a backlog
