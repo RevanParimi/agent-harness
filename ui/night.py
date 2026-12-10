@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""One night of the harness, as JSON: what the Tonight page shows. Read-only on the harness log.
+
+    python3 ui/night.py                      # the current or last night
+    python3 ui/night.py --night 2026-12-10   # the night that began that evening
+
+The rules that turn rows into work, result and "needs you" are in RULES.md; change both together.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import re
+import sqlite3
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+DB = Path(__file__).resolve().parents[1] / "logs" / "harness.db"
+IST = timezone(timedelta(hours=5, minutes=30))
+MINUTES = 14 * 60          # 18:00 to 08:00 IST
+POINTS = 40                # of one session's context line
+OPUS_GAP_MIN = 10          # a NEEDS_OPUS session's task is that of the Opus one starting this soon after
+PUSH_SUITE_MIN = 90        # a push's suite began at most this long before it
+LIMIT_RETRY_MIN = 30       # the runner tries again this long after a usage limit
+
+STORY_ID = re.compile(r"[A-Z]{2,}(?:-[A-Z]+)*-\d+(?:-[A-Z]+\d+)*\b")      # WEB-41, and its watch WEB-41-W1
+CARE = re.compile(r"\b(records?|watch(es)?|triage|read(s|-only)?|probe|status)\b")
+BUILD = re.compile(r"\b(implement\w*|build|built|finish\w*|fix|tests|design|replay|bench|analysis)\b")
+REVIEW = re.compile(r"((second|another) )?(fresh )?review\b")      # at the start of the step
+SENT_BACK = re.compile(r"changes[ _]requested|sent back|not accepted|rejected")
+HANDED = re.compile(r"hand(ed)?[ -]?over|in progress|not yet (accepted|committed|finished)")
+ASKED = re.compile(r"\b(blocked|waits?|waiting)\b.*\b(you|your|the owner)\b")
+
+
+def stamp(t: datetime) -> str:
+    return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def night_of(t: datetime) -> str:
+    """The evening a moment's night began. Between 08:00 and 18:00 IST: the night that just ended."""
+    local = t.astimezone(IST)
+    return (local.date() - timedelta(days=0 if local.hour >= 18 else 1)).isoformat()
+
+
+def window(day: str) -> tuple[datetime, datetime]:
+    d = date.fromisoformat(day)
+    start = datetime(d.year, d.month, d.day, 18, tzinfo=IST).astimezone(timezone.utc)
+    return start, start + timedelta(minutes=MINUTES)
+
+
+def in_a_night(t: datetime) -> bool:
+    hour = t.astimezone(IST).hour
+    return hour >= 18 or hour < 8
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    """Read-only: a missing file is an error, never a new one."""
+    db = sqlite3.connect(f"file:{quote(str(Path(path).resolve()))}?mode=ro", uri=True, timeout=10)
+    db.row_factory = sqlite3.Row
+    return db
+
+
+def is_manual(title: str) -> bool:
+    """A hand-written entry, which may carry the id of a phase that ran next to it."""
+    parts = [p.strip().lower() for p in title.split("·")]
+    return "manual" in parts or parts == ["autopilot"]
+
+
+def title_parts(title: str) -> tuple[str, str, str]:
+    """"WEB-41 · implement · light · done" as subject, step and state."""
+    parts = [p.strip() for p in title.split("·")]
+    step = parts[1] if len(parts) > 1 else ""
+    state = re.sub(r"\s*\(autopilot[^)]*\)", "", parts[-1]) if len(parts) > 2 else ""
+    return parts[0], step, state
+
+
+def story_key(story: str) -> str:
+    """"WEB-41 (stage 2)" and "WEB-41" are one task; a name without a number is its own."""
+    found = STORY_ID.match(story or "")
+    return found.group(0) if found else (story or "").strip()
+
+
+def section(body: str, name: str) -> str | None:
+    found = re.search(rf"^\*\*{name}\*\*[ \t:—-]*(.*?)(?=^\*\*|\Z)", body or "", re.M | re.S)
+    return found.group(1).strip() if found else None
+
+
+def bullets(text: str) -> list[str]:
+    items: list[str] = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        new = re.match(r"(?:[-*•]|\d+\.)\s+", line)
+        if new or not items:
+            items.append(line[new.end():] if new else line)
+        else:
+            items[-1] += " " + line
+    return [i.replace("**", "").replace("`", "") for i in items]
+
+
+def is_nothing(items: list[str]) -> bool:
+    return not items or bool(re.match(r"(nothing|none)\b", items[0].strip().lower()))
+
+
+def work_of(kind: str | None, title: str | None) -> str | None:
+    if title:
+        subject, step, _ = title_parts(title)
+        step = step.lower()
+        if REVIEW.match(step):
+            return "review"
+        if BUILD.search(step):
+            return "build"
+        if CARE.search(f"{subject.lower()} {step}"):
+            return "care"
+    if kind == "triage":
+        return "care"
+    return "build" if title and STORY_ID.search(title_parts(title)[0]) else None
+
+
+def result_of(status: str | None, alive: bool, title: str | None) -> str:
+    if not status:
+        return "running" if alive else "failed"
+    if status in ("NEEDS_OWNER", "NOTHING_LEFT"):      # the second: nothing can proceed without the owner
+        return "you"
+    if status in ("BLOCKED", "INTERRUPTED"):
+        return "failed"
+    if status in ("NEEDS_OPUS", "STOPPED"):
+        return "handed"
+    if title:
+        _, step, state = title_parts(title)
+        state = state.lower()
+        if REVIEW.match(step.lower()) and SENT_BACK.search(state):
+            return "back"
+        # "(handed over ...)" in the step too, but not "(finished from the handover)"
+        if HANDED.search(state) or "handed over" in step.lower():
+            return "handed"
+        if ASKED.search(state):
+            return "you"
+    return "done"
+
+
+def finished(result: str, title: str | None) -> bool:
+    """The task, not the session: a build that still waits for its review is not finished."""
+    if result != "done" or not title:
+        return False
+    state = title_parts(title)[2].lower()
+    return state.startswith(("done", "accepted")) and "review" not in state
+
+
+def thin(points: list[tuple[int, int]]) -> list[list[int]]:
+    """At most POINTS of them, each the highest of its stretch, and the last one as it was."""
+    if len(points) <= POINTS:
+        return [list(p) for p in points]
+    head, size = points[:-1], len(points) - 1
+    cuts = [round(i * size / (POINTS - 1)) for i in range(POINTS)]
+    return [list(max(head[a:b], key=lambda p: p[1])) for a, b in zip(cuts, cuts[1:])] + [list(points[-1])]
+
+
+def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[dict]:
+    def minute(text: str) -> int:
+        return int((parse(text) - start).total_seconds() // 60)
+
+    # the phases of the night, and past its end the one an 07:59 handover to Opus points to
+    rows = db.execute(
+        "SELECT p.run_id, p.started, p.ended, p.status, p.model, p.kind, s.session_id, s.cost_usd,"
+        " s.context_peak, s.tool_calls FROM phases p LEFT JOIN sessions s ON s.session_id = p.session_id"
+        " WHERE p.started >= ? AND p.started < ? ORDER BY p.started, p.run_id",
+        (stamp(start), stamp(end + timedelta(minutes=OPUS_GAP_MIN)))).fetchall()
+    summaries = {}
+    for row in rows:
+        found = db.execute("SELECT title, story, body FROM summaries WHERE run_id = ? ORDER BY ts",
+                           (row["run_id"],)).fetchall()
+        own = [f for f in found if not is_manual(f["title"])]
+        summaries[row["run_id"]] = own[-1] if own else None
+
+    out = []
+    for i, row in enumerate(rows):
+        if parse(row["started"]) >= end:
+            break
+        summary, to_opus = summaries[row["run_id"]], row["status"] == "NEEDS_OPUS"
+        told = summary
+        if to_opus and not told and i + 1 < len(rows) and row["ended"]:
+            after = rows[i + 1]
+            if parse(after["started"]) - parse(row["ended"]) <= timedelta(minutes=OPUS_GAP_MIN):
+                told = summaries[after["run_id"]]
+        title = told["title"] if told else None
+        # Still running: no status word, the session's cost not yet written, and no phase started since.
+        # (A phase that dies leaves no end either: the collector takes the end from the status word.)
+        alive = (not row["status"] and not row["ended"] and row["cost_usd"] is None
+                 and not db.execute("SELECT 1 FROM phases WHERE started > ?", (row["started"],)).fetchone())
+        result = result_of(row["status"], alive, summary["title"] if summary else None)
+        did = bullets(section(summary["body"], "What I did") or "") if summary else []
+        calls = db.execute(
+            "SELECT ts, coalesce(input,0) + coalesce(cache_read,0) + coalesce(cache_write_5m,0)"
+            " + coalesce(cache_write_1h,0) FROM calls WHERE session_id = ? ORDER BY ts, n",
+            (row["session_id"],)).fetchall()
+        out.append({
+            "id": row["run_id"],
+            "start": minute(row["started"]),
+            "end": minute(row["ended"]) if row["ended"] else None,
+            "model": row["model"],
+            "story": (story_key(told["story"]) or None) if told else None,
+            "step": (title_parts(title)[1] or None) if title else None,
+            "work": work_of(row["kind"], title),
+            "result": result,
+            "finished": finished(result, summary["title"] if summary else None),
+            "to_opus": to_opus,
+            "status": row["status"],
+            "note": did[0] if did else None,
+            "done_items": did,
+            "has_session": row["session_id"] is not None,
+            "cost_usd": row["cost_usd"],
+            "peak_context": row["context_peak"],
+            "tool_calls": row["tool_calls"],
+            "context": thin([(minute(ts), size) for ts, size in calls]),
+        })
+    return out
+
+
+def needs_you(db: sqlite3.Connection, start: datetime) -> list[dict]:
+    """Questions asked by phases of this night, or of the day after it, that nothing has replaced.
+
+    The day belongs to the night that just ended, as in night_of: else a daytime question shows nowhere.
+    """
+    newest: dict[str, tuple] = {}
+    for row in db.execute("SELECT ts, title, story, run_id, body FROM summaries WHERE ts >= ? ORDER BY ts",
+                          (stamp(start),)):
+        asked = section(row["body"], "Needs you")
+        if asked is not None:
+            newest[story_key(row["story"])] = (row, bullets(asked))
+    ran = {r[0] for r in db.execute("SELECT run_id FROM phases WHERE started >= ? AND started < ?",
+                                    (stamp(start), stamp(start + timedelta(hours=24))))}
+    return [{"story": key, "id": row["run_id"], "asked_at": row["ts"], "items": items}
+            for key, (row, items) in sorted(newest.items(), key=lambda kv: kv[1][0]["ts"])
+            if row["run_id"] in ran and not is_manual(row["title"]) and not is_nothing(items)]
+
+
+def events_of(db: sqlite3.Connection, start: datetime, end: datetime) -> tuple[list[dict], list[dict]]:
+    """The night's pushes and usage-limit pauses, in minutes from 18:00."""
+    def minute(t: datetime) -> int:
+        return max(0, min(MINUTES, int((t - start).total_seconds() // 60)))
+
+    pushes, limits = [], []
+    suite_began = None
+    pause: list[datetime] | None = None      # first retry, last retry
+
+    def close(at: datetime | None) -> None:
+        nonlocal pause
+        if pause:
+            until = pause[1] + timedelta(minutes=LIMIT_RETRY_MIN)
+            if at:
+                until = min(until, at)
+            if until > start and pause[0] < end:
+                limits.append({"start": minute(pause[0]), "end": minute(until)})
+            pause = None
+
+    for ts, text in db.execute(
+            "SELECT ts, text FROM events WHERE source = 'runner' AND ts >= ? AND ts < ? ORDER BY ts",
+            (stamp(start - timedelta(minutes=PUSH_SUITE_MIN)), stamp(end))):
+        at = parse(ts)
+        if text.startswith("push: full suite on "):
+            suite_began = at
+        elif found := re.match(r"pushed (\d+) commit", text):
+            if at >= start:
+                began = suite_began if suite_began and at - suite_began <= timedelta(minutes=PUSH_SUITE_MIN) else at
+                pushes.append({"start": minute(began), "end": minute(at), "commits": int(found.group(1))})
+            suite_began = None
+        elif text.startswith(("push:", "push failed")):      # that suite led to no push
+            suite_began = None
+        elif text.startswith("usage limit"):
+            if pause and at - pause[1] > timedelta(minutes=LIMIT_RETRY_MIN + 15):
+                close(None)
+            pause = [pause[0] if pause else at, at]
+        elif re.match(r"phase \d+ started", text):
+            close(at)
+    close(None)
+    return pushes, limits
+
+
+def neighbours(db: sqlite3.Connection, day: str) -> tuple[str | None, str | None]:
+    nights = sorted({night_of(parse(r[0])) for r in db.execute("SELECT started FROM phases WHERE started IS NOT NULL")
+                     if in_a_night(parse(r[0]))})
+    return (next((n for n in reversed(nights) if n < day), None),
+            next((n for n in nights if n > day), None))
+
+
+def night_data(path: Path = DB, day: str | None = None, now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    day = day or night_of(now)
+    start, end = window(day)
+    with contextlib.closing(connect(path)) as db:
+        db.execute("BEGIN")          # one moment of the log, also while the collector writes
+        sessions = sessions_of(db, start, end)
+        pushes, limits = events_of(db, start, end)
+        earlier, later = neighbours(db, day)
+        collected = db.execute("SELECT value FROM meta WHERE key = 'last_collect'").fetchone()
+        questions = needs_you(db, start)
+    running = [s for s in sessions if s["result"] == "running"]
+    return {
+        "night": day, "from": stamp(start), "to": stamp(end), "minutes": MINUTES,
+        "now": stamp(now), "collected_at": collected[0] if collected else None,
+        "earlier": earlier, "later": later,
+        "totals": {
+            "sessions": len(sessions),
+            "cost_usd": round(sum(s["cost_usd"] or 0 for s in sessions), 2),
+            "running": len(running),
+            "no_session": sum(not s["has_session"] for s in sessions),
+            "no_cost": sum(s["cost_usd"] is None and s["result"] != "running" for s in sessions),
+        },
+        "needs_you": questions,
+        "sessions": sessions,
+        "pushes": pushes,
+        "limits": limits,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="One night of the harness as JSON (read-only).")
+    ap.add_argument("--night", help="the evening it began, YYYY-MM-DD (default: the current or last one)")
+    ap.add_argument("--db", type=Path, default=DB)
+    args = ap.parse_args(argv)
+    try:
+        data = night_data(args.db, args.night)
+    except (sqlite3.Error, ValueError) as exc:
+        print(f"night: {exc}", file=sys.stderr)
+        return 1
+    json.dump(data, sys.stdout, ensure_ascii=False, indent=1)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
