@@ -86,6 +86,10 @@ class Window(Base):
         self.assertEqual(night.night_of(when("2027-03-11T06:30:00Z")), "2027-03-10")
         self.assertEqual(night.night_of(when("2027-03-11T12:30:00Z")), "2027-03-11")
 
+    def test_the_page_is_told_which_night_is_tonight(self):
+        got = night.night_data(self.path, "2027-03-01", now=when("2027-03-10T14:00:00Z"))
+        self.assertEqual(got["tonight"], "2027-03-10")
+
     def test_the_arrows_name_the_nearest_nights_that_have_sessions(self):
         self.phase("old", "2027-03-07T14:00:00Z", "2027-03-07T14:10:00Z")
         self.phase("now", "2027-03-10T14:00:00Z", "2027-03-10T14:10:00Z")

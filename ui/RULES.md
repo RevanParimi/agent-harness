@@ -9,7 +9,9 @@ The code and this file change together. Tests: `python3 -m unittest tests.test_u
 ## The night
 18:00 to 08:00 IST (the log is in UTC). A session belongs to the night its phase **started** in; one that starts
 between 08:00 and 18:00 belongs to no night. Times in the JSON are minutes after 18:00. "Tonight" asked for in
-the daytime is the night that just ended. `earlier` and `later` name the nearest nights that have a session.
+the daytime is the night that just ended. `earlier` and `later` name the nearest nights that have a session;
+`tonight` names the night that is now, which the arrows reach even before it has one. Tonight's address has no
+date, so a page left open moves on by itself.
 
 ## Sessions and numbers
 One session per row of `phases`, joined to its `sessions` row. `totals.no_session` counts phases with none.
@@ -81,6 +83,26 @@ night, even if it ran into one.
 - **Cost** leaves out running sessions and those with none recorded, and says how many.
 - **The chart** draws no bar for a figure that was not recorded, and says how many have none.
 - **"Running"** is as of the log's last reading, up to half an hour old, and says that time.
+
+## Filters, search and hours
+- Work, Result and Model combine; inside one of them, any chosen value counts. The search looks in the task id,
+  the step and the note. "Show all sessions of a task" shows that task alone.
+- Each choice shows how many sessions it would give with the *other* filters as they are.
+- The hours keep every session that ran inside them (one under a minute counts where it began). A session they
+  cut counts **its share by time** of the cost and the tool calls, because the log holds only its totals, and the
+  highest context read inside the hours (none read there: no figure, never a guess). The page says so, and its
+  card reads "$4.00 of $8.00": the share, and the whole.
+- A night with no session has no filter bar, and a filter left on says nothing there.
+- Every number follows the filter, **except "Needs you" and "Failed"**, which always show the night's.
+- A task is judged finished on all its sessions of the night, whichever are in view.
+- The chart keeps the sessions of the hours that the filter leaves out, faded, on the whole night's scale.
+- The filter stays from night to night; a single chosen task does not, also when a page left open moves on
+  by itself. A night that cannot be read is still named, with one arrow back.
+
+## One session
+Its panel shows the whole session, whatever the hours: result, who did what and when, time, cost, highest
+context, tool calls, its open question and the "What I did" bullets. The arrows (also the keys) go through the
+sessions in view, round at the ends.
 
 ## Left out
 The mock-up's step strip (Read, Plan, Write, Test) and its A/B choice: the log does not hold them. Task titles in

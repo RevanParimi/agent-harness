@@ -189,5 +189,203 @@ class Numbers(Page):
         self.assertEqual([q["story"] for q in got["questions"]], ["WEB-45", "WEB-44"])
 
 
+class Filters(Page):
+    """Slice 3: the filters, the search and the hours. A night of four sessions on three tasks."""
+    def data(self, **more):
+        return night(session("a", 0, 60, story="WEB-41", finished=True, cost=6.0, tools=60, peak=250000,
+                             context=[[10, 250000], [50, 90000]]),
+                     session("b", 100, 130, story="WEB-41", work="review", model="opus", finished=True, cost=3.0),
+                     session("c", 200, 230, story="API-7", result="failed", cost=1.0),
+                     session("d", 300, 360, story="OPS-2", work="care", cost=2.0), **more)
+
+    def view(self, data, chosen=None):
+        return self.call("view", data, chosen or {})
+
+    def ids(self, got):
+        return [s["id"] for s in got["sessions"]]
+
+    def test_no_filter_shows_the_whole_night(self):
+        got = self.view(self.data())
+        self.assertEqual(self.ids(got), ["a", "b", "c", "d"])
+        self.assertFalse(got["filtered"])
+        self.assertEqual(got["cost"], 12.0)
+
+    def test_filters_combine_and_every_number_follows_them(self):
+        got = self.view(self.data(), {"work": ["build", "review"], "model": ["sonnet"]})
+        self.assertEqual(self.ids(got), ["a", "c"])
+        self.assertTrue(got["filtered"])
+        self.assertEqual(got["cost"], 7.0)
+        self.assertEqual(got["tasks"], 2)
+        self.assertEqual(got["busy"], 90)
+        self.assertEqual(got["reviews"], {"accepted": 0, "judged": 0})
+        self.assertEqual(got["headline"], "Two sessions in view. One of two tasks finished by morning.")
+        self.assertIn("2 sessions, 1h 30m of work, filtered.", got["subLine"])
+
+    def test_needs_you_and_failed_stay_whatever_the_filter(self):
+        got = self.view(self.data(needs=[ASK]), {"work": ["care"]})
+        self.assertEqual(self.ids(got), ["d"])
+        self.assertEqual([s["id"] for s in got["failed"]], ["c"])
+        self.assertEqual([q["story"] for q in got["questions"]], ["WEB-44"])
+
+    def test_a_task_is_judged_on_all_its_sessions_not_only_those_in_view(self):
+        # only the review is in view, and a later session of the night sent the task back
+        data = night(session("b", 0, 30, work="review", finished=True), session("e", 40, 50, result="back"))
+        got = self.view(data, {"work": ["review"]})
+        self.assertEqual((got["tasks"], got["finished"]), (1, 0))
+        self.assertEqual(got["headline"], "One session in view. The task is not finished.")
+
+    def test_the_headline_under_a_filter(self):
+        say = lambda chosen: self.view(self.data(), chosen)["headline"]
+        self.assertEqual(say({"work": ["review"]}), "One session in view. The task finished by morning.")
+        self.assertEqual(say({"work": ["care", "build"], "result": ["failed"]}), "One session in view. The task is not finished.")
+        self.assertEqual(say({"result": ["done"], "work": ["care"], "model": ["opus"]}),
+                         "Nothing matches. Loosen a filter to see the night again.")
+        none = night(session("a", 0, 30), session("b", 40, 50, story="WEB-42"))
+        self.assertEqual(self.view(none, {"work": ["build"]})["headline"],
+                         "Two sessions in view. None of the two tasks finished by morning.")
+
+    def test_each_filter_counts_what_the_others_leave(self):
+        got = self.view(self.data(), {"work": ["review"]})
+        work = {o["key"]: o["count"] for o in got["facets"]["work"]}
+        model = {o["key"]: o["count"] for o in got["facets"]["model"]}
+        self.assertEqual(work, {"build": 2, "review": 1, "care": 1}, "its own choice does not shrink its counts")
+        self.assertEqual(model, {"opus": 1, "sonnet": 0})
+        self.assertEqual([o["key"] for o in got["facets"]["work"] if o["on"]], ["review"])
+
+    def test_a_value_the_night_has_is_offered_and_one_it_lacks_is_not(self):
+        got = self.view(night(session("a", 0, 30, work="unknown", model="unknown")))
+        self.assertIn("unknown", [o["key"] for o in got["facets"]["work"]])
+        self.assertNotIn("running", [o["key"] for o in got["facets"]["result"]])
+
+    def test_search_finds_a_task_by_its_id_step_or_note_in_any_case(self):
+        self.assertEqual(self.ids(self.view(self.data(), {"q": "  api-7 "})), ["c"])
+        data = self.data()
+        data["sessions"][3]["note"] = "Rotated the Backup."
+        self.assertEqual(self.ids(self.view(data, {"q": "backup"})), ["d"])
+        self.assertEqual(self.ids(self.view(data, {"q": "nowhere"})), [])
+
+    def test_one_task_can_be_shown_alone(self):
+        self.assertEqual(self.ids(self.view(self.data(), {"story": "WEB-41"})), ["a", "b"])
+
+    def test_the_hours_keep_the_sessions_that_ran_inside_them(self):
+        got = self.view(self.data(), {"a": 120, "b": 240})
+        self.assertEqual(self.ids(got), ["b", "c"])
+        self.assertTrue(got["filtered"])
+
+    def test_a_session_the_hours_cut_counts_its_share_by_time(self):
+        got = self.view(self.data(), {"a": 30, "b": 90})      # the second half of "a" only
+        (a,) = got["sessions"]
+        self.assertEqual((a["cost"], a["tools"], a["minutes"]), (3.0, 30, 30))
+        self.assertEqual(a["peak"], 90, "the highest context inside the hours, not the one before them")
+        self.assertEqual(got["over"], 0)
+        self.assertEqual(got["cost"], 3.0)
+        self.assertEqual(got["busy"], 30)
+        self.assertEqual(got["rings"]["working"], 0.5, "30 of the 60 chosen minutes")
+        self.assertAlmostEqual(got["costLine"][-1], 3.0)
+        self.assertEqual(a["ran"], 60, "what is said of the session stays as it was")
+        self.assertIn("counts its share by time", got["subLine"])
+
+    def test_a_cut_session_with_no_context_reading_inside_says_none_not_a_guess(self):
+        (a,) = self.view(self.data(), {"a": 55, "b": 90})["sessions"]
+        self.assertIsNone(a["peak"])
+        self.assertEqual(self.call("barOf", a, "ctx"), {"kind": "none", "value": None})
+
+    def test_a_session_of_under_a_minute_does_not_vanish(self):
+        data = night(session("z", 0, 0))
+        self.assertEqual(self.ids(self.view(data)), ["z"])
+        self.assertEqual(self.ids(self.view(data, {"a": 0, "b": 60})), ["z"])
+        self.assertEqual(self.ids(self.view(data, {"a": 60, "b": 120})), [])
+
+    def test_the_chart_keeps_the_filtered_out_sessions_of_the_hours_to_fade_them(self):
+        got = self.view(self.data(), {"work": ["review"], "a": 0, "b": 240})
+        self.assertEqual([(s["id"], s["hit"]) for s in got["bars"]], [("a", False), ("b", True), ("c", False)])
+
+
+class EdgesOfTheFilter(Page):
+    """Found by the second check of slice 3."""
+    def view(self, data, chosen=None):
+        return self.call("view", data, chosen or {})
+
+    def test_a_night_with_no_session_never_asks_to_loosen_a_filter(self):
+        # the filter stayed on from another night, and the bar is not shown on an empty one
+        got = self.view(night(), {"work": ["build"]})
+        self.assertEqual(got["headline"], "Nothing ran this night. Nothing new needs you.")
+        self.assertIn("No session between 18:00 and 08:00.", got["subLine"])
+
+    def test_a_cut_session_says_its_share_of_the_cost_and_the_whole(self):
+        data = night(session("a", 0, 60, cost=8.0))
+        (cut,) = self.view(data, {"a": 0, "b": 60})["sessions"]
+        (whole,) = self.view(data)["sessions"]
+        self.assertEqual(self.call("costText", cut), "$8.00", "the hours hold all of it")
+        (cut,) = self.view(data, {"a": 30, "b": 90})["sessions"]
+        self.assertEqual(self.call("costText", cut), "$4.00 of $8.00")
+        self.assertEqual(self.call("costText", whole), "$8.00")
+        (none,) = self.view(night(session("a", 0, 60, cost=None)))["sessions"]
+        self.assertIsNone(self.call("costText", none))
+
+    def test_the_two_ends_of_the_hours_stay_an_hour_apart_and_inside_the_night(self):
+        move = lambda a, b, which, to: self.call("hours", {"a": a, "b": b}, which, to, 840)
+        self.assertEqual(move(0, None, "a", 300), {"a": 300, "b": None})
+        self.assertEqual(move(0, None, "a", 840), {"a": 780, "b": None})
+        self.assertEqual(move(300, 400, "a", 390), {"a": 340, "b": 400})
+        self.assertEqual(move(300, 400, "b", 0), {"a": 300, "b": 360})
+        self.assertEqual(move(0, 400, "b", 840), {"a": 0, "b": None}, "the end of the night is 'no end chosen'")
+
+    def test_a_running_session_the_hours_cut_still_has_no_cost(self):
+        data = night(session("a", 0, None, result="running", cost=None), now="2027-03-10T14:30:00Z")
+        got = self.view(data, {"a": 60, "b": 180})
+        self.assertEqual((got["running"], got["cost"], got["uncosted"]), (1, 0, 0))
+
+    def test_a_session_that_ran_past_eight_counts_all_of_it_unless_the_hours_cut_it(self):
+        data = night(session("a", 780, 900, cost=4.0))
+        self.assertEqual(self.view(data, {"a": 700})["cost"], 4.0)
+        self.assertEqual(self.view(data, {"a": 810})["cost"], 2.0, "half of its hour inside the night")
+
+    def test_the_edges_of_the_hours(self):
+        data = night(session("ends", 0, 60), session("instant", 120, 120))
+        self.assertEqual([s["id"] for s in self.view(data, {"a": 60, "b": 120})["sessions"]], [],
+                         "one that ends as the hours begin, and one at the moment they end")
+
+    def test_the_filter_counts_follow_the_hours(self):
+        data = night(session("a", 0, 30), session("b", 300, 330, work="review"))
+        work = {o["key"]: o["count"] for o in self.view(data, {"a": 240})["facets"]["work"]}
+        self.assertEqual((work["build"], work["review"]), (0, 1))
+
+    def test_the_context_line_shows_only_what_was_read_inside_the_hours(self):
+        data = night(session("a", 0, 120, peak=190000, context=[[55, 190000], [65, 80000]]))
+        self.assertEqual(max(self.view(data, {"a": 60, "b": 120})["contextLine"]), 80)
+
+
+class Stepping(Page):
+    def v(self, chosen=None):
+        data = night(session("a", 0, 30), session("b", 40, 70, work="review"), session("c", 80, 90))
+        return self.call("view", data, chosen or {})
+
+    def test_the_arrows_go_to_the_session_before_and_after_and_round_the_ends(self):
+        v = self.v()
+        self.assertEqual(self.call("step", v, "b", 1), "c")
+        self.assertEqual(self.call("step", v, "b", -1), "a")
+        self.assertEqual(self.call("step", v, "c", 1), "a")
+        self.assertEqual(self.call("step", v, "a", -1), "c")
+
+    def test_from_a_session_the_filter_leaves_out_they_go_to_the_nearest_in_view(self):
+        v = self.v({"work": ["build"]})
+        self.assertEqual(self.call("step", v, "b", 1), "c")
+        self.assertEqual(self.call("step", v, "b", -1), "a")
+
+
+class Nights(Page):
+    def test_tonight_is_one_step_from_an_earlier_night_even_before_it_has_a_session(self):
+        data = night(session("a", 0, 30))
+        data.update(tonight="2027-03-12", earlier="2027-03-08", later=None)
+        got = self.view(data)
+        self.assertEqual((got["earlier"], got["later"]), ("2027-03-08", "2027-03-12"))
+
+    def test_there_is_no_later_night_than_tonight(self):
+        data = night(session("a", 0, 30))
+        data.update(tonight="2027-03-10", earlier=None, later=None)
+        self.assertEqual((self.view(data)["earlier"], self.view(data)["later"]), (None, None))
+
+
 if __name__ == "__main__":
     unittest.main()

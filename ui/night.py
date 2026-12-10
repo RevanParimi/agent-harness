@@ -321,7 +321,7 @@ def night_data(path: Path = DB, day: str | None = None, now: datetime | None = N
     return {
         "night": day, "from": stamp(start), "to": stamp(end), "minutes": MINUTES,
         "now": stamp(now), "collected_at": collected[0] if collected else None,
-        "earlier": earlier, "later": later,
+        "earlier": earlier, "later": later, "tonight": night_of(now),
         "totals": {
             "sessions": len(sessions),
             "cost_usd": round(sum(s["cost_usd"] or 0 for s in sessions), 2),

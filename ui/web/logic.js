@@ -9,6 +9,12 @@
   const REOPENS = ['back', 'failed', 'you'];
   const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const FIGURE = { ctx: 'peak', cost: 'cost', tools: 'tools' };
+  const GROUPS = ['work', 'result', 'model'];
+  // always offered; others ("running", "not recorded") only when the night has one
+  const ALWAYS = { work: ['build', 'review', 'care'], result: ['done', 'you', 'failed', 'back', 'handed'], model: ['opus', 'sonnet'] };
+
+  const HOUR_LEAST = 60;       // the chosen hours span at least this many minutes
+  const dollars = v => '$' + v.toFixed(2);
 
   /* "18:00" is minute 0 */
   const hm = m => {
@@ -47,6 +53,8 @@
       endAt: end, ran: Math.max(0, end - s.start),       // as it was: what is said
       cost: s.cost_usd == null ? null : s.cost_usd,
       peak: s.peak_context == null ? null : Math.round(s.peak_context / 1000),
+      top: s.peak_context == null ? null : s.peak_context / 1000,   // unrounded, for "over the budget"
+      did: s.done_items || [], toOpus: !!s.to_opus,
       tools: s.tool_calls == null ? null : s.tool_calls,
       context: calls.map(([m, size]) => [m, size / 1000]),
     };
@@ -64,15 +72,89 @@
 
   function union(sessions) {
     let total = 0, upto = 0;
-    for (const s of [...sessions].sort((a, b) => a.t0 - b.t0)) {
-      total += Math.max(0, s.t1 - Math.max(s.t0, upto));
-      upto = Math.max(upto, s.t1);
+    for (const s of [...sessions].sort((a, b) => a.from - b.from)) {
+      total += Math.max(0, s.to - Math.max(s.from, upto));
+      upto = Math.max(upto, s.to);
     }
     return total;
   }
 
+  /* what the viewer chose, with every part filled in */
+  function filterOf(chosen, span) {
+    const c = chosen || {};
+    const a = Math.max(0, Math.min(span, c.a || 0));
+    const b = Math.max(a, Math.min(span, c.b == null ? span : c.b));
+    const f = { work: c.work || [], result: c.result || [], model: c.model || [], story: c.story || null,
+      q: (c.q || '').trim().toLowerCase(), a, b, narrowed: a > 0 || b < span };
+    f.on = !!(f.work.length || f.result.length || f.model.length || f.story || f.q || f.narrowed);
+    return f;
+  }
+
+  /* did it run inside the chosen hours? One that took under a minute counts where it began. */
+  const inHours = (s, f) => !f.narrowed || (s.t0 < f.b && (s.t1 > f.a || (s.t1 === s.t0 && s.t0 >= f.a)));
+
+  function matches(s, f, skip) {
+    for (const g of GROUPS) if (g !== skip && f[g].length && !f[g].includes(s[g])) return false;
+    if (f.story && s.story !== f.story) return false;
+    if (f.q && !`${s.story || ''} ${s.step || ''} ${s.note || ''}`.toLowerCase().includes(f.q)) return false;
+    return inHours(s, f);
+  }
+
+  /* A session as it falls inside the chosen hours. One that the hours cut counts its share of the cost
+     and the tool calls by time (the log holds only its totals), and the highest context seen inside. */
+  function cut(s, f) {
+    const from = Math.max(s.t0, f.a), to = Math.max(from, Math.min(s.t1, f.b));
+    const share = f.narrowed && s.minutes ? (to - from) / s.minutes : 1;
+    if (share >= 1) return { ...s, from, to, part: false };
+    const inside = s.context.filter(([m]) => m >= f.a && m <= f.b).map(c => c[1]);
+    const top = s.top == null || !inside.length ? null : Math.max(...inside);
+    return { ...s, from, to, part: true, minutes: to - from, wholeCost: s.cost,
+      cost: s.cost == null ? null : s.cost * share,
+      tools: s.tools == null ? null : Math.round(s.tools * share),
+      top, peak: top == null ? null : Math.round(top) };
+  }
+
+  /* what a session's cost reads as; one the hours cut says its share and the whole */
+  const costText = s => s.cost == null ? null : s.part ? `${dollars(s.cost)} of ${dollars(s.wholeCost)}` : dollars(s.cost);
+
+  /* one end of the hours moved to a minute: still inside the night and an hour from the other.
+     `b` null means "to the end of the night". */
+  function hours(f, which, to, span) {
+    let a = f.a || 0, b = f.b == null ? span : f.b;
+    if (which === 'a') a = Math.max(0, Math.min(to, b - HOUR_LEAST));
+    else b = Math.min(span, Math.max(to, a + HOUR_LEAST));
+    return { a, b: b >= span ? null : b };
+  }
+
+  /* the session before or after the open one, among those in view; round at the ends */
+  function step(v, id, k) {
+    const list = [...v.sessions].sort((a, b) => a.t0 - b.t0);
+    if (!list.length) return id;
+    const at = list.findIndex(s => s.id === id);
+    if (at >= 0) return list[(at + k + list.length) % list.length].id;
+    const open = v.all.find(s => s.id === id), t = open ? open.t0 : 0;   // the open one is filtered out
+    const next = k > 0 ? list.find(s => s.t0 > t) || list[0]
+      : [...list].reverse().find(s => s.t0 < t) || list[list.length - 1];
+    return next.id;
+  }
+
+  function filteredHeadline(v) {
+    const n = v.sessions.length, t = v.tasks, done = v.finished;
+    if (!n) return 'Nothing matches. Loosen a filter to see the night again.';
+    const head = `${num(n)} session${n === 1 ? '' : 's'} in view.`;
+    if (!t) return head;
+    const by = v.going ? ' so far' : ' by morning';
+    const all = num(t).toLowerCase();
+    const tail = t === 1 ? (done ? `The task finished${by}.` : 'The task is not finished.')
+      : done === t ? `${t === 2 ? 'Both' : 'All ' + all} tasks finished${by}.`
+        : done ? `${num(done)} of ${all} tasks finished${by}.`
+          : `None of the ${all} tasks finished${by}.`;
+    return `${head} ${tail}`;
+  }
+
   function headline(v) {
     if (v.notBegun) return 'This night has not begun.';
+    if (v.filtered && v.all.length) return filteredHeadline(v);
     const so = v.going ? ' so far' : '';
     const first = !v.sessions.length ? (v.going ? 'Nothing has run yet tonight.' : 'Nothing ran this night.')
       : v.finished ? `${num(v.finished)} task${v.finished === 1 ? '' : 's'} finished${so}.`
@@ -89,49 +171,68 @@
     return `${first} ${second}`;
   }
 
-  function view(data) {
+  function view(data, chosen) {
     const span = data.minutes;
     const read = Math.round((Date.parse(data.now) - Date.parse(data.from)) / 60000);
     const going = read >= 0 && read < span;
     const elapsed = going ? read : span;
-    const sessions = data.sessions.map(s => session(s, Math.max(0, Math.min(span, read)), span));
+    const all = data.sessions.map(s => session(s, Math.max(0, Math.min(span, read)), span));
+    const f = filterOf(chosen, span);
+    const sessions = all.filter(s => matches(s, f)).map(s => cut(s, f));
+    // the chart draws every session of the hours, and fades the ones the filter leaves out
+    const bars = all.filter(s => inHours(s, f)).map(s => ({ ...cut(s, f), hit: matches(s, f) }));
 
+    // a task is judged on all its sessions of the night, whichever of them are in view
     const byTask = new Map();
-    for (const s of sessions) if (s.story) {
+    for (const s of all) if (s.story) {
       if (!byTask.has(s.story)) byTask.set(s.story, []);
       byTask.get(s.story).push(s);
     }
-    const tasks = byTask.size, finished = [...byTask.values()].filter(isFinished).length;
+    const seen = [...new Set(sessions.map(s => s.story).filter(Boolean))];
+    const tasks = seen.length, finished = seen.filter(story => isFinished(byTask.get(story))).length;
 
+    // "Needs you" and "Failed" come first, whatever the filter
     const questions = [...data.needs_you].sort((a, b) => b.asked_at.localeCompare(a.asked_at));
-    const failed = sessions.filter(s => s.result === 'failed').sort((a, b) => b.t0 - a.t0);
+    const failed = all.filter(s => s.result === 'failed').sort((a, b) => b.t0 - a.t0);
+    const runningAll = all.filter(s => s.result === 'running').length;
     const running = sessions.filter(s => s.result === 'running').length;
     const cost = sessions.reduce((a, s) => a + (s.cost || 0), 0);
     const uncosted = sessions.filter(s => s.cost == null && s.result !== 'running').length;
     const peaks = sessions.filter(s => s.peak != null).map(s => s.peak);
     const highest = peaks.length ? Math.max(...peaks) : null;
     // past the budget in tokens, not in the rounded thousands
-    const over = data.sessions.filter(s => s.peak_context > BUDGET * 1000).length;
+    const over = sessions.filter(s => s.top > BUDGET).length;
     const busy = union(sessions);
+    const hours = Math.max(0, Math.min(f.b, elapsed) - f.a);      // of the chosen hours, those gone
     const reviews = sessions.filter(s => s.work === 'review' && (s.result === 'done' || s.result === 'back'));
     const accepted = reviews.filter(s => s.result === 'done').length;
 
-    const slot = i => i * span / (SLOTS - 1);
+    const slot = i => f.a + i * (f.b - f.a) / (SLOTS - 1);
     // each session's cost spread evenly over the time it ran
     const costLine = Array.from({ length: SLOTS }, (_, i) => sessions.reduce((a, s) => {
-      const share = s.minutes ? Math.max(0, Math.min(slot(i), s.t1) - s.t0) / s.minutes : (slot(i) >= s.t0 ? 1 : 0);
+      const share = s.minutes ? Math.max(0, Math.min(slot(i), s.to) - s.from) / s.minutes : (slot(i) >= s.from ? 1 : 0);
       return a + (s.cost || 0) * share;
     }, 0));
-    const half = span / (SLOTS - 1) / 2;
+    const half = (f.b - f.a) / (SLOTS - 1) / 2;
     const contextLine = Array.from({ length: SLOTS }, (_, i) => Math.max(0, ...sessions.flatMap(s =>
-      s.context.filter(([m]) => m >= slot(i) - half && m < slot(i) + half).map(c => c[1]))));
+      s.context.filter(([m]) => m >= slot(i) - half && m < slot(i) + half && (!f.narrowed || (m >= f.a && m <= f.b))).map(c => c[1]))));
+
+    const facets = {};
+    for (const g of GROUPS) {
+      const keys = [...new Set([...ALWAYS[g], ...all.map(s => s[g]), ...f[g]])];
+      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), count: all.filter(s => s[g] === key && matches(s, f, g)).length }));
+    }
 
     const v = {
-      night: data.night, span, going, notBegun: read < 0, sessions, tasks, finished, questions, failed, running, cost, uncosted,
+      night: data.night, tonight: data.tonight || null, earlier: data.earlier || null,
+      // tonight may have no session yet, and must still be one step away from an earlier night
+      later: data.later || (data.tonight && data.night < data.tonight ? data.tonight : null),
+      span, a: f.a, b: f.b, narrowed: f.narrowed, filtered: f.on,
+      going, notBegun: read < 0, all, sessions, bars, facets, tasks, finished, questions, failed, running, runningAll, cost, uncosted,
       highest, over, busy, reviews: { accepted, judged: reviews.length }, costLine, contextLine,
       rings: {
         finished: tasks ? finished / tasks : null,
-        working: elapsed ? Math.min(1, busy / elapsed) : null,
+        working: hours ? Math.min(1, busy / hours) : null,
         accepted: reviews.length ? accepted / reviews.length : null,
       },
       pushes: data.pushes, limits: data.limits,
@@ -140,13 +241,15 @@
     // the log is read every half hour, so "running" is said as of that reading
     const read_at = data.collected_at ? clock(data.collected_at) : null;
     const some = n => `${n} session${n === 1 ? '' : 's'}`;
-    v.runLine = (running ? `${some(running)} running` : 'No session running') + (read_at ? ` at ${read_at.time}` : '');
-    v.subLine = (sessions.length ? `${some(sessions.length)}, ${dur(busy)} of work${running ? `, ${running} still running` : ''}.`
-      : 'No session between 18:00 and 08:00.') + (read_at ? ` Log read ${read_at.day} ${read_at.time}.` : '');
+    v.runLine = (runningAll ? `${some(runningAll)} running` : 'No session running') + (read_at ? ` at ${read_at.time}` : '');
+    const work = `${some(sessions.length)}, ${dur(busy)} of work${running ? `, ${running} still running` : ''}`;
+    const shared = sessions.some(s => s.part) ? ' A session cut by the hours counts its share by time.' : '';
+    v.subLine = (v.filtered && all.length ? (sessions.length ? `${work}, filtered.${shared}` : 'No session matches the filter.')
+      : sessions.length ? `${work}.` : 'No session between 18:00 and 08:00.') + (read_at ? ` Log read ${read_at.day} ${read_at.time}.` : '');
     return v;
   }
 
-  const api = { view, barOf, hm, dur, BUDGET };
+  const api = { view, step, hours, costText, barOf, hm, dur, BUDGET };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

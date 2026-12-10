@@ -4,6 +4,7 @@
 'use strict';
 const { hm, dur, barOf, BUDGET } = Logic;
 const RELOAD_MS = 60000;
+const HOUR_STEP = 10;                      // the hours move in tens of minutes
 
 const RESULT = { done: 'Completed', you: 'Needs you', failed: 'Failed', back: 'Sent back', handed: 'Handed over', running: 'Running' };
 const MARK = { you: '?', failed: '✕' };
@@ -24,8 +25,10 @@ const STRIPES = 'repeating-linear-gradient(45deg,#655F80 0 2px,#fff 2px 5px)';
 const paint = result => result === 'running' ? STRIPES : colour('result', result);
 
 /* what the viewer chose; it survives the reload every minute */
-const chosen = { measure: 'ctx', by: 'work', sort: 'late', allSessions: false, allQuestions: false };
-let view = null, drawChart = null;
+const chosen = { measure: 'ctx', by: 'work', sort: 'late', allSessions: false, allQuestions: false, open: null };
+const filter = { work: [], result: [], model: [], story: null, q: '', a: 0, b: null };
+const GROUPS = { work: 'Work', result: 'Result', model: 'Model' };
+let data = null, view = null, drawChart = null, opener = null;
 
 const $ = s => document.querySelector(s);
 const el = (tag, cls, text) => {
@@ -52,6 +55,12 @@ const button = (cls, text, click) => {
   b.onclick = click;
   return b;
 };
+/* "Review by Opus", or what of it the log holds */
+const whoDid = s => {
+  const model = s.model === 'unknown' ? '' : nameOf('model', s.model);
+  if (s.work !== 'unknown') return NAMES.work[s.work] + (model ? ' by ' + model : '');
+  return model ? `${model}, kind of work not recorded` : 'Kind of work not recorded';
+};
 const badge = result => el('span', 'bd ' + result, RESULT[result] || result);
 
 function segmented(options, current, pick, label) {
@@ -71,7 +80,7 @@ function tip(session, x, y) {
   const t = $('#tip');
   if (!session) { t.hidden = true; return; }
   const parts = [hm(session.t0), dur(session.ran), (RESULT[session.result] || session.result).toLowerCase()];
-  if (session.cost != null) parts.push(money(session.cost));
+  if (session.cost != null) parts.push(Logic.costText(session) + (session.part ? ' in these hours' : ''));
   if (session.peak != null) parts.push(session.peak + 'K context');
   t.textContent = '';
   t.append(el('strong', '', sessionName(session)), el('span', '', parts.join(', ')));
@@ -79,6 +88,223 @@ function tip(session, x, y) {
   t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, x + 14)) + 'px';
   t.style.top = Math.max(8, Math.min(innerHeight - t.offsetHeight - 8, y - t.offsetHeight - 12)) + 'px';
 }
+
+/* ---------- the filter bar: built once, so a slider being dragged or a word being typed stays ---------- */
+
+const bar = { facets: {} };
+
+function clearAll() {
+  Object.assign(filter, { work: [], result: [], model: [], story: null, q: '', a: 0, b: null });
+  bar.find.value = '';
+}
+
+function toggle(group, key) {
+  filter[group] = filter[group].includes(key) ? filter[group].filter(k => k !== key) : [...filter[group], key];
+  render();
+}
+
+function closeMenus() {
+  let was = false;
+  for (const g in bar.facets) {
+    const f = bar.facets[g];
+    if (!f.pop.hidden) was = f.button;
+    f.pop.hidden = true;
+    f.button.setAttribute('aria-expanded', false);
+  }
+  return was;
+}
+
+function buildBar() {
+  const root = $('#bar');
+  const phone = button('pf', 'Filter', () => {
+    const open = root.classList.toggle('open');
+    phone.setAttribute('aria-expanded', open);
+    phone.textContent = open ? 'Done' : 'Filter';
+    if (!open) closeMenus();
+  });
+  phone.setAttribute('aria-expanded', false);
+  bar.chips = el('div', 'chips');
+  const facets = el('div', 'facets');
+  for (const g in GROUPS) {
+    const wrap = el('div', 'facet'), pop = el('div', 'pop');
+    const b = button('fbtn', GROUPS[g], () => {
+      const open = pop.hidden;
+      closeMenus();
+      pop.hidden = !open;
+      b.setAttribute('aria-expanded', open);
+    });
+    b.setAttribute('aria-expanded', false);
+    pop.hidden = true;
+    pop.setAttribute('role', 'group');
+    pop.setAttribute('aria-label', GROUPS[g]);
+    wrap.append(b, pop);
+    facets.append(wrap);
+    bar.facets[g] = { button: b, pop, options: {} };
+  }
+  bar.find = el('input', 'find');
+  bar.find.type = 'search';
+  bar.find.placeholder = 'Find a task';
+  bar.find.setAttribute('aria-label', 'Find a task');
+  bar.find.oninput = () => { filter.q = bar.find.value; render(); };
+  // the button hides itself, so the focus goes to the search box beside it
+  bar.clear = button('clear', 'Clear', () => { clearAll(); render(); bar.find.focus({ preventScroll: true }); });
+  bar.phone = phone;
+  facets.append(bar.find, bar.clear);
+
+  const hours = el('div', 'range'), track = el('div', 'rt');
+  const ends = ['From', 'Until'].map((name, i) => {
+    const input = el('input');
+    input.type = 'range';
+    input.min = 0;
+    input.step = HOUR_STEP;
+    input.setAttribute('aria-label', name);
+    input.oninput = () => {
+      Object.assign(filter, Logic.hours(filter, i ? 'b' : 'a', +input.value, view.span));
+      render();
+    };
+    track.append(input);
+    return { input, label: el('output') };
+  });
+  hours.append(ends[0].label, track, ends[1].label);
+  bar.hours = { track, ends };
+  root.append(phone, bar.chips, facets, hours);
+}
+
+function drawBar() {
+  $('#bar').hidden = !view.all.length;
+  for (const g in GROUPS) {
+    const f = bar.facets[g], picked = filter[g].map(k => nameOf(g, k));
+    f.button.textContent = !picked.length ? GROUPS[g] : picked.length === 1 ? picked[0] : `${picked.length} of ${GROUPS[g].toLowerCase()}`;
+    f.button.classList.toggle('on', !!picked.length);
+    for (const key in f.options) f.options[key].button.hidden = true;
+    for (const o of view.facets[g]) {
+      if (!f.options[o.key]) {
+        const b = button('opt', null, () => toggle(g, o.key)), mark = el('i'), n = el('b');
+        mark.style.background = g === 'result' ? paint(o.key) : colour(g, o.key);
+        b.append(mark, el('span', '', nameOf(g, o.key)), n);
+        f.pop.append(b);
+        f.options[o.key] = { button: b, count: n };
+      }
+      const { button: b, count: n } = f.options[o.key];
+      b.hidden = false;
+      n.textContent = o.count;
+      b.setAttribute('aria-pressed', o.on);
+      b.disabled = !o.count && !o.on;
+    }
+  }
+  bar.clear.hidden = !view.filtered;
+  bar.clear.textContent = filter.story ? `Clear ${filter.story}` : 'Clear';
+  bar.hours.ends.forEach(({ input, label }, i) => {
+    const t = i ? view.b : view.a;
+    input.max = view.span;
+    input.value = t;
+    input.setAttribute('aria-valuetext', hm(t));
+    label.textContent = hm(t);
+  });
+  bar.hours.track.style.setProperty('--a', view.a / view.span);
+  bar.hours.track.style.setProperty('--b', view.b / view.span);
+
+  /* on a phone the bar is shut: say what is chosen, each removable with one tap */
+  bar.chips.textContent = '';
+  const chip = (text, remove) => {
+    const c = button('chip', text + ' ×', () => { remove(); render(); bar.phone.focus({ preventScroll: true }); });
+    c.setAttribute('aria-label', 'Remove ' + text);
+    bar.chips.append(c);
+  };
+  for (const g in GROUPS) for (const k of filter[g]) chip(nameOf(g, k), () => filter[g] = filter[g].filter(x => x !== k));
+  if (filter.story) chip(filter.story, () => filter.story = null);
+  if (filter.q.trim()) chip(`“${filter.q.trim()}”`, () => { filter.q = ''; bar.find.value = ''; });
+  if (view.narrowed) chip(`${hm(view.a)} to ${hm(view.b)}`, () => { filter.a = 0; filter.b = null; });
+  if (bar.chips.children.length > 1) {
+    bar.chips.prepend(button('chip', 'Clear all', () => { clearAll(); render(); bar.phone.focus({ preventScroll: true }); }));
+  }
+  if (!view.filtered) bar.chips.append(el('span', 'mut', 'Whole night, all work'));
+}
+
+/* ---------- one session in detail ---------- */
+
+/* `from` is the data-k of the button that opened it, so that closing gives the focus back */
+function openSession(id, from) {
+  if (from || !chosen.open) opener = from || null;
+  chosen.open = id;
+  tip(null);
+  render();
+  const back = $('#detail .dx');
+  if (back) back.focus({ preventScroll: true });
+}
+
+function closeSession() {
+  chosen.open = null;
+  render();
+  const again = opener && document.querySelector(`[data-k="${CSS.escape(opener)}"]`);
+  if (again) again.focus({ preventScroll: true });
+  opener = null;
+}
+
+function stepSession(k) {
+  chosen.open = Logic.step(view, chosen.open, k);
+  render();
+}
+
+function detail() {
+  const root = $('#detail'), s = view.all.find(x => x.id === chosen.open);
+  const same = root.dataset.id === chosen.open, scrolled = root.scrollTop;
+  root.textContent = '';
+  root.hidden = !s;
+  if (!s) { chosen.open = null; root.dataset.id = ''; return; }
+  root.dataset.id = s.id;
+  const top = el('div', 'dtop');
+  const back = button('dx', 'Back to the night', closeSession);
+  const before = button('dn', '‹', () => stepSession(-1)), after = button('dn', '›', () => stepSession(1));
+  before.setAttribute('aria-label', 'Earlier session');
+  after.setAttribute('aria-label', 'Later session');
+  back.dataset.k = 'd:back';
+  before.dataset.k = 'd:before';
+  after.dataset.k = 'd:after';
+  top.append(back, before, after);
+  const result = el('p');
+  result.append(badge(s.result));
+  const when = s.result === 'running' ? `since ${hm(s.t0)}` : `${hm(s.t0)} to ${hm(s.endAt)}`;
+  root.append(top, result, el('h2', '', sessionName(s)), el('p', 'mut', `${whoDid(s)}, ${when}`));
+  if (s.toOpus) root.append(el('p', 'mut', 'The work needed Opus, so it was handed to the next session.'));
+
+  const figures = el('dl', 'dnum');
+  for (const [value, name] of [
+    [dur(s.ran), s.result === 'running' ? 'so far' : 'worked'],
+    [s.cost != null ? money(s.cost) : s.result === 'running' ? 'Not yet' : 'Not recorded', 'at API prices'],
+    [s.peak != null ? s.peak + 'K' : 'Not recorded', 'highest context'],
+    [s.tools != null ? String(s.tools) : 'Not recorded', 'tool calls'],
+  ]) {
+    const d = el('div'), dd = el('dd', value.startsWith('Not') ? 'no' : '', value);
+    d.append(dd, el('dt', '', name));
+    figures.append(d);
+  }
+  root.append(figures);
+
+  const list = (title, items) => {
+    const ul = el('ul');
+    for (const item of items) ul.append(el('li', '', item));
+    root.append(el('h3', '', title), ul);
+  };
+  for (const q of view.questions.filter(q => q.id === s.id)) list('Needs you', q.items);
+  if (s.did.length) list(s.result === 'running' ? 'So far' : 'What it did', s.did);
+  else root.append(el('p', 'mut', 'No summary was recorded for this session.'));
+
+  const siblings = view.all.filter(x => s.story && x.story === s.story).length;
+  if (siblings > 1 && filter.story !== s.story) {
+    const all = button('dall', `Show all ${siblings} sessions of ${s.story}`, () => {
+      clearAll();
+      filter.story = s.story;
+      chosen.allSessions = true;
+      closeSession();
+    });
+    all.dataset.k = 'd:all';
+    root.append(all);
+  }
+  root.scrollTop = same ? scrolled : 0;
+}
+
+/* ---------- the page ---------- */
 
 function needsYou() {
   const q = view.questions, p = el('section', 'p');
@@ -117,14 +343,24 @@ function failed() {
   const f = view.failed, p = el('section', 'p' + (f.length ? '' : ' calm'));
   p.id = 'bad';
   if (!f.length) {
-    p.append(el('h3', '', 'No session failed'), el('p', 'mut', view.running ? count(view.running, 'session') + ' still running.' : 'Every session ended on its own.'));
+    p.append(el('h3', '', 'No session failed'), el('p', 'mut', view.runningAll ? count(view.runningAll, 'session') + ' still running.' : 'Every session ended on its own.'));
     return p;
   }
   const s = f[0], r = el('div', 'r');
   r.append(badge('failed'), `${hm(s.t0)} to ${hm(s.endAt)}`);
-  p.append(r, el('strong', '', sessionName(s)), el('p', 'mut clamp', s.note || 'No note was recorded.'));
+  p.append(r, opens('strong', s, 'bad'), el('p', 'mut clamp', s.note || 'No note was recorded.'));
   if (f.length > 1) p.append(el('p', 'mut', `and ${f.length - 1} more`));
+  p.classList.add('tap');
+  p.onclick = () => openSession(s.id, `open:bad:${s.id}`);
   return p;
+}
+
+/* a session's name as a button, so the keyboard can open it too (the click reaches the card around it) */
+function opens(tag, s, where) {
+  const title = el(tag), b = button('open', sessionName(s), null);
+  b.dataset.k = `open:${where}:${s.id}`;
+  title.append(b);
+  return title;
 }
 
 function spark(values, id) {
@@ -167,8 +403,8 @@ function contextTile() {
 function rings() {
   const r = view.rings, rv = view.reviews;
   const rows = [
-    [r.finished, view.tasks ? `${view.finished} of ${count(view.tasks, 'task')} finished${view.going ? ' so far' : ' by morning'}` : 'no task recorded', '#12A594', '#3CC8AE'],
-    [r.working, view.going ? 'of the night so far spent working' : 'of the night spent working', '#6D44C9', '#9A6FE8'],
+    [r.finished, view.tasks ? `${view.finished} of ${count(view.tasks, 'task')} finished${view.going ? ' so far' : ' by morning'}` : view.filtered ? 'no task in view' : 'no task recorded', '#12A594', '#3CC8AE'],
+    [r.working, view.narrowed ? `of ${hm(view.a)} to ${hm(view.b)} spent working` : view.going ? 'of the night so far spent working' : 'of the night spent working', '#6D44C9', '#9A6FE8'],
     [r.accepted, rv.judged ? `${rv.accepted} of ${count(rv.judged, 'review')} accepted` : 'no review gave a verdict', '#2E86C1', '#62B4E6'],
   ];
   const box = el('section', 'p');
@@ -217,7 +453,7 @@ function chartPanel() {
   head.append(el('h3', '', 'Through the night'), segmented(names, chosen.measure, k => chosen.measure = k, 'Bar height'));
   const canvas = el('canvas');
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', `${count(view.sessions.length, 'session')} through the night. Each one is listed under Sessions.`);
+  canvas.setAttribute('aria-label', `${count(view.sessions.length, 'session')} through the night. Each one is listed under Sessions, where it opens.`);
   const key = el('div', 'key');
   for (const k of [...new Set(view.sessions.map(s => s[chosen.by]))]) {
     const item = el('span'), mark = el('i');
@@ -230,7 +466,8 @@ function chartPanel() {
   by.append(el('span', 'mut', 'Colour by'), segmented({ work: 'Work', result: 'Result', model: 'Model' }, chosen.by, k => chosen.by = k, 'Colour by'));
   key.append(by);
   const lost = view.sessions.filter(s => barOf(s, chosen.measure).kind === 'none').length;
-  const lead = MEASURE[chosen.measure].lead + (lost ? ` ${count(lost, 'session')} recorded no figure and ${lost === 1 ? 'has' : 'have'} no bar.` : '');
+  const why = view.narrowed ? 'no figure for these hours' : 'no figure recorded';
+  const lead = MEASURE[chosen.measure].lead + (lost ? ` ${count(lost, 'session')} with ${why}: no bar.` : '');
   p.append(head, el('p', 'mut lead', lead), canvas, key);
   drawChart = () => chart(canvas);
   return p;
@@ -238,24 +475,27 @@ function chartPanel() {
 
 function chart(canvas) {
   const W = canvas.clientWidth, H = canvas.clientHeight, ratio = Math.min(2, devicePixelRatio || 1), g = canvas.getContext('2d');
-  const m = MEASURE[chosen.measure], span = view.span;
+  const m = MEASURE[chosen.measure], from = view.a, to = view.b;
   const small = W < 480, left = 46, right = 6, top = 34, base = H - 30;
-  const X = t => left + t / span * (W - left - right);
+  const X = t => left + (t - from) / (to - from) * (W - left - right);
   const of = s => barOf(s, chosen.measure).value;
-  const drawn = view.sessions.filter(s => barOf(s, chosen.measure).kind !== 'none');
-  const known = drawn.map(of).filter(v => v != null);
+  const drawn = view.bars.filter(s => barOf(s, chosen.measure).kind !== 'none');
+  const lit = drawn.filter(s => s.hit);
+  // the scale is the whole night's, so a filter never makes a small bar look tall
+  const known = view.all.map(of).filter(v => v != null);
   const highest = Math.max(...known, chosen.measure === 'ctx' ? BUDGET + 20 : 0, chosen.measure === 'cost' ? .5 : 1);
   const step = stepFor(highest), max = Math.ceil(highest / step) * step;
   const Y = f => base - f * (base - top);
   const box = s => {
-    const a = X(s.t0), b = X(s.t1), w = Math.max(small ? 4 : 6, b - a - (small ? 1.5 : 3));
+    const a = X(s.from), b = X(s.to), w = Math.max(small ? 4 : 6, b - a - (small ? 1.5 : 3));
     return [Math.min(W - right - w, a + Math.max(0, (b - a - w) / 2)), w];
   };
   // a running session with no figure yet shows as a short hollow bar
   const height = s => { const v = of(s); return v == null ? 18 : Math.max(3, v / max * (base - top)); };
-  const best = drawn.filter(s => of(s) != null).reduce((a, s) => !a || of(s) > of(a) ? s : a, null);
-  let focus = null;
-  const bar = (x, y, w, h) => {
+  const best = lit.filter(s => of(s) != null).reduce((a, s) => !a || of(s) > of(a) ? s : a, null);
+  const picked = lit.find(s => s.id === chosen.open) || null;
+  let hover = null;
+  const shape = (x, y, w, h) => {
     const r = Math.min(w / 2, 8, h);
     g.beginPath();
     g.roundRect(x, y, w, h, [r, r, Math.min(3, r), Math.min(3, r)]);
@@ -276,14 +516,16 @@ function chart(canvas) {
     }
     g.fillStyle = '#655F80'; g.textAlign = 'left';
     let edge = -99;
-    for (let t = 0; t <= span; t += small ? 180 : 120) {
+    const length = to - from, every = length > 500 ? (small ? 180 : 120) : length > 240 ? (small ? 120 : 60) : (small ? 60 : 30);
+    for (let t = Math.ceil(from / every) * every; t <= to; t += every) {
       const w = g.measureText(hm(t)).width, x = Math.max(left - 4, Math.min(W - w - 2, X(t) - w / 2));
       if (x < edge + 10) continue;
       edge = x + w;
       g.fillText(hm(t), x, H - 10);
     }
+    const focus = hover || picked;
     for (const pause of view.limits) {
-      const a = X(pause.start), b = X(pause.end);
+      const a = X(Math.max(from, pause.start)), b = X(Math.min(to, pause.end));
       if (b - a < 4) continue;
       g.fillStyle = '#F5F2FB';
       g.beginPath(); g.roundRect(a, top, b - a, base - top, 10); g.fill();
@@ -294,7 +536,9 @@ function chart(canvas) {
       }
     }
     for (const push of view.pushes) {
-      const x = X((push.start + push.end) / 2);
+      const middle = (push.start + push.end) / 2;
+      if (middle < from || middle > to) continue;
+      const x = X(middle);
       g.strokeStyle = '#8E86A8'; g.lineWidth = 1.6; g.lineCap = 'round';
       g.beginPath(); g.moveTo(x, base - 8); g.lineTo(x, base - 22); g.moveTo(x - 5, base - 17); g.lineTo(x, base - 22); g.lineTo(x + 5, base - 17); g.stroke();
       g.fillStyle = '#655F80'; g.textAlign = 'center';
@@ -303,8 +547,8 @@ function chart(canvas) {
     for (const s of drawn) {
       const [x, w] = box(s), h = height(s), y = base - h;
       const c = chosen.by === 'result' ? colour('result', s.result) : colour(chosen.by, s[chosen.by]);
-      g.globalAlpha = focus && focus !== s ? .34 : 1;
-      bar(x, y, w, h);
+      g.globalAlpha = !s.hit ? .12 : focus && focus.id !== s.id ? .34 : 1;
+      shape(x, y, w, h);
       g.fillStyle = '#fff'; g.fill();
       if (s.result === 'running') {
         g.setLineDash([3, 3]); g.strokeStyle = '#655F80'; g.lineWidth = 1.5; g.stroke(); g.setLineDash([]);
@@ -314,12 +558,12 @@ function chart(canvas) {
         g.fillStyle = shade; g.fill();
       }
       if (chosen.measure === 'ctx' && s.result !== 'running' && s.peak > BUDGET) {
-        g.save(); bar(x, y, w, h); g.clip();
+        g.save(); shape(x, y, w, h); g.clip();
         g.fillStyle = '#D2334C'; g.fillRect(x, y, w, Y(BUDGET / max) - y - 1);
         g.fillStyle = '#fff'; g.fillRect(x, Y(BUDGET / max) - 1, w, 2);
         g.restore();
       }
-      if (MARK[s.result] && focus !== s) {
+      if (s.hit && MARK[s.result] && !(focus && focus.id === s.id)) {
         const cx = x + w / 2, cy = y - 13;
         g.beginPath(); g.arc(cx, cy, 9, 0, 7);
         g.fillStyle = s.result === 'you' ? '#FFD257' : '#D2334C'; g.fill();
@@ -336,7 +580,7 @@ function chart(canvas) {
       g.fillStyle = '#A81F37'; g.textAlign = 'right'; g.font = '500 13px F, system-ui, sans-serif';
       g.fillText(`Budget ${BUDGET}K`, W - right, Y(BUDGET / max) - 11);
     }
-    const labelled = focus || best;
+    const labelled = focus ? lit.find(s => s.id === focus.id) : best;
     if (labelled && of(labelled) != null) {
       const [x, w] = box(labelled), text = m.write(of(labelled));
       const y = Math.max(12, base - height(labelled) - (MARK[labelled.result] && !focus ? 35 : 17));
@@ -358,17 +602,19 @@ function chart(canvas) {
   canvas.height = H * ratio;
   const under = e => {
     const x = e.clientX - canvas.getBoundingClientRect().left;
-    return [...drawn].reverse().find(s => { const [a, w] = box(s); return x >= a - 2 && x <= a + w + 2; }) || null;
+    return [...lit].reverse().find(s => { const [a, w] = box(s); return x >= a - 2 && x <= a + w + 2; }) || null;
   };
-  canvas.onpointermove = canvas.onpointerdown = e => {
+  canvas.onpointermove = e => {
     const s = under(e);
-    if (s) {
+    canvas.style.cursor = s ? 'pointer' : 'default';
+    if (s && e.pointerType === 'mouse') {
       const r = canvas.getBoundingClientRect(), [x, w] = box(s);
       tip(s, r.left + x + w - 4, r.top + Math.max(base - height(s), 90));
     } else tip(null);
-    if (s !== focus) { focus = s; draw(); }
+    if (s !== hover) { hover = s; draw(); }
   };
-  canvas.onpointerleave = () => { focus = null; tip(null); draw(); };
+  canvas.onpointerleave = () => { hover = null; tip(null); draw(); };
+  canvas.onclick = e => { const s = under(e); if (s) openSession(s.id); };
   draw();
 }
 
@@ -378,8 +624,8 @@ function sessionList() {
   box.id = 'late';
   const head = el('div', 'ph');
   head.append(el('h3', '', count(all.length, 'session')), segmented({ late: 'Latest', cost: 'Costliest' }, chosen.sort, k => chosen.sort = k, 'Order'));
-  const bar = el('div', 'segs'), legend = el('ul', 'legend');
-  bar.setAttribute('aria-hidden', 'true');
+  const strip = el('div', 'segs'), legend = el('ul', 'legend');
+  strip.setAttribute('aria-hidden', 'true');
   for (const k in RESULT) {
     const n = all.filter(s => s.result === k).length;
     if (!n) continue;
@@ -387,24 +633,22 @@ function sessionList() {
     part.style.flex = n;
     part.style.background = paint(k);
     dot.style.background = paint(k);
-    bar.append(part);
+    strip.append(part);
     li.append(dot, `${n} ${RESULT[k].toLowerCase()}`);
     legend.append(li);
   }
-  box.append(head, bar, legend);
+  box.append(head, strip, legend);
+  if (!all.length) box.append(el('p', 'none', 'No session matches. Clear a filter to see them.'));
   const sorted = [...all].sort((a, b) => chosen.sort === 'late' ? b.t0 - a.t0 : (b.cost || 0) - (a.cost || 0));
   for (const s of chosen.allSessions ? sorted : sorted.slice(0, 2)) {
-    const card = el('article', 's');
+    const card = el('article', 's tap' + (chosen.open === s.id ? ' sel' : ''));
     card.style.setProperty('--c', paint(s.result));
+    card.onclick = () => openSession(s.id, `open:card:${s.id}`);
     const row = el('div', 'r');
-    row.append(badge(s.result), `${hm(s.t0)}, ${dur(s.ran)}`, el('em', '', s.cost == null ? (s.result === 'running' ? '' : 'cost not recorded') : money(s.cost)));
-    card.append(row, el('strong', '', sessionName(s)));
+    row.append(badge(s.result), `${hm(s.t0)}, ${dur(s.ran)}`, el('em', '', Logic.costText(s) || (s.result === 'running' ? '' : 'cost not recorded')));
+    card.append(row, opens('strong', s, 'card'));
     if (s.note) card.append(el('p', 'note clamp', s.note));
-    const who = el('div', 'r');
-    const model = s.model === 'unknown' ? '' : nameOf('model', s.model);
-    who.append(s.work === 'unknown' ? [model, 'kind of work not recorded'].filter(Boolean).join(', ')
-      : NAMES.work[s.work] + (model ? ' by ' + model : ''));
-    card.append(who);
+    card.append(el('div', 'r', whoDid(s)));
     box.append(card);
   }
   if (all.length > 2) {
@@ -417,6 +661,8 @@ function sessionList() {
 }
 
 function render() {
+  if (!data) return;
+  view = Logic.view(data, filter);
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
   drawChart = null;
@@ -426,7 +672,9 @@ function render() {
   const h1 = $('h1');
   if (h1.textContent !== view.headline) h1.textContent = view.headline;   // else a screen reader repeats it every minute
   $('#sub').textContent = view.subLine;
-  $('#night').textContent = 'Night of ' + ist(view.night + 'T12:00:00+05:30', { day: 'numeric', month: 'long' });
+  shown = { night: view.night, tonight: view.tonight };
+  drawNight(view.night, view);
+  drawBar();
   const run = $('#run');
   run.textContent = '';
   run.append(el('strong', '', view.runLine));
@@ -435,37 +683,94 @@ function render() {
   page.textContent = '';
   if (chosen.allQuestions && q) page.append(questionsInFull());
   page.append(grid);
-  if (!view.sessions.length) {
+  if (!view.all.length) {
     grid.append(needsYou(), el('p', 'none', view.going ? 'The night has begun. Nothing has run yet.' : 'No session ran this night.'));
   } else {
     grid.append(needsYou(), costTile(), rings(), failed(), contextTile(), chartPanel(), sessionList());
     drawChart();
   }
+  detail();
   if (held) {
     const again = document.querySelector(`[data-k="${CSS.escape(held)}"]`);
     if (again) again.focus({ preventScroll: true });
   }
 }
 
-let lastRead = '';
+/* ---------- which night ---------- */
+
+const asked = () => new URLSearchParams(location.search).get('night');
+const nightName = night => 'Night of ' + ist(night + 'T12:00:00+05:30', { day: 'numeric', month: 'long' });
+let shown = { night: null, tonight: null };     // the last night that was read
+let ways = {};                                  // where the arrows lead now
+
+/* the night in the header, also while it is being read or could not be */
+function drawNight(night, to) {
+  const box = $('#night'), real = /^\d{4}-\d\d-\d\d$/.test(night || '') && !Number.isNaN(Date.parse(night));
+  ways = to || {};
+  box.hidden = !real;
+  if (real) box.querySelector('span').textContent = nightName(night);
+  $('#earlier').disabled = !ways.earlier;
+  $('#later').disabled = !ways.later;
+}
+
+/* the night that could not be read: one arrow goes back to the night you came from */
+function drawLostNight() {
+  const night = asked() || shown.tonight, from = shown.night;
+  drawNight(night, from && night ? { earlier: from < night ? from : null, later: from > night ? from : null } : {});
+}
+
+/* what belongs to one night only */
+function forgetNight() {
+  chosen.open = null;
+  chosen.allSessions = chosen.allQuestions = false;
+  filter.story = null;                    // a task of one night is seldom in the next
+}
+
+/* Tonight has no date in the address, so a page left open moves on to the next night by itself. */
+function go(night) {
+  history.pushState(null, '', night === shown.tonight ? location.pathname : '?night=' + night);
+  changeNight();
+}
+
+function changeNight() {
+  data = view = null;
+  lastRead = '';
+  forgetNight();
+  tip(null);
+  drawNight(asked() || shown.tonight);
+  $('#detail').hidden = true;
+  $('#page').textContent = '';
+  $('#bar').hidden = true;
+  $('#sub').textContent = '';
+  $('h1').textContent = 'Reading the night…';
+  load();
+}
+
+let lastRead = '', reads = 0;
 async function load() {
-  const stale = $('#stale');
+  const stale = $('#stale'), mine = ++reads;
   try {
     const reply = await fetch('night.json' + location.search, { cache: 'no-store' });
-    const data = await reply.json().catch(() => ({}));
-    if (!reply.ok) throw new Error(data.error || `The server answered ${reply.status}.`);
+    const got = await reply.json().catch(() => ({}));
+    if (mine !== reads) return;          // an answer about a night since left
+    if (!reply.ok) throw new Error(got.error || `The server answered ${reply.status}.`);
     stale.hidden = true;
     // redraw only when something changed, so an open page does not jump while it is read
-    const seen = JSON.stringify({ ...data, now: null });
+    const seen = JSON.stringify({ ...got, now: null });
     if (view && seen === lastRead && !view.going) return;
     lastRead = seen;
-    view = Logic.view(data);
+    if (data && got.night !== data.night) forgetNight();     // a page left open has moved to the next night
+    data = got;
     render();
   } catch (error) {
+    if (mine !== reads) return;
     // never let an old or empty page pass for the night: say what failed
     stale.textContent = `Could not read the night: ${error.message}` + (view ? ' What you see is the last good reading.' : '');
     stale.hidden = false;
-    if (!view) $('h1').textContent = 'The night cannot be shown.';
+    if (!view) {
+      $('h1').textContent = 'The night cannot be shown.';
+      drawLostNight();
+    }
   }
 }
 
@@ -479,6 +784,23 @@ function glass(){const out=$('#glass'),c=document.createElement('canvas'),q=Math
  vec3 env(vec3 d){float t=d.y*.5+.5;vec3 c=mix(vec3(.40,.28,.88),vec3(.66,.48,.98),smoothstep(0.,.45,t));c=mix(c,vec3(.28,.84,.83),smoothstep(.38,.62,t+.16*sin(d.x*4.)));c=mix(c,vec3(.93,.80,.98),smoothstep(.66,.95,t));c+=smoothstep(.82,.97,sin(d.x*5.+d.y*7.+1.))*.45;return c;}
  void main(){vec3 s=vec3(0);for(int k=0;k<2;k++){vec2 f=gl_FragCoord.xy+vec2(float(k)*.5);vec2 u=(f*2.-r)/r.y;if(r.x<r.y)u=u*1.55+vec2(.86,-.50);vec3 ro=vec3(0,0,4.2),rd=normalize(vec3(u,-3.2));float t=2.,h=1.;for(int i=0;i<110;i++){h=map(ro+rd*t);if(h<.0012||t>7.5)break;t+=h;}vec3 c=bg(u);if(t<7.5){vec3 p=ro+rd*t,n=nrm(p),v=-rd;float fr=pow(1.-max(0.,dot(n,v)),2.4);vec3 e=env(reflect(rd,n));vec3 th=.5+.5*cos(6.283*(vec3(.80,.48,.22)+dot(n,v)*.85+p.x*.10));vec3 tr=bg(u+n.xy*.55);c=mix(tr*vec3(.88,.88,1.04),e,.46+.4*fr);c=mix(c,th*vec3(.86,.92,1.12)+.06,.24);vec3 l=normalize(vec3(-.4,.9,.7));c+=pow(max(0.,dot(reflect(-l,n),v)),48.)*.75;c+=fr*.30;c*=.90+.12*smoothstep(-.6,.7,n.y);}s+=c;}gl_FragColor=vec4(s/2.,1);}`;
  const sh=(t,x)=>{const o=gl.createShader(t);gl.shaderSource(o,x);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o},P=gl.createProgram();gl.attachShader(P,sh(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}'));gl.attachShader(P,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(P);gl.useProgram(P);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);const l=gl.getAttribLocation(P,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);gl.viewport(0,0,c.width,c.height);gl.uniform2f(gl.getUniformLocation(P,'r'),c.width,c.height);gl.drawArrays(gl.TRIANGLES,0,3);out.width=c.width;out.height=c.height;out.getContext('2d').drawImage(c,0,0);const x=gl.getExtension('WEBGL_lose_context');x&&x.loseContext()}
+
+buildBar();
+$('#earlier').onclick = () => ways.earlier && go(ways.earlier);
+$('#later').onclick = () => ways.later && go(ways.later);
+addEventListener('popstate', changeNight);
+// a click anywhere else shuts an open menu
+document.addEventListener('click', e => { if (!e.target.closest('.facet')) closeMenus(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    const menu = closeMenus();
+    if (menu) menu.focus();
+    else if (chosen.open) closeSession();
+  } else if (chosen.open && !(e.altKey || e.ctrlKey || e.metaKey) && !e.target.closest('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    stepSession(e.key === 'ArrowLeft' ? -1 : 1);
+  }
+});
 
 let width = innerWidth;
 addEventListener('resize', () => {
