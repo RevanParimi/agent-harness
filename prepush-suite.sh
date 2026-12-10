@@ -8,6 +8,9 @@
 # One guarded run at a time on the box (HARNESS-1): exit 6 means another held it and nothing ran.
 AP=$(dirname "$(readlink -f "$0")")
 "$AP/autopilot.sh" check || exit 90
+# No fix goes out without a test that fails without it (owner, 10 Dec 2026; proof.py). Exit 7 holds
+# the push, and the owner's inbox then asks the next phase for the missing test.
+if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox origin/main..main || exit 7; fi
 timeout -k 60 5700 .stockai/bin/python scripts/ci/guarded_suite.py
 rc=$?
 "$AP/autopilot.sh" check || exit 90

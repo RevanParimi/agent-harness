@@ -176,6 +176,15 @@ owner's finished grants out of CLAUDE.md section 9 (`grants.py`): each bullet th
 `[standing]`, `[until: <task ids or a date>]` or `[done: ...]`; a finished one goes word for word to the
 archive, an unknown id counts as open, and `status` names bullets without a tag.
 
+### No fix without a test that proves it (owner, 10 Dec 2026)
+
+`proof.py` (`autopilot.sh proof [RANGE]`, default `origin/main..HEAD`): for each fix in the range (a
+subject led by `FIX-<n>`, or starting "fix"), its commits must change a test; in a scratch worktree
+that test must pass with the fix and fail with the fix's product files put back. `prepush-suite.sh`
+runs it before the full suite: exit 7 holds the push and writes one line into `INBOX.md`, so the next
+phase writes the test. No exemption can be written into a commit. It sees what calls itself a fix; a
+bug fixed inside another story is that story's review to catch. Proofs are kept in `runs/proofs/`.
+
 The rule behind it (owner, 8 Dec 2026): never pass whole logs to a model. Failures are logged at
 ERROR; a level filter and regular expressions find and group them; at most 30 causes a day (the
 largest first, at most 200,000 rows read) reach a phase, which turns each into a fix or a backlog

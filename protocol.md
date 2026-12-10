@@ -28,6 +28,14 @@ probably away; they follow along in the Claude app, where this session is "Autop
   mirror the code, and AGENTS.md's boundaries. Fix what it finds, or record why not. Name the
   check and its findings in the receipt and the summary. This adds to the light lane; the receipt
   still says "accepted without a fresh-session review".
+- **Every fix is proven by a test (owner, 10 Dec 2026: "It can miss a fix but it shouldn't miss
+  testing").** Write the test that shows the bug first and see it fail; then fix. Commit the two
+  under the fix's id, and before you call it done run `/home/coder/project/autopilot/autopilot.sh
+  proof` (`proof main..HEAD` on a story branch), not while a suite runs. It puts the product files
+  back, and the test must fail; the push gate runs it again and holds every push while one fix is
+  not proven. Put its line in the receipt. A bug that reached the owner also gets a test of the path
+  it took (an installed phone, a real job), not only of the function; and after the deploy, see it
+  work in production yourself before the records call it fixed.
 - **Full suite on this box:** only through the memory guard, `.stockai/bin/python
   scripts/ci/guarded_suite.py` (in the StockAgent folder), never bare `pytest`, one at a time.
   It takes longer than one foreground command may: run it in the background.

@@ -15,6 +15,7 @@
 #   autopilot.sh health      yesterday's box health line into SESSION_LOG.md, once a day
 #   autopilot.sh triage      what the production triage found; reads only if the evening run was missed
 #   autopilot.sh evening [on|off]  the daily scheduler (18:30 IST): start it if missing, and say its state
+#   autopilot.sh proof [RANGE]  does each fix have a test that fails without it? (exit 7: no)
 #   autopilot.sh guard       start the task guard if it is not running, and show its log
 #   autopilot.sh page        start the phone's status page if it is not running, and say where it is
 set -u
@@ -524,6 +525,8 @@ case "${1:-}" in
     exit $rc ;;
   triage)
     python3 -I "$AP/prod_triage.py" "${@:2}" ;;
+  proof)
+    python3 -I "$AP/proof.py" "${@:2}" ;;
   guard)
     ensure_guard
     guard_running && echo "task guard: running" || echo "task guard: NOT RUNNING"
@@ -590,5 +593,5 @@ case "${1:-}" in
       note "Autopilot stopped: a box event holds it, or the events log cannot be read. Nothing more starts or is pushed. Look: autopilot.sh status. When seen: autopilot.sh seen, then autopilot.sh start."
     fi
     tmux kill-session -t "$SES" 2>/dev/null ;;
-  *) sed -n '2,19p' "$0" ;;
+  *) sed -n '2,20p' "$0" ;;
 esac
