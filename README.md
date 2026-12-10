@@ -176,6 +176,13 @@ owner's finished grants out of CLAUDE.md section 9 (`grants.py`): each bullet th
 `[standing]`, `[until: <task ids or a date>]` or `[done: ...]`; a finished one goes word for word to the
 archive, an unknown id counts as open, and `status` names bullets without a tag.
 
+### The expiry calendar (EXPIRY-1; owner, 9 Dec 2026)
+
+`status` has one line from `expiry.py`: what ends within 7 days, else what comes next. The list is
+StockAgent's `config/expiries.yaml`, which the app's watchdog warns from each morning. For the two
+Claude sign-ins it reads the end date from the sign-in file (that one date, never a token), uses it
+over the calendar's and says when the calendar needs correcting.
+
 ### No fix without a test that proves it (owner, 10 Dec 2026)
 
 `proof.py` (`autopilot.sh proof [RANGE]`, default `origin/main..HEAD`): for each fix in the range (a
