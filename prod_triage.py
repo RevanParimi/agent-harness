@@ -3,7 +3,8 @@
 need to be careful with the rest of the alerts as well. Also we need to read the errors in
 production logs ... read only error logs").
 
-Once an IST day, read production, read-only, through the Railway CLI:
+Once a day (evening.py, 18:30 IST, since 10 Dec 2026), read production, read-only, through the
+Railway CLI:
   * the ops alerts the app sent since the last triage (data/delivery/alerts_sent.jsonl), all
     kinds; the text only of ops alerts (no symbol, no advice row), counts only for the rest, which
     can name a member's holdings;
@@ -25,8 +26,10 @@ find the cause, then a BACKLOG entry, a fix story, or "noise", and `--handled FP
 Writes only under autopilot/: triage/<date>.md, triage/seen.json, triage/last_run.json and
 triage-for-handoff.md. Never writes, sends or spends anything in production; no secrets printed.
 
-  prod_triage.py               once a day (a second run that day says what is pending)
-  prod_triage.py --force       run again now
+  prod_triage.py               says what is pending; reads only when the last good read is over
+                               STALE_HOURS old, so a missed evening run is made up for
+  prod_triage.py --force       read now (the evening run); with --retry a failed read leaves no
+                               note for a phase, since the caller tries again
   prod_triage.py --handled FP ID [FP ID ...]   a phase marks causes handled (ID, or "noise")
   prod_triage.py --status      one line: last run, pending causes
 """
@@ -59,6 +62,9 @@ PENDING = AP / "triage-for-handoff.md"
 IST = timezone(timedelta(hours=5, minutes=30))
 QUIET_DAYS = 3          # a handled cause back after this many quiet days is shown again
 MAX_HOURS = 48          # never read further back than this
+STALE_HOURS = 30        # without --force: read only if the last good read is older than this. An
+                        # earlier read of the day would otherwise take the evening's place.
+OWN_CHECK = "evening_triage"   # the scheduler's own check: a read that runs shows it is back
 LIMIT_S = int(os.environ.get("AUTOPILOT_TRIAGE_LIMIT_S", "150"))
 MAX_CAUSES = 30         # at most this many causes go to a phase a day; the rest are counted
 HC_KEY = Path(os.environ.get("AUTOPILOT_HC_KEY_FILE", str(Path.home() / ".hc_api_key")))
@@ -204,7 +210,7 @@ def witness() -> list[dict]:
 
     out = []
     for c in json.loads(get(HC_API + "/checks/")).get("checks", []):
-        if c.get("status") != "down":
+        if c.get("status") != "down" or c.get("slug") == OWN_CHECK:
             continue
         ping, body = {}, ""
         if c.get("uuid"):
@@ -374,16 +380,24 @@ def railway_target_ok() -> str | None:
     return None
 
 
-def run(force: bool) -> int:
+def stale(last: dict, now: datetime) -> bool:
+    """Is the last good read missing, unreadable or over STALE_HOURS old?"""
+    try:
+        return now - datetime.fromisoformat(last["until_utc"]) > timedelta(hours=STALE_HOURS)
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+def run(force: bool, again: bool = False) -> int:
     DIR.mkdir(exist_ok=True)
     today = now_ist().date().isoformat()
     last = load(LAST, {})
-    if last.get("day") == today and not force:
+    if not force and not stale(last, datetime.now(timezone.utc)):
         print(status_line())
         return 0
     bad = railway_target_ok()
     if bad:
-        report_failure(bad)
+        report_failure(bad, again)
         print(f"triage not run: {bad}")
         return 2
     now = datetime.now(timezone.utc)
@@ -566,8 +580,8 @@ def observe() -> dict:
     causes, tasks = [], {}
     for f, s in sorted(seen.items(), key=lambda kv: kv[1].get("first", "")):
         h = s.get("handled", "")
-        after = [r["day"] for r in history if r.get("day", "") > s.get("last", "")
-                 and (s.get("source") != "HTTP metrics" or r.get("http_requests") is not None)]
+        after = sorted({r["day"] for r in history if r.get("day", "") > s.get("last", "")     # days, not reads
+                        and (s.get("source") != "HTTP metrics" or r.get("http_requests") is not None)})
         if not h:
             status = "open"
         elif h == "noise":
@@ -608,10 +622,12 @@ def print_report() -> int:
     return 0
 
 
-def report_failure(reason: str) -> None:
+def report_failure(reason: str, again: bool = False) -> None:
     """A triage that cannot read production is a cause too, and a loud one: production may be
     down, or the CLI logged out. Once an IST day into the hand-off; the day is not marked run,
-    so the next phase tries again."""
+    so the next phase tries again. Nothing when the caller itself tries `again`."""
+    if again:
+        return
     DIR.mkdir(exist_ok=True)
     today = now_ist().date().isoformat()
     last = load(LAST, {})
@@ -665,11 +681,11 @@ def main(argv: list[str]) -> int:
         print(status_line())
         return 0
     try:
-        return run("--force" in argv)
+        return run("--force" in argv, "--retry" in argv)
     except Exception as exc:  # say why, loudly, but never break the runner
         reason = f"{type(exc).__name__}: {str(exc)[:200]}"
         try:
-            report_failure(reason)
+            report_failure(reason, "--retry" in argv)
         except OSError:
             pass
         print(f"triage failed: {reason}")

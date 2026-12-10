@@ -520,7 +520,7 @@ class Observations(unittest.TestCase):
         self.data.update(data)
         if self.m.PENDING.exists():
             self.m.PENDING.unlink()
-        self.assertEqual(self.m.main([]), 0)
+        self.assertEqual(self.m.main(["--force"]), 0)            # the evening run
         return self.m.PENDING.read_text() if self.m.PENDING.exists() else ""
 
     def obs(self):
@@ -587,7 +587,7 @@ class Observations(unittest.TestCase):
         self.m.probe = boom
         for d in ("2026-12-09", "2026-12-10", "2026-12-11"):
             self.day = d
-            self.m.main([])
+            self.m.main(["--force"])
         self.assertEqual(self.obs()["totals"]["resolved"], 0)
 
     def test_a_cause_with_a_task_that_keeps_coming_is_shown_again(self):

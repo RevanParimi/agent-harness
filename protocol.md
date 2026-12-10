@@ -52,8 +52,8 @@ probably away; they follow along in the Claude app, where this session is "Autop
   `box-event-for-handoff.taken` in the same folder, put that file's facts in HANDOFF.md's current
   section with this phase's records, then delete the `.taken` file.
 - **Production triage (owner, 8 Dec 2026):** run `/home/coder/project/autopilot/autopilot.sh
-  triage` (once an IST day it reads production's ops alerts and ERROR logs, read-only; later the
-  same day it only says what is pending). If `/home/coder/project/autopilot/triage-for-handoff.md`
+  triage` (it says what is pending; the evening scheduler reads production at 18:30 IST, and this
+  command reads only if that run was missed). If `/home/coder/project/autopilot/triage-for-handoff.md`
   exists, `mv` it to `triage-for-handoff.taken` and work each cause in it before your story,
   briefly (read-only logs and code, no fix in this step):
   - find the cause, not the symptom; one cause can raise several alerts;

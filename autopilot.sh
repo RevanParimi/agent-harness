@@ -4,6 +4,7 @@
 #
 #   autopilot.sh start [N] [a|b]  start in tmux session "autopilot", at most N phases (default 6),
 #                            on account a (claude) or b (claude-b); default: the account of the caller
+#   autopilot.sh start triage [a|b]  work the production triage's list only, then any P0 it files
 #   autopilot.sh stop        let the current phase finish, then stop
 #   autopilot.sh stop now    stop at once (the running conversation is kept and can be resumed)
 #   autopilot.sh status      what is running, waiting or finished; the box's events and memory;
@@ -12,7 +13,8 @@
 #   autopilot.sh check       has the box restarted or run short of memory? (exit 0: nothing new)
 #   autopilot.sh seen        the owner has seen those events: the autopilot may start again
 #   autopilot.sh health      yesterday's box health line into SESSION_LOG.md, once a day
-#   autopilot.sh triage      production's ops alerts and ERROR logs, read-only, once a day
+#   autopilot.sh triage      what the production triage found; reads only if the evening run was missed
+#   autopilot.sh evening [on|off]  the daily scheduler (18:30 IST): start it if missing, and say its state
 #   autopilot.sh guard       start the task guard if it is not running, and show its log
 #   autopilot.sh page        start the phone's status page if it is not running, and say where it is
 set -u
@@ -71,8 +73,8 @@ LIGHT_MODEL=sonnet   # light phases, records, pushes
 MONEY_MODEL=opus     # decision-path phases and fresh reviews
 LIGHT_EFFORT=high    # light phases
 MONEY_EFFORT=xhigh   # the decision-path model's phases, and any fresh review
-effort_for() {  # $1 model. A story awaiting its fresh review keeps xhigh whatever its lane
-  if [ "$1" = "$MONEY_MODEL" ] || [ "$(next_story status)" = review_required ]; then echo "$MONEY_EFFORT"
+effort_for() {  # $1 model, $2 story. A story awaiting its fresh review keeps xhigh whatever its lane
+  if [ "$1" = "$MONEY_MODEL" ] || [ "$(next_story status "${2:-}")" = review_required ]; then echo "$MONEY_EFFORT"
   else echo "$LIGHT_EFFORT"; fi
 }
 # Accounts (owner, 26 Nov 2026): a = ~/.claude (claude), b = ~/.claude-b (claude-b). The owner
@@ -131,8 +133,9 @@ health_line() {
     log "box health line not written (exit $?): $(tail -n 1 <<<"$out")"
   triage_daily
 }
-# The daily production triage (owner, 8 Dec 2026; prod_triage.py): ops alerts sent and ERROR rows,
-# read-only, once an IST day; new causes go to triage-for-handoff.md for the next phase to work.
+# The production triage (owner, 8 Dec 2026; prod_triage.py): ops alerts sent and ERROR rows,
+# read-only; new causes go to triage-for-handoff.md for a phase to work. Since 10 Dec 2026 the
+# evening scheduler reads once a day; here it reads only when that run was missed (no read for 30 h).
 TRIAGE_LIMIT_S=${AUTOPILOT_TRIAGE_LIMIT_S:-200}
 triage_daily() {
   [ -f "$AP/prod_triage.py" ] || return 0      # absent in test copies
@@ -149,6 +152,16 @@ ensure_guard() {
   else log "task guard could not be started"; fi
 }
 page_running() { tmux has-session -t '=statuspage' 2>/dev/null; }
+# The evening triage (owner, 10 Dec 2026; evening.py): the one daily scheduler. absent in test copies.
+EVENING=${AUTOPILOT_EVENING:-$AP/evening.py}
+evening_running() { tmux has-session -t '=evening' 2>/dev/null; }
+ensure_evening() {
+  [ -f "$EVENING" ] || return 0
+  [ -f "$FLAGS/evening_off" ] && return 0
+  evening_running && return 0
+  if tmux new-session -d -s evening "python3 -I '$EVENING'" 2>/dev/null; then log "evening triage scheduler started"
+  else log "evening triage scheduler could not be started"; fi
+}
 ensure_page() {
   [ -f "$PAGE" ] || return 0
   page_running && return 0
@@ -220,11 +233,12 @@ push_wait() {  # at the end: wait up to 24 h for a window, then push what is wai
   done
 }
 
-next_story() {  # $1: lane, status or id, of STATE's active story (else its next one); empty if unreadable
-  python3 -I - "$REPO/docs/planning/PI-2026-09/STATE.json" "$1" <<'PY' 2>/dev/null
+next_story() {  # $1: lane, status or id, of story $2, or else of STATE's active story (or its next
+                # one); empty if unreadable
+  python3 -I - "$REPO/docs/planning/PI-2026-09/STATE.json" "$1" "${2:-}" <<'PY' 2>/dev/null
 import json, sys
 s = json.load(open(sys.argv[1]))
-t = s.get("active_task") or s.get("next_task")
+t = sys.argv[3] or s.get("active_task") or s.get("next_task")
 t = t.get("id") if isinstance(t, dict) else t
 task = next((x for x in s.get("tasks", []) if x.get("id") == t), {})
 v = (task.get("review_lane") or task.get("lane")) if sys.argv[2] == "lane" else task.get(sys.argv[2])
@@ -251,9 +265,26 @@ s.setdefault("enabledPlugins", {})[sys.argv[3]] = False
 json.dump(s, open(sys.argv[2], "w"), indent=1)
 PY
 }
-pick_model() {  # Opus when the next story's lane is the decision path, else Sonnet. A Sonnet
+pick_model() {  # $1 story, else the next one. Opus when its lane is the decision path, else Sonnet. A Sonnet
                 # session that selects decision-path work hands it back (NEEDS_OPUS).
-  case "$(next_story lane)" in decision*) echo "$MONEY_MODEL" ;; *) echo "$LIGHT_MODEL" ;; esac
+  case "$(next_story lane "${1:-}")" in decision*) echo "$MONEY_MODEL" ;; *) echo "$LIGHT_MODEL" ;; esac
+}
+
+# A triage run (owner, 10 Dec 2026): phase 1 files the causes as tasks; then, for each P0 it wrote to
+# runs/<id>.p0, phases until that story is done (build, fresh review, a hand-over), at most P0_MAX.
+P0_MAX=3; P0=""; P0_LIST=""; P0_TRIES=0
+p0_read() { P0_LIST=$(grep -oE '^[A-Z][A-Z0-9-]{1,30}$' "$AP/runs/$1.p0" 2>/dev/null | head -n 3 | tr '\n' ' '); }
+p0_next() {  # sets P0; false when none is left to work
+  while [ -n "$P0_LIST" ]; do
+    P0=${P0_LIST%% *}
+    case "$(next_story status "$P0")" in
+      todo|in_progress|review_required|changes_requested)
+        [ $P0_TRIES -lt $P0_MAX ] && { P0_TRIES=$((P0_TRIES + 1)); return 0; }
+        log "$P0 is not done after $P0_MAX phases; left to the next run" ;;
+    esac
+    P0_LIST=${P0_LIST#"$P0 "}; P0_TRIES=0
+  done
+  P0=""; return 1
 }
 
 # The meter (TOKEN-2): counts only, from the phase's own transcript, whose path the hooks wrote
@@ -287,15 +318,20 @@ interrupt() {  # $1 run id, $2 why. Uses run_phase's n. Marks the phase and leav
   meter "$1"
 }
 
-run_phase() {  # $1 phase number, $2 max, $3 model. 0 go on, 1 stop the runner, 2 no status, 3 needs Opus,
+run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty). 0 go on, 1 stop the runner, 2 no status, 3 needs Opus,
                # 4 a box event: stop the runner, push nothing.
-  local n=$1 max=$2 model=${3:-$LIGHT_MODEL} id w st s effort
-  effort=$(effort_for "$model")
+  local n=$1 max=$2 model=${3:-$LIGHT_MODEL} kind=${4:-} id w st s effort ask=continue
+  case "$kind" in triage) effort=$LIGHT_EFFORT ;; p0) effort=$(effort_for "$model" "$P0") ;; *) effort=$(effort_for "$model") ;; esac
   id=$(TZ=Asia/Kolkata date +%m%d-%H%M)-p$n; [ -e "$AP/runs/$id.sh" ] && id=${id}b
-  w=p$n; st=$AP/runs/$id.status
+  w=p$n; st=$AP/runs/$id.status; PHASE_ID=$id
   rm -f "$FLAGS"/limit "$FLAGS"/retry "$FLAGS"/auth
   sed -e "s#{RUN_ID}#$id#g; s#{N}#$n#g; s#{MAX}#$max#g; s#{STATUS_FILE}#$st#g; s#{MODEL}#$model#g; s#{EFFORT}#$effort#g" \
       "$AP/protocol.md" > "$AP/runs/$id.prompt"
+  case "$kind" in
+    triage) ask="Evening triage: work the production triage list, then stop."
+      sed -e "s#{P0_FILE}#$AP/runs/$id.p0#g" "$AP/protocol-triage.md" >> "$AP/runs/$id.prompt" ;;
+    p0) printf '\n# This phase: %s\n\nThe evening triage filed %s at P0 (owner, 10 Dec 2026): continue with that story, ahead of the queue, whatever STATE names next.\n' "$P0" "$P0" >> "$AP/runs/$id.prompt" ;;
+  esac
   local lean settings=$AP/settings.json lean_args=""
   lean=$(lean_side)
   if [ "$lean" = on ]; then
@@ -313,13 +349,13 @@ export CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1   # tmux input would co
 "$CLAUDE" --remote-control "Autopilot $n · $id · $model · $ACCT" --permission-mode bypassPermissions \\
   --model "$model" --effort "$effort" $lean_args \\
   --settings "$settings" --add-dir /home/coder/project \\
-  --append-system-prompt "\$(cat "$AP/runs/$id.prompt")" "continue"
+  --append-system-prompt "\$(cat "$AP/runs/$id.prompt")" "$ask"
 touch "$AP/runs/$id.exited"
 sleep 3600
 EOF
   chmod +x "$AP/runs/$id.sh"
   tmux new-window -d -t "$SES" -n "$w" "$AP/runs/$id.sh"
-  log "phase $n started: $id on $model, effort $effort, $([ "$lean" = on ] && echo lean || echo full) start, account $ACCT (Claude app: 'Autopilot $n · $id · $model · $ACCT')"
+  log "phase $n started: $id${kind:+ ($kind${P0:+ $P0})} on $model, effort $effort, $([ "$lean" = on ] && echo lean || echo full) start, account $ACCT (Claude app: 'Autopilot $n · $id · $model · $ACCT')"
 
   local waiting=0 nudges=0 idle_for="" stuck_alerted="" rescued_at=0 idle stop_t freed pane held=0 why pause prompt_since="" prompt_alerted=0
   while :; do
@@ -414,18 +450,19 @@ case "${1:-}" in
       [ -f "$FLAGS/push_wait" ] || { echo "autopilot is already running"; exit 0; }
       takeover=1                   # it only waits for a push window: the new run takes it over
     fi
-    max=$MAX_DEFAULT; acct=$(caller_acct)
-    for a in "${@:2}"; do case "$a" in a|b) acct=$a ;; *[!0-9]*|'') echo "unknown argument: $a"; exit 1 ;; *) max=$a ;; esac; done
+    max=$MAX_DEFAULT; acct=$(caller_acct); mode=""
+    for a in "${@:2}"; do case "$a" in a|b) acct=$a ;; triage) mode=triage ;; *[!0-9]*|'') echo "unknown argument: $a"; exit 1 ;; *) max=$a ;; esac; done
     health_line                    # also when the start is refused
     ensure_guard
     ensure_page
+    ensure_evening
     box_check || { echo "$BOX_MSG"; echo "Not started."; exit 1; }
     if [ "$acct" = b ]; then st=$(CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR "$CLAUDE" auth status 2>/dev/null); else st=$(env -u CLAUDE_CONFIG_DIR "$CLAUDE" auth status 2>/dev/null); fi
     grep -q '"loggedIn": true' <<<"$st" || { echo "account $acct is not logged in: run $([ "$acct" = b ] && echo claude-b || echo claude) auth login"; exit 1; }
     case "$CONTEXT_BUDGET" in ''|*[!0-9]*) echo "CONTEXT_BUDGET must be a number of tokens (0: never), not '$CONTEXT_BUDGET'"; exit 1 ;; esac
     rm -f "$FLAGS"/stop; echo "$acct" > "$AP/account"
     if [ $takeover = 1 ]; then
-      echo "$max $acct $CONTEXT_BUDGET" > "$FLAGS/takeover"
+      echo "$max $acct $CONTEXT_BUDGET $mode" > "$FLAGS/takeover"
       for k in $(seq 1 30); do     # the waiting runner looks every 10 s
         [ -f "$FLAGS/takeover" ] || { echo "autopilot started on account $acct (at most $max phases), taking over the runner that waited to push; it still pushes in the window. Watch it: tmux attach -t $SES"; exit 0; }
         tmux has-session -t "$SES" 2>/dev/null || break     # it ended meanwhile: start fresh below
@@ -434,7 +471,7 @@ case "${1:-}" in
       rm -f "$FLAGS/takeover"
       tmux has-session -t "$SES" 2>/dev/null && { echo "autopilot is already running (it began a push just now; start again after it)"; exit 0; }
     fi
-    tmux new-session -d -s "$SES" -n runner -c "$REPO" "$AP/autopilot.sh _run $max $acct $CONTEXT_BUDGET"
+    tmux new-session -d -s "$SES" -n runner -c "$REPO" "$AP/autopilot.sh _run $max $acct $CONTEXT_BUDGET $mode"
     echo "autopilot started on account $acct (at most $max phases). Watch it: tmux attach -t $SES" ;;
   stop)
     if [ "${2:-}" = now ]; then
@@ -459,6 +496,7 @@ case "${1:-}" in
       guard_running && g=running || g='NOT RUNNING (autopilot.sh guard starts it)'
       echo "--- task guard: $g; tasks $(cat /sys/fs/cgroup/pids.current 2>/dev/null) of $(cat /sys/fs/cgroup/pids.max 2>/dev/null)"
       [ -f "$AP/prod_triage.py" ] && echo "--- $(python3 -I "$AP/prod_triage.py" --status 2>&1 | tail -n 1)"
+      [ -f "$EVENING" ] && echo "--- $(python3 -I "$EVENING" --status 2>&1 | tail -n 1)$(evening_running || [ -f "$FLAGS/evening_off" ] || echo ' · NOT RUNNING (autopilot.sh evening starts it)')"
       grep -E ' (TASK_KILL|TASK_LIMIT|LINK_EXIT|LINK_NOTE|MEMLOG_DOWN|ERROR) ' "$AP/taskguard/guard.log" 2>/dev/null | tail -n 4 | cut -c1-200
     fi
     echo "--- last phases"
@@ -488,8 +526,17 @@ case "${1:-}" in
     ensure_guard
     guard_running && echo "task guard: running" || echo "task guard: NOT RUNNING"
     tail -n 12 "$AP/taskguard/guard.log" 2>/dev/null | cut -c1-220 ;;
+  evening)
+    case "${2:-}" in
+      off) touch "$FLAGS/evening_off"; tmux kill-session -t '=evening' 2>/dev/null ;;
+      on|'') [ "${2:-}" = on ] && rm -f "$FLAGS/evening_off"; ensure_evening ;;
+      *) echo "evening, evening on or evening off"; exit 1 ;;
+    esac
+    python3 -I "$EVENING" --status
+    evening_running || [ -f "$FLAGS/evening_off" ] || { echo "evening triage scheduler: NOT RUNNING"; exit 1; } ;;
   page)
     ensure_page
+    ensure_evening                 # ~/devbox/boot.sh runs `page` after a box restart: both come back
     if page_running; then echo "status page: running, at $(page_url)"
     else echo "status page: NOT RUNNING"; exit 1; fi ;;
   test)
@@ -498,28 +545,32 @@ case "${1:-}" in
     tmux new-session -d -s aptest -c "$REPO" "${pre}CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 $CLAUDE --remote-control 'Autopilot test' --model haiku --permission-mode auto 'The owner is testing phone notifications. Call PushNotification once with the message: Autopilot test - notifications work. Then reply FINISHED.'; sleep 900" \
       && echo "test started: expect a push and an 'Autopilot test' session in the Claude app. Look: tmux attach -t aptest. Remove: tmux kill-session -t aptest" ;;
   _run)
-    max=${2:-$MAX_DEFAULT}; ACCT=${3:-a}; n=0; fails=0; held_end=0
+    max=${2:-$MAX_DEFAULT}; ACCT=${3:-a}; n=0; fails=0; held_end=0; mode=${5:-}; kind=$mode
     CONTEXT_BUDGET=${4:-$CONTEXT_BUDGET}   # as `start` read it: a running tmux server passes no environment on
     rm -f "$FLAGS/push_wait" "$FLAGS/takeover"
-    log "runner started on account $ACCT (at most $max phases)"
+    log "runner started on account $ACCT (at most $max phases${mode:+, $mode})"
     while :; do
       [ -f "$FLAGS/stop" ] && { log "stop requested; runner ends"; rm -f "$FLAGS/stop"; break; }
       [ $n -ge "$max" ] && { log "ran $max phases; runner ends"; note "Autopilot paused after $max phases. Start again: autopilot.sh start"; break; }
+      if [ "$kind" = p0 ]; then p0_next || { log "triage run: no P0 left to work; runner ends"; break; }; fi
       health_line                  # a run that goes past midnight writes the new day's line
       ensure_guard
       ensure_page
+      ensure_evening
       box_gate "next phase" || { held_end=1; break; }
       maybe_push
       box_gate "next phase" || { held_end=1; break; }   # an event during the suite before a push
-      n=$((n + 1)); run_phase "$n" "$max" "$(pick_model)"; rc=$?
+      case "$kind" in triage) model=$LIGHT_MODEL ;; p0) model=$(pick_model "$P0") ;; *) model=$(pick_model) ;; esac
+      n=$((n + 1)); run_phase "$n" "$max" "$model" "$kind"; rc=$?
       if [ $rc = 3 ]; then
         box_gate "phase $n on $MONEY_MODEL" || { held_end=1; break; }
         log "phase $n is decision-path work; restarting it on $MONEY_MODEL"
-        run_phase "$n" "$max" "$MONEY_MODEL"; rc=$?
+        run_phase "$n" "$max" "$MONEY_MODEL" "$kind"; rc=$?
         [ $rc = 3 ] && { note "Autopilot stopped: phase $n asked for Opus while running on Opus. See autopilot/autopilot.log."; break; }
       fi
       [ $rc = 4 ] && { held_end=1; break; }
       [ $rc = 1 ] && break
+      [ $rc = 0 ] && [ "$kind" = triage ] && { p0_read "$PHASE_ID"; kind=p0; }
       if [ $rc = 2 ]; then
         fails=$((fails + 1))
         [ $fails -ge 2 ] && { log "two phases in a row ended without a status; runner ends"; note "Autopilot stopped: two sessions in a row ended without a status. Look at: tmux attach -t $SES, or autopilot/autopilot.log"; break; }
@@ -528,14 +579,14 @@ case "${1:-}" in
     if [ $held_end = 0 ] && box_gate "any push at the end"; then
       push_wait
       if [ -f "$FLAGS/takeover" ]; then   # a start while it only waited to push: become that run
-        read -r t_max t_acct t_budget < "$FLAGS/takeover"; rm -f "$FLAGS/takeover" "$FLAGS/push_wait"
+        read -r t_max t_acct t_budget t_mode < "$FLAGS/takeover"; rm -f "$FLAGS/takeover" "$FLAGS/push_wait"
         log "a start took over the runner that waited to push; it pushes in the window between phases"
-        exec "$AP/autopilot.sh" _run "$t_max" "$t_acct" "$t_budget"
+        exec "$AP/autopilot.sh" _run "$t_max" "$t_acct" "$t_budget" "$t_mode"
       fi
     else
       log "runner ends on a box event or an unreadable events log"
       note "Autopilot stopped: a box event holds it, or the events log cannot be read. Nothing more starts or is pushed. Look: autopilot.sh status. When seen: autopilot.sh seen, then autopilot.sh start."
     fi
     tmux kill-session -t "$SES" 2>/dev/null ;;
-  *) sed -n '2,15p' "$0" ;;
+  *) sed -n '2,19p' "$0" ;;
 esac

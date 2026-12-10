@@ -12,7 +12,9 @@ Runs StockAgent's "continue" (AGENTS.md) one phase per fresh Claude session, in 
 | `autopilot/autopilot.sh check` | Has the box restarted or run short of memory since the owner last looked? Exit 0: nothing new. |
 | `autopilot/autopilot.sh seen` | The owner has seen those events: `start` works again. A session runs it only at the owner's word. |
 | `autopilot/autopilot.sh health` | Append yesterday's box health line to `SESSION_LOG.md`, once a day. `health --day 2026-11-26` prints that day's line and writes nothing. |
-| `autopilot/autopilot.sh triage` | Production's ops alerts and ERROR logs, read-only, once an IST day (`--force` again now, `--status`, `--report` the observations, `--handled FP ID`). |
+| `autopilot/autopilot.sh triage` | What the production triage found; reads only if the evening run was missed (`--force` reads now, `--status`, `--report` the observations, `--handled FP ID`). |
+| `autopilot/autopilot.sh evening [on\|off]` | The daily scheduler (18:30 IST): start it if missing and say its state; `off` keeps it down until `on`. |
+| `autopilot/autopilot.sh start triage [a\|b]` | What the scheduler runs when causes wait: one phase that files them as tasks, then phases only for a P0. |
 | `autopilot/autopilot.sh stop` | Let the current phase finish, then stop. |
 | `autopilot/autopilot.sh stop now` | Stop at once. The conversation is kept (`claude --resume`). |
 | `autopilot/autopilot.sh page` | Start the phone's status page if it is not running, and say its address. |
@@ -141,10 +143,32 @@ partial read reaches a phase even with no cause. The first sensor of devops-prod
 HARNESS-ARCHITECTURE 2.5; the phone-size synthetic check is a later card. Each cause has a fingerprint in `triage/seen.json`. New causes, causes back after
 3 quiet days, and causes no phase has marked handled go to `triage-for-handoff.md`; the next phase
 works them first (`protocol.md`): a P0 FIX when a daily job's output stops, a BACKLOG entry for
-another defect, or "noise", then `triage --handled FP ID`. It runs once a day with the health line
-(at `start`, before each phase, and from a session's `autopilot.sh health`); the day's report is
+another defect, or "noise", then `triage --handled FP ID`. The evening scheduler runs it once a day
+(below); `start`, each phase and `autopilot.sh health` read only when the last good read is over 30 h
+old, so a missed evening is made up for and an earlier read never takes the evening's place; the day's report is
 `triage/<date>.md`; `status` shows a line. It stops if `railway status` does not name
 carefree-renewal. A report: it never holds, starts or ends a phase.
+
+### The evening scheduler (owner, 10 Dec 2026: "one scheduler is fine ... Go ahead")
+
+`evening.py`, in tmux `evening`, every day at 18:30 IST (`RUN_AT`), after the 16:30 review:
+
+1. `prod_triage.py --force`: a script, no model, no tokens. Up to 3 tries, 10 min apart.
+2. One check-in with the witness (Healthchecks.io `evening_triage`, 1 h grace, the owner's Discord):
+   done, or failed. A day without a run is a missing check-in. The triage skips this one check.
+3. Only when causes wait: `autopilot.sh start triage`, once a day, on the account of the last start.
+   - Phase 1 is Sonnet at `high`, records only (`protocol-triage.md`): a FIX story, a BACKLOG entry or
+     noise for each cause. A P0 goes to `runs/<id>.p0`.
+   - For each P0 (at most 3), phases on the model of its lane until the story is done (build, fresh
+     review, a hand-over), at most `P0_MAX` (3) each, and 6 phases in the whole run.
+   - No P0: the runner ends after phase 1. Commits wait for the push window as always.
+
+It starts nothing while the checkout has uncommitted files (somebody works there) or the autopilot
+runs (its next phase takes the list). After 6 h it gives up for the day: a line in `SESSION_LOG.md`, a
+failed check-in, and the list stays. A list a cut-off phase had taken (`.taken`) waits again at the
+next run. `start`, each phase and `page` bring the scheduler up if it is missing; `~/devbox/boot.sh`
+runs `page`, so it is back after a box restart. Known limit: a review that never started turns DOWN
+only at 19:30 (its 3 h grace), so Discord says it that evening and the triage a day later.
 
 The rule behind it (owner, 8 Dec 2026): never pass whole logs to a model. Failures are logged at
 ERROR; a level filter and regular expressions find and group them; at most 30 causes a day (the
