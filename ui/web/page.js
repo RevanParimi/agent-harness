@@ -5,6 +5,7 @@
 const { hm, dur, barOf, BUDGET } = Logic;
 const RELOAD_MS = 60000;
 const HOUR_STEP = 10;                      // the hours move in tens of minutes
+const NAMED = 6;                           // task names listed under the headline, per group
 
 const RESULT = { done: 'Completed', you: 'Needs you', failed: 'Failed', back: 'Sent back', handed: 'Handed over', running: 'Running' };
 const MARK = { you: '?', failed: '✕' };
@@ -62,6 +63,12 @@ const whoDid = s => {
   return model ? `${model}, kind of work not recorded` : 'Kind of work not recorded';
 };
 const badge = result => el('span', 'bd ' + result, RESULT[result] || result);
+const CLOSED = { settled: 'settled', again: 'asked again' };
+const closed = s => s.result === 'you' && CLOSED[s.asks];       // what became of its question
+const badgeOf = s => closed(s) ? el('span', 'bd', `${RESULT.you} · ${closed(s)}`) : badge(s.result);
+const marked = s => !closed(s) && MARK[s.result];
+const askedWhen = q => 'asked ' + ist(q.asked_at, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  + (q.since ? ` · ${count(q.since, 'session')} ${q.since === 1 ? 'has' : 'have'} run since` : '');
 
 function segmented(options, current, pick, label) {
   const s = el('div', 'seg');
@@ -263,7 +270,7 @@ function detail() {
   after.dataset.k = 'd:after';
   top.append(back, before, after);
   const result = el('p');
-  result.append(badge(s.result));
+  result.append(badgeOf(s));
   const when = s.result === 'running' ? `since ${hm(s.t0)}` : `${hm(s.t0)} to ${hm(s.endAt)}`;
   root.append(top, result, el('h2', '', sessionName(s)), el('p', 'mut', `${whoDid(s)}, ${when}`));
   if (s.toOpus) root.append(el('p', 'mut', 'The work needed Opus, so it was handed to the next session.'));
@@ -307,7 +314,7 @@ function detail() {
 /* ---------- the page ---------- */
 
 function needsYou() {
-  const q = view.questions, p = el('section', 'p');
+  const q = view.questions, p = el('section', 'p' + (q.length ? '' : ' calm'));
   p.id = 'you';
   p.append(el('p', 'mut', 'Needs you'));
   if (!q.length) {
@@ -316,7 +323,7 @@ function needsYou() {
   }
   const open = chosen.allQuestions;
   p.append(el('p', 't', count(q.length, 'new question') + (q.length === 1 ? ' waits for you' : ' wait for you')));
-  p.append(el('p', 'mut clamp', `${q[0].story}: ${q[0].items[0]}`));
+  p.append(el('p', 'mut clamp', `${q[0].story}: ${q[0].items[0]}`), el('p', 'mut', askedWhen(q[0])));
   const b = button('', open ? 'Show less' : q.length === 1 ? 'Read it' : 'Read them', () => { chosen.allQuestions = !open; render(); });
   b.dataset.k = 'questions';
   b.setAttribute('aria-expanded', open);
@@ -331,9 +338,14 @@ function questionsInFull() {
   box.setAttribute('aria-label', 'Every question in full');
   for (const one of view.questions) {
     const d = el('div', 'q'), head = el('p'), ul = el('ul');
-    head.append(el('strong', '', one.story), el('span', 'mut', ' asked ' + ist(one.asked_at, { weekday: 'short', hour: '2-digit', minute: '2-digit' })));
+    head.append(el('strong', '', one.story), el('span', 'mut', ' ' + askedWhen(one)));
     for (const item of one.items) ul.append(el('li', '', item));
     d.append(head, ul);
+    if (view.all.some(s => s.id === one.id)) {
+      const go = button('go', 'Open the session', () => openSession(one.id, `open:ask:${one.id}`));
+      go.dataset.k = `open:ask:${one.id}`;
+      d.append(go);
+    }
     box.append(d);
   }
   return box;
@@ -349,7 +361,17 @@ function failed() {
   const s = f[0], r = el('div', 'r');
   r.append(badge('failed'), `${hm(s.t0)} to ${hm(s.endAt)}`);
   p.append(r, opens('strong', s, 'bad'), el('p', 'mut clamp', s.note || 'No note was recorded.'));
-  if (f.length > 1) p.append(el('p', 'mut', `and ${f.length - 1} more`));
+  if (f.length > 1) {
+    const rest = button('rest', `and ${f.length - 1} more`, e => {
+      e.stopPropagation();                        // the card around it opens the first one
+      clearAll();
+      filter.result = ['failed'];
+      chosen.allSessions = true;
+      render();
+    });
+    rest.dataset.k = 'bad:rest';
+    p.append(rest);
+  }
   p.classList.add('tap');
   p.onclick = () => openSession(s.id, `open:bad:${s.id}`);
   return p;
@@ -404,7 +426,7 @@ function rings() {
   const r = view.rings, rv = view.reviews;
   const rows = [
     [r.finished, view.tasks ? `${view.finished} of ${count(view.tasks, 'task')} finished${view.going ? ' so far' : ' by morning'}` : view.filtered ? 'no task in view' : 'no task recorded', '#12A594', '#3CC8AE'],
-    [r.working, view.narrowed ? `of ${hm(view.a)} to ${hm(view.b)} spent working` : view.going ? 'of the night so far spent working' : 'of the night spent working', '#6D44C9', '#9A6FE8'],
+    [r.working, view.narrowed ? `of ${hm(view.a)} to ${view.going && view.b > view.elapsed ? 'now' : hm(view.b)} spent working` : view.going ? 'of the night so far spent working' : 'of the night spent working', '#6D44C9', '#9A6FE8'],
     [r.accepted, rv.judged ? `${rv.accepted} of ${count(rv.judged, 'review')} accepted` : 'no review gave a verdict', '#2E86C1', '#62B4E6'],
   ];
   const box = el('section', 'p');
@@ -462,6 +484,14 @@ function chartPanel() {
     key.append(item);
   }
   if (view.pushes.length) key.append(el('span', '', '↑ Pushed, with its commits'));
+  if (view.limits.some(l => l.end > view.a && l.start < view.b)) {
+    const item = el('span');
+    item.append(el('i', 'pause'), 'Paused for a usage limit');
+    key.append(item);
+  }
+  const budgetKey = el('span', 'bkey', `Budget ${BUDGET}K`);     // shown when the chart has no room for it
+  budgetKey.hidden = true;
+  key.append(budgetKey);
   const by = el('span', 'cby');
   by.append(el('span', 'mut', 'Colour by'), segmented({ work: 'Work', result: 'Result', model: 'Model' }, chosen.by, k => chosen.by = k, 'Colour by'));
   key.append(by);
@@ -469,14 +499,15 @@ function chartPanel() {
   const why = view.narrowed ? 'no figure for these hours' : 'no figure recorded';
   const lead = MEASURE[chosen.measure].lead + (lost ? ` ${count(lost, 'session')} with ${why}: no bar.` : '');
   p.append(head, el('p', 'mut lead', lead), canvas, key);
-  drawChart = () => chart(canvas);
+  drawChart = () => chart(canvas, budgetKey);
   return p;
 }
 
-function chart(canvas) {
+function chart(canvas, budgetKey) {
   const W = canvas.clientWidth, H = canvas.clientHeight, ratio = Math.min(2, devicePixelRatio || 1), g = canvas.getContext('2d');
   const m = MEASURE[chosen.measure], from = view.a, to = view.b;
-  const small = W < 480, left = 46, right = 6, top = 34, base = H - 30;
+  // under the baseline: a band for the pushes, then the hours
+  const small = W < 480, left = 46, right = 6, top = 34, base = H - 46;
   const X = t => left + (t - from) / (to - from) * (W - left - right);
   const of = s => barOf(s, chosen.measure).value;
   const drawn = view.bars.filter(s => barOf(s, chosen.measure).kind !== 'none');
@@ -506,6 +537,9 @@ function chart(canvas) {
     g.clearRect(0, 0, W, H);
     g.font = '400 13px F, system-ui, sans-serif';
     g.textBaseline = 'middle';
+    // a night still going: what is right of the last reading has not happened yet
+    const now = view.readAt != null && view.readAt >= from && view.readAt < to ? X(view.readAt) : null;
+    if (now != null) { g.fillStyle = '#FAF9FD'; g.fillRect(now, top, W - right - now, base - top); }
     for (let i = 0; i * step <= max + .001; i++) {
       const v = +(i * step).toFixed(2), y = Y(v / max);
       g.strokeStyle = v ? '#EEEBF5' : '#CFC9DF';
@@ -524,6 +558,26 @@ function chart(canvas) {
       g.fillText(hm(t), x, H - 10);
     }
     const focus = hover || picked;
+    // the peak's figure (or the pointed one's), measured first so that nothing else is written over it
+    const labelled = focus ? lit.find(s => s.id === focus.id) : best;
+    let tag = null;
+    if (labelled && of(labelled) != null) {
+      const [x, w] = box(labelled), text = m.write(of(labelled));
+      const y = Math.max(12, base - height(labelled) - (marked(labelled) && !focus ? 35 : 17));
+      g.font = '600 14px F, system-ui, sans-serif';
+      const tw = g.measureText(text).width + 18, cx = Math.max(left + tw / 2, Math.min(W - right - tw / 2, x + w / 2));
+      g.font = '400 13px F, system-ui, sans-serif';
+      tag = { text, y, tw, cx, area: [cx - tw / 2, y - 12, cx + tw / 2, y + 12] };
+    }
+    const clear = (a, b) => !tag || tag.area[1] > 22 || b < tag.area[0] || a > tag.area[2];     // along the top edge
+    const written = [];                                   // what is already along the top edge, [from, to]
+    const above = (text, x) => {
+      const w = g.measureText(text).width, a = Math.max(left, Math.min(W - right - w, x));
+      if (!clear(a, a + w) || written.some(([l, r]) => a < r + 8 && a + w > l - 8)) return;
+      written.push([a, a + w]);
+      g.fillStyle = '#655F80'; g.textAlign = 'left';
+      g.fillText(text, a, 12);
+    };
     for (const pause of view.limits) {
       const a = X(Math.max(from, pause.start)), b = X(Math.min(to, pause.end));
       if (b - a < 4) continue;
@@ -533,17 +587,28 @@ function chart(canvas) {
         g.fillStyle = '#655F80'; g.textAlign = 'center';
         g.fillText('Paused', (a + b) / 2, (top + base) / 2 - 9);
         g.fillText(dur(pause.end - pause.start), (a + b) / 2, (top + base) / 2 + 9);
+      } else {
+        const text = 'Paused ' + dur(pause.end - pause.start);
+        above(text, (a + b) / 2 - g.measureText(text).width / 2);
       }
     }
-    for (const push of view.pushes) {
-      const middle = (push.start + push.end) / 2;
-      if (middle < from || middle > to) continue;
-      const x = X(middle);
-      g.strokeStyle = '#8E86A8'; g.lineWidth = 1.6; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(x, base - 8); g.lineTo(x, base - 22); g.moveTo(x - 5, base - 17); g.lineTo(x, base - 22); g.lineTo(x + 5, base - 17); g.stroke();
-      g.fillStyle = '#655F80'; g.textAlign = 'center';
-      g.fillText(String(push.commits), x, base - 34);
+    if (now != null) {
+      g.setLineDash([3, 4]); g.strokeStyle = '#655F80'; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(now, 22); g.lineTo(now, base); g.stroke(); g.setLineDash([]);
+      const text = 'Log read ' + hm(view.readAt), w = g.measureText(text).width;
+      above(text, now + 6 + w <= W - right ? now + 6 : now - 6 - w);
     }
+    const shown = view.pushes.map(push => ({ commits: String(push.commits), at: (push.start + push.end) / 2 }))
+      .filter(push => push.at >= from && push.at <= to).sort((p, q) => p.at - q.at);
+    const room = Logic.roomFor(shown.map(push => [X(push.at), g.measureText(push.commits).width]));
+    shown.forEach((push, i) => {
+      const x = X(push.at);
+      g.strokeStyle = '#8E86A8'; g.lineWidth = 1.6; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x, base + 18); g.lineTo(x, base + 6); g.moveTo(x - 4, base + 10); g.lineTo(x, base + 6); g.lineTo(x + 4, base + 10); g.stroke();
+      if (!room[i]) return;                              // two counts would run together
+      g.fillStyle = '#655F80'; g.textAlign = 'left';
+      g.fillText(push.commits, x + 6, base + 13);
+    });
     for (const s of drawn) {
       const [x, w] = box(s), h = height(s), y = base - h;
       const c = chosen.by === 'result' ? colour('result', s.result) : colour(chosen.by, s[chosen.by]);
@@ -563,7 +628,7 @@ function chart(canvas) {
         g.fillStyle = '#fff'; g.fillRect(x, Y(BUDGET / max) - 1, w, 2);
         g.restore();
       }
-      if (s.hit && MARK[s.result] && !(focus && focus.id === s.id)) {
+      if (s.hit && marked(s) && !(focus && focus.id === s.id)) {
         const cx = x + w / 2, cy = y - 13;
         g.beginPath(); g.arc(cx, cy, 9, 0, 7);
         g.fillStyle = s.result === 'you' ? '#FFD257' : '#D2334C'; g.fill();
@@ -577,15 +642,27 @@ function chart(canvas) {
     if (chosen.measure === 'ctx') {
       g.setLineDash([4, 5]); g.strokeStyle = '#D2334C'; g.lineWidth = 1.2;
       g.beginPath(); g.moveTo(left, Y(BUDGET / max)); g.lineTo(W - right, Y(BUDGET / max)); g.stroke(); g.setLineDash([]);
-      g.fillStyle = '#A81F37'; g.textAlign = 'right'; g.font = '500 13px F, system-ui, sans-serif';
-      g.fillText(`Budget ${BUDGET}K`, W - right, Y(BUDGET / max) - 11);
+      g.font = '500 13px F, system-ui, sans-serif';
+      const text = `Budget ${BUDGET}K`, w = g.measureText(text).width, y = Y(BUDGET / max) - 11;
+      const taken = tag ? [tag.area] : [];
+      for (const s of drawn) {
+        const [x, wide] = box(s), tip = base - height(s);
+        taken.push([x, tip, x + wide, base]);
+        if (s.hit && marked(s)) taken.push([x + wide / 2 - 9, tip - 22, x + wide / 2 + 9, tip - 4]);
+      }
+      const spot = Logic.labelSpot(taken, left, W - right, y, w);
+      budgetKey.hidden = !!spot;
+      if (spot) {
+        const x = spot === 'right' ? W - right - w : left + 6;
+        g.textAlign = 'left'; g.strokeStyle = '#fff'; g.lineWidth = 6; g.lineJoin = 'round';
+        g.strokeText(text, x, y);
+        g.fillStyle = '#A81F37';
+        g.fillText(text, x, y);
+      }
     }
-    const labelled = focus ? lit.find(s => s.id === focus.id) : best;
-    if (labelled && of(labelled) != null) {
-      const [x, w] = box(labelled), text = m.write(of(labelled));
-      const y = Math.max(12, base - height(labelled) - (MARK[labelled.result] && !focus ? 35 : 17));
+    if (tag) {
+      const { text, y, tw, cx } = tag;
       g.font = '600 14px F, system-ui, sans-serif';
-      const tw = g.measureText(text).width + 18, cx = Math.max(left + tw / 2, Math.min(W - right - tw / 2, x + w / 2));
       g.textAlign = 'center';
       if (focus) {
         g.fillStyle = '#1D1738'; g.beginPath(); g.roundRect(cx - tw / 2, y - 12, tw, 24, 7); g.fill();
@@ -645,7 +722,7 @@ function sessionList() {
     card.style.setProperty('--c', paint(s.result));
     card.onclick = () => openSession(s.id, `open:card:${s.id}`);
     const row = el('div', 'r');
-    row.append(badge(s.result), `${hm(s.t0)}, ${dur(s.ran)}`, el('em', '', Logic.costText(s) || (s.result === 'running' ? '' : 'cost not recorded')));
+    row.append(badgeOf(s), `${hm(s.t0)}, ${dur(s.ran)}`, el('em', '', Logic.costText(s) || (s.result === 'running' ? '' : 'cost not recorded')));
     card.append(row, opens('strong', s, 'card'));
     if (s.note) card.append(el('p', 'note clamp', s.note));
     card.append(el('div', 'r', whoDid(s)));
@@ -660,6 +737,25 @@ function sessionList() {
   return box;
 }
 
+/* which tasks, by name: each one shows its sessions */
+function names() {
+  const box = $('#names');
+  box.textContent = '';
+  for (const [title, list] of [['Finished', view.done], ['Not finished', view.notDone]]) {
+    if (!list.length) continue;
+    const group = el('span', 'ng');
+    group.append(title + ': ');
+    list.slice(0, NAMED).forEach((story, i) => {
+      const b = button('', story, () => { clearAll(); filter.story = story; chosen.allSessions = true; render(); });
+      b.dataset.k = 'name:' + story;
+      group.append(i ? ', ' : '', b);
+    });
+    if (list.length > NAMED) group.append(` and ${list.length - NAMED} more`);
+    box.append(group);
+  }
+  box.hidden = !box.children.length;
+}
+
 function render() {
   if (!data) return;
   view = Logic.view(data, filter);
@@ -667,11 +763,12 @@ function render() {
   tip(null);
   drawChart = null;
   const q = view.questions.length, badgeEl = $('#tonight b');
-  badgeEl.textContent = q;
-  badgeEl.hidden = !q;
+  badgeEl.textContent = data.tonight_asks || 0;         // the badge is Tonight's, whichever night is shown
+  badgeEl.hidden = !data.tonight_asks;
   const h1 = $('h1');
   if (h1.textContent !== view.headline) h1.textContent = view.headline;   // else a screen reader repeats it every minute
   $('#sub').textContent = view.subLine;
+  names();
   shown = { night: view.night, tonight: view.tonight };
   drawNight(view.night, view);
   drawBar();
@@ -709,6 +806,7 @@ function drawNight(night, to) {
   ways = to || {};
   box.hidden = !real;
   if (real) box.querySelector('span').textContent = nightName(night);
+  $('#today').hidden = !(real && shown.tonight && night !== shown.tonight);
   $('#earlier').disabled = !ways.earlier;
   $('#later').disabled = !ways.later;
 }
@@ -742,6 +840,7 @@ function changeNight() {
   $('#page').textContent = '';
   $('#bar').hidden = true;
   $('#sub').textContent = '';
+  $('#names').hidden = true;
   $('h1').textContent = 'Reading the night…';
   load();
 }
@@ -788,6 +887,7 @@ function glass(){const out=$('#glass'),c=document.createElement('canvas'),q=Math
 buildBar();
 $('#earlier').onclick = () => ways.earlier && go(ways.earlier);
 $('#later').onclick = () => ways.later && go(ways.later);
+$('#today').onclick = () => go(shown.tonight);
 addEventListener('popstate', changeNight);
 // a click anywhere else shuts an open menu
 document.addEventListener('click', e => { if (!e.target.closest('.facet')) closeMenus(); });
@@ -802,14 +902,16 @@ document.addEventListener('keydown', e => {
   }
 });
 
-let width = innerWidth;
+let width = innerWidth, again = 0;
 addEventListener('resize', () => {
   if (drawChart) drawChart();
-  if (innerWidth !== width) { width = innerWidth; glass(); }
+  // the glass is costly to draw: once, when the width has stopped changing
+  if (innerWidth !== width) { width = innerWidth; clearTimeout(again); again = setTimeout(glass, 250); }
 });
 addEventListener('scroll', () => tip(null), { passive: true });
 const ready = document.fonts.load('500 14px F').catch(() => {});
-ready.then(() => { load(); requestAnimationFrame(glass); });
+// the night first, then the glass behind it: drawing the glass can take a second without a graphics chip
+ready.then(load).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
 setInterval(() => { if (!document.hidden) load(); }, RELOAD_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 })();

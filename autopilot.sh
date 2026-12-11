@@ -17,7 +17,7 @@
 #   autopilot.sh evening [on|off]  the daily scheduler (18:30 IST): start it if missing, and say its state
 #   autopilot.sh proof [RANGE]  does each fix have a test that fails without it? (exit 7: no)
 #   autopilot.sh guard       start the task guard if it is not running, and show its log
-#   autopilot.sh page        start the phone's status page if it is not running, and say where it is
+#   autopilot.sh page        start the phone's status page and the Tonight page if missing, and say where
 set -u
 AP=$(dirname "$(readlink -f "$0")")
 REPO=${AUTOPILOT_REPO:-/home/coder/project/StockAgent}      # these overrides are for tests
@@ -67,6 +67,10 @@ export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-2} OMP_NUM_THREADS=${OMP_NUM
 # absent in test copies. code-server shows it, behind its own login, at /proxy/<port>/.
 PAGE=${AUTOPILOT_PAGE:-$AP/status_page.py}
 PAGE_PORT=${AUTOPILOT_PAGE_PORT:-8766}
+# The Tonight page (HARNESS-UI-1): the last night, from the harness log. It starts as the status
+# page does; absent in test copies. Port 8767 (the design mock-up's until 11 Dec 2026).
+TONIGHT=${AUTOPILOT_TONIGHT:-$AP/ui/server.py}
+TONIGHT_PORT=${AUTOPILOT_TONIGHT_PORT:-8767}
 # Models (owner, 23-24 Nov 2026: Opus everywhere used the Pro weekly limit in 3 days; quality
 # stays first, with an Opus check at xhigh on code Sonnet writes, see protocol.md) and effort by
 # lane (owner, 3 Dec 2026, TOKEN-1; until then every phase ran at xhigh):
@@ -171,9 +175,19 @@ ensure_page() {
     log "status page started on port $PAGE_PORT"
   else log "status page could not be started (is port $PAGE_PORT taken?)"; fi
 }
-page_url() {  # code-server's own address for a local port, when this shell knows it
-  local u=${VSCODE_PROXY_URI:-}
-  if [ -n "$u" ]; then echo "${u//'{{port}}'/$PAGE_PORT}"; else echo "<code-server address>/proxy/$PAGE_PORT/"; fi
+tonight_running() { tmux has-session -t '=tonight-ui' 2>/dev/null; }
+ensure_tonight() {
+  [ -f "$TONIGHT" ] || return 0
+  tonight_running && return 0
+  mkdir -p "$AP/logs"
+  if tmux new-session -d -s tonight-ui "exec python3 -I '$TONIGHT' --port $TONIGHT_PORT >> '$AP/logs/tonight-ui.log' 2>&1" &&
+     sleep 1 && tonight_running; then
+    log "Tonight page started on port $TONIGHT_PORT"
+  else log "Tonight page could not be started (is port $TONIGHT_PORT taken?)"; fi
+}
+page_url() {  # $1 port: code-server's own address for a local port, when this shell knows it
+  local u=${VSCODE_PROXY_URI:-} port=${1:-$PAGE_PORT}
+  if [ -n "$u" ]; then echo "${u//'{{port}}'/$port}"; else echo "<code-server address>/proxy/$port/"; fi
 }
 ahead() { git -C "$REPO" rev-list --count origin/main..main 2>/dev/null || echo 0; }
 push_clear() {  # $1: a commit. True only if STATE.json in it says $HOLD_STORY is done; unreadable holds
@@ -456,6 +470,7 @@ case "${1:-}" in
     health_line                    # also when the start is refused
     ensure_guard
     ensure_page
+    ensure_tonight
     ensure_evening
     box_check || { echo "$BOX_MSG"; echo "Not started."; exit 1; }
     if [ "$acct" = b ]; then st=$(CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR "$CLAUDE" auth status 2>/dev/null); else st=$(env -u CLAUDE_CONFIG_DIR "$CLAUDE" auth status 2>/dev/null); fi
@@ -542,9 +557,16 @@ case "${1:-}" in
     evening_running || [ -f "$FLAGS/evening_off" ] || { echo "evening triage scheduler: NOT RUNNING"; exit 1; } ;;
   page)
     ensure_page
-    ensure_evening                 # ~/devbox/boot.sh runs `page` after a box restart: both come back
+    ensure_tonight
+    ensure_evening                 # ~/devbox/boot.sh runs `page` after a box restart: all three come back
+    rc=0
     if page_running; then echo "status page: running, at $(page_url)"
-    else echo "status page: NOT RUNNING"; exit 1; fi ;;
+    else echo "status page: NOT RUNNING"; rc=1; fi
+    if [ -f "$TONIGHT" ]; then
+      if tonight_running; then echo "Tonight page: running, at $(page_url "$TONIGHT_PORT")"
+      else echo "Tonight page: NOT RUNNING"; rc=1; fi
+    fi
+    exit $rc ;;
   test)
     tmux kill-session -t aptest 2>/dev/null
     acct=${2:-$(caller_acct)}; [ "$acct" = b ] && pre="CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR " || pre="env -u CLAUDE_CONFIG_DIR "
@@ -562,6 +584,7 @@ case "${1:-}" in
       health_line                  # a run that goes past midnight writes the new day's line
       ensure_guard
       ensure_page
+      ensure_tonight
       ensure_evening
       box_gate "next phase" || { held_end=1; break; }
       maybe_push

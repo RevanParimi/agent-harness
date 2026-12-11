@@ -17,7 +17,7 @@ Runs StockAgent's "continue" (AGENTS.md) one phase per fresh Claude session, in 
 | `autopilot/autopilot.sh start triage [a\|b]` | What the scheduler runs when causes wait: one phase that files them as tasks, then phases only for a P0. |
 | `autopilot/autopilot.sh stop` | Let the current phase finish, then stop. |
 | `autopilot/autopilot.sh stop now` | Stop at once. The conversation is kept (`claude --resume`). |
-| `autopilot/autopilot.sh page` | Start the phone's status page if it is not running, and say its address. |
+| `autopilot/autopilot.sh page` | Start the phone's status page and the Tonight page if they are not running, and say their addresses. |
 
 What it does:
 
@@ -46,6 +46,17 @@ What it does:
 One request is served at a time. It runs in tmux `statuspage`: `start`, each phase and
 `autopilot.sh page` bring it up if it is missing, and one line in `~/devbox/boot.sh` after a box
 restart (the owner's word of 3 Dec). Stop it with `tmux kill-session -t statuspage`.
+
+## The Tonight page (HARNESS-UI-1, 11 Dec 2026)
+
+`ui/server.py` shows one night of the autopilot (18:00 to 08:00 IST) from the harness log: what
+finished, what failed, what needs the owner, cost and context, and each session in detail. Open it at
+`<code-server address>/proxy/8767/`. It reads the log read-only and loads nothing from any other
+site. How a row becomes words: `ui/RULES.md`. It runs in tmux `tonight-ui` and comes up as the
+status page does (`start`, each phase, `autopilot.sh page`, so also after a box restart); its errors
+go to `logs/tonight-ui.log`. After a change to its Python files, stop it
+(`tmux kill-session -t tonight-ui`) and run `autopilot.sh page`; the page's own files are read on
+each load.
 
 ## Box events (OPS-004, 26 Nov 2026)
 

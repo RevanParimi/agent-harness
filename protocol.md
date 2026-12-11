@@ -101,6 +101,8 @@ probably away; they follow along in the Claude app, where this session is "Autop
   DONE so the next session takes the next ready story. Only when nothing else can proceed: ask in
   this session, push "Needs you: <question>", write NEEDS_OWNER to the status file and wait; when
   the owner answers here, carry on.
+- If this phase answered or did what **another** task's "Needs you" asked for, add one line to the
+  summary, `**Settles** <ID>`: the Tonight page then stops asking the owner.
 - To end the phase: append the summary to SESSION_LOG.md, send the one headline push, write
   exactly one word to {STATUS_FILE} as your last tool call, then give the summary as your final
   message. The word is:

@@ -322,6 +322,78 @@ class NeedsYou(Base):
         self.ask("next", "2027-03-11T12:30:00Z", "WEB-44", "- The next night's.")        # 18:00 IST
         self.assertEqual([q["id"] for q in self.read(now="2027-03-12T00:00:00Z")["needs_you"]], ["noon"])
 
+    def asks(self):
+        return {s["id"]: s["asks"] for s in self.read()["sessions"]}
+
+    def test_a_later_summary_can_say_which_other_task_it_settles(self):
+        self.ask("a", "2027-03-10T14:00:00Z", "WEB-41", "- Rebuild the rows?")
+        self.ask("b", "2027-03-10T15:00:00Z", "API-9", "- Nothing.\n\n**Settles** WEB-41")
+        self.assertEqual(self.read()["needs_you"], [])
+        self.assertEqual(self.asks()["a"], "settled")
+
+    def test_settles_reaches_back_only_and_names_only_its_first_line(self):
+        self.ask("b", "2027-03-10T13:00:00Z", "API-9", "- Nothing.\n\n**Settles** WEB-41, WEB-42\nWEB-43 is not meant.")
+        self.ask("a", "2027-03-10T14:00:00Z", "WEB-41", "- Asked after it was settled.")
+        self.ask("c", "2027-03-10T12:45:00Z", "WEB-42", "- Asked before.")
+        self.ask("d", "2027-03-10T12:50:00Z", "WEB-43", "- Not named on the line.")
+        self.assertEqual(sorted(q["story"] for q in self.read()["needs_you"]), ["WEB-41", "WEB-43"])
+
+    def test_each_session_knows_whether_its_question_is_still_open(self):
+        self.ask("a", "2027-03-10T14:00:00Z", "WEB-41", "- Choose layout A or B.")
+        self.ask("b", "2027-03-10T15:00:00Z", "WEB-41", "- Now choose a colour.")
+        self.ask("c", "2027-03-10T16:00:00Z", "WEB-42", "- Say yes.")
+        self.ask("d", "2027-03-10T17:00:00Z", "WEB-42", "- Nothing.")
+        got = self.asks()
+        self.assertEqual((got["a"], got["b"], got["c"], got["d"]), ("again", "open", "settled", None))
+
+    def test_a_question_says_how_many_sessions_have_run_since(self):
+        self.ask("a", "2027-03-10T14:00:00Z", "WEB-41", "- Choose layout A or B.")
+        self.ask("b", "2027-03-10T15:00:00Z", "WEB-42", "- Nothing.")
+        self.ask("c", "2027-03-10T16:00:00Z", "WEB-43", "- Nothing.")
+        self.assertEqual(self.read()["needs_you"][0]["since"], 2)
+
+    def test_sessions_since_are_counted_from_when_the_asking_one_started(self):
+        # a summary's heading time is often minutes after the next session began
+        self.phase("a", "2027-03-10T14:00:00Z", "2027-03-10T15:10:00Z")
+        self.phase("b", "2027-03-10T15:00:00Z", "2027-03-10T15:30:00Z")
+        self.phase("c", "2027-03-10T16:00:00Z", "2027-03-10T16:30:00Z")
+        self.summary("a", "2027-03-10T15:05:00Z", "WEB-41 · implement · light · done", "WEB-41", needs="- Choose.")
+        self.assertEqual(self.read()["needs_you"][0]["since"], 2)
+
+    def test_settles_reaches_an_id_with_a_single_capital(self):
+        self.ask("a", "2027-03-10T14:00:00Z", "Q-103-W1", "- Check the dates.")
+        self.ask("b", "2027-03-10T15:00:00Z", "API-9", "- Nothing.\n\n**Settles** Q-103-W1")
+        self.assertEqual(self.read()["needs_you"], [])
+        self.assertEqual(self.asks()["a"], "settled")
+
+    def test_a_task_named_by_two_ids_is_settled_when_the_line_names_both(self):
+        self.ask("a", "2027-03-10T14:00:00Z", "two watches (WEB-42, API-47)", "- Look at both.")
+        self.ask("b", "2027-03-10T15:00:00Z", "API-9", "- Nothing.\n\n**Settles** WEB-42")
+        self.assertEqual(len(self.read()["needs_you"]), 1)             # one of the two still waits
+        self.ask("c", "2027-03-10T16:00:00Z", "API-10", "- Nothing.\n\n**Settles** WEB-42, API-47")
+        self.assertEqual(self.read()["needs_you"], [])
+        self.assertEqual(self.asks()["a"], "settled")
+
+    def test_a_newer_question_that_is_listed_nowhere_is_not_asked_again(self):
+        # written by hand, or with no run id: no night lists it, so the old one must not point to it
+        self.ask("a", "2027-03-10T14:00:00Z", "WEB-41", "- Choose layout A or B.")
+        self.ask("b", "2027-03-10T14:10:00Z", "WEB-42", "- Say yes.")
+        self.summary(None, "2027-03-10T15:00:00Z", "WEB-41 · records · manual · done", "WEB-41",
+                     needs="- Still choose.")
+        self.summary(None, "2027-03-10T15:10:00Z", "WEB-42 · records · light · done", "WEB-42",
+                     needs="- Still say yes.")
+        self.assertEqual(self.read()["needs_you"], [])
+        got = self.asks()
+        self.assertEqual((got["a"], got["b"]), ("settled", "settled"))
+
+    def test_every_night_says_how_many_questions_wait_tonight(self):
+        self.ask("old", "2027-03-08T14:00:00Z", "WEB-40", "- An old one.")
+        self.ask("a", "2027-03-10T14:00:00Z", "WEB-41", "- Choose.")
+        self.ask("b", "2027-03-10T15:00:00Z", "WEB-42", "- Say yes.")
+        earlier = self.read("2027-03-08", now="2027-03-10T16:00:00Z")
+        self.assertEqual((len(earlier["needs_you"]), earlier["tonight_asks"]), (1, 2))
+        self.assertEqual(self.read(now="2027-03-10T16:00:00Z")["tonight_asks"], 2)
+
     def test_a_watch_is_not_its_parent_task(self):
         self.ask("a", "2027-03-10T14:00:00Z", "WEB-41-W1", "- Look at the page on your phone.")
         self.ask("b", "2027-03-10T15:00:00Z", "WEB-41", "- Nothing.")

@@ -58,9 +58,18 @@ minutes after it ended (the runner restarts the same phase on Opus), and carries
 
 ## Needs you
 The "Needs you" part of a summary, unless it starts with "nothing" or "none". It shows on the night of the phase
-that asked; a phase of the daytime counts to the night that had just ended. It is **settled**, and disappears, once any later summary of the same task has its own "Needs you"
-part (nothing, or a newer question): a hand-written one counts too. A task is its id (`WEB-41 (stage 2)` is
-`WEB-41`, and so is `triage + WEB-41`; its watch `WEB-41-W1` is a task of its own). Not covered: an answer that no later summary of that task records; the question stays on that night.
+that asked; a phase of the daytime counts to the night that had just ended. It disappears once any later
+summary of the same task has its own "Needs you" part: nothing **settles** it, a newer question of a session
+**replaces** it ("asked again"). A newer question written by hand, or in a summary with no run id, is listed on
+no night, so it settles the old one. A task is its id (`WEB-41 (stage 2)` is
+`WEB-41`, and so is `triage + WEB-41`; its watch `WEB-41-W1` is a task of its own).
+A summary of **another** task settles it with its own line `**Settles** WEB-41, API-9` (ids on that one line;
+an id with a single capital counts there). A task named by several ids ("two watches (WEB-42, API-47)") is
+settled when the line names all of them.
+Not covered: an answer that no later summary records either way; the question stays on that night.
+A session that asked reads "Needs you · settled" or "Needs you · asked again" (a newer question replaced it)
+and loses its "?"; the panel says when a question was asked and how many sessions have started since the
+one that asked.
 
 ## Pushes and usage-limit pauses
 From the runner's lines in `events`. A push runs from "push: full suite on …" (at most 90 minutes before) to
@@ -78,10 +87,16 @@ night, even if it ran into one.
   later one was sent back, failed or needs the owner. A session with no task recorded counts as a session only.
 - **Headline:** tasks finished, sessions failed, questions waiting. "New question" and "Nothing new needs you":
   only questions asked on this night are counted; earlier ones stay on their own night.
+- Under it, the tasks **by name**, finished and not finished (six of each at most); a name shows its sessions.
+  The badge beside "Tonight" counts tonight's questions only, whichever night is on screen.
+- With nothing to ask, the "Needs you" panel is plain white, so a failure is the loudest thing.
 - **Time worked** is the time any session was running (overlaps once), as a share of the night, or of the hours
   gone while it runs. **Reviews accepted** counts only reviews that gave a verdict (completed or sent back).
 - **Cost** leaves out running sessions and those with none recorded, and says how many.
-- **The chart** draws no bar for a figure that was not recorded, and says how many have none.
+- **The chart** draws no bar for a figure that was not recorded, and says how many have none. "Budget 200K"
+  is written at the right end of its line, or the left, or in the key: never over a bar. Pushes sit under the
+  baseline; a count with no room is left out (the arrow stays). While the night runs, a dashed line marks
+  "Log read HH:MM": right of it has not happened yet. Before the night's first reading there is no such line.
 - **"Running"** is as of the log's last reading, up to half an hour old, and says that time.
 
 ## Filters, search and hours

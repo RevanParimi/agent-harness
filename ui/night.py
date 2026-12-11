@@ -27,6 +27,8 @@ PUSH_SUITE_MIN = 90        # a push's suite began at most this long before it
 LIMIT_RETRY_MIN = 30       # the runner tries again this long after a usage limit
 
 STORY_ID = re.compile(r"[A-Z]{2,}(?:-[A-Z]+)*-\d+(?:-[A-Z]+\d+)*\b")      # WEB-41, and its watch WEB-41-W1
+# on a "Settles" line only, where nothing but ids is written: a single capital counts too (B-12-W1)
+SETTLED_ID = re.compile(r"\b[A-Z]+(?:-[A-Z]+)*-\d+(?:-[A-Z]+\d+)*\b")
 CARE = re.compile(r"\b(records?|watch(es)?|triage|read(s|-only)?|probe|status)\b")
 BUILD = re.compile(r"\b(implement\w*|build|built|finish\w*|fix|tests|design|replay|bench|analysis)\b")
 REVIEW = re.compile(r"((second|another) )?(fresh )?review\b")      # at the start of the step
@@ -190,7 +192,7 @@ def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[
         (stamp(start), stamp(end + timedelta(minutes=OPUS_GAP_MIN)))).fetchall()
     summaries = {}
     for row in rows:
-        found = db.execute("SELECT title, story, body FROM summaries WHERE run_id = ? ORDER BY ts",
+        found = db.execute("SELECT title, story, body FROM summaries WHERE run_id = ? ORDER BY ts, rowid",
                            (row["run_id"],)).fetchall()
         own = [f for f in found if not is_manual(f["title"])]
         summaries[row["run_id"]] = own[-1] if own else None
@@ -239,22 +241,51 @@ def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[
     return out
 
 
-def needs_you(db: sqlite3.Connection, start: datetime) -> list[dict]:
-    """Questions asked by phases of this night, or of the day after it, that nothing has replaced.
+def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict[str, str]]:
+    """The open questions asked by phases of this night, or of the day after it, and what became of
+    the others: per phase, "settled" (answered since) or "again" (a newer question replaced it).
 
     The day belongs to the night that just ended, as in night_of: else a daytime question shows nowhere.
+    A later summary settles a task's question with its own "Needs you" part, or, from another task's
+    summary, with a "Settles" line naming it.
     """
     newest: dict[str, tuple] = {}
-    for row in db.execute("SELECT ts, title, story, run_id, body FROM summaries WHERE ts >= ? ORDER BY ts",
+    waiting: dict[str, list[str]] = {}       # per task, the phases whose question has no answer yet
+    became: dict[str, str] = {}
+
+    def answered(key: str, how: str) -> list[str]:
+        runs = waiting.pop(key, [])
+        became.update({run: how for run in runs})
+        return runs
+
+    for row in db.execute("SELECT ts, title, story, run_id, body FROM summaries WHERE ts >= ? ORDER BY ts, rowid",
                           (stamp(start),)):
+        named = set(SETTLED_ID.findall((section(row["body"], "Settles") or "").split("\n")[0]))
+        # a task whose name holds several ids ("two watches (...)") needs all of them named
+        for key in [k for k in newest if (ids := set(SETTLED_ID.findall(k))) and ids <= named]:
+            answered(key, "settled")
+            del newest[key]
         asked = section(row["body"], "Needs you")
-        if asked is not None:
-            newest[story_key(row["story"])] = (row, bullets(asked))
+        if asked is None:
+            continue
+        key, items = story_key(row["story"]), bullets(asked)
+        newest[key] = (row, items)
+        # a question written by hand or with no run id is listed on no night: "asked again" would point nowhere
+        if is_nothing(items) or is_manual(row["title"]) or not row["run_id"]:
+            answered(key, "settled")
+        else:
+            waiting[key] = answered(key, "again") + [row["run_id"]]
     ran = {r[0] for r in db.execute("SELECT run_id FROM phases WHERE started >= ? AND started < ?",
                                     (stamp(start), stamp(start + timedelta(hours=24))))}
-    return [{"story": key, "id": row["run_id"], "asked_at": row["ts"], "items": items}
-            for key, (row, items) in sorted(newest.items(), key=lambda kv: kv[1][0]["ts"])
-            if row["run_id"] in ran and not is_manual(row["title"]) and not is_nothing(items)]
+    # counted from when the asking session started: its summary's heading time is often minutes later
+    later = "SELECT count(*) FROM phases WHERE started > (SELECT started FROM phases WHERE run_id = ?)"
+    open_ones = [{"story": key, "id": row["run_id"], "asked_at": row["ts"], "items": items,
+                  "since": db.execute(later, (row["run_id"],)).fetchone()[0]}
+                 for key, (row, items) in sorted(newest.items(), key=lambda kv: kv[1][0]["ts"])
+                 if row["run_id"] in ran and not is_manual(row["title"]) and not is_nothing(items)]
+    for q in open_ones:
+        became[q["id"]] = "open"
+    return open_ones, became
 
 
 def events_of(db: sqlite3.Connection, start: datetime, end: datetime) -> tuple[list[dict], list[dict]]:
@@ -316,12 +347,17 @@ def night_data(path: Path = DB, day: str | None = None, now: datetime | None = N
         pushes, limits = events_of(db, start, end)
         earlier, later = neighbours(db, day)
         collected = db.execute("SELECT value FROM meta WHERE key = 'last_collect'").fetchone()
-        questions = needs_you(db, start)
+        questions, became = needs_you(db, start)
+        # the badge beside "Tonight" is the same whichever night is asked for
+        tonight = night_of(now)
+        tonight_asks = len(questions if day == tonight else needs_you(db, window(tonight)[0])[0])
+    for s in sessions:
+        s["asks"] = became.get(s["id"])      # None: no question of this session is on record
     running = [s for s in sessions if s["result"] == "running"]
     return {
         "night": day, "from": stamp(start), "to": stamp(end), "minutes": MINUTES,
         "now": stamp(now), "collected_at": collected[0] if collected else None,
-        "earlier": earlier, "later": later, "tonight": night_of(now),
+        "earlier": earlier, "later": later, "tonight": tonight, "tonight_asks": tonight_asks,
         "totals": {
             "sessions": len(sessions),
             "cost_usd": round(sum(s["cost_usd"] or 0 for s in sessions), 2),

@@ -22,6 +22,11 @@ body{font-family:'F',system-ui,sans-serif;color:var(--ink);background:#B9B4E6;-w
 header{display:grid;grid-template-columns:1fr auto;gap:8px 24px;align-items:start;margin-bottom:24px}
 h1{font-size:34px;font-weight:500;letter-spacing:-.022em;line-height:1.14;text-wrap:balance}
 #sub{color:var(--ink2);font-size:16px;margin-top:8px}
+#names{display:flex;flex-wrap:wrap;column-gap:22px;font-size:15px;margin:2px 0 -8px}
+#names button{display:inline-block;min-width:40px;min-height:40px;padding:0;text-decoration:underline;text-underline-offset:4px;font-weight:500}
+#when{display:flex;gap:8px;align-items:center}
+#today{min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;font-weight:500}
+@media(min-width:761px){h1{min-height:2.28em}}      /* the filters below stay put when the headline shortens */
 #night{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;font-size:15px;white-space:nowrap}
 #night span{padding:0 4px}
 #night button{width:40px;height:40px;text-align:center;font-size:19px;line-height:1;border-radius:9px}
@@ -66,8 +71,11 @@ h3{font-size:16px;font-weight:500}
 .mut{color:var(--ink2);font-size:14px}
 .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
 
-#you{grid-column:span 4;color:#fff;border:0;overflow:hidden;padding:18px 20px;background:linear-gradient(118deg,#6D44C9 0,#5B57CF 48%,#2F8FC0 100%);display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:146px}
-#you .mut{color:#E6E0FF}
+#you{grid-column:span 4;color:#fff;border:0;overflow:hidden;padding:18px 20px;background:linear-gradient(118deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%);display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-height:146px}
+#you .mut{color:#fff}
+#you .clamp{font-size:15px}
+#you.calm{background:#fff;color:var(--ink);border:1px solid var(--line)}
+#you.calm .mut{color:var(--ink2)}
 #you .t{font-size:20px;font-weight:500;line-height:1.2}
 #you button{min-height:40px;padding:0 16px;border-radius:9px;background:#fff;color:#3B1F8C;font-weight:500;font-size:15px;margin-top:auto}
 #asks{border:1px solid var(--line);border-left:4px solid #EDB11E;border-radius:16px;padding:4px 20px;margin-bottom:18px}
@@ -76,6 +84,7 @@ h3{font-size:16px;font-weight:500}
 .q strong{font-weight:600;font-size:16px}
 .q ul{padding-left:18px;margin-top:6px;max-width:100ch;line-height:1.45;font-size:16px}
 .q li+li{margin-top:6px}
+.q .go{min-height:40px;margin-top:8px;padding:0 16px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-weight:500}
 
 .tile{grid-column:span 4;display:grid;grid-template-columns:1fr 42%;overflow:hidden;min-height:146px}
 .tile>div{padding:18px 0 16px 20px}
@@ -94,6 +103,7 @@ h3{font-size:16px;font-weight:500}
 #bad.calm::before{background:var(--line)}
 #bad .r{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink2)}
 #bad strong{font-size:18px;font-weight:500;line-height:1.2;margin-top:3px}
+.rest{align-self:flex-start;min-height:40px;margin:-4px 0 -8px;font-size:15px;text-decoration:underline;text-underline-offset:4px}
 
 #line{grid-column:span 8;padding:18px 20px 12px;align-self:start}
 .ph{display:flex;align-items:center;gap:10px 22px;flex-wrap:wrap}
@@ -101,11 +111,13 @@ h3{font-size:16px;font-weight:500}
 .seg{display:flex;background:#F1EEF8;border-radius:9px;padding:3px}
 .seg button{min-height:36px;padding:0 13px;border-radius:7px;font-size:14px}
 .seg [aria-pressed=true]{background:#fff;box-shadow:0 1px 4px rgba(40,24,96,.18);font-weight:500}
-#line canvas{display:block;width:100%;height:262px;margin-top:2px;touch-action:pan-y}
+#line canvas{display:block;width:100%;height:278px;margin-top:2px;touch-action:pan-y}
 .lead{margin-top:2px}
 .key{display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center;font-size:14px;color:var(--ink2);margin-top:8px}
 .key>span{display:flex;gap:8px;align-items:center}
 .key i{width:16px;height:4px;border-radius:2px}
+.key i.pause{height:12px;background:#F5F2FB;border:1px solid #CFC9DF}
+.bkey::before{content:'';width:16px;border-top:2px dashed #D2334C}
 .cby{margin-left:auto}
 
 #late{grid-column:span 4;display:flex;flex-direction:column;gap:10px;align-self:start;min-width:0}
@@ -157,8 +169,12 @@ h3{font-size:16px;font-weight:500}
 #tip span{color:var(--ink2)}
 
 @media(max-width:1120px){
-  #rings,.tile,#you,#bad{grid-column:span 6}
-  #rings{grid-row:auto}
+  /* "Needs you" and "Failed" first, then the cost and the context, then the rings across */
+  .tile,#you,#bad{grid-column:span 6}
+  #you{order:-3}
+  #bad{order:-2}
+  .tile{order:-1}
+  #rings{grid-column:1/-1;grid-row:auto;grid-template-columns:132px 1fr}
   #line,#late{grid-column:1/-1}
   .range{margin-left:0;max-width:none}
 }
@@ -167,7 +183,9 @@ h3{font-size:16px;font-weight:500}
   #side{display:none}
   #main{padding:0}
   header{grid-template-columns:1fr;background:linear-gradient(180deg,rgba(226,232,252,.12),rgba(226,232,252,.58) 45%);padding:20px 18px 46px;margin-bottom:-22px;min-height:206px;align-content:space-between}
-  #night{order:-1;justify-self:start;background:rgba(255,255,255,.72);border-color:transparent}
+  #when{order:-1;justify-self:start}
+  #night,#today{background:rgba(255,255,255,.72);border-color:transparent}
+  #names{margin:0}
   h1{font-size:30px;font-weight:560}
   #sub{color:#2E2557;margin-top:5px}
   #stale{position:relative;margin:22px 0 0;border-radius:0}
@@ -193,7 +211,8 @@ h3{font-size:16px;font-weight:500}
   #rings{order:1;grid-template-columns:38% 1fr}
   #line{order:2;padding:16px 12px 12px}
   #late{order:3}
-  .tile{min-height:120px}
-  #line canvas{height:230px}
+  .tile{min-height:120px;order:0}
+  #you.calm,#bad.calm{min-height:0;padding-top:14px;padding-bottom:14px}
+  #line canvas{height:246px}
   .seg button{min-height:40px}
 }

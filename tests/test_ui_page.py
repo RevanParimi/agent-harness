@@ -46,6 +46,59 @@ class Page(unittest.TestCase):
         return self.call("view", data)
 
 
+class Names(Page):
+    def test_the_finished_and_unfinished_tasks_are_named(self):
+        got = self.view(night(session("a", 0, 30, finished=True), session("b", 40, 70, story="WEB-42"),
+                              session("c", 80, 90, story="WEB-43", finished=True), session("d", 95, 99, story=None)))
+        self.assertEqual((got["done"], got["notDone"]), (["WEB-41", "WEB-43"], ["WEB-42"]))
+
+    def test_the_names_follow_the_filter(self):
+        got = self.call("view", night(session("a", 0, 30, finished=True), session("b", 40, 70, story="WEB-42")),
+                        {"story": "WEB-42"})
+        self.assertEqual((got["done"], got["notDone"]), ([], ["WEB-42"]))
+
+
+class Now(Page):
+    def test_a_night_still_going_says_where_the_log_was_read(self):
+        got = self.view(night(session("a", 0, 30), now="2027-03-10T22:25:00Z"))   # 03:55 IST
+        self.assertEqual(got["readAt"], 595)
+
+    def test_before_the_nights_first_reading_no_place_is_marked(self):
+        data = night(now="2027-03-10T12:40:00Z")                 # 18:10 IST
+        data["collected_at"] = "2027-03-10T12:15:00Z"            # read at 17:45, before the night began
+        self.assertIsNone(self.view(data)["readAt"])
+
+    def test_a_night_that_ended_marks_no_such_place(self):
+        self.assertIsNone(self.view(night(session("a", 0, 30)))["readAt"])
+
+
+class BudgetLabel(Page):
+    # taken boxes are [left, top, right, bottom]; the plot runs from 46 to 600; the label is 80 wide
+    def spot(self, *taken):
+        return self.call("labelSpot", list(taken), 46, 600, 100, 80)
+
+    def test_it_sits_at_the_right_end_when_that_is_free(self):
+        self.assertEqual(self.spot([100, 50, 140, 300]), "right")
+
+    def test_a_bar_through_it_moves_it_to_the_left_end(self):
+        self.assertEqual(self.spot([560, 50, 580, 300]), "left")
+
+    def test_a_bar_that_ends_below_it_is_no_obstacle(self):
+        self.assertEqual(self.spot([560, 120, 580, 300]), "right")
+
+    def test_with_both_ends_taken_it_goes_to_the_key(self):
+        self.assertIsNone(self.spot([560, 50, 580, 300], [60, 80, 70, 300]))
+
+
+class PushCounts(Page):
+    # each push is (where its arrow is, how wide its count is)
+    def test_a_count_with_room_before_the_next_arrow_is_written(self):
+        self.assertEqual(self.call("roomFor", [[100, 14], [150, 7]]), [True, True])
+
+    def test_a_count_that_would_run_into_the_next_arrow_is_left_out(self):
+        self.assertEqual(self.call("roomFor", [[100, 14], [120, 7], [160, 7]]), [False, True, True])
+
+
 class Headline(Page):
     def test_it_says_what_finished_what_failed_and_what_needs_you(self):
         got = self.view(night(session("a", 0, 30, finished=True),

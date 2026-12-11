@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "ui"))
 
 import agentlog  # noqa: E402
+import night  # noqa: E402
 import server  # noqa: E402
 
 # Playwright is not this repository's: it is borrowed from a project beside it that has it
@@ -107,6 +109,60 @@ const base = process.argv[1], out = {};
   if (out.hasClearAll) { await all.focus(); await p.keyboard.press('Enter'); await settle(p); }
   out.chips = await text(p, '.chips');
   out.afterChips = await focused(p);
+  await p.close();
+
+  // 6. what the design review asked for (slice 4), on a quiet earlier night
+  const count = (p, s, o) => p.locator(s, o).count();
+  const press = async (p, s, o) => { const t = p.locator(s, o); if (await t.count()) { await t.first().click(); await settle(p); return true; } return false; };
+  const words = async (p, s) => (await count(p, s)) ? text(p, s + ' >> nth=0') : '';
+  p = await open(1440, '?night=2025-03-09');
+  out.calm = await count(p, '#you.calm');
+  out.names = await words(p, '#names');
+  await press(p, '#names button', { hasText: 'WEB-2' });
+  out.afterName = await words(p, '.clear:visible');
+  out.todayShown = await count(p, '#today:visible');
+  await press(p, '#today:visible');
+  out.afterToday = p.url();
+  out.todayOnTonight = await count(p, '#today:visible');
+  await p.close();
+
+  // 7. a night with trouble: two failed, one question open, one settled
+  const trouble = async width => {
+    const p = await browser.newPage({ viewport: { width, height: 900 } });
+    p.errors = [];
+    p.on('pageerror', e => p.errors.push(String(e)));
+    await p.route('**/night.json*', async r => {
+      const got = await (await r.fetch()).json();
+      const [a, b, c] = got.sessions;
+      Object.assign(a, { result: 'you', asks: 'settled', finished: false });
+      Object.assign(b, { result: 'failed', finished: false });
+      Object.assign(c, { result: 'failed', finished: false });
+      got.needs_you = [{ story: 'WEB-2', id: c.id, asked_at: '2025-03-09T15:00:00Z', since: 4, items: ['Choose one.'] }];
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify(got) });
+    });
+    await p.goto(base + '?night=2025-03-09');
+    await p.waitForSelector('#you');
+    return p;
+  };
+  p = await trouble(1440);
+  out.loud = await count(p, '#you:not(.calm)');
+  out.asked = await words(p, '#you');
+  out.sideBadge = await words(p, '#tonight b:visible');
+  await press(p, '.all');
+  out.settledBadges = await count(p, '#late .bd', { hasText: 'settled' });
+  await press(p, '#you button');
+  await press(p, '#asks button', { hasText: 'Open the session' });
+  out.openedFromQuestion = await words(p, '#detail:visible h2');
+  await press(p, '.dx');
+  await press(p, '#bad button', { hasText: 'more' });
+  out.moreFilter = await words(p, '.fbtn.on');
+  out.troubleErrors = p.errors;
+  await p.close();
+
+  // 8. between a phone and a computer, "Failed" still comes before the cost
+  p = await trouble(1024);
+  const y = async s => (await p.locator(s).first().boundingBox()).y;
+  out.failedBeforeCost = (await y('#bad')) < (await y('.tile'));
   await browser.close();
   process.stdout.write(JSON.stringify(out));
 })().catch(e => { console.error(e); process.exit(1); });
@@ -142,6 +198,13 @@ class Browser(unittest.TestCase):
                     tool_calls=10)
                 add("summaries", id=run, ts=end, title=f"{task} · implement · light · done", story=task, run_id=run,
                     body="**What I did**\n- Did the thing.\n\n**Needs you**\n- Nothing.\n")
+        # tonight, whenever this runs: two questions wait
+        began = night.window(night.night_of(datetime.now(timezone.utc)))[0]
+        for n, task in enumerate(("API-1", "API-2")):
+            run, at = f"now-{n}", night.stamp(began + timedelta(minutes=n))
+            add("phases", run_id=run, started=at, ended=at, status="DONE", model="sonnet", kind="story")
+            add("summaries", id=run, ts=at, title=f"{task} · implement · light · done", story=task, run_id=run,
+                body="**Needs you**\n- Choose one.\n")
         db.commit()
         db.close()
 
@@ -185,6 +248,36 @@ class Browser(unittest.TestCase):
 
     def test_the_page_raised_no_error(self):
         self.assertEqual(self.got["errors"], [])
+        self.assertEqual(self.got["troubleErrors"], [])
+
+    def test_the_needs_you_panel_is_quiet_when_nothing_needs_you(self):
+        self.assertEqual(self.got["calm"], 1)
+        self.assertEqual(self.got["loud"], 1)
+
+    def test_the_tasks_are_named_and_a_name_shows_its_sessions(self):
+        self.assertIn("Finished: WEB-1, WEB-2", " ".join(self.got["names"].split()).replace(" ,", ","))
+        self.assertEqual(self.got["afterName"], "Clear WEB-2")
+
+    def test_one_tap_goes_back_to_tonight_from_an_earlier_night(self):
+        self.assertEqual(self.got["todayShown"], 1)
+        self.assertNotIn("night=", self.got["afterToday"])
+        self.assertEqual(self.got["todayOnTonight"], 0)
+
+    def test_the_badge_beside_tonight_counts_tonight_even_when_opened_on_another_night(self):
+        self.assertEqual(self.got["sideBadge"], "2")          # that night has one question of its own
+
+    def test_a_settled_question_says_so(self):
+        self.assertEqual(self.got["settledBadges"], 1)
+
+    def test_a_question_says_when_it_was_asked_and_opens_its_session(self):
+        self.assertIn("4 sessions have run since", self.got["asked"])
+        self.assertIn("WEB-2", self.got["openedFromQuestion"])
+
+    def test_the_other_failures_are_one_tap_away(self):
+        self.assertEqual(self.got["moreFilter"], "Failed")
+
+    def test_between_phone_and_computer_failed_comes_before_cost(self):
+        self.assertTrue(self.got["failedBeforeCost"])
 
 
 if __name__ == "__main__":

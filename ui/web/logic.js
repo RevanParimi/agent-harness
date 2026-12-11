@@ -48,7 +48,7 @@
     const t0 = clip(s.start), t1 = Math.max(t0, clip(end));
     return {
       id: s.id, story: s.story || null, step: s.step || null, work: s.work || 'unknown',
-      model: s.model || 'unknown', result: s.result, finished: !!s.finished, note: s.note || null,
+      model: s.model || 'unknown', result: s.result, finished: !!s.finished, note: s.note || null, asks: s.asks || null,
       t0, t1, minutes: t1 - t0,                          // inside the night: what is drawn and added up
       endAt: end, ran: Math.max(0, end - s.start),       // as it was: what is said
       cost: s.cost_usd == null ? null : s.cost_usd,
@@ -228,7 +228,13 @@
       // tonight may have no session yet, and must still be one step away from an earlier night
       later: data.later || (data.tonight && data.night < data.tonight ? data.tonight : null),
       span, a: f.a, b: f.b, narrowed: f.narrowed, filtered: f.on,
-      going, notBegun: read < 0, all, sessions, bars, facets, tasks, finished, questions, failed, running, runningAll, cost, uncosted,
+      going, elapsed, notBegun: read < 0, all, sessions, bars, facets, tasks, finished, questions, failed, running, runningAll, cost, uncosted,
+      done: seen.filter(story => isFinished(byTask.get(story))).sort(),
+      notDone: seen.filter(story => !isFinished(byTask.get(story))).sort(),
+      // where, in minutes of the night, the log was last read: the page marks it while the night runs
+      // (a reading from before the night began marks nothing, or the whole chart would be greyed)
+      readAt: going && data.collected_at && Date.parse(data.collected_at) >= Date.parse(data.from)
+        ? Math.min(read, Math.round((Date.parse(data.collected_at) - Date.parse(data.from)) / 60000)) : null,
       highest, over, busy, reviews: { accepted, judged: reviews.length }, costLine, contextLine,
       rings: {
         finished: tasks ? finished / tasks : null,
@@ -249,7 +255,19 @@
     return v;
   }
 
-  const api = { view, step, hours, costText, barOf, hm, dur, BUDGET };
+  /* A label of this width at height y: the right end of the plot, else the left, else nowhere (null).
+     `taken` holds the boxes already drawn, each [left, top, right, bottom]. */
+  function labelSpot(taken, left, right, y, width) {
+    const free = (a, b) => !taken.some(([l, t, r, d]) => l < b && r > a && t < y + 9 && d > y - 9);
+    if (free(right - width, right)) return 'right';
+    return free(left + 6, left + 6 + width) ? 'left' : null;
+  }
+
+  /* Which pushes have room for their count, written right of the arrow. `pushes` holds, from left to
+     right, [x of the arrow, width of its count]. */
+  const roomFor = pushes => pushes.map(([x, width], i) => i + 1 === pushes.length || pushes[i + 1][0] - x >= width + 14);
+
+  const api = { view, step, hours, costText, barOf, hm, dur, labelSpot, roomFor, BUDGET };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);
