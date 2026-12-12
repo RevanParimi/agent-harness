@@ -4,7 +4,8 @@
 #
 #   autopilot.sh start [N] [a|b]  start in tmux session "autopilot", at most N phases (default 6),
 #                            on account a (claude) or b (claude-b); default: the account of the caller
-#   autopilot.sh start triage [a|b]  work the production triage's list only, then any P0 it files
+#   autopilot.sh start triage [N] [a|b]  work the production triage's list only, then any P0 it files
+#                            (the evening scheduler passes N=1: it files, the owner starts the fixes)
 #   autopilot.sh stop        let the current phase finish, then stop
 #   autopilot.sh stop now    stop at once (the running conversation is kept and can be resumed)
 #   autopilot.sh status      what is running, waiting or finished; the box's events and memory;
@@ -579,7 +580,10 @@ case "${1:-}" in
     log "runner started on account $ACCT (at most $max phases${mode:+, $mode})"
     while :; do
       [ -f "$FLAGS/stop" ] && { log "stop requested; runner ends"; rm -f "$FLAGS/stop"; break; }
-      [ $n -ge "$max" ] && { log "ran $max phases; runner ends"; note "Autopilot paused after $max phases. Start again: autopilot.sh start"; break; }
+      if [ $n -ge "$max" ]; then
+        [ "$kind" = p0 ] && [ -n "$P0_LIST" ] && log "triage run: P0 filed, waits for the owner's start: $P0_LIST"
+        log "ran $max phases; runner ends"; note "Autopilot paused after $max phases. Start again: autopilot.sh start"; break
+      fi
       if [ "$kind" = p0 ]; then p0_next || { log "triage run: no P0 left to work; runner ends"; break; }; fi
       health_line                  # a run that goes past midnight writes the new day's line
       ensure_guard

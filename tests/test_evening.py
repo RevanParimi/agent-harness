@@ -65,7 +65,7 @@ class Scheduler(unittest.TestCase):
         self.assertEqual(self.reads, [])
         self.at(18, 30); self.at(18, 31); self.at(23, 59)
         self.assertEqual(len(self.reads), 1)
-        self.assertEqual(self.starts, [["start", "triage", "b"]])
+        self.assertEqual(self.starts, [["start", "triage", "1", "b"]], "files only: fixes wait for the owner")
         self.assertEqual(self.pings, [(True, "ok")])
         self.at(9, day=11)                              # the next morning: nothing
         self.assertEqual(len(self.reads), 1)
@@ -317,6 +317,13 @@ class TriageRun(Sandbox):
         self.assertIn("the evening triage, and nothing else", phase[3])
         self.assertNotIn("{P0_FILE}", phase[3])
         self.assertIn("no P0 left to work; runner ends", self.runner_log())
+
+    def test_the_evening_start_files_a_p0_and_leaves_it_for_the_owner(self):
+        self.scenario("phase1.sh", self.P0 + "finish DONE")
+        self.scenario("phase2.sh", self.set_status("done") + "finish DONE")
+        self.go("1")
+        self.assertEqual(len(self.phases()), 1, "no fix phase starts by itself")
+        self.assertIn("P0 filed, waits for the owner's start: FIX-900", self.runner_log())
 
     def test_a_light_p0_gets_one_phase_more(self):
         self.scenario("phase1.sh", self.P0 + "finish DONE")

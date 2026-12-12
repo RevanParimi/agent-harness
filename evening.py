@@ -6,8 +6,9 @@ Every day at 18:30 IST, after the 16:30 review (it ended 17:37 on 9 Dec), it
   1. runs `prod_triage.py --force`: a script, no model, read-only on production;
   2. tells the witness (Healthchecks.io, check `evening_triage`, which messages the owner on
      Discord) that the read was done or failed, so a day without a run is noticed;
-  3. only when causes wait in triage-for-handoff.md: `autopilot.sh start triage`, once. Its first
-     phase files the tasks (Sonnet); more phases follow only for a P0 it filed.
+  3. only when causes wait in triage-for-handoff.md: `autopilot.sh start triage 1`, once: one phase
+     that files the tasks (Sonnet), and nothing more. The fixes, a P0 too, wait for the owner's
+     `autopilot.sh start` (owner, 12 Dec 2026: "the autopilot should be my command").
 No cause: no session, no tokens.
 
   evening.py             the loop, in tmux `evening` (autopilot.sh evening starts it; so do `page`,
@@ -141,7 +142,8 @@ def hand_over() -> tuple[str, str]:
         return "waiting", "git status unreadable"
     if dirty:
         return "waiting", "uncommitted files in the checkout"
-    rc, out = command([str(AP / "autopilot.sh"), "start", "triage", account()], START_LIMIT_S)
+    # One phase only: it files the tasks; fixes wait for the owner's start (owner, 12 Dec 2026).
+    rc, out = command([str(AP / "autopilot.sh"), "start", "triage", "1", account()], START_LIMIT_S)
     last = (out.splitlines() or ["no output"])[-1][:160]
     if rc == 0 and "autopilot started" in out:
         return "started", last

@@ -14,7 +14,7 @@ Runs StockAgent's "continue" (AGENTS.md) one phase per fresh Claude session, in 
 | `autopilot/autopilot.sh health` | Append yesterday's box health line to `SESSION_LOG.md`, once a day. `health --day 2026-11-26` prints that day's line and writes nothing. |
 | `autopilot/autopilot.sh triage` | What the production triage found; reads only if the evening run was missed (`--force` reads now, `--status`, `--report` the observations, `--handled FP ID`). |
 | `autopilot/autopilot.sh evening [on\|off]` | The daily scheduler (18:30 IST): start it if missing and say its state; `off` keeps it down until `on`. |
-| `autopilot/autopilot.sh start triage [a\|b]` | What the scheduler runs when causes wait: one phase that files them as tasks, then phases only for a P0. |
+| `autopilot/autopilot.sh start triage [N] [a\|b]` | One phase that files the triage's causes as tasks, then phases only for a P0. The scheduler passes N=1: it files only; fixes wait for the owner's start. |
 | `autopilot/autopilot.sh stop` | Let the current phase finish, then stop. |
 | `autopilot/autopilot.sh stop now` | Stop at once. The conversation is kept (`claude --resume`). |
 | `autopilot/autopilot.sh page` | Start the phone's status page and the Tonight page if they are not running, and say their addresses. |
@@ -168,12 +168,14 @@ carefree-renewal. A report: it never holds, starts or ends a phase.
 1. `prod_triage.py --force`: a script, no model, no tokens. Up to 3 tries, 10 min apart.
 2. One check-in with the witness (Healthchecks.io `evening_triage`, 1 h grace, the owner's Discord):
    done, or failed. A day without a run is a missing check-in. The triage skips this one check.
-3. Only when causes wait: `autopilot.sh start triage`, once a day, on the account of the last start.
-   - Phase 1 is Sonnet at `high`, records only (`protocol-triage.md`): a FIX story, a BACKLOG entry or
-     noise for each cause. A P0 goes to `runs/<id>.p0`.
-   - For each P0 (at most 3), phases on the model of its lane until the story is done (build, fresh
-     review, a hand-over), at most `P0_MAX` (3) each, and 6 phases in the whole run.
-   - No P0: the runner ends after phase 1. Commits wait for the push window as always.
+3. Only when causes wait: `autopilot.sh start triage 1`, once a day, on the account of the last start.
+   - One phase, Sonnet at `high`, records only (`protocol-triage.md`): a FIX story, a BACKLOG entry or
+     noise for each cause. A P0 goes to `runs/<id>.p0`. Then the runner ends.
+   - No fix phase starts by itself, a P0 neither (owner, 12 Dec 2026: "Let the triage run and store the
+     tasks for fixes required. But the autopilot should be my command"). The log says which P0 waits;
+     the owner's `autopilot.sh start` works it. Commits wait for the push window as always.
+   - By hand, `autopilot.sh start triage` (no N) still works the P0s: at most 3, `P0_MAX` (3) phases
+     each, 6 in the whole run.
 
 It starts nothing while the checkout has uncommitted files (somebody works there) or the autopilot
 runs (its next phase takes the list). After 6 h it gives up for the day: a line in `SESSION_LOG.md`, a
