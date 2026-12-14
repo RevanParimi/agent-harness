@@ -359,6 +359,7 @@ run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty
 #!/usr/bin/env bash
 cd "$REPO" || exit 1
 export AUTOPILOT_RUN_ID="$id"
+unset AUTOPILOT_OWNER_PUSH   # HARNESS-5: the owner's push grant never reaches a phase (tmux hands on a server's first environment)
 export AUTOPILOT_CONTEXT_BUDGET="$CONTEXT_BUDGET" AUTOPILOT_PHASE_REPO="$REPO"
 $(acct_env "$ACCT")
 export CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1   # tmux input would count as "you are here" and skip pushes

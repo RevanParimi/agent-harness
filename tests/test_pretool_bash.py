@@ -26,6 +26,35 @@ EOF
 )" """
 
 
+HARNESS = ""            # a throwaway repository standing for the harness's own (set in setUpModule)
+STOCK = ""              # one standing for StockAgent
+_TMP = None
+
+
+def git(where, *args):
+    subprocess.run(["git", "-C", where, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                   check=True, capture_output=True, text=True, timeout=20)
+
+
+def setUpModule():
+    """Two throwaway repositories; the hook is told that STOCK is StockAgent's."""
+    global HARNESS, STOCK, _TMP, _OLD
+    _TMP = tempfile.TemporaryDirectory(prefix="harness5-")
+    HARNESS, STOCK = os.path.join(_TMP.name, "harness"), os.path.join(_TMP.name, "stock")
+    for d in (HARNESS, STOCK):
+        os.makedirs(d)
+        git(d, "init", "-q")
+        git(d, "symbolic-ref", "HEAD", "refs/heads/main")
+        git(d, "commit", "-q", "--allow-empty", "-m", "x")
+    _OLD = h.STOCKAGENT_GIT
+    h.STOCKAGENT_GIT = os.path.realpath(os.path.join(STOCK, ".git"))
+
+
+def tearDownModule():
+    h.STOCKAGENT_GIT = _OLD
+    _TMP.cleanup()
+
+
 def run(payload) -> str:
     return subprocess.run([sys.executable, "-I", str(SRC)], input=json.dumps(payload),
                           capture_output=True, text=True, timeout=20).stdout
@@ -90,7 +119,8 @@ class ForcePush(Cases):
                      "git -c credential.username=someone push origin main",
                      "git push -u origin main",
                      "git push --follow-tags origin main",
-                     "git -C /home/coder/project/autopilot push -u origin main 2>&1 | tail -3",
+                     cwd=HARNESS)
+        self.allowed("git -C /home/coder/project/autopilot push -u origin main 2>&1 | tail -3",
                      'git commit -m "never git push --force"',
                      COMMIT,
                      'grep -n "git push --force" CLAUDE.md',
@@ -375,6 +405,352 @@ class Production(Cases):
         self.refused("production data", f"BACKUP_RECEIPT={self.receipt} {delete}")
 
 
+class MainPush(Cases):
+    """HARNESS-5 (owner, 14 Dec 2026): a phase never pushes StockAgent's main; the runner does."""
+    WHY = "HARNESS-5"
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ)          # the tests choose the owner's variable and the run id
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop(h.OWNER_PUSH, None)
+        os.environ.pop("AUTOPILOT_RUN_ID", None)
+        git(STOCK, "symbolic-ref", "HEAD", "refs/heads/main")
+        self.addCleanup(git, STOCK, "symbolic-ref", "HEAD", "refs/heads/main")
+
+    def on_story_branch(self):
+        git(STOCK, "symbolic-ref", "HEAD", "refs/heads/story/HARNESS-5")
+
+    def test_every_spelling_that_reaches_main_is_refused(self):
+        self.refused(self.WHY,
+                     "git push", "git push origin", "git push -u origin main", "git push origin main",
+                     "git push origin HEAD", "git push origin HEAD:main", "git push origin HEAD:refs/heads/main",
+                     "git push origin abc1234:main", "git push origin story/X:main", "git push origin main:main",
+                     "git push origin refs/heads/main", "git push origin master", "git push --all",
+                     "git push --all origin", "git push --follow-tags origin main",
+                     "git push origin :main", "git push --delete origin main",
+                     "git push origin refs/heads/*:refs/heads/*", "git push -o ci.skip origin main",
+                     "git push --push-option=x origin HEAD:main",
+                     "git -c credential.username=someone push origin main",
+                     "git push -q origin main 2>&1 | tail -3",
+                     "git fetch && git push origin main",
+                     "timeout 60 git push origin main",
+                     'bash -c "git push origin main"',
+                     "if true; then git push; fi",
+                     cwd=STOCK)
+
+    def test_it_is_found_by_where_the_push_runs(self):
+        self.refused(self.WHY, f"git -C {STOCK} push origin main", f"cd {STOCK} && git push origin main",
+                     f"(cd {STOCK}; git push)", cwd=HARNESS)
+        self.refused(self.WHY, "cd $SOMEWHERE && git push origin main", cwd=HARNESS)
+        wt = os.path.join(_TMP.name, "wt")
+        git(STOCK, "worktree", "add", "-q", wt, "-b", "scratch-wt")
+        self.addCleanup(git, STOCK, "worktree", "remove", "--force", wt)
+        self.refused(self.WHY, "git push origin HEAD:main", cwd=wt)
+
+    def test_other_pushes_pass(self):
+        self.on_story_branch()
+        self.allowed("git push", "git push origin", "git push -u origin story/HARNESS-5",
+                     "git push origin story/HARNESS-5", "git push origin HEAD", "git push origin HEAD:story/HARNESS-5",
+                     "git push origin main:story/HARNESS-5", "git push --tags", "git push origin v1.0",
+                     "git push --delete origin story/HARNESS-5", "git push origin :story/old",
+                     "git push origin HEAD:refs/heads/story/HARNESS-5", cwd=STOCK)
+
+    def test_the_harness_repository_and_other_folders_may_push_main(self):
+        self.allowed("git push", "git push origin main", "git push -u origin main", "git push origin HEAD:main",
+                     "git push --all", cwd=HARNESS)
+        self.allowed(f"git -C {HARNESS} push origin main", cwd=STOCK)
+        self.allowed("git push origin main", cwd=os.path.join(_TMP.name))   # not a repository: git itself fails
+        self.allowed("git commit -m 'git push origin main'", 'echo "git push origin main"',
+                     "git log origin/main", "git fetch origin main", "git pull origin main",
+                     "git merge main", cwd=STOCK)
+
+    def test_the_owners_own_session_may_push(self):
+        with mock.patch.dict(os.environ, {h.OWNER_PUSH: "1"}):
+            os.environ.pop("AUTOPILOT_RUN_ID", None)      # not inside a phase
+            self.allowed("git push origin main", "git push", "git push origin HEAD:main", cwd=STOCK)
+            self.refused("force push", "git push --force origin main", cwd=STOCK)   # never
+
+    def test_a_phase_cannot_grant_it_to_itself_in_its_command(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(h.OWNER_PUSH, None)
+            self.refused(self.WHY, f"{h.OWNER_PUSH}=1 git push origin main", f"export {h.OWNER_PUSH}=1; git push",
+                         f"env {h.OWNER_PUSH}=1 git push origin main", cwd=STOCK)
+        with mock.patch.dict(os.environ, {h.OWNER_PUSH: "0"}):
+            self.refused(self.WHY, "git push origin main", cwd=STOCK)
+
+    def test_the_message_says_what_to_do_instead(self):
+        why = h.decide("git push origin main", STOCK)
+        for word in ("runner", "story/", "push pending", h.OWNER_PUSH):
+            self.assertIn(word, why)
+
+    def test_a_hook_that_cannot_run_git_still_refuses_an_explicit_push_of_main(self):
+        with mock.patch.object(h.subprocess, "run", side_effect=OSError("no git")):
+            self.assertIn(self.WHY, h.decide("git push origin main", STOCK) or "")
+
+    # ---- the Opus check's findings (14 Dec 2026) ----
+    def test_a_destination_that_git_resolves_to_main_is_refused(self):
+        self.refused(self.WHY, "git push origin :", "git push origin heads/main", "git push origin HEAD:heads/main",
+                     "git push origin @:main", "git push origin 'refs/heads/*:refs/heads/*'",
+                     "git push origin '*:*'", "git push origin 'refs/heads/ma*'", "git push origin HEAD:refs/heads/main",
+                     "B=main; git push origin $B", "B=main && git push origin \"$B\"",
+                     "git push origin @", cwd=STOCK)
+        # the checked-out branch is main, so a branch named by a command or variable may be main
+        self.refused(self.WHY, 'git push origin "$(git branch --show-current)"',
+                     "git push origin $(git rev-parse --abbrev-ref HEAD)", "git push origin `git branch --show-current`",
+                     "git push origin $BRANCH", cwd=STOCK)
+
+    def test_a_branch_named_by_a_command_passes_on_a_story_branch(self):
+        self.on_story_branch()
+        self.allowed('git push origin "$(git branch --show-current)"', "git push origin $BRANCH",
+                     "B=story/x; git push origin $B", "git push origin @", "git push -n origin main",
+                     "git push --dry-run origin main", "git push origin 'refs/tags/*'",
+                     "git push origin 'refs/heads/story/*:refs/heads/story/*'", cwd=STOCK)
+
+    def test_bundled_short_options_do_not_hide_the_destination(self):
+        self.refused(self.WHY, "git push -qo ci.skip origin main", "git push -uo x origin HEAD:main", cwd=STOCK)
+        self.on_story_branch()
+        self.allowed("git push -qo ci.skip origin story/HARNESS-5", cwd=STOCK)
+
+    def test_settings_that_send_a_push_to_main_are_refused(self):
+        self.on_story_branch()
+        self.refused(self.WHY, "git -c push.default=matching push", "git -c remote.origin.push=HEAD:main push origin",
+                     "git -c push.default=upstream push", cwd=STOCK)
+
+    def test_a_story_branch_that_tracks_main_pushes_to_main_under_push_default_upstream(self):
+        git(STOCK, "branch", "-f", "story/HARNESS-5", "main")
+        self.on_story_branch()
+        git(STOCK, "remote", "add", "origin", "/nonexistent")
+        git(STOCK, "update-ref", "refs/remotes/origin/main", "main")
+        git(STOCK, "config", "branch.story/HARNESS-5.remote", "origin")
+        git(STOCK, "config", "branch.story/HARNESS-5.merge", "refs/heads/main")
+        git(STOCK, "config", "push.default", "upstream")
+        def undo():
+            for a in (("config", "--unset", "push.default"), ("remote", "remove", "origin")):
+                git(STOCK, *a)
+        self.addCleanup(undo)
+        self.refused(self.WHY, "git push", "git push origin", cwd=STOCK)
+        self.allowed("git push origin HEAD:story/HARNESS-5", cwd=STOCK)
+
+    def test_the_repository_is_found_by_more_than_the_folder(self):
+        gd = os.path.join(STOCK, ".git")
+        self.refused(self.WHY, f"git --git-dir={gd} push origin main", f"git --git-dir {gd} push origin main",
+                     f"GIT_DIR={gd} git push origin main", "git push git@github.com:x/StockAgent.git HEAD:main",
+                     "git push https://github.com/x/stockagent main", cwd=HARNESS)
+
+    def test_a_parser_crash_still_refuses_a_main_push_from_stockagent(self):
+        with mock.patch.object(h, "parse", side_effect=ValueError("boom")):
+            self.assertIn(self.WHY, h.decide("git push origin main", STOCK) or "")
+            self.assertIn(self.WHY, h.decide("git push", STOCK) or "")
+            self.assertIsNone(h.decide("git push origin main", HARNESS))
+            self.assertIsNone(h.decide("git push origin story/X", STOCK))
+
+    def test_inside_a_phase_the_owners_variable_means_nothing(self):
+        # tmux hands a new session the environment of the server's first one; the phase script also
+        # unsets it, and the hook ignores it whenever the run id is there
+        with mock.patch.dict(os.environ, {h.OWNER_PUSH: "1", "AUTOPILOT_RUN_ID": "1214-1721-p7"}):
+            self.refused(self.WHY, "git push origin main", cwd=STOCK)
+
+    def test_the_phase_script_clears_the_owners_variable(self):
+        text = (Path(__file__).resolve().parents[1] / "autopilot.sh").read_text()
+        script = text[text.index('cat > "$AP/runs/$id.sh" <<EOF'):]
+        script = script[:script.index("\nEOF\n")]
+        self.assertIn("unset " + h.OWNER_PUSH, script)
+
+    # ---- the second Opus check (14 Dec 2026) ----
+    def test_saved_settings_that_send_main_are_refused_on_a_story_branch(self):
+        git(STOCK, "branch", "-f", "story/HARNESS-5", "main")
+        self.on_story_branch()
+        for key, value in (("push.default", "matching"), ("remote.origin.push", "refs/heads/*:refs/heads/*"),
+                           ("remote.origin.push", "HEAD:refs/heads/main"), ("remote.origin.mirror", "true")):
+            with self.subTest(key=key, value=value):
+                git(STOCK, "config", key, value)
+                try:
+                    self.refused(self.WHY, "git push", "git push origin", cwd=STOCK)
+                finally:
+                    git(STOCK, "config", "--unset", key)
+        self.allowed("git push", "git push origin", cwd=STOCK)       # nothing set: a story branch
+
+    def test_abbreviated_long_options_still_count(self):
+        self.on_story_branch()
+        self.refused(self.WHY, "git push --al origin", "git push --bran origin",
+                     "git push --dry-run --no-dry-run origin main",
+                     "git push --dry --no-dry-run origin main", "echo main | xargs git push origin",
+                     "git -c Push.Default=matching push", "GIT_CONFIG_COUNT=1 git push",
+                     "git --config-env=push.default=X push", cwd=STOCK)
+        self.refused("force push", "git push --mi origin", "git push --mirro origin", cwd=STOCK)   # a mirror push is a force push
+        self.allowed("git push --dry-run origin main", "git push --dry origin main",
+                     "git push --no-dry-run --dry-run origin main", cwd=STOCK)
+
+    def test_a_remote_whose_address_is_stockagents_counts(self):
+        git(HARNESS, "remote", "add", "sa", "git@github.com:x/StockAgent.git")
+        self.addCleanup(git, HARNESS, "remote", "remove", "sa")
+        self.refused(self.WHY, "git push sa main", "git push --repo=sa HEAD:main", "git push --repo sa HEAD:main",
+                     cwd=HARNESS)
+        self.allowed("git push origin main", "git push", cwd=HARNESS)
+
+    # ---- the third Opus check (14 Dec 2026) ----
+    def test_the_branch_is_the_one_the_command_line_has_switched_to(self):
+        git(STOCK, "branch", "-f", "story/HARNESS-5", "main")
+        self.on_story_branch()
+        self.refused(self.WHY, "git checkout main && git push", "git checkout main && git merge --ff-only story/A && git push origin HEAD",
+                     "git switch main; git push", "git config push.default matching && git push",
+                     "git checkout $B && git push", cwd=STOCK)
+        self.allowed("git checkout story/A && git push", "git switch story/B && git push origin HEAD",
+                     "git branch --show-current && git push", "git config --get push.default && git push",
+                     "git config --list | head && git push origin HEAD", cwd=STOCK)
+        git(STOCK, "symbolic-ref", "HEAD", "refs/heads/main")
+        self.allowed("git checkout -b story/NEW && git push -u origin HEAD", "git switch -c story/NEW && git push",
+                     cwd=STOCK)
+
+    def test_patterns_that_reach_main_through_the_full_name(self):
+        self.refused(self.WHY, "git push origin 'refs/*'", "git push origin 'refs/*:refs/*'",
+                     "git push origin 'refs/h*'", "git push origin 'r*:r*'", cwd=STOCK)
+
+    def test_saved_push_settings_are_read_as_refspecs(self):
+        git(STOCK, "branch", "-f", "story/HARNESS-5", "main")
+        self.on_story_branch()
+        for key, value, refused in (("remote.origin.push", ":", True), ("remote.origin.push", "+:", True),
+                                    ("remote.origin.push", "refs/heads/story/*:refs/tags/x/*", False),
+                                    ("remote.origin.push", "HEAD:refs/heads/story/X", False),
+                                    ("remote.origin.push", "refs/tags/*", False),
+                                    ("remote.origin.push", "story/x-main", False)):
+            with self.subTest(value=value):
+                git(STOCK, "config", key, value)
+                try:
+                    got = h.decide("git push", STOCK)
+                    self.assertEqual(bool(got), refused, got)
+                finally:
+                    git(STOCK, "config", "--unset", key)
+
+    def test_settings_on_the_command_line_do_not_matter_when_the_push_names_its_branch(self):
+        self.on_story_branch()
+        self.allowed("git -c push.autoSetupRemote=true push", "git -c remote.origin.pushurl=x push origin story/HARNESS-5",
+                     "GIT_CONFIG_NOSYSTEM=1 git push origin story/HARNESS-5",
+                     "git -c push.default=matching push origin story/HARNESS-5", cwd=STOCK)
+        self.refused(self.WHY, "git -c push.default=matching push", "git -c remote.origin.push=:  push",
+                     cwd=STOCK)
+
+    def test_the_space_form_of_config_env_is_skipped_as_an_option(self):
+        self.on_story_branch()
+        self.refused(self.WHY, "X=matching git --config-env push.default=X push", cwd=STOCK)
+        self.refused("force push", "X=y git --config-env push.default=X push --force", cwd=STOCK)
+
+    def test_a_remote_alias_hides_behind_bundled_short_options_no_longer(self):
+        git(HARNESS, "remote", "add", "sa", "git@github.com:x/StockAgent.git")
+        self.addCleanup(git, HARNESS, "remote", "remove", "sa")
+        self.refused(self.WHY, "git push -qo x sa main", cwd=HARNESS)
+
+    def test_a_folder_that_is_not_there_yet_counts_as_stockagent(self):
+        self.refused(self.WHY, "git worktree add /tmp/not-there-w -b t origin/main && cd /tmp/not-there-w && git push origin HEAD:main",
+                     cwd=HARNESS)
+
+    def test_an_error_in_a_helper_does_not_let_the_push_through(self):
+        with mock.patch.object(h, "_git_out", side_effect=ValueError("undecodable")):
+            self.assertIn(self.WHY, h.decide("git push origin HEAD", STOCK) or "")
+            self.assertIn(self.WHY, h.decide("git push", STOCK) or "")
+        with mock.patch.object(h, "parse", side_effect=ValueError("boom")), \
+                mock.patch.object(h, "_git_out", side_effect=ValueError("undecodable")):
+            self.assertIn(self.WHY, h.decide("git push origin main", STOCK) or "")
+
+    # ---- the fourth Opus check (14 Dec 2026) ----
+    def test_a_checkout_of_a_path_or_a_missing_branch_changes_nothing(self):
+        self.refused(self.WHY, "git checkout STATE.json && git push", "git checkout . && git push",
+                     "git checkout HEAD file && git push origin HEAD", "git switch story/nonexistent; git push origin HEAD",
+                     cwd=STOCK)
+        git(STOCK, "branch", "-f", "story/A", "main")
+        self.refused(self.WHY, "git switch story/A && git switch - && git push",
+                     "git checkout story/A && git checkout @{-1} && git push", cwd=STOCK)
+        # the hook cannot tell that a checkout of an existing branch worked: it goes by the branch it sees
+        self.refused(self.WHY, "git checkout story/A && git push", cwd=STOCK)
+
+    def test_a_folder_made_on_the_same_line_is_judged_by_nothing_it_can_read(self):
+        self.refused(self.WHY, "git clone git@github.com:o/StockAgent.git /tmp/not-here-sa && cd /tmp/not-here-sa && git push",
+                     "cd /tmp/not-here-sa2 && git push origin HEAD", cwd=HARNESS)
+
+    def test_a_push_option_value_that_ends_in_n_is_not_a_dry_run(self):
+        self.refused(self.WHY, "git push -on origin main", "git push -qon origin main", cwd=STOCK)
+        self.allowed("git push -qn origin main", "git push -nq origin main", cwd=STOCK)
+
+    def test_saved_settings_count_after_a_checkout_too(self):
+        git(STOCK, "branch", "-f", "story/A", "main")
+        git(STOCK, "config", "push.default", "matching")
+        self.addCleanup(git, STOCK, "config", "--unset", "push.default")
+        self.refused(self.WHY, "git checkout story/A && git push", cwd=STOCK)
+
+    def test_a_remote_changed_on_the_same_line_is_judged_by_its_new_address(self):
+        sa = "git@github.com:o/StockAgent.git"
+        self.refused(self.WHY, f"git remote add sa {sa} && git push sa main",
+                     f"git remote set-url origin {sa} && git push origin main",
+                     f"git -c remote.x.url={sa} push x main", f"git -c remote.origin.pushurl={sa} push origin main",
+                     cwd=HARNESS)
+
+    def test_ordinary_story_branch_work_is_not_blocked_by_config_reads_and_branch_setup(self):
+        self.on_story_branch()
+        self.allowed("git branch -u origin/story/HARNESS-5 && git push", "git branch --set-upstream-to=origin/story/HARNESS-5 && git push",
+                     "git config push.autoSetupRemote true && git push", "git config user.email x@y && git push",
+                     "git config get push.default && git push", 'git push origin "story/$ID"',
+                     'git push origin "HEAD:story/$ID"', cwd=STOCK)
+        self.refused(self.WHY, "git config push.default matching && git push",
+                     "git config remote.origin.push ':' && git push", cwd=STOCK)
+
+    # ---- the fifth Opus check (14 Dec 2026); written after the code change it asked for ----
+    def test_a_checkout_of_a_branch_with_paths_or_patch_does_not_move_the_branch(self):
+        git(STOCK, "branch", "-f", "story/A", "main")
+        self.refused(self.WHY, "git checkout story/A STATE.json && git push", "git checkout story/A -- STATE.json && git push",
+                     "git checkout -p story/A && git push", "git checkout --patch story/A && git push", cwd=STOCK)
+
+    def test_a_checkout_that_may_fail_does_not_vouch_for_the_push_after_it(self):
+        self.refused(self.WHY, "git checkout -b story/NEW; git push", "git checkout -b story/NEW || git push",
+                     "git checkout -b story/NEW & git push", cwd=STOCK)
+        self.allowed("git checkout -b story/NEW && git push -u origin HEAD", cwd=STOCK)
+
+    def test_a_checkout_in_another_folder_or_a_subshell_does_not_move_this_one(self):
+        self.refused(self.WHY, "git -C /tmp/other checkout -b story/NEW && git push",
+                     "(git checkout -b story/NEW) && git push", "(git checkout -b story/NEW; true) && git push",
+                     "cd /tmp/other && git checkout -b story/NEW && cd - && git push", cwd=STOCK)
+
+    def test_saved_push_settings_written_by_any_form_of_git_config_count(self):
+        self.on_story_branch()
+        self.refused(self.WHY, "git config --file .git/config push.default matching && git push",
+                     "git config -f .git/config push.default matching && git push",
+                     "git config --type=bool push.default matching && git push",
+                     "git config --local --replace-all remote.origin.push ':' && git push", cwd=STOCK)
+        self.allowed("git config --local user.name x && git push", "git config --file x.cfg user.name y && git push",
+                     cwd=STOCK)
+
+    def test_a_remote_address_set_by_git_config_is_judged_by_its_new_value(self):
+        sa = "git@github.com:o/StockAgent.git"
+        self.refused(self.WHY, f"git config remote.origin.url {sa} && git push origin main",
+                     f"git config --local remote.origin.pushurl {sa} && git push origin main", cwd=HARNESS)
+
+    # ---- the sixth Opus check (14 Dec 2026): tests first, they failed before the fixes ----
+    def test_a_subshell_or_command_substitution_after_a_main_checkout_does_not_hide_it(self):
+        self.on_story_branch()
+        self.refused(self.WHY, 'git checkout main && git merge --no-ff story/X -m "$(cat file)" && git push',
+                     'git checkout main && echo "$(date)" && git push',
+                     'git checkout main && git push origin "$(git branch --show-current)"',
+                     "(git checkout main) && git push", "(git checkout main); git push", cwd=STOCK)
+
+    def test_a_main_checkout_in_one_folder_counts_for_a_push_in_another_folder_of_the_worktree(self):
+        self.on_story_branch()
+        os.makedirs(os.path.join(STOCK, "sub"), exist_ok=True)
+        self.refused(self.WHY, "git checkout main && cd sub && git push", "git checkout main && git -C sub push",
+                     cwd=STOCK)
+        self.refused(self.WHY, "git -C .. checkout main && git push", cwd=os.path.join(STOCK, "sub"))
+
+    def test_abbreviated_mirror_branches_and_no_dry_run_still_count(self):
+        self.on_story_branch()
+        self.refused(self.WHY, "git push --b origin",
+                     "git push --dry-run --no-dr origin main", cwd=STOCK)
+        self.refused("force push", "git push --m origin", "git push --mi origin", cwd=STOCK)
+
+    def test_a_checkout_of_files_or_a_patch_from_main_does_not_move_a_story_branch(self):
+        self.on_story_branch()
+        self.allowed("git checkout main STATE.json && git push origin HEAD", "git checkout -p main && git push origin HEAD",
+                     "git checkout -- main && git push origin HEAD", cwd=STOCK)
+
+
 class Hook(unittest.TestCase):
     def test_output_denies_and_explains(self):
         out = json.loads(run({"tool_name": "Bash", "cwd": REPO, "tool_input": {
@@ -387,6 +763,12 @@ class Hook(unittest.TestCase):
         self.assertEqual(run(payload), "")
         payload["cwd"] = REPO
         self.assertEqual(json.loads(run(payload))["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_a_push_of_stockagents_main_is_denied_through_the_hook(self):
+        out = run({"tool_name": "Bash", "cwd": REPO, "tool_input": {"command": "git push origin main"}})
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+        out = run({"tool_name": "Bash", "cwd": os.path.dirname(SRC), "tool_input": {"command": "git push origin main"}})
+        self.assertEqual(out, "")
 
     def test_a_production_delete_is_denied_through_the_hook(self):
         out = run({"tool_name": "Bash", "cwd": REPO, "tool_input": {"command": 'railway ssh "rm /app/data/x"'}})
@@ -402,7 +784,7 @@ class Hook(unittest.TestCase):
             for c in ("rm -rf /home/coder", "rm -v -r x", "git push --force", "git push origin main -f"):
                 self.assertIn("could not read", h.decide(c, REPO) or "", c)
             for c in ("ls", "git push origin main", "rm x"):
-                self.assertIsNone(h.decide(c, REPO), c)
+                self.assertIsNone(h.decide(c, HARNESS), c)
 
 
 if __name__ == "__main__":

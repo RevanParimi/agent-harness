@@ -7,6 +7,10 @@ command line and in Claude's prompt, so pgrep never comes back empty. A bracket 
 does not help, since the prompt still matches. rescue.py frees a phase caught this way; this
 hook stops the loop being written.
 
+Rule 5 (HARNESS-5, the owner's inbox of 14 Dec 2026): no push to StockAgent's `main`. Only the
+runner pushes it, in a job-free window, after the full suite and the proof gate. A story branch and
+the harness repository stay open; the owner's own session may push at their word.
+
 Rules 2 to 4 (HARNESS-3, the owner's beta grant, 9 Dec 2026: phases run in bypassPermissions, so
 the safety rails are code):
   2. no force push;
@@ -20,9 +24,11 @@ allows the call, unless the text plainly holds a recursive rm or a force push.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from typing import NamedTuple
@@ -51,6 +57,19 @@ WHY_PROD = (RAIL + "this deletes production data ({what}) without a backup recei
             "read-only probe must not delete: take that line out.")
 WHY_UNREAD = (RAIL + "the hook could not read this command, and it holds a recursive rm or a "
               "force push. Write it as plain separate commands.")
+STOCKAGENT_GIT = os.path.realpath("/home/coder/project/StockAgent/.git")
+# Set in the environment the owner starts their own session with, never read from a command: the
+# hook's own environment is the session's, a phase cannot change it by writing `VAR=1 git push`.
+OWNER_PUSH = "AUTOPILOT_OWNER_PUSH"
+MAIN_BRANCHES = {"main", "master"}
+PUSH_VALUE_OPTS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+WHY_MAIN = (RAIL + "a phase does not push StockAgent's main (HARNESS-5, owner 14 Dec 2026). Only the "
+            "runner pushes it, in a job-free window, after the full suite on that exact commit and "
+            "the proof gate. Leave the commits on main and write \"push pending (next window "
+            "00:10)\"; a story branch is open (`git push origin story/<ID>`), and so is the "
+            "agent-harness repository. At the owner's word they push from their own session, started "
+            "with " + OWNER_PUSH + "=1 in its environment (setting it inside a command does nothing).")
+PUSH_COARSE = re.compile(r"\bgit\b[^\n;|&]*\bpush\b(?![^\n;|&]*\bstory/)")
 COARSE = re.compile(r"\brm\s+(?:-\S+\s+)*(?:-[A-Za-z]*[rR]|--recursive)"
                     r"|\bpush\b[^\n;|&]*\s(?:--force|-f\b)")
 
@@ -357,7 +376,7 @@ def git_call(args: list):
     while i < len(args) and args[i].startswith("-"):
         if args[i] == "-C":
             folder = "".join(args[i + 1:i + 2])
-        i += 2 if args[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else 1
+        i += 2 if args[i] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env") else 1
     return folder, args[i:]
 
 
@@ -374,9 +393,210 @@ def force_push(args: list) -> bool:
     if call[:1] != ["push"]:
         return False
     for a in call[1:]:
-        if a == "--mirror" or a.startswith(("--force", "+")) or re.match(r"-[A-Za-z]*f", a):
+        if _long_option(a, "--mirror", 3) or a.startswith(("--force", "+")) or re.match(r"-[A-Za-z]*f", a):
             return True
     return False
+
+
+def _git_out(where: str, *args: str):
+    """The output of git run in `where`: a string, None when git says no (not a repository), and
+    an OSError or a timeout is raised."""
+    r = subprocess.run(["git", "-C", where, *args], capture_output=True, text=True, timeout=3,
+                       stdin=subprocess.DEVNULL, errors="replace")
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def is_stockagent(where) -> bool:
+    """Whether a folder is inside StockAgent's repository or one of its worktrees. An unknown folder,
+    or a git that cannot be run, counts as yes: the hook is a guard, and it refuses when unsure."""
+    if where is None or not os.path.isdir(where):
+        return True                       # a folder not there yet may be a worktree of StockAgent
+    try:
+        common = _git_out(where, "rev-parse", "--git-common-dir")
+        if common is None:
+            return False
+        return os.path.realpath(os.path.join(where, common)) == STOCKAGENT_GIT
+    except Exception:                     # the hook must not fail open on an odd answer
+        return True
+
+
+def current_branch(where):
+    """The checked-out branch, or None when it cannot be read (detached, no such folder, no git)."""
+    try:
+        return _git_out(where, "symbolic-ref", "-q", "--short", "HEAD")   # None: detached or unreadable
+    except Exception:
+        return None
+
+
+def _name_hits_main(dest: str) -> bool:
+    """Whether a destination ref, as git resolves it, can be main or master (a pattern too)."""
+    if any(fnmatch.fnmatchcase("refs/heads/" + b, dest) for b in MAIN_BRANCHES):
+        return True                       # refs/*, refs/h*, r*
+    for prefix in ("refs/heads/", "heads/"):
+        if dest.startswith(prefix):
+            dest = dest[len(prefix):]
+            break
+    return any(fnmatch.fnmatchcase(b, dest) for b in MAIN_BRANCHES) or dest in MAIN_BRANCHES
+
+
+def _tracked_branch_is_main(where: str) -> bool:
+    """Whether a push with no refspec goes to main by the branch's own setup (push.default
+    upstream, a branch made from origin/main), which its name does not show."""
+    try:
+        dest = _git_out(where, "rev-parse", "--symbolic-full-name", "@{push}")
+    except Exception:
+        return True
+    return bool(dest) and dest.rsplit("/", 1)[-1] in MAIN_BRANCHES
+
+
+def refspec_kind(r: str):
+    """"main" when a refspec's destination can be main, "head" when it names the checked-out branch
+    (HEAD, @, or a name the hook cannot know yet), else None."""
+    r = r.lstrip("+")
+    src, colon, dst = r.partition(":")
+    dest = dst if colon else src
+    if r == ":" or ("*" in dest and _name_hits_main(dest)):
+        return "main"
+    if colon and not dst:
+        return None
+    if dest.startswith(("story/", "refs/heads/story/", "refs/tags/")):
+        return None                       # not main, whatever follows
+    if "$" in dest or "`" in dest or dest in ("HEAD", "@"):
+        return "head"
+    return "main" if _name_hits_main(dest) else None
+
+
+def _branch_exists(where: str, name: str) -> bool:
+    try:
+        return _git_out(where, "show-ref", "--verify", "--quiet", "refs/heads/" + name) is not None
+    except Exception:
+        return False
+
+
+def _config_sends_main(where: str) -> bool:
+    """Whether the repository's saved settings make a plain `git push` send main: push.default
+    matching, a remote's push refspec naming main, a pattern or HEAD, or a mirror remote."""
+    try:
+        out = _git_out(where, "config", "--get-regexp", r"^(push\.default|remote\..*\.(push|mirror))$")
+    except Exception:
+        return True
+    for line in (out or "").splitlines():
+        key, _, value = line.partition(" ")
+        key = key.lower()
+        if key == "push.default" and value.strip().lower() == "matching":
+            return True
+        if key.endswith(".mirror") and value.strip().lower() in ("true", "yes", "on", "1"):
+            return True
+        if key.endswith(".push") and any(refspec_kind(v) == "main" for v in value.split()):
+            return True
+    return False
+
+
+def _remote_is_stockagent(where, remote: str) -> bool:
+    """Whether the remote's push address names StockAgent's repository (a clone, an alias)."""
+    if where is None:
+        return False
+    try:
+        url = _git_out(where, "remote", "get-url", "--push", remote or "origin")
+    except Exception:
+        return True
+    return bool(url) and bool(re.search(r"stockagent", url, re.I))
+
+
+def _long_option(flag: str, full: str, least: int) -> bool:
+    """Git takes any unambiguous start of a long option: `--al` is `--all`."""
+    name = flag.split("=", 1)[0]
+    return name.startswith("--") and len(name) >= least and full.startswith(name)
+
+
+def main_push(args: list, here, env: dict, piped: bool = False, branch_hint=None, config_changed: bool = False,
+              remote_changed: bool = False):
+    """The reason to refuse `git <args>` when it pushes StockAgent's main (HARNESS-5), else None.
+    Reached: a destination that is main or master or a pattern or shorthand for it, `--all`,
+    `--branches`, matching branches (`:`), a branch named by a variable or a command, and a push
+    with no refspec or `HEAD` while main is checked out or the branch is set to push to main."""
+    folder, call = git_call(args)
+    if call[:1] != ["push"]:
+        return None
+    where = resolve(folder, here, env) if folder else here
+    before = args[:len(args) - len(call)]
+    flags, plain, skip, repo, dry = [], [], False, None, False
+    for a in call[1:]:
+        if skip:
+            skip = False
+            if repo == "":
+                repo = a
+        elif a.startswith("--repo="):
+            repo = a.split("=", 1)[1]
+        elif a == "--repo":
+            skip, repo = True, ""
+        elif a in PUSH_VALUE_OPTS:
+            skip = True
+        elif a.startswith("-") and not a.startswith("--"):
+            flags.append(a)                       # a cluster: after an `o` the rest is its value
+            head_, _, _ = a[1:].partition("o")
+            dry = dry or "n" in head_
+            skip = a.endswith("o")
+        elif a.startswith("-"):
+            flags.append(a)
+            if _long_option(a, "--dry-run", 5):
+                dry = True
+            elif _long_option(a, "--no-dry-run", 7):
+                dry = False                       # the last of the two counts
+        else:
+            plain.append(a)
+    if dry:
+        return None                               # sends nothing
+    remote = repo if repo is not None else (plain[0] if plain else "")
+    refspecs = plain[1:] if repo is None else plain
+    # the repository may be named by something other than the folder
+    named = remote_changed or bool(re.search(r"stockagent", remote, re.I)) \
+        or any(re.match(r"remote\..*\.(push)?url=.*stockagent", a, re.I) for a in before)
+    for i, a in enumerate(before):
+        git_dir = a.split("=", 1)[1] if a.startswith("--git-dir=") else \
+            "".join(before[i + 1:i + 2]) if a == "--git-dir" else None
+        if git_dir is not None:
+            d = resolve(git_dir, here, env)
+            named = named or d is None or os.path.realpath(d) == STOCKAGENT_GIT
+    if env.get("GIT_DIR"):
+        d = resolve(env["GIT_DIR"], here, env)
+        named = named or d is None or os.path.realpath(d) == STOCKAGENT_GIT
+    config = config_changed or any(re.match(r"(push\.default|remote\..*\.(push|mirror))(=|$)", a, re.I)
+                                   for a in before) \
+        or any(a.startswith("--config-env") for a in before) \
+        or any(k.startswith("GIT_CONFIG") for k in env)    # settings given on the command line
+    explicit = piped or (config and not refspecs)   # a piped name cannot be read; settings matter when no branch is named
+    implicit = False
+    if any(_long_option(f, "--all", 4) or _long_option(f, "--branches", 3) or _long_option(f, "--mirror", 3)
+           for f in flags):
+        explicit = True
+    elif not refspecs:
+        implicit = "--tags" not in flags          # `git push --tags` sends no branch
+    else:
+        for r in refspecs:
+            kind = refspec_kind(expand(r.lstrip("+"), env))
+            explicit = explicit or kind == "main"
+            implicit = implicit or kind == "head"
+    if not (explicit or implicit):
+        return None
+    if not (named or is_stockagent(where) or _remote_is_stockagent(where, remote)):
+        return None
+    if os.environ.get(OWNER_PUSH) == "1" and not os.environ.get("AUTOPILOT_RUN_ID"):
+        return None
+    if not explicit and where is not None and not named:
+        branch = current_branch(where)
+        if branch_hint is not None and (branch_hint[0] in MAIN_BRANCHES or branch_hint[2] == where):
+            # a checkout of main holds for the whole worktree; another branch only for the very folder
+            name, created = branch_hint[0], branch_hint[1]
+            if name in MAIN_BRANCHES:
+                branch = name
+            elif created:
+                branch = name
+        if branch is not None and branch not in MAIN_BRANCHES:
+            if refspecs or not ((branch_hint is None and _tracked_branch_is_main(where))
+                                or _config_sends_main(where)):
+                return None                       # a story branch
+    return WHY_MAIN
 
 
 def railway_use(args: list):
@@ -505,13 +725,20 @@ def rails(command: str, cwd, env=None, depth: int = 0):
     sent: list = []           # the scripts it sends
     here = cwd
     unsure = None             # (the folder before) after a cd into a folder that is not there yet
+    branch_hint = None        # the branch an earlier `git checkout`/`switch` of this line moved to
+    config_changed = False    # an earlier `git config` of this line may have changed where a push goes
+    remote_changed = False    # an earlier `git remote add/set-url` may have pointed a remote at StockAgent
     for c in cmds:
         if c.mark == "(":
-            stack.append((here, dict(env), unsure))
+            stack.append((here, dict(env), unsure, branch_hint))
             continue
         if c.mark == ")":
             if stack:
-                here, env, unsure = stack.pop()
+                here, env, unsure, before = stack.pop()
+                # HEAD lives on disk: a checkout of main inside ( ) or $( ) stays, any other one is
+                # gone with the subshell
+                if not (branch_hint and branch_hint[0] in MAIN_BRANCHES):
+                    branch_hint = before
             continue
         if unsure and not c.chained:
             # this runs even if that cd failed, which leaves the shell where it was
@@ -536,12 +763,38 @@ def rails(command: str, cwd, env=None, depth: int = 0):
         if not words:
             continue
         head, args = os.path.basename(words[0]), words[1:]
+        if branch_hint and not c.chained and branch_hint[0] not in MAIN_BRANCHES:
+            branch_hint = None        # an earlier checkout may have failed: only an && chain trusts it
+        if head == "git":
+            folder_, sub = git_call(args)
+            tracked = resolve(folder_, here, env) if folder_ else here
+            if sub[:1] in (["checkout"], ["switch"]) and "--" not in sub:
+                names = [a for a in sub[1:] if not a.startswith("-")]
+                created = any(re.fullmatch(r"-[bBcC]", a) for a in sub[1:])
+                patching = any(a in ("-p", "--patch") or a.startswith("--pathspec") for a in sub[1:])
+                if "-" in sub[1:] or (names and names[0].startswith("@{")) or (names and re.search(r"[$`]", names[0])):
+                    branch_hint = ("main", True, tracked)      # the branch before: unknown, so main
+                elif names and not patching:
+                    # a branch switch has one name; with -b/-c a start point may follow. Two names
+                    # without -b/-c restore files from a branch and switch nothing.
+                    if created or len(names) == 1:
+                        branch_hint = (names[0], created, tracked)
+            elif sub[:1] == ["config"] and not {"get", "--get", "--get-all", "--get-regexp", "--list", "-l"} & set(sub):
+                if any(re.match(r"(push\.default|remote\..*\.(push|mirror))$", a, re.I) for a in sub[1:]):
+                    config_changed = True
+                if any(re.match(r"remote\..*\.(push)?url$", a, re.I) for a in sub[1:]):
+                    remote_changed = True
+            elif sub[:1] == ["branch"] and re.search(r"(?:-u|--set-upstream-to|--track)\b.*\b(?:main|master)\b", " ".join(sub[1:])):
+                config_changed = True
+            elif sub[:1] == ["remote"] and ({"add", "set-url"} & set(sub)):
+                remote_changed = True
         if head == "for" and args:
             env.pop(args[0], None)
         elif head in ("cd", "pushd"):
             to = next((a for a in args if not a.startswith("-")), env["HOME"])
             before = here
-            here = None if "$" in expand(to, env) else resolve(to, here, env)
+            # `cd -` goes back to a folder the hook did not track: unknown, which counts as StockAgent
+            here = None if ("$" in expand(to, env) or "-" in args) else resolve(to, here, env)
             if here and not os.path.isdir(here):
                 unsure = unsure or (before,)
         elif head == "popd":
@@ -561,6 +814,8 @@ def rails(command: str, cwd, env=None, depth: int = 0):
                     return why
         elif head == "git" and force_push(args):
             return WHY_FORCE
+        elif head == "git" and main_push(args, here, env, from_stdin, branch_hint, config_changed, remote_changed):
+            return WHY_MAIN
         elif head == "git" and forced_clean(args):
             folder = git_call(args)[0]
             where = resolve(folder, here, env) if folder else here
@@ -632,7 +887,11 @@ def decide(command: str, cwd: str | None = None) -> str | None:
     try:
         return rails(command, cwd)
     except Exception:
-        return WHY_UNREAD if COARSE.search(command) else None
+        if COARSE.search(command):
+            return WHY_UNREAD
+        if PUSH_COARSE.search(command) and is_stockagent(cwd):
+            return WHY_MAIN
+        return None
 
 
 def main() -> int:
