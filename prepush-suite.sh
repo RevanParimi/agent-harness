@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# The test run the autopilot makes before it pushes. Runs in the repository; non-zero holds the push.
+# The test run the autopilot makes before it pushes; non-zero holds the push. Runs in the folder it is
+# started in: the runner's clean copy of main (HARNESS-16), or the repository itself the old way. All
+# three checks below are about the commit checked out there, by its hash: a branch name could move.
 # autopilot.sh runs this file afresh each time, so a change here also reaches a runner that is
 # already going. First and last it asks whether the box's events allow a push (OPS-004): a restart,
 # an out-of-memory kill or a memory anomaly the owner has not seen exits 90, and the reason is above.
@@ -8,9 +10,10 @@
 # One guarded run at a time on the box (HARNESS-1): exit 6 means another held it and nothing ran.
 AP=$(dirname "$(readlink -f "$0")")
 "$AP/autopilot.sh" check || exit 90
+SHA=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "no commit is checked out in $PWD; push held" >&2; exit 1; }
 # No fix goes out without a test that fails without it (owner, 10 Dec 2026; proof.py). Exit 7 holds
 # the push, and the owner's inbox then asks the next phase for the missing test.
-if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox origin/main..main || exit 7; fi
+if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox "origin/main..$SHA" || exit 7; fi
 # No secret leaves the box (HARNESS-15): the commits to push are read once more, whatever hook made them.
 # A hit exits 8, holds the push, and puts one line in the owner's inbox (never the value).
 # 8 = held: a hit, a hook or the ignore file that is not as committed, or a scan that could not run (then no INBOX line).
@@ -18,7 +21,7 @@ if [ -f "$AP/scan_secrets.py" ]; then
   # a runner that started before the hooks existed never installed them: the gate does (idempotent)
   "$AP/autopilot.sh" secretscan install
   python3 -I "$AP/scan_secrets.py" --integrity --expect-hooks --repo "$PWD" || { echo "secret scan: the hooks or the ignore file are not as committed; push held" >&2; exit 8; }
-  python3 -I "$AP/scan_secrets.py" --inbox --range origin/main..main; src=$?
+  python3 -I "$AP/scan_secrets.py" --inbox --range "origin/main..$SHA"; src=$?
   if [ "$src" != 0 ]; then
     [ "$src" = 1 ] || echo "secret scan: could not run (exit $src); push held" >&2
     exit 8
@@ -27,7 +30,9 @@ elif [ -d "$AP/githooks" ] || git -C "$AP" cat-file -e HEAD:scan_secrets.py 2>/d
   echo "secret scan: scan_secrets.py is missing while the hooks or the committed scanner exist; push held" >&2
   exit 8
 fi
-timeout -k 60 5700 .stockai/bin/python scripts/ci/guarded_suite.py
+# The guard's log stays the repository's own, wherever the suite runs: the copy is made new for each push.
+MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+timeout -k 60 5700 .stockai/bin/python scripts/ci/guarded_suite.py --log "$MAIN/analysis_data/test-guard/guard.log"
 rc=$?
 "$AP/autopilot.sh" check || exit 90
 exit "$rc"

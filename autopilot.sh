@@ -19,6 +19,8 @@
 #   autopilot.sh proof [RANGE]  does each fix have a test that fails without it? (exit 7: no)
 #   autopilot.sh secretscan install|on|off|status|history  the secret scan (HARNESS-15): hooks in both repositories;
 #                            on, off and install are the owner's, a phase cannot run them
+#   autopilot.sh pushcopy [on|off]  main is pushed from the runner's own clean copy (on, the default) or, as
+#                            before HARNESS-16, from the checkout itself (off); holds for the next push, no restart
 #   autopilot.sh guard       start the task guard if it is not running, and show its log
 #   autopilot.sh page        start the phone's status page and the Tonight page if missing, and say where
 set -u
@@ -31,6 +33,9 @@ FLAGS=$AP/flags
 OWNER_LOG=${AUTOPILOT_OWNER_LOG:-/home/coder/project/SESSION_LOG.md}
 PREPUSH=$AP/prepush-suite.sh   # the test run before a push; run afresh each time, so a story can change it
 HOLD_STORY=OPS-002             # owner, 26 Nov 2026: no push until the memory guard is merged
+# The runner's own clean checkout of main's exact commit (HARNESS-16): the proof, the suite and the push
+# run in it, so unfinished files or another branch in $REPO hold no push. Made new for each push.
+PUSH_COPY=${AUTOPILOT_PUSH_COPY:-${HOME:-/home/coder}/autopilot-push/StockAgent}
 MAX_DEFAULT=6
 LIMIT_RETRY_MIN=30   # while usage-limited, try again this often
 # Owner, 5 Dec 2026 (TOKEN-2): past this context a phase is asked, once, to finish its step, write
@@ -203,7 +208,7 @@ page_url() {  # $1 port: code-server's own address for a local port, when this s
   local u=${VSCODE_PROXY_URI:-} port=${1:-$PAGE_PORT}
   if [ -n "$u" ]; then echo "${u//'{{port}}'/$port}"; else echo "<code-server address>/proxy/$port/"; fi
 }
-ahead() { git -C "$REPO" rev-list --count origin/main..main 2>/dev/null || echo 0; }
+ahead() { git -C "$REPO" rev-list --count origin/main..main 2>/dev/null || { echo 0; return 1; }; }
 push_clear() {  # $1: a commit. True only if STATE.json in it says $HOLD_STORY is done; unreadable holds
   git -C "$REPO" show "$1:docs/planning/PI-2026-09/STATE.json" 2>/dev/null | python3 -I -c '
 import json, sys
@@ -211,21 +216,63 @@ tasks = json.load(sys.stdin)["tasks"]
 sys.exit(0 if any(t["id"] == sys.argv[1] and t["status"] == "done" for t in tasks) else 1)
 ' "$HOLD_STORY" 2>/dev/null
 }
-maybe_push() {  # fast-forward pushes of main only, inside a window; never forces
-  [ "$(git -C "$REPO" rev-parse --abbrev-ref HEAD)" = main ] || return 0
+copy_on() { [ ! -e "$FLAGS/push_copy_off" ]; }
+push_copy() {  # $1 commit: make $PUSH_COPY a clean checkout of exactly it; else fail, with the reason on stdout
+  local said d
+  # Never a folder with a repository of its own, nor one that holds $REPO: what is there gets replaced.
+  case "$(readlink -f "$REPO")/" in "$(readlink -m "$PUSH_COPY")"/*) echo "$PUSH_COPY holds the repository itself"; return 1 ;; esac
+  [ ! -d "$PUSH_COPY/.git" ] || { echo "$PUSH_COPY is a repository of its own"; return 1; }
+  git -C "$REPO" worktree remove --force --force "$PUSH_COPY" >/dev/null 2>&1
+  if [ -e "$PUSH_COPY" ] || [ -L "$PUSH_COPY" ]; then      # no worktree of ours, or a removal cut off halfway
+    d="$PUSH_COPY.aside-$(date +%s)"; mv "$PUSH_COPY" "$d" 2>/dev/null || { echo "$PUSH_COPY is in the way and could not be moved"; return 1; }
+  fi
+  said=$(git -C "$REPO" worktree add --force --force -q --detach "$PUSH_COPY" "$1" 2>&1) ||
+    { echo "git worktree add: $(tail -n 1 <<<"$said" | cut -c1-200)"; return 1; }
+  # What git ignores but the tests need comes from the checkout. A missing node_modules would only skip the
+  # browser tests, and the suite would still pass, so a link that fails is a failure here.
+  while IFS= read -r d; do
+    d=${d%/}; [ -d "$PUSH_COPY/$(dirname "$d")" ] || continue      # a folder the commit does not have
+    ln -s "$REPO/$d" "$PUSH_COPY/$d" 2>/dev/null || { echo "$d could not be linked"; return 1; }
+  done < <(git -C "$REPO" ls-files -o -i --exclude-standard --directory | grep -E '(^|/)(\.stockai|node_modules)/$')
+  [ "$(git -C "$PUSH_COPY" rev-parse HEAD 2>/dev/null)" = "$1" ] && git -C "$PUSH_COPY" diff --quiet HEAD 2>/dev/null ||
+    { echo "$PUSH_COPY is not a clean checkout of ${1:0:7}"; return 1; }
+}
+left_behind() {  # one line: what the checkout holds that a push of main does not carry
+  local b n files out=""
+  b=$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null) && files=$(git -C "$REPO" -c core.quotePath=false status --porcelain 2>/dev/null) ||
+    { echo "unknown (the checkout could not be read)"; return 0; }
+  if [ "$b" != main ]; then
+    out="branch $b ($(git -C "$REPO" rev-list --count main..HEAD 2>/dev/null || echo '?') commit(s) not on main)"
+  fi
+  if [ -n "$files" ]; then
+    n=$(wc -l <<<"$files"); files=$(head -n 5 <<<"$files" | cut -c4- | paste -sd, | sed 's/,/, /g')
+    [ "$n" -le 5 ] || files="$files and $((n - 5)) more"
+    out="${out:+$out; }$n unfinished file(s): $files"
+  fi
+  echo "${out:-nothing}"
+}
+maybe_push() {  # fast-forward pushes of main only, inside a window; never forces. Every hold writes a log line.
+  local a sha at=$REPO why left rc=0
   git -C "$REPO" fetch -q origin main 2>/dev/null || { log "push: fetch failed"; return 0; }
-  local a; a=$(ahead); [ "$a" -gt 0 ] || return 0
+  sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}' 2>/dev/null) && a=$(ahead) ||
+    { log "push: main could not be read in $REPO; next time"; return 0; }
+  [ "$a" -gt 0 ] || return 0
   box_gate "push of $a commit(s)" || return 0
-  local sha; sha=$(git -C "$REPO" rev-parse main)
   push_clear "$sha" || { log "push: $a commit(s) held until $HOLD_STORY is done (owner, 26 Nov)"; return 0; }
   in_window || { log "push: $a commit(s) wait for a job-free window"; return 0; }
-  git -C "$REPO" merge-base --is-ancestor origin/main main || { log "push: origin/main moved; left for a session to rebase"; return 0; }
-  local dirty                # untracked files too (TOKEN-2): the suite would run on them, the push not carry them
-  dirty=$(git -C "$REPO" status --porcelain 2>/dev/null) || { log "push: git status unreadable; next time"; return 0; }
-  [ -z "$dirty" ] || { log "push: uncommitted or untracked files in the checkout (first: $(head -n 1 <<<"$dirty" | cut -c4-)); next time"; return 0; }
-  log "push: full suite on ${sha:0:7} before pushing $a commit(s)"
-  local rc=0
-  (cd "$REPO" && "$PREPUSH" >"$AP/last_suite.log" 2>&1) || rc=$?
+  git -C "$REPO" merge-base --is-ancestor origin/main "$sha" || { log "push: origin/main moved; left for a session to rebase"; return 0; }
+  if copy_on; then
+    why=$(push_copy "$sha") || { log "push: the clean copy could not be made ($why); not pushed, next time"
+      note "Push held: the runner's clean copy of main could not be made ($why). The old way: autopilot.sh pushcopy off."; return 0; }
+    at=$PUSH_COPY
+  else                       # the old way: the suite runs on the checkout, so it must be main and nothing else
+    why=$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null)
+    [ "$why" = main ] || { log "push: the checkout is on ${why:-an unreadable branch}, not main, and the clean copy is off; next time"; return 0; }
+    why=$(git -C "$REPO" status --porcelain 2>/dev/null) || { log "push: git status unreadable; next time"; return 0; }
+    [ -z "$why" ] || { log "push: uncommitted or untracked files in the checkout (first: $(head -n 1 <<<"$why" | cut -c4-)) and the clean copy is off; next time"; return 0; }
+  fi
+  log "push: full suite on ${sha:0:7} before pushing $a commit(s)$([ "$at" = "$REPO" ] || echo ", in the clean copy")"
+  (cd "$at" && "$PREPUSH" >"$AP/last_suite.log" 2>&1) || rc=$?
   if [ "$rc" != 0 ]; then
     box_gate "push of $a commit(s)" || return 0   # the run before the push met a box event
     # 6: the guard ran nothing, another guarded run held the box (HARNESS-1); not a failed suite.
@@ -239,8 +286,11 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   fi
   in_window || { log "push: the window closed during the suite; next window"; return 0; }
   box_gate "push of $a commit(s)" || return 0     # an event during the suite
-  if git -C "$REPO" push -q origin "$sha:refs/heads/main" 2>>"$LOG"; then
-    log "pushed $a commit(s) to main"; note "Pushed $a waiting commit(s) to main in a job-free window (Railway redeploys)."
+  if git -C "$at" push -q origin "$sha:refs/heads/main" 2>>"$LOG"; then
+    left=$(left_behind)
+    echo "$(now) IST, $a commit(s) up to ${sha:0:7}; stayed behind: $left" > "$AP/runs/last_push"
+    log "pushed $a commit(s) to main (${sha:0:7}); stayed behind: $left"
+    note "Pushed $a waiting commit(s) to main in a job-free window (Railway redeploys). Stayed behind in the checkout: $left."
   else log "push failed (see above)"; fi
 }
 push_wait() {  # at the end: wait up to 24 h for a window, then push what is waiting
@@ -251,8 +301,9 @@ push_wait() {  # at the end: wait up to 24 h for a window, then push what is wai
   local i k
   for i in $(seq 1 288); do
     git -C "$REPO" fetch -q origin main 2>/dev/null
-    [ "$(ahead)" -gt 0 ] || return 0
-    box_gate "push of $(ahead) commit(s)" || return 0
+    k=$(ahead) || { log "push: main could not be read in $REPO; not waiting for a window"; return 0; }
+    [ "$k" -gt 0 ] || return 0
+    box_gate "push of $k commit(s)" || return 0
     push_clear main || { log "push: $(ahead) commit(s) held until $HOLD_STORY is done; not waiting for a window"; return 0; }
     in_window && { maybe_push; [ $? = 6 ] || return 0; }   # 6: try again after the wait below
     [ "$i" = 1 ] && log "runner waits for a job-free window to push $(ahead) commit(s); a start takes it over"
@@ -526,6 +577,8 @@ case "${1:-}" in
     [ -f "$FLAGS/stop" ] && echo "stop requested: ends after the current phase"
     echo "account: $(cat "$AP/account" 2>/dev/null || echo a) (a = claude, b = claude-b)"
     [ "$(ahead)" -gt 0 ] && ! push_clear main && echo "push: $(ahead) commit(s) held until $HOLD_STORY is done"
+    echo "--- push: $(copy_on && echo "from the runner's clean copy" || echo "from the checkout (pushcopy is off)") · last: $(cat "$AP/runs/last_push" 2>/dev/null || echo "none recorded")"
+    echo "    now: $(ahead) commit(s) on main wait · only in the checkout: $(left_behind)"
     echo "--- box"; python3 -I "$AP/box_events.py" status 2>&1
     if [ -f "$GUARD" ]; then
       guard_running && g=running || g='NOT RUNNING (autopilot.sh guard starts it)'
@@ -572,6 +625,15 @@ case "${1:-}" in
         for r in "$REPO" "$AP"; do echo "$r: hooks from $(git -C "$r" config --get core.hooksPath 2>/dev/null || echo NOTHING)"; done ;;
       *) echo "secretscan install | on | off | status | history"; exit 1 ;;
     esac ;;
+  pushcopy)
+    case "${2:-}" in
+      on) rm -f "$FLAGS/push_copy_off" ;;
+      off) touch "$FLAGS/push_copy_off" ;;
+      '') ;;
+      *) echo "pushcopy, pushcopy on or pushcopy off"; exit 1 ;;
+    esac
+    if copy_on; then echo "pushcopy: on. Main is pushed from the runner's clean copy, $PUSH_COPY"
+    else echo "pushcopy: OFF. Main is pushed from the checkout, only when it is on main with no unfinished file"; fi ;;
   guard)
     ensure_guard
     guard_running && echo "task guard: running" || echo "task guard: NOT RUNNING"
@@ -649,5 +711,5 @@ case "${1:-}" in
       note "Autopilot stopped: a box event holds it, or the events log cannot be read. Nothing more starts or is pushed. Look: autopilot.sh status. When seen: autopilot.sh seen, then autopilot.sh start."
     fi
     tmux kill-session -t "$SES" 2>/dev/null ;;
-  *) sed -n '2,20p' "$0" ;;
+  *) sed -n '2,/^set -u/{/^#/p}' "$0" ;;
 esac

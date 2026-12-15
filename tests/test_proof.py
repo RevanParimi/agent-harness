@@ -121,7 +121,8 @@ class Gate(Sandbox):
         self.push_with(7)
         self.assertEqual(self.unpushed(), 1, self.runner_log())
         self.assertFalse((self.scen / "suite.log").exists())
-        self.assertIn("args --inbox origin/main..main", (self.ap / "last_suite.log").read_text())
+        head = subprocess.run(["git", "-C", str(self.repo), "rev-parse", "main"], capture_output=True, text=True).stdout.strip()
+        self.assertIn(f"args --inbox origin/main..{head}\n", (self.ap / "last_suite.log").read_text())
 
     def test_proven_fixes_go_out(self):
         self.push_with(0)

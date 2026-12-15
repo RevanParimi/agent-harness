@@ -283,7 +283,7 @@ class Files(unittest.TestCase):
 
 class Wording(unittest.TestCase):
     def test_a_refusal_never_tells_a_phase_to_leave_the_change_in_the_checkout_fifth_opus_check(self):
-        # an uncommitted file holds every push (maybe_push) and the next `git add -A` meets the scan again
+        # the next `git add -A` meets the scan again, and with `pushcopy off` an uncommitted file holds every push
         for why in (B.WHY_SCAN, F.WHY):
             with self.subTest(why[:40]):
                 self.assertNotIn("leave the commit unmade", why)

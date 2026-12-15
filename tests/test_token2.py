@@ -351,18 +351,6 @@ class Runner(Sandbox):
         self.assertLess(notes.index("### phase entry"), notes.index("- Tokens (autopilot "), notes)
         self.assertLess(notes.index("- Tokens (autopilot "), notes.index("Autopilot stopped"), notes)
 
-    def test_a_file_left_untracked_by_a_handover_holds_the_push(self):
-        self.commit()
-        (self.repo / "new_module.py").write_text("half written\n")
-        self.run_autopilot(max_phases=1)
-        log = (self.ap / "autopilot.log").read_text()
-        self.assertIn("push: uncommitted or untracked files in the checkout (first: new_module.py)", log)
-        self.assertFalse((self.scen / "suite.log").exists(), "no suite on a tree that is not the commit")
-        self.assertEqual(self.unpushed(), 1)
-        (self.repo / "new_module.py").unlink()
-        self.run_autopilot(max_phases=1)
-        self.assertEqual(self.unpushed(), 0, (self.ap / "autopilot.log").read_text())
-
     def test_a_phase_that_hands_back_to_opus_is_metered_as_well_as_its_restart(self):
         self.scenario("phase1.sh", TOOL_CALL + "tool_call 40000 >/dev/null; finish NEEDS_OPUS")
         self.scenario("phase2.sh", TOOL_CALL + "tool_call 90000 >/dev/null; finish NOTHING_LEFT")
