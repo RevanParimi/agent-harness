@@ -17,6 +17,8 @@
 #   autopilot.sh triage      what the production triage found; reads only if the evening run was missed
 #   autopilot.sh evening [on|off]  the daily scheduler (18:30 IST): start it if missing, and say its state
 #   autopilot.sh proof [RANGE]  does each fix have a test that fails without it? (exit 7: no)
+#   autopilot.sh secretscan install|on|off|status|history  the secret scan (HARNESS-15): hooks in both repositories;
+#                            on, off and install are the owner's, a phase cannot run them
 #   autopilot.sh guard       start the task guard if it is not running, and show its log
 #   autopilot.sh page        start the phone's status page and the Tonight page if missing, and say where
 set -u
@@ -158,6 +160,17 @@ ensure_guard() {
   else log "task guard could not be started"; fi
 }
 page_running() { tmux has-session -t '=statuspage' 2>/dev/null; }
+# HARNESS-15: both repositories take their commit and push hooks from the harness folder (the secret
+# scan, scan_secrets.py). Idempotent; the runner does it before each phase, a phase cannot (pretool_bash.py).
+secret_hooks() {
+  [ -f "$AP/scan_secrets.py" ] && [ -d "$AP/githooks" ] || return 0
+  local r
+  for r in "$REPO" "$AP"; do
+    [ "$(git -C "$r" config --get core.hooksPath 2>/dev/null)" = "$AP/githooks" ] \
+      || git -C "$r" config core.hooksPath "$AP/githooks" 2>/dev/null \
+      || log "secret hooks: could not set core.hooksPath for $r (the commit and push hooks are NOT installed there)"
+  done
+}
 # The evening triage (owner, 10 Dec 2026; evening.py): the one daily scheduler. absent in test copies.
 EVENING=${AUTOPILOT_EVENING:-$AP/evening.py}
 evening_running() { tmux has-session -t '=evening' 2>/dev/null; }
@@ -218,6 +231,9 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
     # 6: the guard ran nothing, another guarded run held the box (HARNESS-1); not a failed suite.
     # Handed back to push_wait, which tries again instead of ending the run.
     [ "$rc" = 6 ] && { log "push: another guarded run held the box; not pushed, next time (autopilot/last_suite.log)"; return 6; }
+    # 8: the secret scan found a possible secret in the commits to push (HARNESS-15); the inbox has the line.
+    [ "$rc" = 8 ] && { log "push: the secret scan held the push (a hit, hooks or ignore file not as committed, or the scan could not run: autopilot/last_suite.log; a hit also writes INBOX.md)"
+      note "Push held by the secret scan (autopilot/last_suite.log; INBOX.md for a hit)."; return 0; }
     log "push: suite failed; not pushed (autopilot/last_suite.log)"
     note "Push held: the full suite failed on ${sha:0:7}. See autopilot/last_suite.log."; return 0
   fi
@@ -348,6 +364,7 @@ run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty
       sed -e "s#{P0_FILE}#$AP/runs/$id.p0#g" "$AP/protocol-triage.md" >> "$AP/runs/$id.prompt" ;;
     p0) printf '\n# This phase: %s\n\nThe evening triage filed %s at P0 (owner, 10 Dec 2026): continue with that story, ahead of the queue, whatever STATE names next.\n' "$P0" "$P0" >> "$AP/runs/$id.prompt" ;;
   esac
+  secret_hooks
   local lean settings=$AP/settings.json lean_args=""
   lean=$(lean_side)
   if [ "$lean" = on ]; then
@@ -545,6 +562,16 @@ case "${1:-}" in
     python3 -I "$AP/prod_triage.py" "${@:2}" ;;
   proof)
     python3 -I "$AP/proof.py" "${@:2}" ;;
+  secretscan)
+    # HARNESS-15: install | on | off | status | history. on, off and install are the owner's (a phase is refused).
+    case "${2:-status}" in
+      install) secret_hooks ;;
+      on|off) python3 -I "$AP/scan_secrets.py" --switch "$2" ;;
+      history) rc=0; for r in "$REPO" "$AP"; do echo "== $r"; python3 -I "$AP/scan_secrets.py" --repo "$r" --history || rc=1; done; exit $rc ;;
+      status) python3 -I "$AP/scan_secrets.py" --switch status
+        for r in "$REPO" "$AP"; do echo "$r: hooks from $(git -C "$r" config --get core.hooksPath 2>/dev/null || echo NOTHING)"; done ;;
+      *) echo "secretscan install | on | off | status | history"; exit 1 ;;
+    esac ;;
   guard)
     ensure_guard
     guard_running && echo "task guard: running" || echo "task guard: NOT RUNNING"

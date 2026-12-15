@@ -15,7 +15,7 @@ STANDING = "- **Rule.** Never print keys. [standing]\n"
 OPEN = "- **Bench** (owner, 28 Nov): run it,\n  - after B-62. [until: PR-032]\n"
 BOTH = "- **Order.** [until: PR-1, PR-2]\n"
 UNKNOWN = "- **Later.** [until: UI-1]\n"
-DATED = "- **Paper.** [until: 2026-12-14]\n"
+DATED = "- **Paper.** [until: 2099-12-14]\n"
 CLOSED = "- **Rerun** \"go ahead\". [done: rerun 11 Dec, receipt FIX-059]\n"
 BARE = "- **New words** without a tag.\n"
 
@@ -53,8 +53,8 @@ class Grants(unittest.TestCase):
         self.assertIn("0 finished", self.run_("tidy"))
 
     def test_a_date_is_open_to_the_end_of_its_day(self):
-        self.assertIsNone(self.m.finished(DATED, {}, "2026-12-14"))
-        self.assertTrue(self.m.finished(DATED, {}, "2026-12-15"))
+        self.assertIsNone(self.m.finished(DATED, {}, "2099-12-14"))
+        self.assertTrue(self.m.finished(DATED, {}, "2099-12-15"))
 
     def test_any_doubt_changes_nothing(self):
         before = self.m.CLAUDE_MD.read_text()

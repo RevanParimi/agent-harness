@@ -11,6 +11,22 @@ AP=$(dirname "$(readlink -f "$0")")
 # No fix goes out without a test that fails without it (owner, 10 Dec 2026; proof.py). Exit 7 holds
 # the push, and the owner's inbox then asks the next phase for the missing test.
 if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox origin/main..main || exit 7; fi
+# No secret leaves the box (HARNESS-15): the commits to push are read once more, whatever hook made them.
+# A hit exits 8, holds the push, and puts one line in the owner's inbox (never the value).
+# 8 = held: a hit, a hook or the ignore file that is not as committed, or a scan that could not run (then no INBOX line).
+if [ -f "$AP/scan_secrets.py" ]; then
+  # a runner that started before the hooks existed never installed them: the gate does (idempotent)
+  "$AP/autopilot.sh" secretscan install
+  python3 -I "$AP/scan_secrets.py" --integrity --expect-hooks --repo "$PWD" || { echo "secret scan: the hooks or the ignore file are not as committed; push held" >&2; exit 8; }
+  python3 -I "$AP/scan_secrets.py" --inbox --range origin/main..main; src=$?
+  if [ "$src" != 0 ]; then
+    [ "$src" = 1 ] || echo "secret scan: could not run (exit $src); push held" >&2
+    exit 8
+  fi
+elif [ -d "$AP/githooks" ] || git -C "$AP" cat-file -e HEAD:scan_secrets.py 2>/dev/null; then
+  echo "secret scan: scan_secrets.py is missing while the hooks or the committed scanner exist; push held" >&2
+  exit 8
+fi
 timeout -k 60 5700 .stockai/bin/python scripts/ci/guarded_suite.py
 rc=$?
 "$AP/autopilot.sh" check || exit 90

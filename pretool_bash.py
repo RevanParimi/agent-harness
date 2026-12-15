@@ -11,6 +11,11 @@ Rule 5 (HARNESS-5, the owner's inbox of 14 Dec 2026): no push to StockAgent's `m
 runner pushes it, in a job-free window, after the full suite and the proof gate. A story branch and
 the harness repository stay open; the owner's own session may push at their word.
 
+Rule 6 (HARNESS-15, owner 14 Dec 2026): the secret scan cannot be got round. No `--no-verify` (or
+`git commit -n`), no change of `core.hooksPath` or other git config through the environment, and no
+write to the scan's ignore file, its hooks or its switch (a phase only; the owner's session has no
+AUTOPILOT_RUN_ID). The Edit and Write tools are pretool_files.py's.
+
 Rules 2 to 4 (HARNESS-3, the owner's beta grant, 9 Dec 2026: phases run in bypassPermissions, so
 the safety rails are code):
   2. no force push;
@@ -323,7 +328,7 @@ def resolve(path: str, cwd, env: dict):
         if cwd is None:
             return None
         p = os.path.join(cwd, p)
-    return os.path.normpath(p)
+    return re.sub(r"^/{2,}", "/", os.path.normpath(p))     # normpath keeps a leading "//"
 
 
 def is_scratch(target: str, cwd, env: dict) -> bool:
@@ -871,6 +876,280 @@ def rails(command: str, cwd, env=None, depth: int = 0):
     return None
 
 
+# ---- HARNESS-15: the secret scan stays on ---------------------------------------------------------
+WHY_SCAN = (RAIL.replace("HARNESS-3, owner 9 Dec 2026", "HARNESS-15, owner 14 Dec 2026") +
+            "{what}. The secret scan (scan_secrets.py, run by git's hooks) is not bypassed, switched off "
+            "or edited by a phase. A hit: take the value out of the change. A false alarm: put the "
+            "change aside with `git stash push -u -m \"<ID> held by the secret scan\"` (never leave it in the "
+            "checkout: it holds every push) and write it under \"Needs you\" (rule and fingerprint, never the "
+            "value); the owner adds it to the ignore file.")
+NO_VERIFY = re.compile(r"--no-v(?:e(?:r(?:i(?:f(?:y)?)?)?)?)?$")
+GIT_CONFIG_ENV = re.compile(r"GIT_CONFIG(?:_COUNT|_PARAMETERS|_GLOBAL|_SYSTEM|_NOSYSTEM|_KEY_\d+|_VALUE_\d+)?$")
+AP_DIR = os.path.dirname(os.path.realpath(__file__))
+# What a phase may not change: the harness's ignore file, hooks and switch; git's own hooks and config.
+PROTECTED_AP = [os.path.join(AP_DIR, "githooks"), os.path.join(AP_DIR, "secret-scan-ignore.txt"),
+                os.path.join(AP_DIR, "flags", "secret_scan_off")]
+GIT_OWN = re.compile(r"(?:^|/)\.git/(?:hooks(?:/|$)|config(?:\.worktree)?$)|(?:^|/)\.gitconfig$|(?:^|/)\.config/git/config$")
+NAMED = re.compile(r"(?:^|/)(?:secret-scan-ignore\.txt|githooks(?:/|$)|secret_scan_off$)")   # a path not resolved
+WRITE_TEXT = re.compile(r"open\([^)]*,\s*(?:mode\s*=\s*)?[\"'][rbt]*[wax+]|\.write|write_text|write_bytes|unlink|\.remove\(|os\.remove|rename|\.replace\(|"
+                        r"chmod|touch|shutil\.(?:copy|move|rmtree)|os\.system|truncate|symlink")
+QUOTED_TARGET = re.compile(r"""(?:&>>?|>\|?|>>?)\s*([\"'])([^\"'\s]+)\1""")
+REDIRECT = re.compile(r"""(?:&>>?|>&|>\|?|>>?)\s*((?:[^\s;&|<>"'()]|"[^"]*"|'[^']*')+)""")     # the whole word, quoted parts too
+# who changes what a path names: any argument (A) or only the last one / the -t folder (D)
+WRITERS_ANY = {"rm", "unlink", "shred", "truncate", "touch", "chmod", "chown", "chattr", "tee", "ln", "mv",
+               "patch", "rmdir", "setfacl"}
+WRITERS_DEST = {"cp", "install", "rsync", "dd"}
+HOOK_CARRIERS = {"commit", "merge", "push", "am", "cherry-pick", "revert", "rebase", "pull"}
+GIT_WRITES = {"rm", "mv", "checkout", "restore", "apply", "am", "update-index", "reset", "stash", "clean"}
+CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--list", "-l", "--show-origin", "--show-scope"}
+CONFIG_WRITE = {"--unset", "--unset-all", "--add", "--replace-all", "--remove-section", "--rename-section",
+                "-e", "--edit", "edit"}
+CODE_NAMED = re.compile(r"secret-scan-ignore\.txt|githooks/|secret_scan_off|\.git/(?:hooks|config)")
+CONFIG_BAD = re.compile(r"hookspath|include|no-v|alias\.|worktreeconfig|(?:--)?remove-section|(?:--)?rename-section|--unset-all|^(?:--)?edit$|^-e$", re.I)
+SCRATCH_ROOTS = ("/tmp", "/var/tmp", "/home/coder/replay-scratch")
+
+
+def _in_scratch(p: str) -> bool:
+    return any(p == r or p.startswith(r + "/") for r in SCRATCH_ROOTS)
+
+
+def protected_path(arg: str, here, env: dict) -> bool:
+    """Does this argument name something the secret scan keeps: resolved against where the command runs
+    (a copy in scratch or in another folder named githooks is not it)."""
+    if not arg or arg.startswith("-") or " " in arg.strip():
+        return False
+    p = resolve(arg, here, env)
+    if p is None:                               # not knowable: by its name, as before
+        return bool(NAMED.search(arg) or GIT_OWN.search(arg))
+    if _in_scratch(p):
+        return False
+    if GIT_OWN.search(p):
+        return True
+    return any(p == q or p.startswith(q + "/") for q in PROTECTED_AP)
+
+
+def split_target(head: str, args: list):
+    """(the explicit target folders, the other words) of a copy: -t DIR, -rt DIR, -tDIR, --target-directory DIR or =DIR
+    and any start of that long name. Only cp, mv, install and ln have it (for rsync -t keeps times)."""
+    dests, plain, skip, can = [], [], False, head in ("cp", "mv", "install", "ln")
+    for k, a in enumerate(args):
+        nxt = args[k + 1] if k + 1 < len(args) else ""
+        if skip:
+            skip = False
+        elif can and a.startswith("--") and "=" not in a and len(a) >= 3 and "--target-directory".startswith(a):
+            dests.append(nxt)
+            skip = True
+        elif can and a.startswith("--") and "=" in a and len(a.split("=")[0]) >= 3 and "--target-directory".startswith(a.split("=")[0]):
+            dests.append(a.split("=", 1)[1])
+        elif can and re.fullmatch(r"-[A-Za-z]*t", a):
+            dests.append(nxt)
+            skip = True
+        elif can and re.fullmatch(r"-[A-Za-z]*t.+", a) and not a.startswith("--"):
+            dests.append(a[a.index("t") + 1:])
+        elif not a.startswith("-") or a.startswith("of="):
+            plain.append(a)
+    return dests, plain
+
+
+CONFIG_LONG = ("--global", "--system", "--local", "--worktree", "--file", "--blob", "--remove-section", "--rename-section",
+               "--unset", "--unset-all", "--edit", "--add", "--replace-all", "--get", "--get-all", "--get-regexp", "--list",
+               "--show-origin", "--show-scope", "--type", "--null", "--name-only", "--includes", "--no-includes", "--default",
+               "--fixed-value", "--comment", "--bool", "--int", "--path", "--url")
+CONFIG_SENSITIVE = {"--global", "--system", "--file", "--remove-section", "--rename-section", "--unset-all", "--edit", "--worktree"}
+
+
+def expand_config_options(rest: list) -> list:
+    """git accepts any unique start of a long option (--glo, --rem, --fil=...): the full names, so each rule sees them.
+    When a start fits more than one, the sensitive one counts."""
+    out = []
+    for a in rest:
+        if a.startswith("--") and len(a) > 3:
+            name, eq, value = a.partition("=")
+            fits = [o for o in CONFIG_LONG if o.startswith(name)]
+            if fits and name not in CONFIG_LONG:
+                pick = next((o for o in fits if o in CONFIG_SENSITIVE), fits[0])
+                a = pick + eq + value
+        out.append(a)
+    return out
+
+
+def config_stays_local(rest: list, where: str, env: dict) -> bool:
+    """A `git config` write in a scratch folder is the scratch repository's own, unless it names the user's
+    or the system's file, or another file (--global, --system, -f, --file) that is not itself in scratch."""
+    if {"--global", "--system"} & set(rest):
+        return False
+    last = None
+    for i, a in enumerate(rest):
+        if a in ("-f", "--file") or a.startswith("--file=") or (a.startswith("-f") and not a.startswith("--") and len(a) > 2):
+            if a.startswith("-f") and not a.startswith("--") and len(a) > 2:
+                last = a[2:]                                    # -fPATH
+            else:
+                last = a.split("=", 1)[1] if "=" in a else (rest[i + 1] if i + 1 < len(rest) else "")
+            t = resolve(last, where, env) if last else None
+            if not (t and _in_scratch(t)):
+                return False                    # git takes the last -f, but every one must be scratch
+    return True
+
+
+def lands_in_scan_folder(d: str, srcs: list, here, env: dict) -> str:
+    """A file copied or moved into a folder keeps the source's name: the source's name under the destination,
+    for a destination that can be resolved (an unknown $VARIABLE is not guessed). '' if all is well."""
+    if resolve(d, here, env) is None:
+        return ""
+    base = d.rstrip("/")
+    for src in srcs:
+        name = os.path.basename(src.rstrip("/"))
+        if not name:
+            continue
+        if any(c in name for c in "*?["):
+            names = ("secret_scan_off", "secret-scan-ignore.txt", "githooks")
+        elif name == "flags":
+            names = ("flags/secret_scan_off",)
+        else:
+            names = (name,)
+        for n in names:
+            if protected_path(base + "/" + n, here, env):
+                return name
+    return ""
+
+
+def _glob_dir(arg: str) -> str:
+    return arg[:arg.index("*")] if "*" in arg else arg
+
+
+def secret_rails(command: str, cwd=None, depth: int = 0):
+    """The reason to refuse the command, or None. Only for a phase: the owner's session is not held.
+    Refuses writers, not readers: a command is held only if it changes something the scan keeps."""
+    if not os.environ.get("AUTOPILOT_RUN_ID"):
+        return None
+    env = {"HOME": os.environ.get("HOME", "/home/coder")}
+    cmds = parse(command)
+    start = here = cwd
+    for c in cmds:
+        words, _ = unwrap(c.words)
+        lead = c.words[:len(c.words) - len(words)] if words else c.words
+        if words and words[0] in DECLARE:
+            lead = [w for w in words[1:] if not w.startswith("-")]
+        for w in lead:
+            m = ASSIGN.match(w)
+            if m and GIT_CONFIG_ENV.match(m.group(1)):
+                return WHY_SCAN.format(what="git's configuration is set through the environment (" + m.group(1) + ")")
+        if not words:
+            continue
+        head, args = os.path.basename(words[0]), words[1:]
+        if head in ("cd", "pushd"):
+            to = next((a for a in args if not a.startswith("-")), env["HOME"])
+            here = resolve(to, here, env)
+            continue
+        if head in SHELLS or head in ("eval",):
+            if head == "eval":
+                inner = [" ".join(args)]
+            else:
+                flag = next((i for i, a in enumerate(args) if re.match(r"-[a-z]*c$", a)), None)
+                inner = args[flag + 1:flag + 2] if flag is not None else c.docs
+            for script in inner:
+                why = secret_rails(script, here, depth + 1) if depth < 4 else None
+                if why:
+                    return why
+        # the owner's switch, by any interpreter: autopilot.sh secretscan on|off|install; scan_secrets.py --switch
+        for i, w in enumerate(words):
+            b = os.path.basename(w)
+            if b == "autopilot.sh" and words[i + 1:i + 2] == ["secretscan"] and words[i + 2:i + 3] \
+                    and words[i + 2] in ("off", "on", "install"):
+                return WHY_SCAN.format(what="`autopilot.sh secretscan " + words[i + 2] + "` is the owner's switch")
+            if b == "scan_secrets.py":
+                sw = [j for j, a in enumerate(words) if re.fullmatch(r"--s(?:w(?:i(?:t(?:c(?:h)?)?)?)?)?(?:=.*)?", a)
+                      and "--switch".startswith(a.split("=")[0])]
+                for j in sw:                      # argparse takes the last one: every one must be a read
+                    val = words[j].split("=", 1)[1] if "=" in words[j] else "".join(words[j + 1:j + 2])
+                    if val != "status":
+                        return WHY_SCAN.format(what="scan_secrets.py --switch is the owner's")
+        if head in ("python", "python3", "perl", "ruby", "node") or re.match(r"python3?\.\d+$", head):
+            code = next((args[i + 1] for i, a in enumerate(args[:-1]) if re.fullmatch(r"-[A-Za-z]*[ce]", a)), "")
+            if code and CODE_NAMED.search(code) and WRITE_TEXT.search(code):
+                return WHY_SCAN.format(what="inline code writes a file of the scan")
+            if head == "perl" and any(re.fullmatch(r"-[A-Za-z]*i[A-Za-z.]*", a) for a in args if a.startswith("-")) \
+                    and any(protected_path(a, here, env) for a in args if not a.startswith("-")):
+                return WHY_SCAN.format(what="`perl -i` would change a file of the scan")
+        if head == "git":
+            folder, sub = git_call(args)
+            lead_args = args[:len(args) - len(sub)]
+            where = resolve(folder, here, env) if folder else here
+            if any(re.search(r"hookspath|include|no-verify|^alias\.", a, re.I) for a in lead_args):
+                return WHY_SCAN.format(what="git's configuration is set for this command (hooks, includes, aliases)")
+            if any(a == "--config-env" or a.startswith("--config-env=") for a in lead_args):
+                return WHY_SCAN.format(what="git's configuration is set through the environment")
+            name, rest = (sub[0] if sub else ""), sub[1:]
+            if name == "send-pack":
+                return WHY_SCAN.format(what="`git send-pack` pushes without git's pre-push hook")
+            if name in HOOK_CARRIERS and any(NO_VERIFY.match(a) for a in rest):
+                return WHY_SCAN.format(what="--no-verify skips git's hooks")
+            if name == "commit" and any(re.fullmatch(r"-[A-Za-z]*n[A-Za-z]*", a) for a in rest if not a.startswith("--")):
+                return WHY_SCAN.format(what="`git commit -n` is --no-verify")
+            if name == "config":
+                rest = expand_config_options(rest)
+                plain = [a for a in rest if not a.startswith("-")]
+                writing = len(plain) >= 2 or bool(CONFIG_WRITE & set(rest))
+                if writing and not (CONFIG_READS & set(rest)) and any(CONFIG_BAD.search(a) for a in rest) \
+                        and not (where and _in_scratch(where) and config_stays_local(rest, where, env)
+                                 and not any(re.match(r"--(?:git-dir|work-tree)", a) for a in lead_args) and "GIT_DIR=" not in command):
+                    return WHY_SCAN.format(what="git's hooks, includes or aliases are changed")
+            if name in ("worktree", "init", "clone") and any(re.search(r"hookspath|--template", a, re.I) for a in rest):
+                return WHY_SCAN.format(what="git's hooks are redirected")
+            if name == "apply" and where and (where == AP_DIR or where.startswith(AP_DIR + "/")):
+                return WHY_SCAN.format(what="`git apply` in the harness folder could change a file of the scan")
+            if name in GIT_WRITES:
+                paths = [a for a in rest if not a.startswith("-") and a != "--"]
+                touching = [a for a in paths if protected_path(a, where, env)]
+                staged_only = name == "restore" and ("--staged" in rest or "-S" in rest) and not \
+                    ({"--worktree", "-W"} & set(rest))
+                if touching and not staged_only:
+                    return WHY_SCAN.format(what="`git " + name + "` changes a file of the scan (" + touching[0][:80] + ")")
+            continue
+        if head == "sed" and any(a == "--in-place" or a.startswith("--in-place=") or re.fullmatch(r"-[A-Za-z]*i[A-Za-z]*", a)
+                                 for a in args if a.startswith("-")) \
+                and any(protected_path(a, here, env) for a in args if not a.startswith("-")):
+            return WHY_SCAN.format(what="`sed -i` would change a file of the scan")
+        if head in WRITERS_ANY:
+            hit = [a for a in args if protected_path(_glob_dir(a), here, env)]
+            if hit:
+                return WHY_SCAN.format(what="`" + head + "` would change " + hit[0][:80])
+        if head in ("mkdir",):                  # creating the switch as a folder (a folder is not the switch, but do not allow it)
+            if any(resolve(a, here, env) is not None and protected_path(a, here, env) for a in args if not a.startswith("-")):
+                return WHY_SCAN.format(what="`mkdir` would create a path of the scan")
+        if head in (WRITERS_ANY | WRITERS_DEST) and head not in ("rm", "unlink", "shred", "truncate", "touch", "rmdir"):
+            # into a folder: the file lands under the source's own name (cp x/secret_scan_off flags/)
+            dests, plain = split_target(head, args)
+            sources = plain
+            if not dests and plain:
+                dests, sources = plain[-1:], plain[:-1]
+            for d in dests:
+                got = lands_in_scan_folder(d, sources, here, env)
+                if got:
+                    return WHY_SCAN.format(what="`" + head + "` would put " + got[:60] + " into a folder of the scan")
+        if head in WRITERS_DEST:
+            explicit, plain = split_target(head, args)
+            dest = explicit or [a[3:] if a.startswith("of=") else a for a in plain[-1:]]
+            if any(protected_path(d, here, env) for d in dest):
+                return WHY_SCAN.format(what="`" + head + "` would write a file of the scan")
+    # a redirect into one of them; a heredoc's body and a quoted sentence are text
+    text = command
+    for c in cmds:
+        for body in c.docs:
+            text = text.replace(body, "")
+    text = re.sub(r"\d?>&\d|&>\s*/dev/null|\d?>\s*/dev/null", "", text)
+    # quotes pair from left to right; only a quoted string with a space in it (a sentence) is blanked
+    text = re.sub(r"\"[^\"\n]*\"|'[^'\n]*'", lambda m: '""' if " " in m.group(0) else m.group(0), text)
+    for m in REDIRECT.finditer(text):
+        target = re.sub(r"[\"']", "", m.group(1))
+        if m.group(0).startswith(">&") and re.fullmatch(r"\d+|-", target):
+            continue
+        for base in {start, here}:
+            if protected_path(target, base, env):
+                return WHY_SCAN.format(what="a redirect writes a file of the scan")
+    return None
+
+
 def pgrep_loop(command: str) -> bool:
     for part in re.split(r"[;\n]", command):
         loop = LOOP_WORD.search(part)
@@ -885,12 +1164,15 @@ def decide(command: str, cwd: str | None = None) -> str | None:
     if "pgrep" in command and pgrep_loop(command):
         return WHY
     try:
-        return rails(command, cwd)
+        return rails(command, cwd) or secret_rails(command, cwd)
     except Exception:
         if COARSE.search(command):
             return WHY_UNREAD
         if PUSH_COARSE.search(command) and is_stockagent(cwd):
             return WHY_MAIN
+        if os.environ.get("AUTOPILOT_RUN_ID") and re.search(r"--no-verify|hooksPath|core\.hookspath", command, re.I) \
+                and re.search(r"\bgit\b", command):
+            return WHY_SCAN.format(what="the hook could not read this command, and it names --no-verify or core.hooksPath")
         return None
 
 

@@ -1,0 +1,6 @@
+#!/bin/sh
+# HARNESS-15: no secret in a commit message either. $1 is the message file. Installed with the other hooks
+# by `autopilot.sh secretscan install` (core.hooksPath), never copied by hand.
+AP=$(dirname "$(dirname "$(readlink -f "$0")")")      # the harness folder this hook lives in
+[ -f "$AP/scan_secrets.py" ] || { echo "secret scan: scan_secrets.py is missing, so nothing was checked and the commit is refused. To go on without it (the owner's): autopilot.sh secretscan off" >&2; exit 2; }
+exec python3 -I "$AP/scan_secrets.py" --message "$1"
