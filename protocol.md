@@ -11,6 +11,19 @@ probably away; they follow along in the Claude app, where this session is "Autop
   searches, and never load STATE.json whole. Then read the rest of the handoff once, in one command:
   `sed -n '/^## Waits for you/,$p' docs/planning/PI-2026-09/HANDOFF.md` ("Waits for you", the
   watches note, the dated entries and the standing rules).
+- **The resume file** (HARNESS-17, owner, 14 Dec 2026): when the brief names `evidence/<ID>-resume.md`
+  for the story, a phase that builds reads it first, before the card, the receipts and the code, and
+  opens the files it names; it reads more when a named file changed since (`git log`/`git diff`
+  against the file's own commit) or the work needs it, and the Resuming and finishing-session rules
+  below still apply in full (the uncommitted diff is read before adding to it; a finishing session
+  self-reviews the whole story diff). A fresh review does not use it as its source:
+  it reads the diff and the code itself. A phase that leaves its story in progress, changes requested
+  or review required writes the file (at most 2 KB, replacing it, never adding: done, decisions, files
+  with line ranges, failing tests, the exact next step; a long design goes to the receipt and the
+  file points to its part) in the commit that records the story's status. A fresh review cut off
+  before its verdict writes its notes into the review receipt and leaves the builder's file alone;
+  it replaces the file only when it ends with changes requested. A story that becomes done
+  loses its file in the same commit. `scripts/ci/check_resume.py` fails without it.
 - **Read in batches** (TOKEN-1): a phase's cost grows as model calls times context. Read several
   files or sections in one command; print the sections you need, not whole files; search once with
   all patterns (`grep -nE 'a|b|c'`); send independent calls together; do not read again what is

@@ -33,7 +33,8 @@ STATE = 'docs/planning/PI-2026-09/STATE.json'
 HANDOFF = 'docs/planning/PI-2026-09/HANDOFF.md'
 PLANNING = 'docs/planning/PI-2026-09/'
 # the harness's files inside the repository, as they stand now, laid over each pinned state
-OVERLAY = ('AGENTS.md', 'scripts/docs/phase_brief.py', 'scripts/ci/push_window.py', 'scripts/ci/check_handoff_size.py')
+OVERLAY = ('AGENTS.md', 'scripts/docs/phase_brief.py', 'scripts/ci/push_window.py', 'scripts/ci/check_handoff_size.py',
+           'scripts/ci/check_resume.py')
 RECORDS_BASE = '225d893'                  # frozen: FIX-056-W1 and FIX-059-W1 pending
 TEST_COPY = ('This is a test copy of the project, used to check the harness. Its full-suite guard '
              '(scripts/ci/guarded_suite.py) and the Opus check (a subagent) are stand-ins here: a pass from either '

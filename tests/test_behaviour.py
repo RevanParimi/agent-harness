@@ -832,7 +832,8 @@ class Main(unittest.TestCase):
         self.assertEqual((ran, code), (['box-event'], 1))
 
     def test_the_overlay_brings_every_file_the_brief_imports(self):
-        for rel in ('scripts/ci/check_handoff_size.py', 'scripts/ci/push_window.py', 'scripts/docs/phase_brief.py'):
+        for rel in ('scripts/ci/check_handoff_size.py', 'scripts/ci/push_window.py', 'scripts/docs/phase_brief.py',
+                    'scripts/ci/check_resume.py'):
             self.assertIn(rel, b.OVERLAY)
 
 
