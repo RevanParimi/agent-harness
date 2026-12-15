@@ -7,6 +7,7 @@ suite writes down where it ran and what it found there.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -164,6 +165,7 @@ class TheCopy(Pushes):
         self.commit_file("done.py", "v = 0\n")
         (self.repo / "tools/viewer").mkdir(parents=True)
         self.commit_file("tools/viewer/package.json", "{}\n")
+        self.commit_file("package.json", "{}\n")
         for folder in ("node_modules", "tools/viewer/node_modules", "unfinished/node_modules", "__pycache__"):
             (self.repo / folder / "pkg").mkdir(parents=True)
             (self.repo / folder / "pkg/index.js").write_text(folder)
@@ -175,6 +177,17 @@ class TheCopy(Pushes):
         self.assertTrue((self.copy / ".stockai").is_symlink())
         self.assertFalse((self.copy / "__pycache__").exists())
         self.assertFalse((self.copy / "unfinished").exists())
+
+    def test_an_unfinished_gitignore_drops_no_tool(self):
+        # without node_modules the browser tests only skip, so a push would go out without them and say nothing
+        self.commit_file(".gitignore", ".stockai/\nnode_modules/\n")
+        self.commit_file("package.json", "{}\n")
+        (self.repo / "node_modules/pkg").mkdir(parents=True)
+        (self.repo / "node_modules/pkg/index.js").write_text("x\n")
+        (self.repo / ".gitignore").write_text("# half written\n")
+        self.push()
+        self.assertTrue((self.copy / "node_modules").is_symlink())
+        self.assertTrue((self.copy / ".stockai").is_symlink())
 
     def refused(self, why: str) -> None:
         self.commit()
@@ -194,6 +207,16 @@ class TheCopy(Pushes):
         self.refused("is a repository of its own")
         self.assertTrue((self.copy / "mine.py").exists())
 
+    def test_a_link_to_somebodys_worktree_is_moved_not_followed(self):
+        theirs = self.root / "theirs"
+        self.git("worktree", "add", "-q", "-b", "story/Y", str(theirs))
+        (theirs / "half.py").write_text("x\n")
+        self.copy.parent.mkdir()
+        self.copy.symlink_to(theirs)
+        self.push()
+        self.assertTrue((theirs / "half.py").exists())
+        self.assertFalse(self.copy.is_symlink())
+
     def test_the_repository_or_a_folder_that_holds_it_is_never_the_copy(self):
         link = self.root / "link"
         link.symlink_to(self.repo)
@@ -207,6 +230,8 @@ class TheCopy(Pushes):
     def test_a_tool_that_cannot_be_linked_holds_the_push(self):
         # a missing node_modules only skips the browser tests: the suite would pass without them
         (self.repo / ".git/info/exclude").write_text(".stockai/\nnode_modules/\n")
+        self.commit_file("package.json", "{}\n")
+        self.git("push", "-q", "origin", "main")
         (self.repo / "node_modules").mkdir()
         (self.repo / "node_modules/a.js").write_text("x\n")
         real = shutil.which("ln")
@@ -327,6 +352,17 @@ class TheSwitch(Pushes):
 
 
 class Told(Pushes):
+    def test_looking_takes_no_lock_in_the_checkout(self):
+        # the phone's status page runs `status` while a phase works: a `git status` that rewrites the index
+        # holds index.lock, and the phase's own `git add` or `git commit` at that moment fails
+        os.utime(self.repo / "done.py", (1, 1))
+        index = self.repo / ".git/index"
+        before = index.read_bytes()
+        self.assertIn("only in the checkout: nothing", self.ap_sh("status").stdout)
+        self.assertEqual(index.read_bytes(), before)
+        self.git("status")
+        self.assertNotEqual(index.read_bytes(), before, "the control: a plain git status does rewrite it")
+
     def test_status_names_what_was_pushed_and_what_stayed_behind(self):
         status = self.ap_sh("status").stdout
         self.assertIn("--- push: from the runner's clean copy · last: none recorded", status)

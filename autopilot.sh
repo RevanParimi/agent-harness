@@ -218,28 +218,32 @@ sys.exit(0 if any(t["id"] == sys.argv[1] and t["status"] == "done" for t in task
 }
 copy_on() { [ ! -e "$FLAGS/push_copy_off" ]; }
 push_copy() {  # $1 commit: make $PUSH_COPY a clean checkout of exactly it; else fail, with the reason on stdout
-  local said d
+  local said d tools
   # Never a folder with a repository of its own, nor one that holds $REPO: what is there gets replaced.
   case "$(readlink -f "$REPO")/" in "$(readlink -m "$PUSH_COPY")"/*) echo "$PUSH_COPY holds the repository itself"; return 1 ;; esac
   [ ! -d "$PUSH_COPY/.git" ] || { echo "$PUSH_COPY is a repository of its own"; return 1; }
-  git -C "$REPO" worktree remove --force --force "$PUSH_COPY" >/dev/null 2>&1
+  [ -L "$PUSH_COPY" ] ||                                   # git would follow a link, to somebody's worktree
+    git -C "$REPO" worktree remove --force --force "$PUSH_COPY" >/dev/null 2>&1
   if [ -e "$PUSH_COPY" ] || [ -L "$PUSH_COPY" ]; then      # no worktree of ours, or a removal cut off halfway
     d="$PUSH_COPY.aside-$(date +%s)"; mv "$PUSH_COPY" "$d" 2>/dev/null || { echo "$PUSH_COPY is in the way and could not be moved"; return 1; }
   fi
   said=$(git -C "$REPO" worktree add --force --force -q --detach "$PUSH_COPY" "$1" 2>&1) ||
     { echo "git worktree add: $(tail -n 1 <<<"$said" | cut -c1-200)"; return 1; }
-  # What git ignores but the tests need comes from the checkout. A missing node_modules would only skip the
-  # browser tests, and the suite would still pass, so a link that fails is a failure here.
+  # What git ignores but the tests need comes from the checkout: .stockai, and the node_modules beside each
+  # package.json of the commit (the checkout's own .gitignore may be unfinished, so it is not asked). A missing
+  # node_modules only skips the browser tests, and the suite would still pass, so a link that fails is a failure here.
+  tools=$(git -C "$PUSH_COPY" ls-files -- ':(glob)**/package.json' 2>/dev/null) || { echo "$PUSH_COPY could not be listed"; return 1; }
   while IFS= read -r d; do
-    d=${d%/}; [ -d "$PUSH_COPY/$(dirname "$d")" ] || continue      # a folder the commit does not have
+    [ -d "$REPO/$d" ] || continue                                  # not installed in the checkout either
     ln -s "$REPO/$d" "$PUSH_COPY/$d" 2>/dev/null || { echo "$d could not be linked"; return 1; }
-  done < <(git -C "$REPO" ls-files -o -i --exclude-standard --directory | grep -E '(^|/)(\.stockai|node_modules)/$')
+  done < <(echo .stockai; sed -n 's#package\.json$#node_modules#p' <<<"$tools")
   [ "$(git -C "$PUSH_COPY" rev-parse HEAD 2>/dev/null)" = "$1" ] && git -C "$PUSH_COPY" diff --quiet HEAD 2>/dev/null ||
     { echo "$PUSH_COPY is not a clean checkout of ${1:0:7}"; return 1; }
 }
-left_behind() {  # one line: what the checkout holds that a push of main does not carry
+left_behind() {  # one line: what the checkout holds that a push of main does not carry. It takes no lock there:
+                 # the status page asks while a phase works, and a held index.lock would fail the phase's commit
   local b n files out=""
-  b=$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null) && files=$(git -C "$REPO" -c core.quotePath=false status --porcelain 2>/dev/null) ||
+  b=$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null) && files=$(git -C "$REPO" --no-optional-locks -c core.quotePath=false status --porcelain 2>/dev/null) ||
     { echo "unknown (the checkout could not be read)"; return 0; }
   if [ "$b" != main ]; then
     out="branch $b ($(git -C "$REPO" rev-list --count main..HEAD 2>/dev/null || echo '?') commit(s) not on main)"

@@ -22,7 +22,7 @@ PROTECTED = re.compile(r"(?:^|/)(?:secret-scan-ignore\.txt|githooks(?:/.*)?|flag
 WHY = ("Refused by the safety rails (HARNESS-15, owner 14 Dec 2026): {path} is part of the secret scan "
        "(the ignore file, its hooks, its switch, or git's own config), and it changes only at the owner's "
        "word. A false alarm: put the change aside with `git stash push -u -m \"<ID> held by the secret scan\"` "
-       "(never leave it in the checkout: it holds every push), write what was found (rule and fingerprint, "
+       "(never leave it in the checkout: the next commit would meet it again), write what was found (rule and fingerprint, "
        "never the value) under \"Needs you\", and go on with other work.")
 # The story that builds the scan writes its first ignore file and hooks: the commit hook lets a phase commit
 # them as NEW files once (scan_secrets.protected_changes). Until they are tracked they are the builder's;

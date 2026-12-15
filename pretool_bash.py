@@ -881,7 +881,7 @@ WHY_SCAN = (RAIL.replace("HARNESS-3, owner 9 Dec 2026", "HARNESS-15, owner 14 De
             "{what}. The secret scan (scan_secrets.py, run by git's hooks) is not bypassed, switched off "
             "or edited by a phase. A hit: take the value out of the change. A false alarm: put the "
             "change aside with `git stash push -u -m \"<ID> held by the secret scan\"` (never leave it in the "
-            "checkout: it holds every push) and write it under \"Needs you\" (rule and fingerprint, never the "
+            "checkout: the next commit would meet it again) and write it under \"Needs you\" (rule and fingerprint, never the "
             "value); the owner adds it to the ignore file.")
 NO_VERIFY = re.compile(r"--no-v(?:e(?:r(?:i(?:f(?:y)?)?)?)?)?$")
 GIT_CONFIG_ENV = re.compile(r"GIT_CONFIG(?:_COUNT|_PARAMETERS|_GLOBAL|_SYSTEM|_NOSYSTEM|_KEY_\d+|_VALUE_\d+)?$")
