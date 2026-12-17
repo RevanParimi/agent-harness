@@ -59,6 +59,12 @@ IDLE_NUDGE_MIN=15    # a turn that ended this long ago without a status: free it
 # running in its background shells -> one phone alert.
 MAX_NUDGES=3
 STUCK_ALERT_MIN=60
+# HARNESS-19 (owner, 17 Dec 2026), after a "nothing running" alert while phase 9 waited on the bench:
+# a phase waiting on live work outside its pane is neither reminded nor alerted, unless idle this
+# long; after that work goes, it has WAIT_GRACE_S to wake by itself.
+WAIT_MAX_MIN=360
+WAIT_GRACE_S=${AUTOPILOT_WAIT_GRACE_S:-300}       # override: tests
+case "$WAIT_GRACE_S" in ''|*[!0-9]*) WAIT_GRACE_S=300 ;; esac   # anything else would silence the alert
 RESCUE=${AUTOPILOT_RESCUE:-$AP/rescue.py}
 # Owner, 30 Nov 2026 ("fix both"), after phases sat 3 h (28 Nov) and 7.5 h (29-30 Nov) on a
 # "read outside the working directories" prompt for their own memory notes:
@@ -405,6 +411,13 @@ interrupt() {  # $1 run id, $2 why. Uses run_phase's n. Marks the phase and leav
   meter "$1"
 }
 
+worked_lately() {  # $1 run id: has its session worked in the last IDLE_NUDGE_MIN (a turn since .stopped)?
+  python3 -I "$RESCUE" --active "$(cat "$AP/runs/$1.transcript" 2>/dev/null)" "$IDLE_NUDGE_MIN" >/dev/null 2>&1
+}
+rescue_says() {  # $1 pane pid, $2 --busy or --waits
+  [ -n "$1" ] && python3 -I "$RESCUE" --root "$1" "$2" >/dev/null 2>&1
+}
+
 run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty). 0 go on, 1 stop the runner, 2 no status, 3 needs Opus,
                # 4 a box event: stop the runner, push nothing.
   local n=$1 max=$2 model=${3:-$LIGHT_MODEL} kind=${4:-} id w st s effort ask=continue
@@ -447,6 +460,7 @@ EOF
   log "phase $n started: $id${kind:+ ($kind${P0:+ $P0})} on $model, effort $effort, $([ "$lean" = on ] && echo lean || echo full) start, account $ACCT (Claude app: 'Autopilot $n · $id · $model · $ACCT')"
 
   local waiting=0 nudges=0 idle_for="" stuck_alerted="" rescued_at=0 idle stop_t freed pane held=0 why pause prompt_since="" prompt_alerted=0
+  local holds what waited_at=0 waited_for="" busy_at=0 busy_for=""
   while :; do
     sleep 20
     if prompt_on_screen "$w"; then   # a permission question ends no turn, so the idle check cannot see it
@@ -495,7 +509,8 @@ EOF
       return 2
     fi
     idle=$(age_min "$AP/runs/$id.stopped")
-    if [ $waiting = 0 ] && [ "$idle" -ge $IDLE_NUDGE_MIN ]; then
+    # .stopped is the last turn's end: a session that worked since (it woke by itself) is not idle
+    if [ $waiting = 0 ] && [ "$idle" -ge $IDLE_NUDGE_MIN ] && ! worked_lately "$id"; then
       stop_t=$(stat -c %Y "$AP/runs/$id.stopped" 2>/dev/null)
       pane=$(tmux display-message -p -t "$SES:$w" '#{pane_pid}' 2>/dev/null)
       # Rescue first, and again every 5 min while idle: a wait loop turns stale when its job ends
@@ -508,7 +523,14 @@ EOF
           continue
         fi
       fi
-      if [ "$stop_t" != "$idle_for" ]; then      # a turn that ended without a status: act once on it
+      holds=0
+      if [ "$idle" -lt $WAIT_MAX_MIN ]; then
+        if rescue_says "$pane" --waits; then waited_at=$(date +%s); holds=1
+        elif [ $(( $(date +%s) - waited_at )) -lt "$WAIT_GRACE_S" ]; then holds=1; fi
+      fi
+      if [ $holds = 1 ]; then                    # not acted on: looked at again, until that work is gone
+        [ "$waited_for" = "$stop_t" ] || { waited_for=$stop_t; log "phase $n idle $idle min, but it waits on live work outside its pane: not reminded, no alert"; }
+      elif [ "$stop_t" != "$idle_for" ]; then    # a turn that ended without a status: act once on it
         idle_for=$stop_t
         if held_now; then   # no time limit ends it: "idle" may be a phase back at work after its own wait
           log "phase $n idle without a status; not reminded, a box event holds. If it is stuck: autopilot.sh stop now"
@@ -520,12 +542,14 @@ EOF
           log "phase $n idle without a status; $MAX_NUDGES reminders used, not reminded again"
         fi
       elif [ "$idle" -ge $STUCK_ALERT_MIN ] && [ "$stuck_alerted" != "$stop_t" ] && ! held_now; then
-        stuck_alerted=$stop_t                    # with a box event the hold speaks for itself: no time limit
-        if [ -n "$pane" ] && python3 -I "$RESCUE" --root "$pane" --busy >/dev/null 2>&1; then
-          log "phase $n idle $idle min, but its background shells run real work: no alert"
-        else
-          log "phase $n idle $idle min without a status and nothing running; alerting the owner"
-          alert_owner "Needs you: Autopilot phase $n idle $idle min, no status, nothing running. Look: Claude app (Autopilot $n · $id) or tmux attach -t autopilot."
+        if rescue_says "$pane" --busy; then      # looked at again: that work may end and nothing wake it
+          busy_at=$(date +%s)
+          [ "$busy_for" = "$stop_t" ] || { busy_for=$stop_t; log "phase $n idle $idle min, but its background shells run real work: no alert"; }
+        elif [ $(( $(date +%s) - busy_at )) -ge "$WAIT_GRACE_S" ]; then
+          stuck_alerted=$stop_t                  # with a box event the hold speaks for itself: no time limit
+          what="nothing running"; rescue_says "$pane" --waits && what="still waiting on work outside it"
+          log "phase $n idle $idle min without a status and $what; alerting the owner"
+          alert_owner "Needs you: Autopilot phase $n idle $idle min, no status, $what. Look: Claude app (Autopilot $n · $id) or tmux attach -t autopilot."
         fi
       fi
     fi

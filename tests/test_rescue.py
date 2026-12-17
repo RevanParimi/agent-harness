@@ -7,7 +7,15 @@ A made-up process table only; nothing is signalled (end() is replaced).
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "rescue.py"
@@ -17,6 +25,12 @@ spec.loader.exec_module(r)
 
 SNAP = "/bin/bash -c source /home/coder/.claude-b/shell-snapshots/snapshot-bash-1.sh 2>/dev/null || true && eval '{}' < /dev/null && pwd -P >| /tmp/x"
 PROMPT = "Run the full suite only through scripts/ci/guarded_suite.py ... behaviour.py run"
+
+
+# The wait of 17 Dec 2026 (phase 1217-1733-p9): the bench driver runs in its own tmux server.
+BENCH_WAIT = SNAP.format('n=$(wc -l < results.jsonl); while [ "$(wc -l < results.jsonl)" = "$n" ] && '
+                         'tmux -L replay has-session -t =bench-driver 2>/dev/null; do sleep 60; done')
+BENCH_SERVER = "tmux -L replay new-session -d -s bench-driver python3 -I bench_run.py next --max 5"
 
 
 def proc(ppid, age_min, text):
@@ -92,6 +106,146 @@ class Rescue(unittest.TestCase):
 
     def test_without_root_it_refuses(self):
         self.assertEqual(r.main([], {}), 2)
+
+
+
+class OutsideWork(unittest.TestCase):
+    """HARNESS-19: the phase waits on work that is not a child of its pane."""
+
+    def waiting(self, extra):
+        return table({20: proc(11, 40, BENCH_WAIT), 21: proc(20, 0, "sleep 60"), **extra})
+
+    def waits(self, procs):
+        return r.main(["--root", "10", "--waits"], procs)
+
+    def test_the_17_dec_wait_on_the_bench_driver_is_a_wait_on_live_work(self):
+        t = self.waiting({900: proc(1, 90, BENCH_SERVER),
+                          901: proc(900, 90, "python3 -I bench_run.py next --max 5")})
+        self.assertEqual(r.main(["--root", "10", "--busy"], t), 1, "the pane's own shells only sleep")
+        self.assertEqual(self.waits(t), 0)
+
+    def test_a_replay_driver_counts_too(self):
+        self.assertEqual(self.waits(self.waiting(
+            {901: proc(1, 90, "/usr/bin/python3 -I /home/coder/project/autopilot/replay.py run")})), 0)
+
+    def test_with_nothing_running_anywhere_it_is_not_waiting_on_anything(self):
+        self.assertEqual(self.waits(self.waiting({})), 1)
+        # an idle server, a text that only names the driver and a driver's tests are no driver
+        self.assertEqual(self.waits(self.waiting(
+            {900: proc(1, 90, BENCH_SERVER), 902: proc(1, 1, "grep -n x bench_run.py"),
+             903: proc(1, 1, "python3 -m unittest tests/test_bench_run.py")})), 1)
+
+    def test_a_phase_with_no_background_shell_is_not_woken_by_a_driver(self):
+        self.assertEqual(self.waits(table({901: proc(1, 90, "python3 -I bench_run.py next")})), 1)
+
+    def test_a_pgrep_wait_on_another_sessions_job_is_a_wait_on_live_work(self):
+        job = proc(1, 5, "python3 scripts/ci/guarded_suite.py")
+        t = table({20: proc(11, 40, WAIT_SUITE), 21: proc(20, 0, "sleep 15"), 700: job})
+        self.assertEqual(self.waits(t), 0)
+        del t[700]
+        self.assertEqual(self.waits(t), 1)
+
+    def test_a_loop_on_something_else_is_not_held_by_a_bench_that_happens_to_run(self):
+        other = SNAP.format("until [ -f /tmp/x/done ]; do sleep 30; done")
+        t = table({20: proc(11, 40, other), 21: proc(20, 0, "sleep 30"),
+                   901: proc(1, 90, "python3 -I bench_run.py next --max 5")})
+        self.assertEqual(self.waits(t), 1)
+
+    def test_a_tmux_servers_old_command_line_is_not_the_job(self):
+        wait = SNAP.format("while pgrep -f bench_run.py >/dev/null; do sleep 60; done")
+        self.assertEqual(self.waits(table({20: proc(11, 40, wait), 900: proc(1, 90, BENCH_SERVER)})), 1)
+
+    def test_a_pattern_that_cannot_be_read_holds_nothing(self):
+        wait = SNAP.format("while pgrep -f 'job[' >/dev/null; do sleep 60; done")
+        t = table({20: proc(11, 40, wait), 700: proc(1, 5, "python3 long_job.py")})
+        self.assertEqual(self.waits(t), 1)
+        self.assertEqual(r.main(["--root", "10", "--kill"], t), 1, "rescue still leaves what it cannot judge")
+
+    def test_a_wait_on_the_pid_of_another_sessions_job_is_a_wait_on_live_work(self):
+        for loop in ("while kill -0 700 2>/dev/null; do sleep 30; done", "tail --pid=700 -f /dev/null"):
+            with self.subTest(loop):
+                t = table({20: proc(11, 40, SNAP.format(loop)), 700: proc(1, 5, "python3 long_job.py")})
+                self.assertEqual(self.waits(t), 0)
+                del t[700]
+                self.assertEqual(self.waits(t), 1)
+
+    def test_a_job_in_the_phases_own_shells_is_not_outside_work(self):
+        t = table({20: proc(11, 40, WAIT_SUITE), 21: proc(20, 0, "sleep 15"),
+                   40: proc(11, 20, SNAP.format("python scripts/ci/guarded_suite.py")),
+                   41: proc(40, 20, ".stockai/bin/python scripts/ci/guarded_suite.py")})
+        self.assertEqual(self.waits(t), 1)
+
+    def test_the_real_process_table_shows_a_wait_on_a_driver(self):
+        """Real processes under /proc: a pane, a `claude` with a sleeping shell, a driver outside."""
+        with tempfile.TemporaryDirectory() as folder:
+            driver = Path(folder, "bench_run.py")
+            driver.write_text("import time\ntime.sleep(60)\n")
+            pane = ("exec -a claude bash -c 'bash -c \"sleep 60; true # /shell-snapshots/x bench-driver\" & wait' & wait")
+            procs = [subprocess.Popen(["bash", "-c", pane], start_new_session=True),
+                     subprocess.Popen([sys.executable, "-I", str(driver)], start_new_session=True)]
+            try:
+                end = time.time() + 10
+                while True:
+                    done = subprocess.run([sys.executable, "-I", str(SRC), "--root", str(procs[0].pid),
+                                           "--waits"], timeout=30)
+                    if done.returncode == 0 or time.time() > end:
+                        break
+                    time.sleep(0.1)
+                self.assertEqual(done.returncode, 0)
+            finally:
+                for p in procs:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait()
+
+
+class Activity(unittest.TestCase):
+    """HARNESS-19: a session that has worked since its last turn ended is not idle."""
+
+    NOW = 1_800_000_000.0
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name, "s.jsonl")
+
+    def entry(self, kind, ago_min):
+        at = datetime.fromtimestamp(self.NOW - ago_min * 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        return json.dumps({"type": kind, "timestamp": at}) + "\n"
+
+    def active(self, *lines):
+        self.path.write_text("".join(lines))
+        return r.active(str(self.path), 15, now=self.NOW)
+
+    def test_a_recent_turn_entry_is_activity(self):
+        self.assertTrue(self.active(self.entry("assistant", 40), self.entry("user", 2)))
+        self.assertTrue(self.active(self.entry("assistant", 1)))
+
+    def test_old_turns_are_not_whatever_else_is_appended_later(self):
+        self.assertFalse(self.active(self.entry("assistant", 40), self.entry("system", 1),
+                                     json.dumps({"type": "cost-state"}) + "\n", "not json\n"))
+
+    def test_a_subagent_at_work_is_activity(self):
+        sub = self.path.with_suffix("") / "subagents"
+        sub.mkdir(parents=True)
+        (sub / "a.jsonl").write_text("{}\n")
+        os.utime(sub / "a.jsonl", (self.NOW - 60,) * 2)
+        self.assertTrue(self.active(self.entry("assistant", 40)))
+        os.utime(sub / "a.jsonl", (self.NOW - 3600,) * 2)
+        self.assertFalse(self.active(self.entry("assistant", 40)))
+
+    def test_a_turn_whose_one_line_is_longer_than_the_tail_read_is_seen(self):
+        at = datetime.fromtimestamp(self.NOW - 60, timezone.utc).isoformat()
+        huge = json.dumps({"type": "user", "timestamp": at, "message": "x" * (3 << 20)}) + "\n"
+        self.assertTrue(self.active(self.entry("assistant", 40), huge))
+
+    def test_no_transcript_is_no_activity(self):
+        self.assertFalse(r.active("", 15, now=self.NOW))
+        self.assertFalse(r.active(str(self.path) + ".missing", 15, now=self.NOW))
+        self.assertEqual(r.main(["--active", "", "15"]), 1)
+
+    def test_the_command_line_says_so_too(self):
+        self.path.write_text(json.dumps({"type": "user", "timestamp": datetime.now(timezone.utc).isoformat()}) + "\n")
+        self.assertEqual(r.main(["--active", str(self.path), "15"]), 0)
 
 
 if __name__ == "__main__":

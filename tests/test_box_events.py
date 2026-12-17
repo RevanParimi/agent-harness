@@ -658,6 +658,99 @@ class Runner(Sandbox):
         self.assertEqual(self.ap_sh("stop", "now").returncode, 0)
         self.wait_for(lambda: not self.running(), "the runner to end")
 
+    # --- HARNESS-19: waiting on real work is not "idle" (owner, 17 Dec 2026) --------------------
+
+    def flags_rescue(self) -> None:
+        """--waits, --busy and --active each say yes while the scenario file of that name exists."""
+        self.fake_rescue(
+            "for mode in ('waits', 'busy', 'active'):\n"
+            f"    if '--' + mode in args: sys.exit(0 if Path({str(self.scen)!r}, mode).exists() else 1)\n"
+            "sys.exit(1)")
+
+    def idle_phase(self, ago: str) -> None:
+        self.scenario("phase1.sh", f'touch -d "{ago} ago" "$STOPPED"')
+        self.flags_rescue()
+
+    def end_runner(self) -> None:
+        self.assertEqual(self.ap_sh("stop", "now").returncode, 0)
+        self.wait_for(lambda: not self.running(), "the runner to end")
+
+    def test_a_phase_waiting_on_live_work_outside_its_pane_is_neither_reminded_nor_alerted(self):
+        self.idle_phase("2 hours")
+        self.scenario("waits", "")
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: self.launched() == 1, "the phase to start")
+        time.sleep(3)                                                   # many turns of the loop
+        self.assertIn("waits on live work outside its pane", self.runner_log())
+        self.assertEqual(self.runner_log().count("waits on live work outside its pane"), 1)
+        self.assertNotIn("reminded (", self.runner_log())
+        self.assertNotIn("alerting the owner", self.runner_log())
+        self.assertEqual(self.typed(), "")
+        self.end_runner()
+
+    def test_a_phase_gets_time_to_wake_after_the_work_it_waited_on_is_gone(self):
+        self.idle_phase("2 hours")
+        self.scenario("waits", "")
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: "outside its pane" in self.runner_log(), "the wait to be seen")
+        (self.scen / "waits").unlink()
+        time.sleep(3)
+        self.assertNotIn("reminded (", self.runner_log())
+        self.assertNotIn("alerting the owner", self.runner_log())
+        self.end_runner()
+
+    def test_once_the_outside_work_is_gone_a_stuck_phase_is_reminded_and_alerted(self):
+        self.env["AUTOPILOT_WAIT_GRACE_S"] = "0"
+        self.idle_phase("2 hours")
+        self.scenario("waits", "")
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: "outside its pane" in self.runner_log(), "the wait to be seen")
+        (self.scen / "waits").unlink()
+        self.wait_for(lambda: "alerting the owner" in self.runner_log(), "the stuck phase to be alerted")
+        self.assertIn("reminded (1 of 3)", self.runner_log())
+        self.end_runner()
+
+    def test_work_outside_the_pane_does_not_hold_the_alert_for_ever(self):
+        self.idle_phase("7 hours")
+        self.scenario("waits", "")
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: "alerting the owner" in self.runner_log(), "the stuck phase to be alerted")
+        self.assertIn("reminded (1 of 3)", self.runner_log())
+        self.assertIn("still waiting on work outside it", self.runner_log())
+        self.assertNotIn("nothing running", self.runner_log())
+        self.end_runner()
+
+    def test_a_grace_that_is_no_number_does_not_silence_the_alert(self):
+        self.env["AUTOPILOT_WAIT_GRACE_S"] = "5m"
+        self.idle_phase("2 hours")
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: "alerting the owner" in self.runner_log(), "the stuck phase to be alerted")
+        self.end_runner()
+
+    def test_a_phase_busy_at_the_alert_time_is_alerted_once_its_work_is_gone(self):
+        self.env["AUTOPILOT_WAIT_GRACE_S"] = "0"
+        self.idle_phase("2 hours")
+        self.scenario("busy", "")
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: "run real work: no alert" in self.runner_log(), "the busy phase to be let be")
+        time.sleep(2)
+        self.assertEqual(self.runner_log().count("run real work: no alert"), 1)
+        self.assertNotIn("alerting the owner", self.runner_log())
+        (self.scen / "busy").unlink()
+        self.wait_for(lambda: "alerting the owner" in self.runner_log(), "the stuck phase to be alerted")
+        self.end_runner()
+
+    def test_a_phase_back_at_work_since_its_last_turn_ended_is_not_idle(self):
+        self.idle_phase("2 hours")
+        self.scenario("active", "")
+        self.assertEqual(self.ap_sh("start", "3").returncode, 0)
+        self.wait_for(lambda: self.launched() == 1, "the phase to start")
+        time.sleep(3)
+        self.assertNotIn("reminded (", self.runner_log())
+        self.assertNotIn("alerting the owner", self.runner_log())
+        self.assertEqual(self.typed(), "")
+        self.end_runner()
+
     def test_stop_now_marks_the_running_phase_stopped_and_a_later_event_leaves_it(self):
         self.scenario("phase1.sh", ":")                                  # a phase still working
         self.assertEqual(self.ap_sh("start", "3").returncode, 0)

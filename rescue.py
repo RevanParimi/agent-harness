@@ -15,26 +15,40 @@ only when its shells ended.
                                    poller), older than ORPHAN_MIN.
   rescue.py --root PID --list      one line per background shell of the phase: age, what it runs
   rescue.py --root PID --busy      exit 0 if a background shell still runs real work
+  rescue.py --root PID --waits     exit 0 if a background shell of the phase names live work outside
+                                   the pane (HARNESS-19): a bench or replay driver (their own tmux
+                                   server), or a real process by its pgrep pattern or literal PID
+  rescue.py --active PATH MIN      exit 0 if the transcript at PATH has a turn entry, or a subagent's
+                                   file was written, in the last MIN minutes
 
 Stale wait loop: a Claude background shell, older than STALE_MIN, whose command tests
 `pgrep -f PATTERN`, while no process matches PATTERN apart from Claude, Claude's shell wrappers,
 and the loop's own processes. Nothing else is ended: a shell that runs real work (any process
 that is not a sleep or a pgrep) is never touched.
 
-Prints one line per shell ended. Exit 0 if it ended any (or --busy found work), 1 otherwise.
-Reads /proc only; no network, no files written.
+Prints one line per shell ended. Exit 0 if it ended any (or a question above is yes), 1 otherwise.
+Reads /proc and, for --active, the transcript; no network, no files written.
 """
 from __future__ import annotations
 
+import glob
+import json
 import os
 import re
 import signal
 import sys
+import time
+from datetime import datetime
 
 STALE_MIN = 10     # a wait loop younger than this is left alone: what it waits for may be starting
 ORPHAN_MIN = 180   # an orphaned Claude shell that only sleeps this long is a dead session's poller
 WRAPPER = "/shell-snapshots/"   # Claude Code's background shells source a snapshot from here
 WAITING = {"sleep", "pgrep", "timeout", "tail", "cat", "true"}   # what a waiting loop runs
+DRIVERS = {"bench_run.py", "replay.py"}   # the harness's long runs, started in their own tmux server
+# how a wait loop names one of them: its tmux socket or session, its script or its results folder
+_DRIVER_NAMED = re.compile(r"-L\s*replay\b|bench_run\.py|replay\.py|bench-driver|bench-runs/")
+_WAITED_PID = re.compile(r"(?:\bkill\s+-0\s+|--pid[= ])(\d+)\b")   # literal only: a $VAR is not seen
+TAIL_B = 1 << 20   # how much of a transcript's end is read for its newest turn
 
 
 def read_procs() -> dict[int, dict]:
@@ -107,23 +121,94 @@ def works(procs: dict, pid: int) -> bool:
                for q in descendants(procs, pid) if q in procs)
 
 
+def live(procs: dict, pats: list[str], skip: set[int], unread: bool = True,
+         never: frozenset[str] = frozenset({"pgrep"})) -> bool:
+    """Does a real process (not Claude or a shell wrapper, not named in never, not in skip) match a
+    pattern? A pattern that cannot be read answers `unread`: rescue leaves what it cannot judge."""
+    for pat in pats:
+        try:
+            rx = re.compile(pat)
+        except re.error:
+            if unread:
+                return True
+            continue
+        if any(rx.search(o["text"]) for q, o in procs.items()
+               if not (q in skip or is_claude(o) or is_wrapper(o) or name(o) in never)):
+            return True
+    return False
+
+
+def driver(p: dict) -> bool:
+    """A bench or replay run's own process: python running one of DRIVERS."""
+    return name(p).startswith("python") and any(os.path.basename(a) in DRIVERS for a in p["argv"][1:])
+
+
+def waits_outside(procs: dict, root: int, mine: list[int]) -> bool:
+    """Does a background shell of the phase wait on live work that is not a child of its pane
+    (HARNESS-19, 17 Dec 2026: a phase waiting on the bench driver was called idle)? Only what the
+    shell names counts, so a phase stuck on something else is not held by a bench that happens to
+    run. A tmux server's command line is its first client's, not work."""
+    tree = {root, *descendants(procs, root)}
+    driving = any(driver(p) for q, p in procs.items() if q not in tree)
+    for s in mine:
+        text = procs[s]["text"]
+        if driving and _DRIVER_NAMED.search(text):
+            return True
+        if any(int(q) in procs and int(q) not in tree for q in _WAITED_PID.findall(text)):
+            return True
+        if live(procs, patterns(text), tree, unread=False, never=frozenset({"pgrep", "tmux"})):
+            return True
+    return False
+
+
+def newest_turn(transcript: str) -> float | None:
+    """The time of the newest turn entry (assistant or user, by the entry's own time: Claude Code
+    appends other entries to an idle session's file), read from the end, further back while none
+    is whole in what was read."""
+    size = TAIL_B
+    while True:
+        try:
+            with open(transcript, "rb") as fh:
+                end = fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, end - size))
+                lines = fh.read().split(b"\n")
+        except OSError:
+            return None
+        for line in reversed(lines):
+            try:
+                entry = json.loads(line)
+                if entry.get("type") in ("assistant", "user"):
+                    return datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+            except (ValueError, KeyError, AttributeError):
+                pass
+        if size >= end:
+            return None
+        size *= 4
+
+
+def active(transcript: str, minutes: float, now: float | None = None) -> bool:
+    """Has the session worked in the last `minutes`? Its newest turn entry, or a subagent's file."""
+    if not transcript:
+        return False
+    now = time.time() if now is None else now
+    at = newest_turn(transcript)
+    if at is not None and now - at < minutes * 60:
+        return True
+    for sub in glob.glob(glob.escape(transcript.removesuffix(".jsonl")) + "/subagents/*.jsonl"):
+        try:
+            if now - os.path.getmtime(sub) < minutes * 60:
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def stale(procs: dict, pid: int, min_age_s: float = STALE_MIN * 60) -> bool:
     p = procs[pid]
     pats = patterns(p["text"])
     if not pats or p["age"] < min_age_s or works(procs, pid):
         return False
-    own = {pid, *descendants(procs, pid)}
-    for pat in pats:
-        try:
-            rx = re.compile(pat)
-        except re.error:
-            return False                        # cannot judge: leave it
-        for q, o in procs.items():
-            if q in own or is_claude(o) or is_wrapper(o) or name(o) == "pgrep":
-                continue
-            if rx.search(o["text"]):
-                return False                    # something real still matches: a true wait
-    return True
+    return not live(procs, pats, {pid, *descendants(procs, pid)})   # something real matches: a true wait
 
 
 def orphans(procs: dict, min_age_s: float = ORPHAN_MIN * 60) -> list[int]:
@@ -158,6 +243,9 @@ def end(procs: dict, pid: int) -> None:
 
 
 def main(argv: list[str], procs: dict | None = None) -> int:
+    if "--active" in argv:
+        path, minutes = argv[argv.index("--active") + 1:][:2]
+        return 0 if active(path, float(minutes)) else 1
     if "--root" not in argv:
         print(__doc__.strip().splitlines()[0])
         return 2
@@ -171,6 +259,8 @@ def main(argv: list[str], procs: dict | None = None) -> int:
         return 0 if mine else 1
     if "--busy" in argv:
         return 0 if any(works(procs, s) for s in mine) else 1
+    if "--waits" in argv:
+        return 0 if waits_outside(procs, root, mine) else 1
     found = [(s, "stale wait loop of this phase") for s in mine if stale(procs, s)]
     found += [(s, "orphaned poller of a finished session") for s in orphans(procs)]
     for s, why in found:
