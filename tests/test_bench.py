@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """bench.py (EFF-50 step 3): the planted copy and what `verify` calls sound."""
-import os, subprocess, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -100,11 +100,18 @@ class WithoutNewTests(unittest.TestCase):
         self.assertEqual(bench.without_new_tests(self.OLD, self.OLD), self.OLD)
 
 
+class TestNames(unittest.TestCase):
+    def test_only_the_classes_pytest_collects_count(self):
+        tests, classes = bench.test_names('class Fake:\n    def test_x(self):\n        pass\n\n'
+                                          'class TestY:\n    def test_z(self):\n        pass\n')
+        self.assertEqual((tests, classes), ({'TestY::test_z'}, {'TestY'}))
+
+
 class Imports(unittest.TestCase):
     def test_a_test_that_imports_a_changed_module_is_found_however_it_is_written(self):
         modules = bench.modules_of(['core/a/b.py', 'src/backend/shared/schemas/p.py', 'tests/x.py', 'docs/y.md'])
         for source in ('import core.a.b', 'from core.a import b', 'def f():\n    from core.a.b import g',
-                       'from shared.schemas.p import Q'):
+                       'from backend.shared.schemas.p import Q'):
             self.assertTrue(bench.imports_of(source) & modules, source)
         self.assertFalse(bench.imports_of('from core.a import c') & modules)
 
@@ -223,11 +230,96 @@ class VerifyStory(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(dest, 'left')))
         self.assertTrue(os.path.islink(os.path.join(dest, '.stockai')))
 
+    def test_a_story_that_changes_a_test_file_that_is_not_python_is_not_a_task(self):
+        self.write('tests/a.test.js', 'test(1)\n')
+        self.commit('a js test')
+        self.write('tests/a.test.js', 'test(2) // not (python\n')
+        self.write('mod.py', GOOD + '\n')
+        self.sha = self.commit('a story that changes it')
+        with self.assertRaisesRegex(ValueError, 'a.test.js: not a task'):
+            self.copy()
+
     def test_a_story_that_removes_a_file_is_not_a_task(self):
         os.unlink(os.path.join(self.repo, 'conftest.py'))
         sha = self.commit('a removal')
         with self.assertRaises(ValueError):
             bench.built_files(self.repo, bench.rp.story_facts(self.repo, 'T-1', sha))
+
+    GENERATE = ('import json, subprocess\n'
+                'names = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.py"],\n'
+                '                       capture_output=True, text=True, check=True).stdout.split()\n'
+                'files = [{"path": n, "lines": len(open(n).read().splitlines())} for n in sorted(names)]\n'
+                'open("docs/architecture-map/model.json", "w").write(json.dumps({"files": files}))\n')
+    GUARD = ('import json, sys\n'
+             'model = json.load(open("docs/architecture-map/model.json"))\n'
+             'sys.exit(any(f["lines"] != len(open(f["path"]).read().splitlines()) for f in model["files"]))\n')
+
+    def mapped_story(self):
+        """A repository with a map of its own: a generator, a guard and two pages holding the model."""
+        for folder in ('tools/architecture_map/model', 'docs/architecture-map', 'scripts/ci'):
+            os.makedirs(os.path.join(self.repo, folder), exist_ok=True)
+        self.write(bench.MAP_GENERATE, self.GENERATE)
+        self.write('scripts/ci/check_deletions.py', self.GUARD)
+        self.write('mod.py', 'def f(n):\n    return n\n')
+        self.map()
+        self.commit('parent with a map')
+        self.write('mod.py', GOOD + '# mapped\n')        # not in the parent's history
+        self.write('new.py', 'def g():\n    return 1\n')
+        self.map()
+        self.sha = self.commit('a story with a map')
+
+    def map(self):
+        subprocess.run([sys.executable, bench.MAP_GENERATE], cwd=self.repo, check=True)
+        with open(os.path.join(self.repo, bench.MODEL)) as fh:
+            model = fh.read()
+        for page in bench.PAGES:
+            self.write(page, f'<html><script type="application/json" id="model">{model}</script><p>x</p></html>\n')
+
+    def test_the_map_and_its_pages_show_the_planted_files_and_nothing_stores_the_unfaulted_ones(self):
+        self.mapped_story()
+        facts, dest = self.copy(self.fault('    return n if', '    n = n\n    return n if'))
+        lines = {}
+        for page in bench.PAGES:
+            with open(os.path.join(dest, page)) as fh:
+                text = fh.read()
+            self.assertTrue(text.startswith('<html>') and text.endswith('<p>x</p></html>\n'), text)
+            model = json.loads(text.split('id="model">')[1].split('</script>')[0])
+            lines[page] = {f['path']: f['lines'] for f in model['files']}
+        for seen in lines.values():
+            self.assertEqual((seen['mod.py'], seen['new.py']), (4, 2))     # faulted, and a file the story adds
+        self.assertEqual(bench.stale_pages(dest), [])
+        stored = bench.rp.git(dest, 'cat-file', '--batch-check', '--batch-all-objects')
+        for name in ('mod.py', bench.MODEL, *bench.PAGES):
+            self.assertNotIn(self.git('rev-parse', f'{self.sha}:{name}'), stored, name)
+
+    def test_verify_runs_the_guard_and_the_pages_on_a_fault_that_changes_a_count(self):
+        self.mapped_story()
+        longer = self.fault('    return n if', '    n = n\n    return n if')
+        longer['edits'].append(('mod.py', 'else 0', 'else (0 if n else 1)'))     # only the story's new test sees it
+        self.write('tests/test_mod.py', TEST + '\ndef test_zero():\n    assert f(0) == 0\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '--amend', '--no-edit')                 # the story's own test
+        self.sha = self.git('rev-parse', 'HEAD')
+        self.assertEqual(self.run_verify([longer]), [])
+        with mock.patch.object(bench, 'write_pages'):
+            out = self.run_verify([longer])
+        self.assertIn(f"f: pages keep another model: {list(bench.PAGES)}", out)
+
+    def test_a_whole_number_reads_in_a_page_as_the_build_writes_it(self):
+        self.mapped_story()
+        _, dest = self.copy()
+        with open(os.path.join(dest, bench.MODEL), 'w') as fh:
+            fh.write('{"a": 10.0, "b": 0.5}')
+        bench.write_pages(dest)
+        with open(os.path.join(dest, bench.PAGES[0])) as fh:
+            self.assertIn('{"a":10,"b":0.5}</script>', fh.read())
+
+    def test_a_page_that_kept_another_model_is_stale(self):
+        self.mapped_story()
+        _, dest = self.copy()
+        with open(os.path.join(dest, bench.PAGES[1]), 'w') as fh:
+            fh.write('<script type="application/json" id="model">{"files": []}</script>')
+        self.assertEqual(bench.stale_pages(dest), [bench.PAGES[1]])
 
     def test_tests_that_pass_without_the_story_are_not_hidden_tests(self):
         self.write('tests/test_mod.py', 'def test_x():\n    pass\n')

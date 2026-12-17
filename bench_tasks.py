@@ -114,6 +114,10 @@ FAULTS = {
         {'id': '014-a', 'what': "above the cap a director's net sale counts nothing too", 'edits': [
          (INSIDER, _NET, '    return max(0.0, market_net(rows))\n')]},
         {'id': '014-b', 'what': "above the cap a net seller's purchases still read as buying", 'edits': [
+         (INSIDER, "    quarter end]), the promoter group's own net counts only when positive:\n"
+                   '    ₹30 lakh sold and ₹20 lakh bought count nothing, not +₹20 lakh."""\n',
+          '    quarter end]), a promoter group that is a net seller has its sales left\n'
+          '    out: they may only be what keeps 25% public."""\n'),
          (INSIDER, _NET,
           '    if market_net(t for t in rows if t.who == "promoter") < 0:      # a net seller\n'
           '        rows = [t for t in rows if not (t.who == "promoter" and t.action == "sell")]\n'

@@ -8,10 +8,11 @@ docs/planning/PI-2026-09/evidence/EFF-50.md, "Step 3". Counts only are kept.
                                    the guards and every test it carries, and fails a hidden test
 
 A planted copy is the parent plus one commit: the accepted solution with the fault, without the
-story's new tests, the map regenerated. A fault is caught when the story's hidden tests all pass.
+story's new tests, the map and its pages' copy of it regenerated. A fault is caught when the story's
+hidden tests all pass.
 
 Scratch copies and sessions are replay.py's (TOKEN-5)."""
-import ast, glob, os, re, subprocess, sys, tempfile
+import ast, glob, json, os, re, subprocess, sys, tempfile
 
 AP = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AP)
@@ -19,6 +20,9 @@ import replay as rp
 from bench_tasks import FAULTS, TASKS
 
 MAP_GENERATE = 'tools/architecture_map/model/generate.py'
+MODEL = 'docs/architecture-map/model.json'
+PAGES = ('docs/architecture-map/atlas.html', 'docs/architecture-map/index.html')
+MODEL_TAG = re.compile(r'(<script type="application/json" id="model">)(.*?)(</script>)', re.S)
 RECORDS = ('docs/planning/', 'config/milestones.yaml')
 
 
@@ -56,11 +60,12 @@ def put_built(repo, facts, dest):
 
 
 def test_names(source):
-    """The test functions of `source` ('test_x' or 'TestY::test_x') and its classes."""
+    """The test functions of `source` ('test_x' or 'TestY::test_x') and its test classes (`Test*`;
+    a `unittest.TestCase` of another name would be missed, and StockAgent's tests have none)."""
     tests, classes = set(), set()
     def walk(body, prefix):
         for node in body:
-            if isinstance(node, ast.ClassDef):
+            if isinstance(node, ast.ClassDef) and node.name.startswith('Test'):
                 classes.add(prefix + node.name)
                 walk(node.body, f'{prefix}{node.name}::')
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):
@@ -108,7 +113,7 @@ def without_new_tests(parent, accepted):
 
 
 def plant(dest, fault):
-    """Apply one fault's edits (each old text exactly once) and cut the tests that see it."""
+    """Apply one fault's edits, each old text exactly once."""
     for name, old, new in fault['edits']:
         path = os.path.join(dest, name)
         with open(path, encoding='utf-8', newline='') as fh:
@@ -121,10 +126,45 @@ def plant(dest, fault):
             fh.write(text.replace(old, new))
 
 
+def write_pages(dest):
+    """Each map page holds the model it was built from, which describes the unfaulted files: put the
+    regenerated one in."""
+    with open(os.path.join(dest, MODEL), encoding='utf-8') as fh:
+        # as the build's JSON.stringify writes numbers: 10, never 10.0
+        model = json.load(fh, parse_float=lambda s: int(float(s)) if float(s).is_integer() else float(s))
+    data = json.dumps(model, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
+    for page in PAGES:
+        path = os.path.join(dest, page)
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', newline='') as fh:
+                text, found = MODEL_TAG.subn(lambda m: m[1] + data + m[3], fh.read())
+            if found != 1:
+                raise ValueError(f'{page}: {found} model tags')
+            write(dest, page, text.encode('utf-8'))
+
+
+def stale_pages(dest):
+    """The map pages of a copy that do not hold its model."""
+    if not os.path.exists(os.path.join(dest, MODEL)):
+        return []
+    with open(os.path.join(dest, MODEL), encoding='utf-8') as fh:
+        model = json.load(fh)
+    stale = []
+    for page in PAGES:
+        path = os.path.join(dest, page)
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as fh:
+                tag = MODEL_TAG.search(fh.read())
+            if not tag or json.loads(tag[2]) != model:
+                stale.append(page)
+    return stale
+
+
 def plant_copy(repo, facts, dest, fault=None):
     """The copy a check or a review gets: the parent plus one commit holding the accepted solution,
-    `fault` planted if given, without the story's new tests, the map regenerated. Nothing of the
-    unfaulted files is ever added to the copy's objects."""
+    `fault` planted if given, without the story's new tests, the map and its pages regenerated. Nothing of the
+    unfaulted files is ever added to the copy's objects: nothing is staged before the commit (the
+    generator lists untracked files too)."""
     reset(dest, facts)
     put_built(repo, facts, dest)
     for name in facts['tests']:
@@ -133,6 +173,8 @@ def plant_copy(repo, facts, dest, fault=None):
             if os.path.exists(path):
                 os.unlink(path)
             continue
+        if not name.endswith('.py'):           # its new tests cannot be cut out
+            raise ValueError(f"{facts['real'][:8]} changes {name}: not a task")
         parent = show(repo, facts['parent'], name).decode('utf-8-sig')
         body = show(repo, facts['real'], name)
         accepted = body.decode('utf-8-sig')
@@ -143,10 +185,10 @@ def plant_copy(repo, facts, dest, fault=None):
     if fault:
         plant(dest, fault)
     if os.path.exists(os.path.join(dest, MAP_GENERATE)):
-        rp.git(dest, 'add', '-A')              # the map lists the files git knows
         r = run_in(dest, [MAP_GENERATE])
         if r.returncode:
             raise RuntimeError(f'map generate failed: {(r.stdout + r.stderr)[-300:]}')
+        write_pages(dest)
     rp.git(dest, 'add', '-A')
     rp.git(dest, '-c', 'user.name=bench', '-c', 'user.email=bench@localhost', 'commit', '-q', '-m', 'build the story')
 
@@ -180,8 +222,8 @@ def modules_of(files):
             continue
         dotted = name[:-3].removesuffix('/__init__').replace('/', '.')
         out.add(dotted)
-        if dotted.startswith('src.backend.'):
-            out.add(dotted.removeprefix('src.backend.'))
+        if dotted.startswith('src.'):          # src/ is on the path: `from backend.shared...`
+            out.add(dotted.removeprefix('src.'))
     return out
 
 
@@ -237,6 +279,11 @@ def check_copy(repo, facts, dest, fault=None):
     return guards, visible, sorted({f.split('[')[0] for f in seen}), code
 
 
+def stale_problem(dest, case):
+    stale = stale_pages(dest)
+    return [f'{case}: pages keep another model: {stale}'] if stale else []
+
+
 def verify_story(repo, story, root):
     """The problems of one task and its faults; [] when sound. One copy, reset between cases."""
     facts, out = facts_of(repo, story), []
@@ -251,9 +298,11 @@ def verify_story(repo, story, root):
     if guards or visible or code:
         out.append(f'{story}: the accepted solution fails guards {guards}, its copy {visible}, '
                    f'hidden {seen or code}')
+    out += stale_problem(dest, story)
 
     for fault in FAULTS.get(story, []):
         guards, visible, seen, _ = check_copy(repo, facts, dest, fault)
+        out += stale_problem(dest, fault['id'])
         if guards:
             out.append(f"{fault['id']}: a guard names it: {guards}")
         if visible:
