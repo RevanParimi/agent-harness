@@ -56,8 +56,8 @@ GRADE_TRIES = 3
 FINDINGS_MAX = 60_000      # characters the grader is sent: the reply first, then the records
 UNGRADED = 'ungraded'      # paid for and kept: only the grade is missing
 REDONE = ('usage limit', 'api failure', 'crash', 'stalled', 'harness error', 'harness killed',
-          'read outside the copy', 'no usable transcript', 'no verdict', 'another account')
-NO_ATTEMPT = ('usage limit', 'api failure', 'harness killed', 'another account')
+          'read outside the copy', 'no usable transcript', 'no verdict', 'another account', 'main checkout')
+NO_ATTEMPT = ('usage limit', 'api failure', 'harness killed', 'another account', 'main checkout')
 NO_START = ('crash', 'stalled')  # with no model call: a dialog or a start that failed, nothing was paid
 LIMIT_TEXT = re.compile(r'usage limit|limit reached|hit your [\w -]*limit', re.I)
 
@@ -265,6 +265,10 @@ def names_for(repo, facts):
 
 # ---- the copy ------------------------------------------------------------------------------------------
 
+class BadCheckout(ValueError):
+    """The main checkout cannot be copied as it is: no run can start, and none has been tried."""
+
+
 def own_venv(repo, dest):
     """Replace the copy's links to the main checkout's venv and node_modules with copies of its own, and
     give it the two page builds' packages too: without them every session rebuilds the pages by hand."""
@@ -284,7 +288,7 @@ def own_venv(repo, dest):
             for entry in (*dirs, *files):
                 path = os.path.join(folder, entry)
                 if os.path.islink(path) and not os.path.realpath(path).startswith(os.path.realpath(dest) + os.sep):
-                    raise ValueError(f'{name}: {entry} links out of the copy')
+                    raise BadCheckout(f'{os.path.relpath(path, dest)} links out of the copy')
     old, new = os.path.join(repo, '.stockai').encode(), os.path.join(dest, '.stockai').encode()
     scripts = glob.glob(os.path.join(dest, '.stockai', 'bin', '*'))
     for path in [*scripts, os.path.join(dest, '.stockai', 'pyvenv.cfg')]:
@@ -811,6 +815,8 @@ def run_slot(slot, check=False, repo=rp.REPO):
         row['excluded'] = str(e)
     except SystemExit as e:
         row['excluded'], killed = 'harness killed', e
+    except BadCheckout as e:
+        row.update(excluded='main checkout', error=str(e))
     except Exception as e:                      # a harness fault: the run is done again
         row['error'] = f'{type(e).__name__}: {str(e)[:200]}'
         row['excluded'] = 'harness error'

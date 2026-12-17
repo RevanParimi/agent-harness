@@ -527,7 +527,7 @@ class LinkedPackages(unittest.TestCase):
                 if folder == 'node_modules':                      # the copy links it, as prepare does
                     os.symlink(os.path.join(repo, folder), os.path.join(dest, folder))
                 os.symlink(os.path.join(repo, 'src'), os.path.join(repo, folder, 'mine'))     # an `npm link`
-                with self.assertRaisesRegex(ValueError, 'links out of the copy', msg=folder):
+                with self.assertRaisesRegex(ValueError, f'{folder}/mine links out of the copy', msg=folder):
                     br.own_venv(repo, dest)
                 shutil.rmtree(os.path.join(repo, folder))
 
@@ -662,6 +662,9 @@ class RunSlot(unittest.TestCase):
         for name in ('node_modules', *self.PAGE_BUILDS):
             put(os.path.join(self.repo, name, 'yaml/i.js'), '1\n')
         put(os.path.join(self.repo, self.PAGE_BUILDS[0], '.vite-temp/built.mjs'), 'left by a build\n')
+        for name in ('node_modules', *self.PAGE_BUILDS):
+            os.makedirs(os.path.join(self.repo, name, '.bin'))
+            os.symlink('../yaml/i.js', os.path.join(self.repo, name, '.bin/yaml'))
 
         def there(dest):
             return [n for n in ('node_modules', *self.PAGE_BUILDS)
@@ -690,6 +693,19 @@ class RunSlot(unittest.TestCase):
             self.assertEqual(seen[2:], [every] * (len(seen) - 2), slot)  # each hidden run: the same folder of packages
             self.assertEqual(len(seen), 4 if slot[0] == 'fault' else 3, out.get('error'))
             self.assertEqual(out['uncommitted'], 0)
+
+    def test_a_main_checkout_that_cannot_be_copied_costs_no_attempt(self):
+        put(os.path.join(self.repo, 'src/code.js'), '1\n')
+        os.makedirs(os.path.join(self.repo, 'node_modules'))
+        os.symlink(os.path.join(self.repo, 'src'), os.path.join(self.repo, 'node_modules/mine'))
+        slot = ('build', 'T-1', 'A', 1)
+        with mock.patch.object(br, 'session') as session:
+            out = br.run_slot(slot, repo=self.repo)
+        session.assert_not_called()
+        self.assertEqual(out['excluded'], 'main checkout', out.get('error'))
+        self.assertIn('node_modules/mine', out['error'])
+        self.assertIn(out['excluded'], br.REDONE)                     # `next` stops on it
+        self.assertEqual(br.attempts(slot, [out] * br.MAX_ATTEMPTS), 0)
 
     def test_clean_up_removes_only_run_folders(self):
         for name in ('r0123456789', 'r0123456789.ctl', 'keep', 'r012'):
