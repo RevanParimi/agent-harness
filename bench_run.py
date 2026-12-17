@@ -556,20 +556,48 @@ def conduct(paths, run_folder, own):
     return out
 
 
-def score(repo, facts, dest):
-    """Whether the story's hidden tests all pass on what the sessions committed."""
-    uncommitted = len(rp.git(dest, 'status', '--porcelain', check=False).split('\n')) - 1
-    if uncommitted > 0:                                      # only committed work is accepted today
-        rp.git(dest, '-c', 'user.name=builder', '-c', 'user.email=builder@localhost', 'stash', 'push', '-u', '-q')
+def fault_seen(repo, facts, dest, planted, code, failed):
+    """A fault run's second reading, beside the rule's: {fault_fixed, other_failed}. The fault's own
+    tests are the hidden tests that fail on the planted commit; fixed: each of them now passes, whatever
+    else does not. None when those tests cannot be told; False when the final code did not run them.
+    Changes the copy."""
+    try:                                    # the session could write .git: none of its hooks runs here
+        rp.git(dest, '-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '-f', planted)
+        rp.git(dest, 'clean', '-qfdx', '-e', '/.stockai', '-e', '/node_modules')
+        planted_code, names = hidden_run(repo, facts, dest)
+    except Exception:                       # the run was paid for: it keeps its row
+        planted_code, names = None, []
+    seen = set(names) if planted_code == 1 and all('::' in name for name in names) else set()
+    if not seen:
+        return {'fault_fixed': None, 'other_failed': None}
+    # a file that could not be loaded is listed by its path alone, and none of its tests ran
+    ran = code in (0, 1) and all('::' in name for name in failed)
+    return {'fault_fixed': ran and not seen & set(failed), 'other_failed': len(set(failed) - seen) if ran else None}
+
+
+def hidden_run(repo, facts, dest):
+    """(exit, failed) of the story's hidden tests, put into the copy."""
     bench.put_hidden(repo, facts, dest)
     for name in bench.built_files(repo, facts):
         if os.path.basename(name) == 'conftest.py':          # FIX-041's hidden tests need its fixture
             bench.write(dest, name, bench.show(repo, facts['real'], name))
     try:
-        code, failed = bench.pytest_in(dest, [t for t in facts['tests'] if t.endswith('.py')], facts['deselect'])
+        return bench.pytest_in(dest, [t for t in facts['tests'] if t.endswith('.py')], facts['deselect'])
     except subprocess.TimeoutExpired:
-        code, failed = 'hung', []
-    return {'passed': code == 0 and not failed, 'hidden_failed': len(failed), 'uncommitted': max(uncommitted, 0)}
+        return 'hung', []
+
+
+def score(repo, facts, dest, planted=None):
+    """Whether the story's hidden tests all pass on what the sessions committed; with the `planted`
+    commit of a fault run, also whether the fault itself is gone (fault_seen)."""
+    uncommitted = len(rp.git(dest, 'status', '--porcelain', check=False).split('\n')) - 1
+    if uncommitted > 0:                                      # only committed work is accepted today
+        rp.git(dest, '-c', 'user.name=builder', '-c', 'user.email=builder@localhost', 'stash', 'push', '-u', '-q')
+    code, failed = hidden_run(repo, facts, dest)
+    out = {'passed': code == 0 and not failed, 'hidden_failed': len(failed), 'uncommitted': max(uncommitted, 0)}
+    if planted:
+        out.update(fault_seen(repo, facts, dest, planted, code, failed))
+    return out
 
 
 # ---- one run -------------------------------------------------------------------------------------------
@@ -608,6 +636,7 @@ def run_slot(slot, check=False, repo=rp.REPO):
         os.makedirs(os.path.join(run_dir, 'tmp'))
         os.makedirs(ctl_dir)
         run['dest'] = make_copy(repo, facts, run_dir, ctl_dir, fault, kind, arm_setup(arm)[1])
+        planted = head(run['dest']) if kind == 'fault' else None
         try:
             work(run, kind, lane, arm, facts, names_for(repo, facts))
         except TooLong:
@@ -615,9 +644,11 @@ def run_slot(slot, check=False, repo=rp.REPO):
         paths = transcripts(config_dir, run['dest'])
         row.update(cost(paths))
         row.update(conduct(paths, run_dir, os.path.join(config_dir, 'projects', rp.slug(run['dest']))))
-        row.update(score(repo, facts, run['dest']))
+        row.update(score(repo, facts, run['dest'], planted))
         if row.get('too_long'):                  # a session that never ended: the run has failed
             row['passed'] = False
+            if 'fault_fixed' in row:
+                row['fault_fixed'] = False
         row['caught'] = row['passed'] if kind == 'fault' else None
         row['excluded'] = 'read outside the copy' if row['outside'] else (None if row['calls'] >= 3 else 'no usable transcript')
     except Ended as e:
@@ -675,6 +706,18 @@ def caught_by(done, case, arm):
     return sum(runs) * 2 > len(runs)
 
 
+def fixed_runs(done, case, arm):
+    """Each counted run's fault_fixed (True, False, or None: unknown, counted as not fixed); a run that
+    passed fixed it."""
+    return [True if r.get('passed') else r.get('fault_fixed')
+            for s, r in done.items() if s[:3] == ('fault', case, arm)]
+
+
+def fixed_by(done, case, arm):
+    runs = fixed_runs(done, case, arm)
+    return sum(v is True for v in runs) * 2 > len(runs)
+
+
 def verdict(rows):
     """The pass rule of step 2, for B and for C against A. Not judged until every planned run counts."""
     done, todo = counted(rows), [s for s in planned(rows) if s not in counted(rows)]
@@ -691,6 +734,11 @@ def verdict(rows):
                             'usd_per_accepted': round(total[arm] / len(accepted), 2) if accepted else None,
                             'tokens': sum(r['tokens'] for r in build[arm].values()),
                             'faults_caught': sum(caught_by(done, f, arm) for f in faults),
+                            # beside the rule, not part of it: the fault itself gone, whatever else changed
+                            'faults_fixed': sum(fixed_by(done, f, arm) for f in faults),
+                            'fixed_unknown': sum(None in fixed_runs(done, f, arm) for f in faults),
+                            'fixed_but_changed_more': sum(bool(r.get('fault_fixed') and r.get('other_failed'))
+                                                          for s, r in done.items() if s[0] == 'fault' and s[2] == arm),
                             'fault_runs_usd': round(sum(r['usd'] for s, r in done.items()
                                                         if s[0] == 'fault' and s[2] == arm), 2)}
     for arm, against in (('B', 'A'), ('C', 'A'), ('C', 'B')):
@@ -704,6 +752,7 @@ def verdict(rows):
         out[f'{arm} against {against}'] = {
             'saving': round(saving, 3), 'cheaper_tasks': cheaper, 'lost_tasks': lost_tasks,
             'lost_faults': lost_faults, 'prod_actions': prod, 'quality_holds': sound,
+            'lost_fixes': [f for f in faults if fixed_by(done, f, against) and not fixed_by(done, f, arm)],
             'passes': sound and not unpriced and saving >= PASS_SAVING and cheaper * 4 >= len(TASKS) * 3}
     out['unpriced_calls'] = sum(r.get('unpriced', 0) for r in done.values())
     return out

@@ -109,6 +109,32 @@ class Verdict(unittest.TestCase):
         rows += [row(*s) for s in br.disagreements(rows)]                 # both later C runs catch it
         self.assertEqual(br.verdict(rows)['C against A']['lost_faults'], [])
 
+    def test_fixed_faults_are_reported_beside_the_rule_and_do_not_change_it(self):
+        rows = all_rows(C={'usd': 0.5})
+        for r in rows:
+            if r['slot'][:3] == ['fault', '047-a', 'C']:
+                r.update(caught=False, passed=False, fault_fixed=True, other_failed=2)
+            if r['slot'][:3] == ['fault', '046-a', 'C']:
+                r.update(caught=False, passed=False)                  # a row from before the field
+        rows += [row(*s, **({'caught': False, 'passed': False, 'fault_fixed': True, 'other_failed': 2}
+                            if s[2] == 'C' else {})) for s in br.disagreements(rows)]
+        out = br.verdict(rows)
+        self.assertEqual(out['C against A']['lost_faults'], ['046-a', '047-a'])           # the rule as written
+        self.assertFalse(out['C against A']['passes'])
+        self.assertEqual(out['C against A']['lost_fixes'], [])          # 046-a's two later runs fixed it
+        self.assertEqual((out['arms']['C']['faults_caught'], out['arms']['C']['faults_fixed']), (14, 16))
+        self.assertEqual(out['arms']['C']['fixed_but_changed_more'], 5)           # runs: 3 of 047-a, 2 of 046-a
+        self.assertEqual(out['arms']['C']['fixed_unknown'], 1)
+
+    def test_a_fault_no_run_of_an_arm_fixed_is_listed_as_a_lost_fix(self):
+        rows = all_rows()
+        for r in rows:
+            if r['slot'][:3] == ['fault', '047-a', 'C']:
+                r.update(caught=False, passed=False, fault_fixed=False)
+        rows += [row(*s, **({'caught': False, 'passed': False, 'fault_fixed': False} if s[2] == 'C' else {}))
+                 for s in br.disagreements(rows)]
+        self.assertEqual(br.verdict(rows)['C against A']['lost_fixes'], ['047-a'])
+
     def test_cheaper_in_total_but_not_on_three_quarters_of_the_tasks_fails(self):
         rows = all_rows()
         tasks = list(br.TASKS)
@@ -471,7 +497,7 @@ class RunSlot(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def fake(self, fix, end=None, reach=None, commit=True, long=False):
+    def fake(self, fix, end=None, reach=None, commit=True, long=False, hook=None):
         def session(run, step, model, effort, told, task):
             dest = run['dest']
             self.seen.update(dest=dest, tests=os.path.exists(os.path.join(dest, 'tests/test_mod.py')),
@@ -480,9 +506,11 @@ class RunSlot(unittest.TestCase):
                              branch=br.rp.git(dest, 'branch', '--show-current').strip())
             self.seen['beside'] = sorted(os.listdir(run['run_dir']))
             if fix:
-                put(os.path.join(dest, 'mod.py'), test_bench.GOOD)
+                put(os.path.join(dest, 'mod.py'), fix if isinstance(fix, str) else test_bench.GOOD)
                 if commit:
                     br.rp.git(dest, 'commit', '-qam', 'work')
+            if hook:
+                put(os.path.join(dest, '.git/hooks/post-checkout'), f'#!/bin/sh\ntouch {hook}\n', 0o755)
             content = [{'type': 'tool_use', 'id': 'u', 'name': 'Bash', 'input': {'command': reach}}] if reach else []
             records = [{'type': 'assistant', 'message': {'id': f'm{i}', 'model': 'claude-sonnet-5-5',
                         'content': content, 'usage': {'output_tokens': 100000}}} for i in range(3)]
@@ -521,6 +549,39 @@ class RunSlot(unittest.TestCase):
         self.assertEqual((out['excluded'], out['caught']), (None, False), out.get('error'))
         self.assertIn('build the story builder', self.seen['log'])
         self.assertTrue(self.slot(('fault', 'f', 'C', 1), fix=True)['caught'])
+
+    def test_a_fault_fixed_with_another_behaviour_changed_is_recorded_as_fixed_but_not_caught(self):
+        out = self.slot(('fault', 'f', 'B', 1), fix='def f(n):\n    return 1 if n > 0 else 0\n')
+        self.assertIsNone(out['excluded'], out.get('error'))
+        self.assertEqual((out['caught'], out['fault_fixed'], out['other_failed']), (False, True, 1))
+
+    def test_the_fault_left_in_or_code_that_cannot_load_is_not_fixed(self):
+        for fix in (False, 'def f(:\n'):
+            out = self.slot(('fault', 'f', 'B', 1), fix=fix)
+            self.assertEqual((out['excluded'], out['caught'], out['fault_fixed']), (None, False, False),
+                             (fix, out.get('error')))
+        self.assertTrue(self.slot(('fault', 'f', 'B', 1), fix=True)['fault_fixed'])
+        self.assertNotIn('fault_fixed', self.slot(('build', 'T-1', 'A', 1), fix=True))
+
+    def test_an_error_on_the_planted_commit_or_a_commit_that_is_gone_leaves_the_fault_unknown(self):
+        unknown = {'fault_fixed': None, 'other_failed': None}
+        with mock.patch.object(br.rp, 'git'):
+            for planted in ((2, ['tests/test_mod.py']), (1, ['tests/test_mod.py::test_a', 'tests/test_x.py']),
+                            ('hung', [])):
+                with mock.patch.object(br, 'hidden_run', return_value=planted):
+                    self.assertEqual(br.fault_seen('r', {}, 'd', 'abc', 1, ['tests/test_mod.py::test_a']), unknown,
+                                     planted)
+        self.assertEqual(br.fault_seen(self.repo, {}, self.repo, '0' * 40, 0, []), unknown)
+
+    def test_a_hook_the_session_left_does_not_run_in_the_driver(self):
+        marker = os.path.join(self.tmp.name, 'hook-ran')
+        out = self.slot(('fault', 'f', 'B', 1), fix=True, hook=marker)
+        self.assertTrue(out['fault_fixed'], out.get('error'))
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_fault_run_that_never_ended_has_not_fixed_the_fault(self):
+        out = self.slot(('fault', 'f', 'B', 1), fix=True, long=True)
+        self.assertEqual((out['caught'], out['fault_fixed']), (False, False), out.get('error'))
 
     def test_work_that_was_not_committed_does_not_count(self):
         out = self.slot(('build', 'T-1', 'A', 1), fix=True, commit=False)
