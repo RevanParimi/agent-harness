@@ -24,6 +24,9 @@ MODEL = 'docs/architecture-map/model.json'
 PAGES = ('docs/architecture-map/atlas.html', 'docs/architecture-map/index.html')
 MODEL_TAG = re.compile(r'(<script type="application/json" id="model">)(.*?)(</script>)', re.S)
 RECORDS = ('docs/planning/', 'config/milestones.yaml')
+# the node packages a copy holds: the repository's, and those of the two page builds
+PAGE_PACKAGES = ('tools/architecture_map/atlas/node_modules', 'tools/architecture_map/viewer/node_modules')
+PACKAGES = ('node_modules', *PAGE_PACKAGES)
 
 
 def facts_of(repo, story):
@@ -255,10 +258,15 @@ def copy_of(repo, facts, root):
     return rp.prepare(repo, facts, dest)
 
 
+def clean(dest):
+    """Remove whatever git does not track, except the venv and the node packages."""
+    rp.git(dest, 'clean', '-qfdx', *(arg for name in ('.stockai', *PACKAGES) for arg in ('-e', f'/{name}')))
+
+
 def reset(dest, facts):
-    """The copy as it was prepared; the links to .stockai and node_modules stay."""
+    """The copy as it was prepared; the venv and the node packages stay."""
     rp.git(dest, 'reset', '-q', '--hard', facts['parent'])
-    rp.git(dest, 'clean', '-qfdx', '-e', '/.stockai', '-e', '/node_modules')
+    clean(dest)
 
 
 def put_hidden(repo, facts, dest):

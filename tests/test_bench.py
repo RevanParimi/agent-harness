@@ -137,6 +137,10 @@ class VerifyStory(unittest.TestCase):
         self.write('docs/planning/PI-2026-09/stories/T-1.md', 'card\n')
         self.write('mod.py', 'def f(n):\n    return n\n')
         self.write('conftest.py', '')
+        self.write('.gitignore', 'node_modules/\n')
+        for tool in ('atlas', 'viewer'):                      # the two page builds, as the real parent has them
+            os.makedirs(os.path.join(self.repo, 'tools/architecture_map', tool))
+            self.write(f'tools/architecture_map/{tool}/package.json', '{}\n')
         self.commit('parent')
         self.write('mod.py', GOOD)
         self.write('tests/test_mod.py', TEST)

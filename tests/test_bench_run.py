@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """bench_run.py (EFF-50 step 3): the run driver. No session and no model call: `session` or tmux is faked."""
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -515,6 +515,23 @@ class Venv(unittest.TestCase):
             self.assertIn(repo, read(os.path.join(repo, '.stockai/bin/tool')))       # the main one is untouched
 
 
+class LinkedPackages(unittest.TestCase):
+    def test_a_package_that_links_out_of_the_copy_stops_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, dest = os.path.join(tmp, 'repo'), os.path.join(tmp, 'copy')
+            put(os.path.join(repo, 'src/code.js'), '1\n')
+            for folder in ('tools/architecture_map/atlas/node_modules', 'node_modules'):
+                shutil.rmtree(dest, ignore_errors=True)
+                os.makedirs(os.path.join(dest, 'tools/architecture_map/atlas'))
+                os.makedirs(os.path.join(repo, folder))
+                if folder == 'node_modules':                      # the copy links it, as prepare does
+                    os.symlink(os.path.join(repo, folder), os.path.join(dest, folder))
+                os.symlink(os.path.join(repo, 'src'), os.path.join(repo, folder, 'mine'))     # an `npm link`
+                with self.assertRaisesRegex(ValueError, 'links out of the copy', msg=folder):
+                    br.own_venv(repo, dest)
+                shutil.rmtree(os.path.join(repo, folder))
+
+
 class RunSlot(unittest.TestCase):
     """A whole run over a small repository, the session faked: what it commits is what is scored."""
     setUp_repo = test_bench.VerifyStory.setUp
@@ -638,6 +655,41 @@ class RunSlot(unittest.TestCase):
     def test_a_run_whose_session_never_ended_has_failed_whatever_it_left(self):
         out = self.slot(('build', 'T-1', 'A', 1), fix=True, long=True)
         self.assertEqual((out['excluded'], out['too_long'], out['passed']), (None, True, False), out.get('error'))
+
+    PAGE_BUILDS = ('tools/architecture_map/atlas/node_modules', 'tools/architecture_map/viewer/node_modules')
+
+    def test_a_run_and_its_scoring_have_the_page_builds_packages(self):
+        for name in ('node_modules', *self.PAGE_BUILDS):
+            put(os.path.join(self.repo, name, 'yaml/i.js'), '1\n')
+        put(os.path.join(self.repo, self.PAGE_BUILDS[0], '.vite-temp/built.mjs'), 'left by a build\n')
+
+        def there(dest):
+            return [n for n in ('node_modules', *self.PAGE_BUILDS)
+                    if os.path.isfile(os.path.join(dest, n, 'yaml/i.js'))
+                    and not os.path.islink(os.path.join(dest, n))]
+        hidden = br.hidden_run
+        for slot, fix in ((('build', 'T-1', 'A', 1), True), (('fault', 'f', 'A', 1), True)):
+            seen = []
+
+            def session(run, step, model, effort, told, task):
+                dest = run['dest']
+                seen.append(there(dest))
+                seen.append(os.path.exists(os.path.join(dest, self.PAGE_BUILDS[0], '.vite-temp')))
+                put(os.path.join(dest, 'mod.py'), test_bench.GOOD)
+                br.rp.git(dest, 'commit', '-qam', 'work', check=False)
+                run['sessions'].append({'step': step, 'end': 'stop'})
+                return 'DONE'
+
+            def scored(repo, facts, dest):
+                seen.append(there(dest))
+                return hidden(repo, facts, dest)
+            with mock.patch.object(br, 'session', session), mock.patch.object(br, 'hidden_run', scored):
+                out = br.run_slot(slot, repo=self.repo)
+            every = ['node_modules', *self.PAGE_BUILDS]
+            self.assertEqual(seen[:2], [every, False], slot)            # the session: all three, no build leftovers
+            self.assertEqual(seen[2:], [every] * (len(seen) - 2), slot)  # each hidden run: the same folder of packages
+            self.assertEqual(len(seen), 4 if slot[0] == 'fault' else 3, out.get('error'))
+            self.assertEqual(out['uncommitted'], 0)
 
     def test_clean_up_removes_only_run_folders(self):
         for name in ('r0123456789', 'r0123456789.ctl', 'keep', 'r012'):

@@ -266,13 +266,25 @@ def names_for(repo, facts):
 # ---- the copy ------------------------------------------------------------------------------------------
 
 def own_venv(repo, dest):
-    """Replace the copy's links to the main checkout's venv and node_modules with copies of its own."""
+    """Replace the copy's links to the main checkout's venv and node_modules with copies of its own, and
+    give it the two page builds' packages too: without them every session rebuilds the pages by hand."""
     for name in ('.stockai', 'node_modules'):
         path = os.path.join(dest, name)
         if not os.path.islink(path):
             continue
         os.unlink(path)
         shutil.copytree(os.path.join(repo, name), path, symlinks=True)
+    for name in bench.PAGE_PACKAGES:
+        source, path = os.path.join(repo, name), os.path.join(dest, name)
+        if os.path.isdir(source) and os.path.isdir(os.path.dirname(path)):
+            shutil.copytree(source, path, symlinks=True,     # no leftovers of the main checkout's builds
+                            ignore=shutil.ignore_patterns('.vite', '.vite-temp', '.cache'))
+    for name in bench.PACKAGES:                              # node would load the main checkout's code
+        for folder, dirs, files in os.walk(os.path.join(dest, name)):
+            for entry in (*dirs, *files):
+                path = os.path.join(folder, entry)
+                if os.path.islink(path) and not os.path.realpath(path).startswith(os.path.realpath(dest) + os.sep):
+                    raise ValueError(f'{name}: {entry} links out of the copy')
     old, new = os.path.join(repo, '.stockai').encode(), os.path.join(dest, '.stockai').encode()
     scripts = glob.glob(os.path.join(dest, '.stockai', 'bin', '*'))
     for path in [*scripts, os.path.join(dest, '.stockai', 'pyvenv.cfg')]:
@@ -691,7 +703,7 @@ def fault_seen(repo, facts, dest, planted, code, failed):
     Changes the copy."""
     try:                                    # the session could write .git: none of its hooks runs here
         rp.git(dest, '-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '-f', planted)
-        rp.git(dest, 'clean', '-qfdx', '-e', '/.stockai', '-e', '/node_modules')
+        bench.clean(dest)
         planted_code, names = hidden_run(repo, facts, dest)
     except Exception:                       # the run was paid for: it keeps its row
         planted_code, names = None, []
