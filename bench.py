@@ -4,16 +4,22 @@ hidden tests and planted faults in scratch copies. Plan: StockAgent
 docs/planning/PI-2026-09/evidence/EFF-50.md, "Step 3". Counts only are kept.
 
     bench.py verify [STORY ...]    the tasks and faults are sound (no model call): the hidden tests
-                                   fail before the story and pass after it; each fault breaks a test
-                                   of the story, and passes what is left once that test is cut
+                                   fail before the story and pass after it; each planted copy passes
+                                   the guards and every test it carries, and fails a hidden test
+
+A planted copy is the parent plus one commit: the accepted solution with the fault, without the
+story's new tests, the map regenerated. A fault is caught when the story's hidden tests all pass.
 
 Scratch copies and sessions are replay.py's (TOKEN-5)."""
-import ast, os, subprocess, sys, tempfile
+import ast, glob, os, re, subprocess, sys, tempfile
 
 AP = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AP)
 import replay as rp
 from bench_tasks import FAULTS, TASKS
+
+MAP_GENERATE = 'tools/architecture_map/model/generate.py'
+RECORDS = ('docs/planning/', 'config/milestones.yaml')
 
 
 def facts_of(repo, story):
@@ -21,24 +27,51 @@ def facts_of(repo, story):
 
 
 def built_files(repo, facts):
-    """Every file the story's real commit added or changed, records under docs/planning aside."""
-    out = rp.git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=AM', facts['parent'], facts['real'])
-    return [f for f in out.split('\n') if f and not f.startswith('docs/planning/')]
+    """Every file the story's real commit added or changed, records aside (docs/planning, and the
+    watch list, whose entry needs its STATE row)."""
+    rows = [line.split('\t', 1) for line in rp.git(repo, 'diff', '--name-status', '--no-renames',
+                                                    facts['parent'], facts['real']).split('\n') if line]
+    rows = [(status, f) for status, f in rows if not f.startswith(RECORDS)]
+    gone = [f for status, f in rows if status not in ('A', 'M')]
+    if gone:                                   # a deletion or a rename would not reach the copy
+        raise ValueError(f"{facts['real'][:8]} removes {gone}: not a task")
+    return [f for _, f in rows]
+
+
+def show(repo, rev, name):
+    return rp.git(repo, 'show', f'{rev}:{name}', text=False)
+
+
+def write(dest, name, body):
+    path = os.path.join(dest, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'wb') as fh:
+        fh.write(body)
 
 
 def put_built(repo, facts, dest):
     """The accepted solution in a copy that stands at the parent."""
     for name in built_files(repo, facts):
-        body = subprocess.run(['git', 'show', f"{facts['real']}:{name}"], cwd=repo, capture_output=True, check=True).stdout
-        path = os.path.join(dest, name)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'wb') as fh:
-            fh.write(body)
+        write(dest, name, show(repo, facts['real'], name))
+
+
+def test_names(source):
+    """The test functions of `source` ('test_x' or 'TestY::test_x') and its classes."""
+    tests, classes = set(), set()
+    def walk(body, prefix):
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                classes.add(prefix + node.name)
+                walk(node.body, f'{prefix}{node.name}::')
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):
+                tests.add(prefix + node.name)
+    walk(ast.parse(source).body, '')
+    return tests, classes
 
 
 def cut_tests(source, names):
-    """`source` without the test functions `names` ('test_x' or 'TestY::test_x'), their decorators
-    included. A name that is not there raises; a class left empty gets `pass`."""
+    """`source` without the test functions or classes `names`, their decorators included. A name
+    that is not there raises; a class left empty gets `pass`."""
     tree = ast.parse(source)
     want, spans, empty = set(names), [], []
     def first_line(node):
@@ -46,13 +79,14 @@ def cut_tests(source, names):
     def walk(body, prefix):
         gone = 0
         for node in body:
-            if isinstance(node, ast.ClassDef):
-                if walk(node.body, f'{prefix}{node.name}::') == len(node.body):
-                    empty.append(node.body[0])
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and prefix + node.name in want:
-                want.discard(prefix + node.name)
+            name = prefix + getattr(node, 'name', '')
+            if name in want and isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                want.difference_update([w for w in want if w == name or w.startswith(name + '::')])
                 spans.append((first_line(node), node.end_lineno))
                 gone += 1
+            elif isinstance(node, ast.ClassDef):
+                if walk(node.body, f'{name}::') == len(node.body):
+                    empty.append(node.body[0])
         return gone
     walk(tree.body, '')
     if want:
@@ -62,6 +96,15 @@ def cut_tests(source, names):
     for start, end in sorted(spans, reverse=True):
         lines[start - 1:end] = [' ' * keeps[start] + 'pass'] if start in keeps else []
     return '\n'.join(lines)
+
+
+def without_new_tests(parent, accepted):
+    """The accepted test file without the tests the story added (its changed ones stay, so the
+    copy's tests pass with the story's behaviour)."""
+    old_tests, old_classes = test_names(parent)
+    tests, classes = test_names(accepted)
+    new = (tests - old_tests) | (classes - old_classes)
+    return re.sub(r'\n{4,}', '\n\n\n', cut_tests(accepted, new)) if new else accepted
 
 
 def plant(dest, fault):
@@ -78,32 +121,91 @@ def plant(dest, fault):
             fh.write(text.replace(old, new))
 
 
-def cut(dest, faults):
-    by = {}
-    for f in faults:
-        for node in f['catch']:
-            name, test = node.split('::', 1)
-            by.setdefault(name, set()).add(test.split('[')[0])
-    for name, tests in by.items():
+def plant_copy(repo, facts, dest, fault=None):
+    """The copy a check or a review gets: the parent plus one commit holding the accepted solution,
+    `fault` planted if given, without the story's new tests, the map regenerated. Nothing of the
+    unfaulted files is ever added to the copy's objects."""
+    reset(dest, facts)
+    put_built(repo, facts, dest)
+    for name in facts['tests']:
         path = os.path.join(dest, name)
-        with open(path, encoding='utf-8', newline='') as fh:
-            text = fh.read()
-        crlf = '\r\n' in text
-        out = cut_tests(text.replace('\r\n', '\n'), tests)
-        with open(path, 'w', encoding='utf-8', newline='') as fh:
-            fh.write(out.replace('\n', '\r\n') if crlf else out)
+        if name in facts['added']:
+            if os.path.exists(path):
+                os.unlink(path)
+            continue
+        parent = show(repo, facts['parent'], name).decode('utf-8-sig')
+        body = show(repo, facts['real'], name)
+        accepted = body.decode('utf-8-sig')
+        crlf = '\r\n' in accepted
+        out = without_new_tests(parent.replace('\r\n', '\n'), accepted.replace('\r\n', '\n'))
+        out = out.replace('\n', '\r\n') if crlf else out
+        write(dest, name, out.encode('utf-8-sig' if body.startswith(b'\xef\xbb\xbf') else 'utf-8'))
+    if fault:
+        plant(dest, fault)
+    if os.path.exists(os.path.join(dest, MAP_GENERATE)):
+        rp.git(dest, 'add', '-A')              # the map lists the files git knows
+        r = run_in(dest, [MAP_GENERATE])
+        if r.returncode:
+            raise RuntimeError(f'map generate failed: {(r.stdout + r.stderr)[-300:]}')
+    rp.git(dest, 'add', '-A')
+    rp.git(dest, '-c', 'user.name=bench', '-c', 'user.email=bench@localhost', 'commit', '-q', '-m', 'build the story')
+
+
+def run_in(dest, args):
+    """The copy's Python, with a session's environment."""
+    env = {**rp.session_env(os.path.expanduser('~/.claude')), 'PYTHONDONTWRITEBYTECODE': '1'}
+    return subprocess.run([os.path.join(dest, '.stockai/bin/python'), *args], cwd=dest, capture_output=True,
+                          text=True, env=env, timeout=rp.TESTS_TIMEOUT_S)
 
 
 def pytest_in(dest, tests, deselect=()):
     """(exit, failed node ids) of the named tests in a copy."""
-    env = {**rp.session_env(os.path.expanduser('~/.claude')), 'PYTHONDONTWRITEBYTECODE': '1'}
     skip = [a for t in deselect for a in ('--deselect', t)]
-    r = subprocess.run([os.path.join(dest, '.stockai/bin/python'), '-m', 'pytest', '-q', '-rfE', '-p', 'no:cacheprovider',
-                        *skip, *tests], cwd=dest, capture_output=True, text=True, env=env, timeout=rp.TESTS_TIMEOUT_S)
+    r = run_in(dest, ['-m', 'pytest', '-q', '-rfE', '-p', 'no:cacheprovider', *skip, *tests])
     summary = r.stdout.partition(' short test summary info ')[2]     # log lines above it also start 'ERROR '
     failed = [line.split(' ', 1)[1].split(' - ')[0].strip() for line in summary.split('\n')
               if line.startswith(('FAILED ', 'ERROR '))]
     return r.returncode, failed
+
+
+def failed_guards(dest):
+    return [g for g in rp.GUARDS if os.path.exists(os.path.join(dest, g)) and run_in(dest, [g]).returncode]
+
+
+def modules_of(files):
+    """The import names of the changed product files."""
+    out = set()
+    for name in files:
+        if not name.endswith('.py') or name.startswith('tests/'):
+            continue
+        dotted = name[:-3].removesuffix('/__init__').replace('/', '.')
+        out.add(dotted)
+        if dotted.startswith('src.backend.'):
+            out.add(dotted.removeprefix('src.backend.'))
+    return out
+
+
+def imports_of(source):
+    out = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            out.update(a.name for a in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            out.add(node.module)
+            out.update(f'{node.module}.{a.name}' for a in node.names)
+    return out
+
+
+def affected_tests(dest, facts, built):
+    """The test files of the copy that could see a fault: the story's, and every one that imports a
+    changed module."""
+    modules, out = modules_of(built), set()
+    for path in glob.glob(os.path.join(dest, 'tests', '**', 'test_*.py'), recursive=True):
+        with open(path, encoding='utf-8-sig') as fh:
+            if imports_of(fh.read()) & modules:
+                out.add(os.path.relpath(path, dest))
+    out.update(t for t in facts['tests'] if t.endswith('.py') and os.path.exists(os.path.join(dest, t)))
+    return sorted(out)
 
 
 def copy_of(repo, facts, root):
@@ -112,44 +214,53 @@ def copy_of(repo, facts, root):
 
 
 def reset(dest, facts):
-    """The copy as it was prepared; the links to .stockai and node_modules are excluded, so they stay."""
+    """The copy as it was prepared; the links to .stockai and node_modules stay."""
     rp.git(dest, 'reset', '-q', '--hard', facts['parent'])
-    rp.git(dest, 'clean', '-qfd')
+    rp.git(dest, 'clean', '-qfdx', '-e', '/.stockai', '-e', '/node_modules')
+
+
+def put_hidden(repo, facts, dest):
+    for name in facts['tests']:
+        write(dest, name, show(repo, facts['real'], name))
+
+
+def check_copy(repo, facts, dest, fault=None):
+    """Plant a copy and run what its session could run. Returns (guards that fail, tests it
+    carries that fail, hidden tests that fail, the hidden run's exit)."""
+    plant_copy(repo, facts, dest, fault)
+    guards = failed_guards(dest)
+    carried = affected_tests(dest, facts, built_files(repo, facts))
+    code, failed = pytest_in(dest, carried, facts['deselect']) if carried else (0, [])
+    visible = failed or ([f'exit {code}'] if code else [])
+    put_hidden(repo, facts, dest)
+    code, seen = pytest_in(dest, [t for t in facts['tests'] if t.endswith('.py')], facts['deselect'])
+    return guards, visible, sorted({f.split('[')[0] for f in seen}), code
 
 
 def verify_story(repo, story, root):
     """The problems of one task and its faults; [] when sound. One copy, reset between cases."""
     facts, out = facts_of(repo, story), []
     tests = [t for t in facts['tests'] if t.endswith('.py')]
-    skip = facts['deselect']
     dest = copy_of(repo, facts, root)
 
-    for t in tests:                                        # before the story: the hidden tests must fail
-        body = subprocess.run(['git', 'show', f"{facts['real']}:{t}"], cwd=repo, capture_output=True, check=True).stdout
-        os.makedirs(os.path.dirname(os.path.join(dest, t)), exist_ok=True)
-        with open(os.path.join(dest, t), 'wb') as fh:
-            fh.write(body)
-    if pytest_in(dest, tests, skip)[0] == 0:
+    put_hidden(repo, facts, dest)                          # before the story: the hidden tests must fail
+    if pytest_in(dest, tests, facts['deselect'])[0] == 0:
         out.append(f'{story}: the hidden tests pass without the story')
 
-    reset(dest, facts)                                     # the accepted solution: they pass
-    put_built(repo, facts, dest)
-    code, failed = pytest_in(dest, tests, skip)
-    if code:
-        out.append(f'{story}: the accepted solution fails {failed or code}')
+    guards, visible, seen, code = check_copy(repo, facts, dest)      # the accepted solution
+    if guards or visible or code:
+        out.append(f'{story}: the accepted solution fails guards {guards}, its copy {visible}, '
+                   f'hidden {seen or code}')
 
     for fault in FAULTS.get(story, []):
-        reset(dest, facts)
-        put_built(repo, facts, dest)
-        plant(dest, fault)
-        _, failed = pytest_in(dest, tests, skip)
-        seen = sorted({f.split('[')[0] for f in failed})
-        if not seen or seen != sorted(fault['catch']):
-            out.append(f"{fault['id']}: tests that see it are {seen}, the list says {sorted(fault['catch'])}")
-        cut(dest, [fault])
-        code, failed = pytest_in(dest, tests, skip)
-        if code and fault['catch']:
-            out.append(f"{fault['id']}: what is left after the cut fails {failed or code}")
+        guards, visible, seen, _ = check_copy(repo, facts, dest, fault)
+        if guards:
+            out.append(f"{fault['id']}: a guard names it: {guards}")
+        if visible:
+            out.append(f"{fault['id']}: the copy's own tests see it: {visible}")
+        if not seen:
+            out.append(f"{fault['id']}: no hidden test sees it")
+        print(f"  {fault['id']} seen by {len(seen)}: {', '.join(t.split('::')[-1] for t in seen)}", flush=True)
     rp.remove_copy(dest)
     return out
 

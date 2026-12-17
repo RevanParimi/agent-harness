@@ -83,12 +83,30 @@ class Plant(unittest.TestCase):
                 bench.plant(self.tmp.name, {'id': 'x', 'edits': [('a.py', old, 'x = 2\n')]})
         self.assertEqual(self.read('a.py'), b'x = 1\nx = 1\n')
 
-    def test_cut_takes_parametrized_ids_and_keeps_crlf(self):
-        self.write('t.py', b'def test_a(n):\r\n    pass\r\n\r\ndef test_b():\r\n    pass\r\n')
-        bench.cut(self.tmp.name, [{'catch': ['t.py::test_a[1]']}])
-        out = self.read('t.py')
-        self.assertNotIn(b'test_a', out)
-        self.assertIn(b'def test_b():\r\n', out)
+
+class WithoutNewTests(unittest.TestCase):
+    OLD = 'X = 1\n\ndef test_a():\n    assert X\n\nclass TestC:\n    def test_c(self):\n        pass\n'
+
+    def test_new_functions_methods_and_classes_go_and_changed_ones_stay(self):
+        new = ('X = 2\n\ndef test_a():\n    assert X == 2\n\ndef test_b():\n    assert 0\n\n'
+               'class TestC:\n    def test_c(self):\n        pass\n\n    def test_d(self):\n        assert 0\n\n'
+               'class TestN:\n    y = 1\n\n    def test_e(self):\n        assert 0\n')
+        out = bench.without_new_tests(self.OLD, new)
+        self.assertEqual(bench.test_names(out), ({'test_a', 'TestC::test_c'}, {'TestC'}))
+        self.assertIn('assert X == 2', out)
+        self.assertNotIn('TestN', out)
+
+    def test_a_file_with_nothing_new_is_untouched(self):
+        self.assertEqual(bench.without_new_tests(self.OLD, self.OLD), self.OLD)
+
+
+class Imports(unittest.TestCase):
+    def test_a_test_that_imports_a_changed_module_is_found_however_it_is_written(self):
+        modules = bench.modules_of(['core/a/b.py', 'src/backend/shared/schemas/p.py', 'tests/x.py', 'docs/y.md'])
+        for source in ('import core.a.b', 'from core.a import b', 'def f():\n    from core.a.b import g',
+                       'from shared.schemas.p import Q'):
+            self.assertTrue(bench.imports_of(source) & modules, source)
+        self.assertFalse(bench.imports_of('from core.a import c') & modules)
 
 
 GOOD = 'def f(n):\n    return n if n > 0 else 0\n'
@@ -116,6 +134,8 @@ class VerifyStory(unittest.TestCase):
         self.write('mod.py', GOOD)
         self.write('tests/test_mod.py', TEST)
         self.write('docs/planning/PI-2026-09/evidence.md', 'receipt\n')
+        os.makedirs(os.path.join(self.repo, 'config'))
+        self.write('config/milestones.yaml', 'watches: [T-1-W1]\n')
         self.sha = self.commit('the story')
         os.symlink(os.path.join(bench.rp.REPO, '.stockai'), os.path.join(self.repo, '.stockai'))
 
@@ -137,22 +157,77 @@ class VerifyStory(unittest.TestCase):
                 mock.patch.dict(bench.FAULTS, {'T-1': faults}):
             return bench.verify_story(self.repo, 'T-1', self.root)
 
-    def fault(self, old, new, catch):
-        return {'id': 'f', 'edits': [('mod.py', old, new)], 'catch': catch}
+    def fault(self, old, new):
+        return {'id': 'f', 'edits': [('mod.py', old, new)]}
+
+    def copy(self, fault=None):
+        with mock.patch.dict(bench.TASKS, {'T-1': {'commit': self.sha, 'lane': 'light'}}):
+            facts = bench.facts_of(self.repo, 'T-1')
+        dest = bench.copy_of(self.repo, facts, self.root)
+        self.addCleanup(bench.rp.remove_copy, dest)
+        bench.plant_copy(self.repo, facts, dest, fault)
+        return facts, dest
 
     def test_a_sound_fault(self):
-        f = self.fault('else 0', 'else n', ['tests/test_mod.py::test_negative'])
-        self.assertEqual(self.run_verify([f]), [])
+        self.assertEqual(self.run_verify([self.fault('else 0', 'else n')]), [])
 
-    def test_a_fault_no_test_sees_is_not_sound(self):
-        out = self.run_verify([self.fault('n > 0', 'n >= 0', [])])
-        self.assertEqual(len(out), 1)
-        self.assertIn('tests that see it are []', out[0])
+    def test_a_fault_no_hidden_test_sees_is_not_sound(self):
+        self.assertEqual(self.run_verify([self.fault('n > 0', 'n >= 0')]), ['f: no hidden test sees it'])
 
-    def test_a_wrong_catch_list_is_not_sound(self):
-        out = self.run_verify([self.fault('else 0', 'else n', ['tests/test_mod.py::test_positive'])])
-        self.assertTrue(any('the list says' in line for line in out))
-        self.assertTrue(any('after the cut fails' in line for line in out))
+    def test_a_fault_the_copys_own_tests_see_is_not_sound(self):
+        self.write('tests/test_old.py', 'from mod import f\n\ndef test_old():\n    assert f(3) == 3\n')
+        self.sha = self.commit('a test that stays')                  # the story now is this commit ...
+        self.write('mod.py', GOOD + '\ndef g():\n    return 1\n')
+        self.write('tests/test_g.py', 'from mod import g\n\ndef test_g():\n    assert g()\n')
+        self.sha = self.commit('the next story')                     # ... and then this one
+        out = self.run_verify([self.fault('return n if n > 0 else 0', 'return 0')])
+        self.assertTrue(any("the copy's own tests see it" in x and 'tests/test_old.py::test_old' in x for x in out), out)
+
+    def test_a_fault_a_guard_names_is_not_sound(self):
+        self.write('.git/info/exclude', '/.stockai\n/scripts\n')
+        os.makedirs(os.path.join(self.repo, 'scripts/ci'))
+        self.write('scripts/ci/check_deletions.py', "import sys\nsys.exit('else n' in open('mod.py').read())\n")
+        self.git('add', '-f', 'scripts')
+        self.git('commit', '-q', '--amend', '--no-edit')
+        self.sha = self.git('rev-parse', 'HEAD')
+        out = self.run_verify([self.fault('else 0', 'else n')])
+        self.assertIn("f: a guard names it: ['scripts/ci/check_deletions.py']", out)
+
+    def test_the_planted_copy_is_one_commit_without_the_new_tests_or_the_unfaulted_file(self):
+        facts, dest = self.copy(self.fault('else 0', 'else n'))
+        self.assertFalse(os.path.exists(os.path.join(dest, 'tests/test_mod.py')))
+        self.assertEqual(bench.rp.git(dest, 'rev-list', '--count', f"{facts['parent']}..HEAD").strip(), '1')
+        self.assertEqual(bench.rp.git(dest, 'status', '--porcelain'), '')
+        good = self.git('rev-parse', f'{self.sha}:mod.py')
+        self.assertNotIn(good, bench.rp.git(dest, 'cat-file', '--batch-check', '--batch-all-objects'))
+
+    def test_a_test_file_with_a_byte_order_mark_is_read(self):
+        self.write('tests/test_old.py', '\ufefffrom mod import f\n\ndef test_old():\n    assert f(3) == 3\n')
+        self.sha = self.commit('a marked file')
+        self.write('tests/test_old.py', '\ufefffrom mod import f\n\ndef test_old():\n    assert f(3) == 3\n\n'
+                                        'def test_new():\n    assert 0\n')
+        self.write('mod.py', GOOD + '\n')
+        self.sha = self.commit('a story that adds to it')
+        _, dest = self.copy()
+        with open(os.path.join(dest, 'tests/test_old.py'), 'rb') as fh:
+            body = fh.read()
+        self.assertTrue(body.startswith(b'\xef\xbb\xbf'))
+        self.assertNotIn(b'test_new', body)
+
+    def test_reset_removes_ignored_files_and_keeps_the_link(self):
+        facts, dest = self.copy()
+        with open(os.path.join(dest, '.git/info/exclude'), 'a') as fh:
+            fh.write('/left\n')
+        open(os.path.join(dest, 'left'), 'w').close()
+        bench.reset(dest, facts)
+        self.assertFalse(os.path.exists(os.path.join(dest, 'left')))
+        self.assertTrue(os.path.islink(os.path.join(dest, '.stockai')))
+
+    def test_a_story_that_removes_a_file_is_not_a_task(self):
+        os.unlink(os.path.join(self.repo, 'conftest.py'))
+        sha = self.commit('a removal')
+        with self.assertRaises(ValueError):
+            bench.built_files(self.repo, bench.rp.story_facts(self.repo, 'T-1', sha))
 
     def test_tests_that_pass_without_the_story_are_not_hidden_tests(self):
         self.write('tests/test_mod.py', 'def test_x():\n    pass\n')
@@ -175,7 +250,7 @@ class TheList(unittest.TestCase):
         self.assertEqual({t['lane'] for t in bench_tasks.TASKS.values()}, {'light', 'decision'})
         self.assertLessEqual(set(bench_tasks.FAULTS), set(bench_tasks.TASKS))
         for f in faults:
-            self.assertTrue(f['catch'], f['id'])
+            self.assertTrue(f['edits'], f['id'])
             self.assertTrue(f['what'], f['id'])
 
 
