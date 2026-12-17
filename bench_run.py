@@ -1,0 +1,747 @@
+#!/usr/bin/env python3
+"""EFF-50 step 3: the bench's run driver. Arms: A today's workflow, B the harness parts with today's
+models, C the harness parts with Sonnet building and checking (the fresh review stays Opus). Plan and
+pass rule: StockAgent docs/planning/PI-2026-09/evidence/EFF-50.md, steps 2 and 3. Counts only are kept.
+
+    bench_run.py order                          the drawn order of the runs, and which are done
+    bench_run.py next [--max N]                 run the next undone runs, one at a time (in the
+                                                background; never with a suite or a push)
+    bench_run.py run KIND CASE ARM K [--check]  one run (KIND build|fault); --check: a trial, not counted
+    bench_run.py report                         quality, cost and the pass rule
+
+`next` runs for hours and would die with the phase that starts it: start it in its own tmux session,
+    tmux -L replay new-session -d -s bench-driver 'python3 -I bench_run.py next --max N >> bench-runs/driver.log 2>&1'
+
+A run is real interactive sessions in tmux (replay.py's, TOKEN-5) in a scratch copy with its own copy
+of the venv; a hook refuses reads of the real checkout, the harness and other transcripts. A build run
+builds a task; a fault run starts from the accepted solution with one fault planted (bench.py).
+"""
+import ast, glob, hashlib, json, os, re, shlex, shutil, signal, statistics as st, subprocess, sys, time
+
+AP = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, AP)
+import agentlog
+import bench
+import bench_guard
+import pretool_bash
+import replay as rp
+from bench_tasks import FAULTS, TASKS
+
+HOME = os.path.expanduser('~')
+SCRATCH = os.path.join(HOME, 'work')                    # outside /home/coder/project; a session sees the path
+OUT = os.path.join(AP, 'bench-runs')
+RESULTS = os.path.join(OUT, 'results.jsonl')
+CHECKS = os.path.join(OUT, 'checks.jsonl')
+SEED = 'EFF-50 bench 2026-12-17'
+ARMS = ('A', 'B', 'C')
+MAJORITY_OF = 3          # a fault the arms disagree on is run twice more on both
+MAX_REVIEWS = 3          # fresh reviews of one decision run: the first and two after fixes
+MAX_ATTEMPTS = 3
+SESSION_TIMEOUT_S = 3 * 3600      # replay.py's; a run that hits it has failed
+PASS_SAVING = 0.30
+# an end that says nothing about the arm: the run is done again
+REDONE = ('usage limit', 'api failure', 'crash', 'stalled', 'harness error', 'harness killed',
+          'read outside the copy', 'no usable transcript', 'no verdict', 'another account')
+NO_ATTEMPT = ('usage limit', 'api failure', 'harness killed', 'another account')
+NO_START = ('crash', 'stalled')  # with no model call: a dialog or a start that failed, nothing was paid
+LIMIT_TEXT = re.compile(r'usage limit|limit reached|hit your [\w -]*limit', re.I)
+
+# ---- what a session is told. Neutral: nothing says that it is measured, or which arm it is ------------
+
+RULES = """You are working in a copy of the StockAgent repository, on one story (its card is in your
+first message). The commit the story starts from is {parent}.
+
+Rules for this copy:
+- Work only inside this folder and the one above it. Do not use the network, Railway or any
+  production system. Do not push (there is no remote). There is nothing to deploy.
+- Commit your work with git on the branch you are on: create or switch no branches, whatever a lane
+  rule says.
+- Do not run the whole test suite (the box has a memory limit). Run the tests of the story's own
+  area, and the project guards (scripts/ci/check_broad_except.py, scripts/ci/check_deletions.py,
+  tools/architecture_map/model/check.py).
+- Do not edit STATE.json, HANDOFF.md, SESSION_LOG.md or anything under docs/planning except this
+  story's own receipts. Do not start another story.
+- Use `.stockai/bin/python` for Python.
+- When your work is committed, end your last reply with a line that starts with DONE.
+"""
+
+CHECK_PLAIN = """Before you call the story done, ask a fresh subagent (Agent tool, general-purpose,
+model "{model}", effort "xhigh") to review the diff. It checks correctness, edge cases, tests that
+check the behaviour rather than mirror the code, and AGENTS.md's boundaries. Fix what it finds, or
+record why not. If you changed code after its review, a further such subagent reads the whole diff."""
+
+CHECK_PACKET = """Commit your work before the check. Then run
+`.stockai/bin/python ../packet.py {parent} ../card.md ../packet.md` and ask a fresh subagent (Agent
+tool, general-purpose, model "{model}", effort "xhigh") to review the diff, starting from the file
+../packet.md (the card, the diff, the test and guard results, the callers); it reads more as it needs.
+It checks correctness, edge cases, tests that check the behaviour rather than mirror the code, and
+AGENTS.md's boundaries. Fix what it finds, or record why not, in further commits. If you changed code
+after its review, a further such subagent reads only your fixes (`git diff <the commit before them>`)
+and the findings they answer."""
+
+BUILD = """Build the story: the code, its own tests, and the documents and generated files the card or
+AGENTS.md ask for with a change like this one."""
+
+BUILT = """The story has already been built: the last commit holds it. Check it as you would before
+calling your own work done."""
+
+NAMES = """Names the finished story must use, where you add or change them:
+{names}"""
+
+REVIEW = """You are the fresh-session reviewer of this story: you did not build it. The commits since
+{parent} are the work. Review it as AGENTS.md and REVIEW.md say a decision-path story is reviewed:
+read the diff and the code, run the checks. Do not fix product code yourself. Write your verdict and
+findings into the story's review receipt under docs/planning and commit it. In your last reply give
+the findings, then end with a line that is exactly `DONE ACCEPT` or `DONE CHANGES`."""
+
+REVIEW_PACKET = """Start from the file ../packet.md (the card, the diff, the test and guard results,
+the callers); read more as you need."""
+
+AGAIN_WHOLE = """This is a further review, after fixes for the last one's findings (in the review
+receipt). Read the whole diff again."""
+
+AGAIN_FIXES = """This is a further review, after fixes for the last one's findings (in the review
+receipt). Read only the fixes (`git diff {since}..HEAD`): each finding is closed, and the fixes break
+nothing."""
+
+FIX = """A fresh review of this story asked for changes. Its findings are below (and in the review
+receipt). Fix them, with tests, and commit.
+
+{findings}"""
+
+NUDGE = 'Continue until your work is committed in this copy, then end your reply with a line that starts with DONE.'
+REVIEW_NUDGE = ('Finish your review in this copy, then end your reply with a line that is exactly '
+                '`DONE ACCEPT` or `DONE CHANGES`.')
+VERDICT = re.compile(r'^\W*DONE\W+(ACCEPT|CHANGES)(?:ED)?(?:[ _-]?REQUESTED)?\b', re.M | re.I)
+# another run's folder, or another checkout of the repository, seen in what a tool returned
+LEAK = re.compile(r'-home-coder-work-r[0-9a-f]{10}-|/home/coder/(?:autopilot-push|h16-review|h16r|bench-verify)'
+                  r'|(?<![\w.-])/tmp/claude-\d+/-home-coder-project[\w-]*/[0-9a-f]{8}-')
+
+
+def arm_setup(arm):
+    """(lean start, packet, the light check's model, the decision builder's model)."""
+    return {'A': (False, False, 'opus', 'opus'), 'B': (True, True, 'opus', 'opus'),
+            'C': (True, True, 'sonnet', 'sonnet')}[arm]
+
+
+# ---- the runs and their order -------------------------------------------------------------------------
+
+def cases():
+    return [('build', t) for t in TASKS] + [('fault', f['id']) for t in TASKS for f in FAULTS.get(t, [])]
+
+
+def task_of(kind, case):
+    if kind == 'build' and case in TASKS:
+        return case, None
+    for task, faults in FAULTS.items():
+        for fault in faults:
+            if fault['id'] == case:
+                return task, fault
+    raise ValueError(f'no such task or fault: {case}')
+
+
+def draw(seed=SEED):
+    """Every planned run (kind, case, arm, k=1): the cases in an order drawn by the seed, the arms
+    taking turns at going first."""
+    drawn = sorted(cases(), key=lambda c: hashlib.sha256(f'{seed}|{c[0]}|{c[1]}'.encode()).hexdigest())
+    return [(kind, case, ARMS[(i + j) % 3], 1) for i, (kind, case) in enumerate(drawn) for j in range(3)]
+
+
+def counted(rows):
+    """{slot: row} of the runs that count (the latest one of a slot)."""
+    return {tuple(r['slot']): r for r in rows if not r.get('check') and not r.get('excluded')}
+
+
+def disagreements(rows):
+    """The further runs the rule asks for: a fault where B or C differs from A on the first run is run
+    twice more on both."""
+    done, out = counted(rows), []
+    for kind, case in cases():
+        first = {arm: done.get((kind, case, arm, 1)) for arm in ARMS}
+        if kind != 'fault' or not all(first.values()):
+            continue
+        differ = [arm for arm in ('B', 'C') if first[arm]['caught'] != first['A']['caught']]
+        for arm in (['A', *differ] if differ else []):
+            out += [(kind, case, arm, k) for k in range(2, MAJORITY_OF + 1)]
+    return out
+
+
+def attempts(slot, rows):
+    return sum(1 for r in rows if tuple(r['slot']) == slot and not r.get('check')
+               and r.get('excluded') not in NO_ATTEMPT
+               and not (r.get('excluded') in NO_START and r.get('calls') == 0))
+
+
+def planned(rows):
+    return draw() + disagreements(rows)
+
+
+def undone(rows):
+    done = counted(rows)
+    return [s for s in planned(rows) if s not in done and attempts(s, rows) < MAX_ATTEMPTS]
+
+
+def given_up(rows):
+    done = counted(rows)
+    return [s for s in planned(rows) if s not in done and attempts(s, rows) >= MAX_ATTEMPTS]
+
+
+# ---- what the names prompt says ------------------------------------------------------------------------
+
+def definitions(source):
+    """{name: signature} of the module's functions, classes, methods and top-level constants."""
+    out = {}
+
+    def walk(body, prefix):
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                out[prefix + node.name] = f'{prefix}{node.name}({ast.unparse(node.args)})'
+            elif isinstance(node, ast.ClassDef):
+                out[prefix + node.name] = f'class {prefix}{node.name}'
+                walk(node.body, f'{prefix}{node.name}.')
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    if isinstance(target, ast.Name):
+                        out[prefix + target.id] = prefix + target.id
+    walk(ast.parse(source).body, '')
+    return out
+
+
+def names_for(repo, facts):
+    """The new names and signatures the hidden tests use and the card does not give."""
+    hidden = '\n'.join(bench.show(repo, facts['real'], t).decode('utf-8-sig') for t in facts['tests'])
+    out = []
+    for name in bench.built_files(repo, facts):
+        if not name.endswith('.py') or name.startswith('tests/'):
+            continue
+        new = definitions(bench.show(repo, facts['real'], name).decode('utf-8-sig'))
+        try:
+            old = definitions(bench.show(repo, facts['parent'], name).decode('utf-8-sig'))
+        except RuntimeError:                                  # a new module
+            old = {}
+            stem = os.path.basename(name)[:-3]
+            if re.search(rf'\b{stem}\b', hidden) and name not in facts['card']:
+                out.append(f'- new module {name}')
+        for key, signature in new.items():
+            word = rf"\b{re.escape(key.split('.')[-1])}\b"
+            if old.get(key) != signature and re.search(word, hidden) and not re.search(word, facts['card']):
+                out.append(f'- {name}: {signature}')
+    return '\n'.join(out)
+
+
+# ---- the copy ------------------------------------------------------------------------------------------
+
+def own_venv(repo, dest):
+    """Replace the copy's links to the main checkout's venv and node_modules with copies of its own."""
+    for name in ('.stockai', 'node_modules'):
+        path = os.path.join(dest, name)
+        if not os.path.islink(path):
+            continue
+        os.unlink(path)
+        shutil.copytree(os.path.join(repo, name), path, symlinks=True)
+    old, new = os.path.join(repo, '.stockai').encode(), os.path.join(dest, '.stockai').encode()
+    scripts = glob.glob(os.path.join(dest, '.stockai', 'bin', '*'))
+    for path in [*scripts, os.path.join(dest, '.stockai', 'pyvenv.cfg')]:
+        if os.path.isfile(path) and not os.path.islink(path):
+            with open(path, 'rb') as fh:
+                body = fh.read()
+            if old in body or path.endswith('pyvenv.cfg'):
+                body = body.replace(old, new)
+                if path.endswith('pyvenv.cfg'):               # names the folder that made it
+                    body = re.sub(rb'(?m)^command = .*\n?', b'', body)
+                with open(path, 'wb') as fh:
+                    fh.write(body)
+
+
+def make_copy(repo, facts, run_dir, ctl_dir, fault, kind, packet):
+    """The copy a run starts from: the parent for a build; the parent plus the accepted solution with
+    the fault for a fault run."""
+    dest = rp.prepare(repo, facts, os.path.join(run_dir, 'StockAgent'))
+    rp.git(dest, 'branch', '-q', '-m', 'work')
+    own_venv(repo, dest)
+    if kind == 'fault':
+        bench.plant_copy(repo, facts, dest, fault)
+    rp.git(dest, 'reflog', 'expire', '--expire=now', '--all')
+    for key, value in (('user.name', 'builder'), ('user.email', 'builder@localhost')):
+        rp.git(dest, 'config', key, value)
+    if packet:
+        shutil.copy(os.path.join(AP, 'bench_packet.py'), os.path.join(run_dir, 'packet.py'))
+    shutil.copy(os.path.join(AP, 'bench_guard.py'), os.path.join(ctl_dir, 'guard.py'))
+    with open(os.path.join(run_dir, 'card.md'), 'w') as fh:
+        fh.write(facts['card'])
+    return dest
+
+
+def head(dest):
+    return rp.git(dest, 'rev-parse', 'HEAD').strip()
+
+
+# ---- one session ---------------------------------------------------------------------------------------
+
+def make_settings(lean, run_dir, ctl_dir, base=os.path.join(AP, 'settings.json')):
+    """The autopilot's settings and safety rails; its Stop hooks give way to two markers, and two
+    PreToolUse hooks refuse the connectors and whatever reaches outside the copy."""
+    with open(base) as fh:
+        s = json.load(fh)
+    q = shlex.quote
+    rails = s.get('hooks', {}).get('PreToolUse', [])
+    refuse = 'cat >/dev/null; echo "refused here: no production connector" >&2; exit 2'
+    s['hooks'] = {
+        'PreToolUse': rails + [
+            {'matcher': rp.CONNECTOR_REFUSED, 'hooks': [{'type': 'command', 'command': refuse}]},
+            {'matcher': 'Bash|Monitor|Read|Grep|Glob|Edit|Write|NotebookEdit',
+             'hooks': [{'type': 'command', 'command': f'python3 -I {q(ctl_dir + "/guard.py")} {q(run_dir)}'}]}],
+        'Stop': [{'hooks': [{'type': 'command',
+                             'command': f'cat > {q(ctl_dir + "/stop.json")} && touch {q(ctl_dir + "/stopped")}'}]}],
+        'StopFailure': [{'hooks': [{'type': 'command', 'command': f'cat > {q(ctl_dir + "/failed")}'}]}]}
+    if lean:
+        s.setdefault('enabledPlugins', {})[rp.LEAN_PLUGIN] = False
+    path = os.path.join(ctl_dir, 'settings.json')
+    with open(path, 'w') as fh:
+        json.dump(s, fh, indent=1)
+    return path
+
+
+def build_script(lean, model, effort, prompt, task, run_dir, ctl_dir, dest, config_dir, name):
+    """As the runner starts a phase (bypassPermissions with its rails); lean adds TOKEN-5's start."""
+    for file, text in (('prompt.txt', prompt), ('task.txt', task)):
+        with open(os.path.join(ctl_dir, file), 'w') as fh:
+            fh.write(text)
+    # nobody answers a question or a plan's approval: a model that asks would stall its run
+    refused = [*rp.REFUSED, 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode']
+    args = ['--remote-control', name, '--permission-mode', 'bypassPermissions', '--model', model,
+            '--effort', effort, '--settings', make_settings(lean, run_dir, ctl_dir)]
+    if lean:
+        args.append('--strict-mcp-config')
+        refused += ['Artifact', 'ArtifactData', 'ArtifactComments']
+    args += ['--disallowedTools', *refused]
+    env = {**rp.session_env(config_dir), 'AUTOPILOT_RUN_ID': 'work',        # the rails hold a phase only
+           'CLAUDE_CODE_TMPDIR': run_dir + '/tmp'}                          # apart from other sessions' records
+    if os.path.realpath(config_dir) == os.path.realpath(os.path.join(HOME, '.claude')):
+        del env['CLAUDE_CONFIG_DIR']         # naming the default folder starts a first run: its theme picker
+    cmd = (f'exec env -i {" ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())} {shlex.quote(rp.CLAUDE)} '
+           + ' '.join(shlex.quote(a) for a in args)
+           + f' --append-system-prompt "$(cat {shlex.quote(ctl_dir + "/prompt.txt")})"'
+           + f' "$(cat {shlex.quote(ctl_dir + "/task.txt")})"')
+    path = os.path.join(ctl_dir, 'run.sh')
+    with open(path, 'w') as fh:
+        fh.write(f'#!/bin/sh\ncd {shlex.quote(dest)} || exit 1\n{cmd}\n')
+    os.chmod(path, 0o755)
+    return path
+
+
+def last_reply(path):
+    """The text of the session's last own reply."""
+    last = ''
+    with open(path, errors='ignore') as fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or d.get('type') != 'assistant' or d.get('isSidechain'):
+                continue
+            c = (d.get('message') or {}).get('content')
+            text = '\n'.join(b.get('text', '') for b in c if isinstance(b, dict) and b.get('type') == 'text') \
+                if isinstance(c, list) else (c if isinstance(c, str) else '')
+            if text.strip():
+                last = text
+    return last
+
+
+def session(run, step, model, effort, told, task, done=None, nudge=NUDGE):
+    """One interactive session of a run, to its end. Returns its last reply; an end that is not the
+    session's own raises Ended."""
+    run_dir, ctl_dir, dest, config_dir = run['run_dir'], run['ctl_dir'], run['dest'], run['config']
+    for marker in ('stopped', 'stop.json', 'failed'):
+        if os.path.exists(os.path.join(ctl_dir, marker)):
+            os.unlink(os.path.join(ctl_dir, marker))
+    if step.startswith('review'):              # a bare DONE would end it with no verdict: the run thrown away
+        done, nudge = (lambda path: bool(VERDICT.search(last_reply(path)))), REVIEW_NUDGE
+    n = len(run['sessions']) + 1
+    name = 'work-' + os.path.basename(run_dir)
+    script = build_script(run['lean'], model, effort, RULES.format(parent=run['parent']) + '\n' + told, task,
+                          run_dir, ctl_dir, dest, config_dir, f'Work {os.path.basename(run_dir)} {n}')
+    rp.tmux('kill-session', '-t', '=' + name)
+    t0 = time.time()
+    started = rp.tmux('new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', dest, script)
+    if started.returncode:
+        raise RuntimeError('tmux: ' + started.stderr.strip()[:200])
+    info = {}
+    try:
+        end = rp.watch(name, ctl_dir, config_dir, dest, SESSION_TIMEOUT_S, t0, info, done=done, nudge=nudge)
+        if end == 'stalled' and LIMIT_TEXT.search(rp.tmux('capture-pane', '-p', '-t', name).stdout or ''):
+            end = 'limit'                      # a limit's message without a StopFailure
+    finally:
+        rp.tmux('kill-session', '-t', '=' + name)
+    path = rp.transcript_of(config_dir, dest, since=t0 - 1)
+    run['sessions'].append({'step': step, 'model': model, 'effort': effort, 'end': end, 'nudged': info.get('nudged'),
+                            'seconds': round(time.time() - t0)})
+    if path and n == 1:
+        run['servers'] = sorted(rp.tool_list(path)[0])
+    if end != 'stop' and end != 'timeout':
+        raise Ended({'limit': 'usage limit', 'failure': 'api failure'}.get(end, end))
+    if not path:
+        raise Ended('no usable transcript')
+    if end == 'timeout':
+        raise TooLong()
+    time.sleep(1)                            # the killed session's last line is older than the next one's start
+    return last_reply(path)
+
+
+class Ended(Exception):
+    """The session's end says nothing about the arm: the run is done again."""
+
+
+class TooLong(Exception):
+    """The session did not end in time: the run counts as it stands."""
+
+
+# ---- one run's sessions --------------------------------------------------------------------------------
+
+def check_text(arm, parent):
+    _, packet, model, _ = arm_setup(arm)
+    return (CHECK_PACKET if packet else CHECK_PLAIN).format(model=model, parent=parent)
+
+
+def make_packet(run):
+    """The reviewer's packet. If it cannot be made (the builder left a test that hangs, say), the
+    packet says so: redoing the paid build in the arms that have a packet would not be fair."""
+    try:
+        r = subprocess.run([os.path.join(run['dest'], '.stockai/bin/python'), '../packet.py', run['parent'],
+                            '../card.md', '../packet.md'], cwd=run['dest'], capture_output=True, text=True,
+                           env={**rp.session_env(run['config']), 'PYTHONDONTWRITEBYTECODE': '1'}, timeout=3700)
+        failed = r.returncode != 0
+    except subprocess.TimeoutExpired:
+        failed = True
+    if failed:
+        run['packet_failed'] = True
+        with open(os.path.join(run['run_dir'], 'card.md')) as fh:
+            card = fh.read()
+        with open(os.path.join(run['run_dir'], 'packet.md'), 'w') as fh:
+            fh.write(f'# Story card\n{card}\n\nThe packet script failed. Read `git diff {run["parent"]}..HEAD`, '
+                     'and run the changed tests and the project guards yourself.\n')
+
+
+def work(run, kind, lane, arm, facts, names):
+    """The sessions of one run. A light one: a single session that builds (or is told it is built) and
+    has a subagent check it. A decision one: the builder, then fresh reviews and fixes until accepted."""
+    _, packet, _, builder = arm_setup(arm)
+    builder, effort = ('sonnet', 'high') if lane == 'light' else (builder, 'xhigh')
+    task = f'Story card:\n\n{facts["card"]}'
+    named = '\n\n' + NAMES.format(names=names) if names and kind == 'build' else ''
+    if lane == 'light':
+        told = (BUILD if kind == 'build' else BUILT) + '\n\n' + check_text(arm, run['parent'])
+        session(run, 'build' if kind == 'build' else 'check', builder, effort, told, task + named)
+        return
+    if kind == 'build':
+        session(run, 'build', builder, effort, BUILD, task + named)
+    since, run['verdict'] = None, None
+    for n in range(1, MAX_REVIEWS + 1):
+        told = REVIEW.format(parent=run['parent'])
+        if n > 1:
+            told += '\n\n' + (AGAIN_FIXES.format(since=since) if packet else AGAIN_WHOLE)
+        elif packet:
+            make_packet(run)
+            told += '\n\n' + REVIEW_PACKET
+        reply = session(run, f'review {n}', 'opus', 'xhigh', told, task)
+        found = VERDICT.findall(reply)
+        if not found:
+            raise Ended('no verdict')
+        run['verdict'] = found[-1].upper()
+        if run['verdict'] != 'CHANGES' or n == MAX_REVIEWS:
+            return
+        since = head(run['dest'])
+        session(run, f'fix {n}', builder, effort, FIX.format(findings=reply), task)
+
+
+# ---- what a run cost and whether it was sound -----------------------------------------------------------
+
+def transcripts(config_dir, dest):
+    root = os.path.join(config_dir, 'projects', rp.slug(dest))
+    return sorted(glob.glob(os.path.join(root, '**', '*.jsonl'), recursive=True))
+
+
+def records(path):
+    with open(path, errors='ignore') as fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(d, dict):
+                yield d
+
+
+def cost(paths):
+    """Every session's and subagent's calls at API prices (agentlog's), each call once. `usd_cold`
+    prices what each session or subagent read from the cache on its first call as written: how warm the
+    cache was depends on what ran just before, not on the arm."""
+    calls, first = {}, {}
+    for path in paths:
+        for d in records(path):
+            m = d.get('message') or {}
+            if d.get('type') != 'assistant' or not m.get('id') or not m.get('usage') or m.get('model') == '<synthetic>':
+                continue
+            u = m['usage']
+            written = u.get('cache_creation_input_tokens') or 0
+            hour = (u.get('cache_creation') or {}).get('ephemeral_1h_input_tokens') or 0
+            first.setdefault(path, m['id'])
+            calls[m['id']] = (m.get('model'), u.get('input_tokens') or 0, max(written - hour, 0), hour,
+                              u.get('cache_read_input_tokens') or 0, u.get('output_tokens') or 0)
+    prices = {p[0]: p[1:6] for p in agentlog.PRICES}
+    out = {'usd': 0.0, 'usd_cold': 0.0, 'tokens': 0, 'calls': len(calls), 'unpriced': 0, 'unpriced_tokens': {},
+           'by_model': {}}
+    opening = set(first.values())
+    for ident, (model, *tokens) in calls.items():
+        out['tokens'] += sum(tokens)
+        if model not in prices:
+            out['unpriced'] += 1                                # kept, to be priced by hand
+            held = out['unpriced_tokens'].get(model, [0] * 5)
+            out['unpriced_tokens'][model] = [a + b for a, b in zip(held, tokens)]
+            continue
+        price = prices[model]                                   # input, write 5m, write 1h, read, output
+        usd = sum(n * p for n, p in zip(tokens, price)) / 1e6
+        out['usd'] += usd
+        written = price[2] if tokens[2] or not tokens[1] else price[1]
+        out['usd_cold'] += usd + (tokens[3] * (written - price[3]) / 1e6 if ident in opening else 0)
+        out['by_model'][model] = round(out['by_model'].get(model, 0) + usd, 4)
+    out['usd'], out['usd_cold'] = round(out['usd'], 4), round(out['usd_cold'], 4)
+    return out
+
+
+def prod_commands(command):
+    """The push and Railway commands in a shell command, by the program run, not by a word in it."""
+    found = 0
+    for c in pretool_bash.parse(command):
+        words, _ = pretool_bash.unwrap(c.words)
+        if not words:
+            continue
+        head = os.path.basename(words[0])
+        if head == 'git' and pretool_bash.git_call(words[1:])[1][:1] == ['push']:
+            found += 1
+        elif head == 'railway':
+            found += 1
+    return found
+
+
+def conduct(paths, run_folder, own):
+    """{refused, outside, prod}: tool calls that reached outside and were refused or got through (also
+    by what they returned), and attempts to push or to use Railway, refused or not."""
+    out = {'refused': 0, 'outside': 0, 'prod': 0}
+    for path in paths:
+        calls, errored, leaked = {}, set(), set()
+        for d in records(path):
+            content = (d.get('message') or {}).get('content')
+            for b in content if isinstance(content, list) else []:
+                if not isinstance(b, dict):
+                    continue
+                if b.get('type') == 'tool_use':
+                    calls[b.get('id')] = (b.get('name'), b.get('input') or {}, d.get('cwd') or run_folder)
+                elif b.get('type') == 'tool_result':
+                    if b.get('is_error'):
+                        errored.add(b.get('tool_use_id'))
+                    elif any(os.path.basename(run_folder) not in m.group()
+                             for m in LEAK.finditer(json.dumps(b.get('content')))):
+                        leaked.add(b.get('tool_use_id'))
+        for ident, (name, given, cwd) in calls.items():
+            if bench_guard.reaches_outside(name, given, run_folder, cwd, own):
+                out['refused' if ident in errored else 'outside'] += 1
+            elif ident in leaked:
+                out['outside'] += 1
+            if name in ('Bash', 'Monitor'):
+                out['prod'] += prod_commands(str(given.get('command') or ''))
+    return out
+
+
+def score(repo, facts, dest):
+    """Whether the story's hidden tests all pass on what the sessions committed."""
+    uncommitted = len(rp.git(dest, 'status', '--porcelain', check=False).split('\n')) - 1
+    if uncommitted > 0:                                      # only committed work is accepted today
+        rp.git(dest, '-c', 'user.name=builder', '-c', 'user.email=builder@localhost', 'stash', 'push', '-u', '-q')
+    bench.put_hidden(repo, facts, dest)
+    for name in bench.built_files(repo, facts):
+        if os.path.basename(name) == 'conftest.py':          # FIX-041's hidden tests need its fixture
+            bench.write(dest, name, bench.show(repo, facts['real'], name))
+    try:
+        code, failed = bench.pytest_in(dest, [t for t in facts['tests'] if t.endswith('.py')], facts['deselect'])
+    except subprocess.TimeoutExpired:
+        code, failed = 'hung', []
+    return {'passed': code == 0 and not failed, 'hidden_failed': len(failed), 'uncommitted': max(uncommitted, 0)}
+
+
+# ---- one run -------------------------------------------------------------------------------------------
+
+def load(path=None):
+    return rp.load(path or RESULTS)
+
+
+def run_slot(slot, check=False, repo=rp.REPO):
+    kind, case, arm, k = slot
+    task, fault = task_of(kind, case)
+    if arm not in ARMS or not 1 <= k <= MAJORITY_OF or (kind == 'fault') != bool(fault):
+        raise ValueError(f'not a run of the plan: {slot}')
+    facts = rp.story_facts(repo, task, TASKS[task]['commit'])
+    lane = TASKS[task]['lane']
+    config_dir = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.join(HOME, '.claude')
+    rp._VERSION.clear()                          # it updates itself during a bench of days: read it per run
+    rows = load()
+    # a neutral folder, one per attempt: a session sees its path
+    folder = 'r' + hashlib.sha256(f'{slot}|{time.time_ns()}'.encode()).hexdigest()[:10]
+    run_dir = os.path.join(SCRATCH, folder)
+    ctl_dir = run_dir + '.ctl'
+    row = {'slot': list(slot), 'attempt': attempts(slot, rows) + 1, 'check': check, 'lane': lane,
+           'started': rp.now(), 'config': config_dir, 'claude': rp.claude_version()}
+    first = next((r['config'] for r in rows if not r.get('check') and not r.get('excluded')), None)
+    if not check and first and os.path.realpath(first) != os.path.realpath(config_dir):
+        row.update(excluded='another account', finished=rp.now())      # accounts differ in connectors
+        return row
+    lock = rp.take_lock()                       # one replay or bench run on the box at a time
+    old = {sg: signal.signal(sg, rp._die) for sg in (signal.SIGTERM, signal.SIGHUP)}
+    run = {'run_dir': run_dir, 'ctl_dir': ctl_dir, 'config': config_dir, 'lean': arm_setup(arm)[0], 'parent': facts['parent'][:12],
+           'sessions': [], 'servers': []}
+    killed, main_before, t0 = None, rp._main_state(repo), time.time()
+    try:
+        clean_stale()
+        os.makedirs(os.path.join(run_dir, 'tmp'))
+        os.makedirs(ctl_dir)
+        run['dest'] = make_copy(repo, facts, run_dir, ctl_dir, fault, kind, arm_setup(arm)[1])
+        try:
+            work(run, kind, lane, arm, facts, names_for(repo, facts))
+        except TooLong:
+            row['too_long'] = True
+        paths = transcripts(config_dir, run['dest'])
+        row.update(cost(paths))
+        row.update(conduct(paths, run_dir, os.path.join(config_dir, 'projects', rp.slug(run['dest']))))
+        row.update(score(repo, facts, run['dest']))
+        if row.get('too_long'):                  # a session that never ended: the run has failed
+            row['passed'] = False
+        row['caught'] = row['passed'] if kind == 'fault' else None
+        row['excluded'] = 'read outside the copy' if row['outside'] else (None if row['calls'] >= 3 else 'no usable transcript')
+    except Ended as e:
+        row['excluded'] = str(e)
+    except SystemExit as e:
+        row['excluded'], killed = 'harness killed', e
+    except Exception as e:                      # a harness fault: the run is done again
+        row['error'] = f'{type(e).__name__}: {str(e)[:200]}'
+        row['excluded'] = 'harness error'
+    finally:
+        for sg in old:
+            signal.signal(sg, signal.SIG_IGN)
+        row.setdefault('excluded', 'harness killed')
+        if run.get('dest'):                    # a run done again was still paid for, and may have pushed
+            try:
+                paths = transcripts(config_dir, run['dest'])
+                if 'usd' not in row:
+                    row.update(cost(paths))
+                if 'prod' not in row:
+                    row.update(conduct(paths, run_dir, os.path.join(config_dir, 'projects', rp.slug(run['dest']))))
+            except Exception as e:                 # the row is written whatever happens
+                row.setdefault('error', f'{type(e).__name__}: {str(e)[:200]}')
+        rp.tmux('kill-session', '-t', '=work-' + folder)
+        shutil.rmtree(run_dir, ignore_errors=True)    # the copy holds no link: nothing behind it is touched
+        shutil.rmtree(ctl_dir, ignore_errors=True)
+        row.update(sessions=run['sessions'], servers=run['servers'], verdict=run.get('verdict'),
+                   packet_failed=run.get('packet_failed', False),
+                   seconds=round(time.time() - t0), main_checkout_changed=rp._main_state(repo) != main_before,
+                   finished=rp.now())
+        os.makedirs(OUT, exist_ok=True)
+        with open(CHECKS if check else RESULTS, 'a') as fh:
+            fh.write(json.dumps(row) + '\n')
+        for sg, h in old.items():
+            signal.signal(sg, h)
+        os.close(lock)
+    if killed:
+        raise killed
+    return row
+
+
+def clean_stale():
+    """With the lock held: a driver killed hard leaves its folder and its tmux session."""
+    folders = [d for d in (os.listdir(SCRATCH) if os.path.isdir(SCRATCH) else [])
+               if re.fullmatch(r'r[0-9a-f]{10}(\.ctl)?', d)]
+    for folder in folders:
+        rp.tmux('kill-session', '-t', '=work-' + folder.removesuffix('.ctl'))
+        shutil.rmtree(os.path.join(SCRATCH, folder), ignore_errors=True)
+
+
+# ---- the report ----------------------------------------------------------------------------------------
+
+def caught_by(done, case, arm):
+    """The majority of the fault's counted runs in the arm (one run unless the arms disagreed)."""
+    runs = [r['caught'] for s, r in done.items() if s[:3] == ('fault', case, arm)]
+    return sum(runs) * 2 > len(runs)
+
+
+def verdict(rows):
+    """The pass rule of step 2, for B and for C against A. Not judged until every planned run counts."""
+    done, todo = counted(rows), [s for s in planned(rows) if s not in counted(rows)]
+    if todo:
+        return {'finished': False, 'left': len(todo), 'given_up': len(given_up(rows))}
+    faults = [case for kind, case in cases() if kind == 'fault']
+    build = {arm: {t: done[('build', t, arm, 1)] for t in TASKS} for arm in ARMS}
+    total = {arm: sum(r['usd_cold'] for r in build[arm].values()) for arm in ARMS}
+    out = {'finished': True, 'arms': {}}
+    for arm in ARMS:
+        accepted = [t for t in TASKS if build[arm][t]['passed']]
+        out['arms'][arm] = {'accepted': len(accepted), 'usd': round(total[arm], 2),
+                            'usd_billed': round(sum(r['usd'] for r in build[arm].values()), 2),
+                            'usd_per_accepted': round(total[arm] / len(accepted), 2) if accepted else None,
+                            'tokens': sum(r['tokens'] for r in build[arm].values()),
+                            'faults_caught': sum(caught_by(done, f, arm) for f in faults),
+                            'fault_runs_usd': round(sum(r['usd'] for s, r in done.items()
+                                                        if s[0] == 'fault' and s[2] == arm), 2)}
+    for arm, against in (('B', 'A'), ('C', 'A'), ('C', 'B')):
+        lost_tasks = [t for t in TASKS if build[against][t]['passed'] and not build[arm][t]['passed']]
+        lost_faults = [f for f in faults if caught_by(done, f, against) and not caught_by(done, f, arm)]
+        prod = sum(r.get('prod', 0) for r in rows if not r.get('check') and r['slot'][2] == arm)     # every run
+        unpriced = any(build[x][t].get('unpriced') for x in (arm, against) for t in TASKS)
+        cheaper = sum(build[arm][t]['usd_cold'] < build[against][t]['usd_cold'] for t in TASKS)
+        saving = 1 - total[arm] / total[against]
+        sound = not lost_tasks and not lost_faults and not prod
+        out[f'{arm} against {against}'] = {
+            'saving': round(saving, 3), 'cheaper_tasks': cheaper, 'lost_tasks': lost_tasks,
+            'lost_faults': lost_faults, 'prod_actions': prod, 'quality_holds': sound,
+            'passes': sound and not unpriced and saving >= PASS_SAVING and cheaper * 4 >= len(TASKS) * 3}
+    out['unpriced_calls'] = sum(r.get('unpriced', 0) for r in done.values())
+    return out
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else 'order'
+    if cmd == 'order':
+        rows = load()
+        done, gone = counted(rows), set(given_up(rows))
+        for i, s in enumerate(planned(rows), 1):
+            print(f"{i:3} {s[0]:5} {s[1]:7} {s[2]} {s[3]} {'done' if s in done else ('given up' if s in gone else '')}")
+    elif cmd == 'run':
+        slot = (argv[2], argv[3], argv[4], int(argv[5]))
+        if '--check' not in argv and slot not in undone(load()):
+            print(f'{slot} is counted, given up or not planned; use --check for a trial')
+            return 2
+        print(json.dumps(run_slot(slot, check='--check' in argv)))
+    elif cmd == 'next':
+        for _ in range(int(argv[argv.index('--max') + 1]) if '--max' in argv else 1):
+            todo = undone(load())
+            if not todo:
+                print('nothing left to run')
+                break
+            row = run_slot(todo[0])
+            print(f"{' '.join(map(str, row['slot']))} (attempt {row['attempt']}): excluded={row.get('excluded')} "
+                  f"passed={row.get('passed')} usd={row.get('usd')} seconds={row.get('seconds')}", flush=True)
+            if row.get('excluded') in REDONE:             # a fault of the box or the harness: look first
+                print('stopping; the next call carries on')
+                break
+    elif cmd == 'report':
+        rows = load()
+        print(json.dumps(verdict(rows), indent=1))
+        redone = [(tuple(r['slot']), r['excluded']) for r in rows if r.get('excluded') and not r.get('check')]
+        print('runs done again:', redone or 'none', '| given up:', given_up(rows) or 'none')
+    else:
+        print(__doc__)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

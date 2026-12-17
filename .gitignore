@@ -6,6 +6,7 @@ backups/
 triage/
 taskguard/
 replay/
+bench-runs/
 behaviour/
 __pycache__/
 *.pyc

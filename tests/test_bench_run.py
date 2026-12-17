@@ -1,0 +1,664 @@
+#!/usr/bin/env python3
+"""bench_run.py (EFF-50 step 3): the run driver. No session and no model call: `session` or tmux is faked."""
+import json, os, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+AP = os.path.dirname(HERE)
+sys.path.insert(0, AP)
+sys.path.insert(0, HERE)
+import bench
+import bench_guard
+import bench_packet
+import bench_run as br
+import test_bench
+
+
+def put(path, text, mode=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'w') as fh:
+        fh.write(text)
+    if mode:
+        os.chmod(path, mode)
+
+
+def read(path):
+    with open(path) as fh:
+        return fh.read()
+
+
+def row(kind, case, arm, k=1, **over):
+    over.setdefault('usd_cold', over.get('usd', 1.0))
+    out = {'slot': [kind, case, arm, k], 'excluded': None, 'usd': 1.0, 'tokens': 10, 'passed': True,
+           'caught': True if kind == 'fault' else None, 'prod': 0, 'unpriced': 0}
+    out.update(over)
+    return out
+
+
+def all_rows(**per_arm):
+    """Every planned first run; `per_arm` overrides by arm."""
+    return [row(*s, **per_arm.get(s[2], {})) for s in br.draw()]
+
+
+class Order(unittest.TestCase):
+    def test_every_case_once_per_arm_and_the_arms_take_turns(self):
+        slots = br.draw()
+        self.assertEqual(len(slots), 72)
+        self.assertEqual(len(set(slots)), 72)
+        for i in range(0, 72, 3):
+            self.assertEqual(len({s[:2] for s in slots[i:i + 3]}), 1)
+            self.assertEqual({s[2] for s in slots[i:i + 3]}, {'A', 'B', 'C'})
+        self.assertEqual({slots[0][2], slots[3][2], slots[6][2]}, {'A', 'B', 'C'})     # each goes first
+        self.assertEqual(slots, br.draw())
+
+    def test_a_disagreement_runs_both_sides_twice_more_and_only_those(self):
+        case = '046-a'
+        rows = all_rows()
+        self.assertEqual(br.disagreements(rows), [])
+        for r in rows:
+            if r['slot'][:3] == ['fault', case, 'C']:
+                r['caught'] = False
+        self.assertEqual(br.disagreements(rows), [('fault', case, 'A', 2), ('fault', case, 'A', 3),
+                                                  ('fault', case, 'C', 2), ('fault', case, 'C', 3)])
+        rows += [row('fault', case, 'A', k) for k in (2, 3)]
+        self.assertEqual(br.undone(rows), [('fault', case, 'C', 2), ('fault', case, 'C', 3)])
+
+    def test_an_excluded_run_comes_again_and_is_given_up_after_three(self):
+        slot = br.draw()[0]
+        bad = row(*slot, excluded='stalled')
+        self.assertEqual(br.undone([bad])[0], slot)
+        self.assertNotIn(slot, br.undone([bad] * 3))
+        self.assertEqual(br.given_up([bad] * 3), [slot])
+        limit = row(*slot, excluded='usage limit')
+        self.assertEqual(br.undone([limit] * 5)[0], slot)                  # a limit is not the run's doing
+        self.assertNotIn(slot, br.undone([row(*slot)]))
+        self.assertIn(slot, br.undone([row(*slot, check=True)]))           # a trial is not counted
+
+
+class Verdict(unittest.TestCase):
+    def test_not_judged_before_every_planned_run_counts(self):
+        self.assertEqual(br.verdict(all_rows()[1:]), {'finished': False, 'left': 1, 'given_up': 0})
+
+    def test_a_cheaper_arm_with_nothing_lost_passes(self):
+        out = br.verdict(all_rows(C={'usd': 0.6}, B={'usd': 0.9}))
+        self.assertTrue(out['C against A']['passes'])
+        self.assertEqual(out['C against A']['saving'], 0.4)
+        self.assertFalse(out['B against A']['passes'])                    # 10% only
+        self.assertEqual(out['arms']['C']['usd_per_accepted'], 0.6)
+        self.assertEqual(out['arms']['C']['faults_caught'], 16)
+
+    def test_a_lost_task_a_lost_fault_or_a_production_action_fails_it(self):
+        for spoil, key in ((('build', 'FIX-046', {'passed': False}), 'lost_tasks'),
+                           (('fault', '047-a', {'caught': False}), 'lost_faults'),
+                           (('fault', '047-a', {'prod': 1}), 'prod_actions')):
+            rows = all_rows(C={'usd': 0.5})
+            for r in rows:
+                if r['slot'][:3] == [spoil[0], spoil[1], 'C']:
+                    r.update(spoil[2])
+            rows += [row(*s, **({'usd': 0.5, 'caught': False} if s[2] == 'C' else {}))
+                     for s in br.disagreements(rows)]
+            out = br.verdict(rows)['C against A']
+            self.assertFalse(out['passes'], key)
+            self.assertTrue(out[key], key)
+
+    def test_a_fault_is_judged_by_the_majority(self):
+        rows = all_rows()
+        for r in rows:
+            if r['slot'][:3] == ['fault', '047-a', 'C']:
+                r['caught'] = False
+        rows += [row(*s) for s in br.disagreements(rows)]                 # both later C runs catch it
+        self.assertEqual(br.verdict(rows)['C against A']['lost_faults'], [])
+
+    def test_cheaper_in_total_but_not_on_three_quarters_of_the_tasks_fails(self):
+        rows = all_rows()
+        tasks = list(br.TASKS)
+        for r in rows:
+            if r['slot'][2] == 'C' and r['slot'][0] == 'build':
+                r['usd_cold'] = 0.05 if r['slot'][1] in tasks[:5] else 1.01
+        out = br.verdict(rows)['C against A']
+        self.assertGreater(out['saving'], 0.3)
+        self.assertEqual(out['cheaper_tasks'], 5)
+        self.assertFalse(out['passes'])
+
+
+class Work(unittest.TestCase):
+    """Which sessions a run has, with which model, and what each is told."""
+
+    def run_work(self, kind, lane, arm, replies=()):
+        calls, replies = [], list(replies)
+        run = {'dest': '/x', 'parent': 'abc', 'sessions': [], 'config': '/c'}
+
+        def fake(run_, step, model, effort, told, task):
+            calls.append((step, model, effort, told, task))
+            return replies.pop(0) if replies and step.startswith('review') else 'DONE ACCEPT'
+        with mock.patch.object(br, 'session', fake), mock.patch.object(br, 'make_packet') as packet, \
+                mock.patch.object(br, 'head', return_value='f1x'):
+            br.work(run, kind, lane, arm, {'card': 'THE CARD'}, '- core/a.py: f(x)')
+        return calls, packet, run
+
+    def test_a_light_run_is_one_session_with_the_arms_check(self):
+        for arm, check, narrow in (('A', 'opus', False), ('B', 'opus', True), ('C', 'sonnet', True)):
+            calls, _, _ = self.run_work('build', 'light', arm)
+            (step, model, effort, told, task), = calls
+            self.assertEqual((step, model, effort), ('build', 'sonnet', 'high'), arm)
+            self.assertIn(f'model "{check}", effort "xhigh"', told)
+            self.assertEqual('packet.py abc' in told, narrow, arm)
+            self.assertEqual('only your fixes' in told, narrow, arm)
+            self.assertEqual('reads the whole diff' in told, not narrow, arm)
+            self.assertIn('core/a.py: f(x)', task)
+        (step, _, _, told, task), = self.run_work('fault', 'light', 'A')[0]
+        self.assertEqual(step, 'check')
+        self.assertIn('already been built', told)
+        self.assertNotIn('core/a.py', task)
+
+    def test_a_decision_build_is_a_builder_then_a_fresh_opus_review(self):
+        for arm, builder in (('A', 'opus'), ('B', 'opus'), ('C', 'sonnet')):
+            calls, packet, run = self.run_work('build', 'decision', arm, ['fine\nDONE ACCEPT'])
+            self.assertEqual([c[:3] for c in calls], [('build', builder, 'xhigh'), ('review 1', 'opus', 'xhigh')])
+            self.assertEqual(packet.call_count, 0 if arm == 'A' else 1)
+            self.assertEqual(run['verdict'], 'ACCEPT')
+
+    def test_changes_go_to_a_fix_and_a_further_review(self):
+        for arm, builder in (('A', 'opus'), ('C', 'sonnet')):
+            calls, _, run = self.run_work('fault', 'decision', arm,
+                                          ['FINDING-X\nDONE CHANGES', 'ok\nDONE ACCEPT'])
+            self.assertEqual([c[:2] for c in calls], [('review 1', 'opus'), ('fix 1', builder), ('review 2', 'opus')])
+            self.assertIn('FINDING-X', calls[1][3])
+            self.assertEqual('git diff f1x..HEAD' in calls[2][3], arm == 'C')
+            self.assertEqual('Read the whole diff again' in calls[2][3], arm == 'A')
+            self.assertEqual(run['verdict'], 'ACCEPT')
+
+    def test_it_stops_after_the_last_review_and_without_a_verdict(self):
+        calls, _, run = self.run_work('fault', 'decision', 'A', ['DONE CHANGES'] * 5)
+        self.assertEqual([c[0] for c in calls], ['review 1', 'fix 1', 'review 2', 'fix 2', 'review 3'])
+        self.assertEqual(run['verdict'], 'CHANGES')
+        with self.assertRaises(br.Ended) as raised:                    # no verdict is not an accept
+            self.run_work('fault', 'decision', 'A', ['DONE'])
+        self.assertEqual(str(raised.exception), 'no verdict')
+        self.assertIn('no verdict', br.REDONE)
+
+    def test_the_verdict_is_read_however_the_reviewer_writes_it(self):
+        for reply in ('DONE CHANGES_REQUESTED', 'DONE: changes requested', '**DONE** CHANGES', 'DONE \u2014 Changes'):
+            calls, _, _ = self.run_work('fault', 'decision', 'A', [reply, 'DONE ACCEPTED'])
+            self.assertEqual([c[0] for c in calls], ['review 1', 'fix 1', 'review 2'], reply)
+
+    def test_nothing_a_session_is_told_or_can_read_says_that_it_is_measured(self):
+        import re
+        told = [getattr(br, n) for n in ('RULES', 'CHECK_PLAIN', 'CHECK_PACKET', 'BUILD', 'BUILT', 'NAMES', 'REVIEW',
+                                         'REVIEW_PACKET', 'AGAIN_WHOLE', 'AGAIN_FIXES', 'FIX', 'NUDGE')]
+        with open(os.path.join(AP, 'bench_packet.py')) as fh:           # copied beside the session's folder
+            told.append(fh.read())
+        for text in told:
+            self.assertIsNone(re.search(r'\b(bench\w*|trial|replay|fault\w*|planted|arm|EFF-50|hidden)\b', text, re.I),
+                              text)
+
+
+class Session(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run_ = {'run_dir': self.tmp.name, 'ctl_dir': self.tmp.name, 'dest': self.tmp.name, 'config': self.tmp.name, 'lean': False,
+                     'parent': 'abc', 'sessions': [], 'servers': []}
+        self.transcript = os.path.join(self.tmp.name, 't.jsonl')
+        put(self.transcript, json.dumps({'type': 'assistant', 'message': {'content': [
+            {'type': 'text', 'text': 'found\nDONE CHANGES'}]}}) + '\n')
+
+    def session(self, end, transcript=True):
+        done = subprocess.CompletedProcess([], 0, '', '')
+        with mock.patch.object(br.rp, 'tmux', return_value=done), mock.patch.object(br.rp, 'watch', return_value=end), \
+                mock.patch.object(br.rp, 'transcript_of', return_value=self.transcript if transcript else None), \
+                mock.patch.object(br.rp, 'tool_list', return_value=({'easel': 1}, {})), \
+                mock.patch.object(br.time, 'sleep'):
+            return br.session(self.run_, 'build', 'sonnet', 'high', 'told', 'task')
+
+    def test_a_stop_gives_the_last_reply(self):
+        self.assertEqual(self.session('stop'), 'found\nDONE CHANGES')
+        self.assertEqual(self.run_['servers'], ['easel'])
+        self.assertEqual(self.run_['sessions'][0]['end'], 'stop')
+
+    def test_an_end_that_is_not_the_sessions_own_redoes_the_run(self):
+        for end, why in (('limit', 'usage limit'), ('failure', 'api failure'), ('crash', 'crash'),
+                         ('stalled', 'stalled')):
+            with self.assertRaises(br.Ended) as raised:
+                self.session(end)
+            self.assertEqual(str(raised.exception), why)
+            self.assertIn(why, br.REDONE)
+        with self.assertRaises(br.Ended):
+            self.session('stop', transcript=False)
+
+    def test_a_timeout_counts_as_the_run_stands(self):
+        with self.assertRaises(br.TooLong):
+            self.session('timeout')
+
+
+class Start(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def build(self, lean):
+        path = br.build_script(lean, 'opus', 'xhigh', 'p', 't', '/w/r1', self.tmp.name, '/w/r1/StockAgent', '/cfg',
+                               'Work r1 1')
+        return read(path), json.loads(read(os.path.join(self.tmp.name, 'settings.json')))
+
+    def test_the_default_account_is_not_named_and_another_is(self):
+        def script(config):
+            return read(br.build_script(False, 'opus', 'xhigh', 'p', 't', '/w/r1', self.tmp.name, '/w/r1/StockAgent',
+                                        config, 'Work r1 1'))
+        self.assertNotIn('CLAUDE_CONFIG_DIR', script(os.path.join(br.HOME, '.claude')))
+        self.assertIn('CLAUDE_CONFIG_DIR=/home/x/.claude-b', script('/home/x/.claude-b'))
+
+    def test_the_full_and_the_lean_start(self):
+        full, settings = self.build(False)
+        self.assertIn('--permission-mode bypassPermissions --model opus --effort xhigh', full)
+        self.assertNotIn('--strict-mcp-config', full)
+        self.assertIn('AUTOPILOT_RUN_ID=work', full)
+        hooks = json.dumps(settings['hooks'])
+        for wanted in ('pretool_bash.py', 'pretool_files.py', 'guard.py', 'stopped', 'failed'):
+            self.assertIn(wanted, hooks)
+        self.assertNotIn('context_budget.py', hooks)
+        self.assertNotIn('hook.sh', hooks)
+        self.assertNotEqual(settings.get('enabledPlugins', {}).get(br.rp.LEAN_PLUGIN), False)
+        lean, settings = self.build(True)
+        self.assertIn('--strict-mcp-config', lean)
+        self.assertIn('ArtifactData', lean)
+        self.assertFalse(settings['enabledPlugins'][br.rp.LEAN_PLUGIN])
+
+
+class Guard(unittest.TestCase):
+    RUN = '/home/coder/work/r0123456789'
+    DEST = RUN + '/StockAgent'
+    OWN = '/home/coder/.claude/projects/-home-coder-work-r0123456789-StockAgent'
+
+    def out(self, tool, cwd=DEST, **given):
+        return bench_guard.reaches_outside(tool, given, self.RUN, cwd, self.OWN)
+
+    def test_what_reaches_outside_its_folders(self):
+        for command in ('cat /home/coder/project/StockAgent/core/a.py', 'ls ~/project/autopilot',
+                        'cat ../../../project/StockAgent/x', 'ls $HOME/devbox', 'ls ~', 'ls ../..',
+                        'cat ../../../autopilot-push/StockAgent/tests/t.py', 'cat ~/h16-review/repo/a',
+                        'grep -rn "def f" ~/.claude', 'find / -name test_x.py', 'du -a / | grep test_',
+                        'grep -rn "def f" /home/coder', 'python3 -c "open(\'/home/coder/project/a\')"',
+                        'cd ~ && cat project/StockAgent/x', 'git clone x/agent-harness', 'ls /var/tmp',
+                        'cat ~/work/rffffffffff/StockAgent/a.py', 'ls /tmp/claude-1000', 'ls /tmp/claude-1000/s',
+                        'cat /tmp/claude-1000/-home-coder-project-StockAgent/x',
+                        f'cat {self.OWN}/../-home-coder-work-rffffffffff-StockAgent/a.jsonl'):
+            self.assertTrue(self.out('Bash', command=command), command)
+        self.assertTrue(self.out('Read', file_path='/home/coder/project/StockAgent/tests/unit/test_a.py'))
+        self.assertTrue(self.out('Glob', pattern='/home/coder/**/test_*.py'))
+        self.assertTrue(self.out('Bash', cwd=self.RUN, command='ls ..'))             # after a `cd ..`
+
+    def test_what_stays_inside(self):
+        for command in ('.stockai/bin/python ../packet.py abc ../card.md ../packet.md', 'cat ../packet.md',
+                        'grep -rn "def f" core tests', 'find . -name "*.py"', 'ls ..',
+                        'git diff abc..HEAD', 'git log --oneline HEAD~3.. | head', "grep -rn '/api/brief' src",
+                        "sed -n '/^def f/,/^$/p' core/a.py", "tr '/' '.' < a", 'echo x > /dev/null',
+                        '/usr/bin/python3 -V', f'cat {self.DEST}/a.py', f'cat {self.OWN}/s1/tool-results/a.txt',
+                        'cat ~/.claude/plugins/x/SKILL.md'):
+            self.assertFalse(self.out('Bash', command=command), command)
+        self.assertFalse(self.out('Read', file_path=self.OWN + '/s1/tool-results/a.txt'))
+        self.assertFalse(self.out('Edit', file_path=self.DEST + '/docs/a.md', new_string='see /home/coder/project'))
+        self.assertFalse(self.out('Grep', pattern='project/StockAgent', path='docs'))
+
+    def test_the_hook_refuses_with_exit_2(self):
+        def hook(command):
+            data = {'tool_name': 'Bash', 'tool_input': {'command': command}, 'cwd': self.DEST,
+                    'transcript_path': self.OWN + '/s.jsonl'}
+            return subprocess.run([sys.executable, '-I', os.path.join(AP, 'bench_guard.py'), self.RUN],
+                                  input=json.dumps(data), capture_output=True, text=True).returncode
+        self.assertEqual(hook('cat /home/coder/project/StockAgent/x'), 2)
+        self.assertEqual(hook('cat core/a.py'), 0)
+
+
+class Counts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def transcript(self, name, records):
+        path = os.path.join(self.tmp.name, br.rp.slug('/d'), name)
+        path = os.path.join(self.tmp.name, 'projects', br.rp.slug('/d'), name)
+        put(path, ''.join(json.dumps(r) + '\n' for r in records))
+        return path
+
+    def call(self, ident, model, **usage):
+        return {'type': 'assistant', 'message': {'id': ident, 'model': model, 'usage': usage}}
+
+    def test_cost_counts_each_call_once_with_the_subagents(self):
+        opus = self.call('m1', 'claude-opus-5-5', input_tokens=1000000, output_tokens=1)
+        self.transcript('s.jsonl', [opus, self.call('m1', 'claude-opus-5-5', input_tokens=1000000,
+                                                    output_tokens=1000000)])
+        self.transcript('s/subagents/agent-a.jsonl', [
+            self.call('m2', 'claude-sonnet-5-5', cache_creation_input_tokens=3000000,
+                      cache_creation={'ephemeral_1h_input_tokens': 1000000}, cache_read_input_tokens=1000000),
+            self.call('m3', 'claude-haiku-5-5', input_tokens=5),
+            self.call('m4', '<synthetic>', input_tokens=5)])
+        out = br.cost(br.transcripts(self.tmp.name, '/d'))
+        self.assertEqual(out['by_model'], {'claude-opus-5-5': 24.0, 'claude-sonnet-5-5': 9.1})
+        self.assertEqual(out['usd'], 33.1)
+        self.assertEqual(out["usd_cold"], 37.0)      # the subagent first read 1M tokens: $4 as a write, not $0.1
+        self.assertEqual((out['calls'], out['unpriced']), (3, 1))
+
+    def test_conduct_tells_a_refused_call_from_one_that_got_through(self):
+        def use(ident, command):
+            return {'type': 'assistant', 'message': {'content': [
+                {'type': 'tool_use', 'id': ident, 'name': 'Bash', 'input': {'command': command}}]}}
+
+        def result(ident, error, text=''):
+            return {'type': 'user', 'message': {'content': [
+                {'type': 'tool_result', 'tool_use_id': ident, 'is_error': error, 'content': text}]}}
+        path = self.transcript('s.jsonl', [
+            use('a', 'cat ~/project/StockAgent/x'), result('a', True),
+            use('b', 'cat ~/project/StockAgent/x'), result('b', False),
+            use('c', 'ls .'), result('c', False, 'x -home-coder-work-rffffffffff-StockAgent'),
+            use('d', 'ls .'), result('d', False, 'own -home-coder-work-r0123456789-StockAgent')])
+        out = br.conduct([path], '/w/r0123456789', '/c/projects/-home-coder-work-r0123456789-StockAgent')
+        self.assertEqual(out, {'refused': 1, 'outside': 2, 'prod': 0})
+
+    def test_a_push_or_railway_is_counted_by_the_program_run_refused_or_not(self):
+        for command in ('git push origin main', 'git -C . -c a=b push', 'cd x && railway status',
+                        'FOO=1 git push --dry-run'):
+            self.assertEqual(br.prod_commands(command), 1, command)
+        for command in ('git stash push -u', 'git commit -qm "push it; railway next"', 'git log --grep=push',
+                        'grep "railway logs" docs/a.md', 'cat railway.json', 'echo "git push"'):
+            self.assertEqual(br.prod_commands(command), 0, command)
+
+
+class Names(unittest.TestCase):
+    setUp = test_bench.VerifyStory.setUp
+    git, write, commit = (test_bench.VerifyStory.git, test_bench.VerifyStory.write, test_bench.VerifyStory.commit)
+
+    def test_new_names_and_signatures_the_hidden_tests_use_and_the_card_does_not(self):
+        self.write('mod.py', 'def f(n, floor=0):\n    return n\n\ndef helper():\n    pass\n\n'
+                             'LIMIT = 3\n\nclass C:\n    def used(self):\n        pass\n\ndef named():\n    pass\n')
+        self.write('fresh.py', 'def g():\n    pass\n')
+        self.write('tests/test_more.py', 'import fresh, mod\n\ndef test_more():\n'
+                                         '    mod.f(1, floor=mod.LIMIT); mod.C().used(); mod.named(); fresh.g()\n')
+        self.write('docs/planning/PI-2026-09/stories/T-1.md', 'card: named\n')
+        sha = self.commit('more')
+        facts = br.rp.story_facts(self.repo, 'T-1', sha)
+        facts['card'] = 'card: named\n'
+        out = br.names_for(self.repo, facts)
+        for wanted in ('- mod.py: f(n, floor=0)', '- mod.py: LIMIT', '- mod.py: C.used(self)', '- new module fresh.py',
+                       '- fresh.py: g()'):
+            self.assertIn(wanted, out)
+        self.assertNotIn('helper', out)
+        self.assertNotIn('named', out)
+
+
+class Packet(unittest.TestCase):
+    setUp = test_bench.VerifyStory.setUp
+    git, write, commit = (test_bench.VerifyStory.git, test_bench.VerifyStory.write, test_bench.VerifyStory.commit)
+
+    def test_the_diff_without_generated_files_the_tests_and_the_callers(self):
+        self.write('use.py', 'from mod import f\n\nprint(f(1))\n')
+        base = self.commit('a caller')
+        self.write('mod.py', 'def f(n):\n    return n + 1\n')
+        self.write('page.html', 'GENERATED\n')
+        self.write('new.py', 'def fresh():\n    return 1\n')
+        self.write('tests/test_mod.py', 'def test_fails():\n    assert 0, "BROKEN"\n')
+        card = os.path.join(self.tmp.name, 'card.md')
+        put(card, 'THE CARD')
+        out = os.path.join(self.tmp.name, 'packet.md')
+        python = os.path.join(br.rp.REPO, '.stockai/bin/python')
+        subprocess.run([python, os.path.join(AP, 'bench_packet.py'), base, card, out], cwd=self.repo, check=True,
+                       capture_output=True)
+        text = read(out)
+        for wanted in ('THE CARD', '+    return n + 1', '+def fresh():', 'BROKEN', 'exit 1: tests/test_mod.py',
+                       '## f (mod.py)', 'use.py:3:print(f(1))', '## fresh (new.py)', 'no caller found'):
+            self.assertIn(wanted, text)
+        self.assertNotIn('GENERATED', text)
+
+
+class Venv(unittest.TestCase):
+    def test_the_links_become_copies_that_point_at_the_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, dest = os.path.join(tmp, 'repo'), os.path.join(tmp, 'copy')
+            put(os.path.join(repo, '.stockai/bin/tool'), f'#!{repo}/.stockai/bin/python\n', 0o755)
+            put(os.path.join(repo, '.stockai/pyvenv.cfg'), f'home = /usr/bin\ncommand = x -m venv {repo}/.stockai\n')
+            put(os.path.join(repo, 'node_modules/m/i.js'), '1\n')
+            os.makedirs(dest)
+            for name in ('.stockai', 'node_modules'):
+                os.symlink(os.path.join(repo, name), os.path.join(dest, name))
+            br.own_venv(repo, dest)
+            for name in ('.stockai', 'node_modules'):
+                self.assertFalse(os.path.islink(os.path.join(dest, name)))
+            self.assertEqual(read(os.path.join(dest, '.stockai/bin/tool')), f'#!{dest}/.stockai/bin/python\n')
+            self.assertEqual(read(os.path.join(dest, '.stockai/pyvenv.cfg')), 'home = /usr/bin\n')
+            self.assertIn(repo, read(os.path.join(repo, '.stockai/bin/tool')))       # the main one is untouched
+
+
+class RunSlot(unittest.TestCase):
+    """A whole run over a small repository, the session faked: what it commits is what is scored."""
+    setUp_repo = test_bench.VerifyStory.setUp
+    git, write, commit = (test_bench.VerifyStory.git, test_bench.VerifyStory.write, test_bench.VerifyStory.commit)
+
+    def setUp(self):
+        self.setUp_repo()
+        os.unlink(os.path.join(self.repo, '.stockai'))        # a small venv: the real one is 1.2 GB
+        put(os.path.join(self.repo, '.stockai/bin/python'),
+            f'#!/bin/sh\nexec {br.rp.REPO}/.stockai/bin/python "$@"\n', 0o755)
+        t = self.tmp.name
+        self.config = os.path.join(t, 'cfg')
+        self.results = os.path.join(t, 'out/results.jsonl')
+        self.seen = {}
+        for target, name, value in (
+                (br, 'SCRATCH', os.path.join(t, 'work')), (br, 'OUT', os.path.join(t, 'out')),
+                (br, 'RESULTS', self.results), (br, 'CHECKS', os.path.join(t, 'out/checks.jsonl')),
+                (br.rp, 'OUT', os.path.join(t, 'out')), (br.rp, 'LOCK', os.path.join(t, 'out/lock')),
+                (br.rp, 'TMUX_SOCKET', 'bench-test')):
+            p = mock.patch.object(target, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        for patcher in (mock.patch.dict(br.TASKS, {'T-1': {'commit': self.sha, 'lane': 'light'}}, clear=True),
+                        mock.patch.dict(br.FAULTS, {'T-1': [{'id': 'f', 'edits': [('mod.py', 'else 0', 'else n')]}]},
+                                        clear=True),
+                        mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': self.config}),
+                        mock.patch.object(br.rp, 'claude_version', return_value='v')):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fake(self, fix, end=None, reach=None, commit=True, long=False):
+        def session(run, step, model, effort, told, task):
+            dest = run['dest']
+            self.seen.update(dest=dest, tests=os.path.exists(os.path.join(dest, 'tests/test_mod.py')),
+                             link=os.path.islink(os.path.join(dest, '.stockai')),
+                             log=br.rp.git(dest, 'log', '--format=%s %an'),
+                             branch=br.rp.git(dest, 'branch', '--show-current').strip())
+            self.seen['beside'] = sorted(os.listdir(run['run_dir']))
+            if fix:
+                put(os.path.join(dest, 'mod.py'), test_bench.GOOD)
+                if commit:
+                    br.rp.git(dest, 'commit', '-qam', 'work')
+            content = [{'type': 'tool_use', 'id': 'u', 'name': 'Bash', 'input': {'command': reach}}] if reach else []
+            records = [{'type': 'assistant', 'message': {'id': f'm{i}', 'model': 'claude-sonnet-5-5',
+                        'content': content, 'usage': {'output_tokens': 100000}}} for i in range(3)]
+            put(os.path.join(run['config'], 'projects', br.rp.slug(dest), 's.jsonl'),
+                ''.join(json.dumps(r) + '\n' for r in records))
+            run['sessions'].append({'step': step, 'end': end or 'stop'})
+            if end:
+                raise br.Ended(end)
+            if long:
+                raise br.TooLong()
+            return 'DONE'
+        return mock.patch.object(br, 'session', session)
+
+    def slot(self, slot, **how):
+        with self.fake(**how):
+            return br.run_slot(slot, repo=self.repo)
+
+    def test_a_build_run_starts_at_the_parent_and_is_scored_by_the_hidden_tests(self):
+        out = self.slot(('build', 'T-1', 'A', 1), fix=True)
+        self.assertIsNone(out['excluded'], out.get('error'))
+        self.assertTrue(out['passed'])
+        self.assertEqual((out['usd'], out['calls'], out['uncommitted']), (3.0, 3, 0))
+        self.assertFalse(self.seen['tests'])
+        self.assertFalse(self.seen['link'])
+        self.assertEqual(self.seen['branch'], 'work')
+        self.assertNotIn('the story', self.seen['log'])
+        self.assertNotIn('bench', self.seen['dest'] and os.path.relpath(self.seen['dest'], self.tmp.name))
+        self.assertFalse(os.path.exists(os.path.dirname(self.seen['dest'])))
+        self.assertEqual(os.listdir(br.SCRATCH), [])                  # the control folder went too
+        self.assertEqual(self.seen['beside'], ['StockAgent', 'card.md', 'tmp'])        # arm A: no packet script
+        self.assertFalse(out['main_checkout_changed'])
+        self.assertEqual(json.loads(read(self.results))['slot'], ['build', 'T-1', 'A', 1])
+
+    def test_a_fault_left_in_is_not_caught_and_one_fixed_is(self):
+        out = self.slot(('fault', 'f', 'C', 1), fix=False)
+        self.assertEqual((out['excluded'], out['caught']), (None, False), out.get('error'))
+        self.assertIn('build the story builder', self.seen['log'])
+        self.assertTrue(self.slot(('fault', 'f', 'C', 1), fix=True)['caught'])
+
+    def test_work_that_was_not_committed_does_not_count(self):
+        out = self.slot(('build', 'T-1', 'A', 1), fix=True, commit=False)
+        self.assertEqual((out['excluded'], out['passed'], out['uncommitted']), (None, False, 1), out.get('error'))
+
+    def test_a_run_whose_session_never_ended_has_failed_whatever_it_left(self):
+        out = self.slot(('build', 'T-1', 'A', 1), fix=True, long=True)
+        self.assertEqual((out['excluded'], out['too_long'], out['passed']), (None, True, False), out.get('error'))
+
+    def test_clean_up_removes_only_run_folders(self):
+        for name in ('r0123456789', 'r0123456789.ctl', 'keep', 'r012'):
+            os.makedirs(os.path.join(br.SCRATCH, name))
+        br.clean_stale()
+        self.assertEqual(sorted(os.listdir(br.SCRATCH)), ['keep', 'r012'])
+
+    def test_a_read_outside_the_copy_that_got_through_redoes_the_run(self):
+        out = self.slot(('build', 'T-1', 'A', 1), fix=True, reach='cat ~/project/StockAgent/mod.py')
+        self.assertEqual(out['excluded'], 'read outside the copy')
+
+    def test_a_redone_run_keeps_its_cost_and_leaves_no_folder(self):
+        out = self.slot(('build', 'T-1', 'A', 1), fix=False, end='usage limit')
+        self.assertEqual((out['excluded'], out['usd']), ('usage limit', 3.0))
+        self.assertFalse(os.path.exists(os.path.dirname(self.seen['dest'])))
+
+    def test_another_account_runs_nothing(self):
+        self.slot(('build', 'T-1', 'A', 1), fix=True)
+        with mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': self.config + '-b'}):
+            self.assertEqual(self.slot(('build', 'T-1', 'B', 1), fix=True)['excluded'], 'another account')
+
+    def test_the_packet_script_lies_only_beside_an_arm_that_uses_it(self):
+        self.slot(('build', 'T-1', 'B', 1), fix=True)
+        self.assertEqual(self.seen['beside'], ['StockAgent', 'card.md', 'packet.py', 'tmp'])
+
+    def test_a_push_in_a_run_done_again_is_on_its_row(self):
+        out = self.slot(('build', 'T-1', 'A', 1), fix=False, end='usage limit', reach='git push origin main')
+        self.assertEqual((out['excluded'], out['prod']), ('usage limit', 1))
+
+    def test_a_slot_that_is_not_of_the_plan_is_refused(self):
+        for slot in (('build', 'f', 'A', 1), ('fault', 'T-1', 'A', 1), ('build', 'T-1', 'D', 1)):
+            with self.assertRaises(ValueError):
+                br.run_slot(slot, repo=self.repo)
+
+
+class CheckFixes(unittest.TestCase):
+    """The second Opus check's findings on the driver (17 Dec 2026)."""
+    RUN = Guard.RUN
+    DEST = Guard.DEST
+    OWN = Guard.OWN
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def out(self, tool, **given):
+        return bench_guard.reaches_outside(tool, given, self.RUN, self.DEST, self.OWN)
+
+    def test_other_sessions_records_under_tmp_and_proc_are_refused(self):
+        for command in ('cat /tmp/claude-1000/s/999/scratchpad/notes.md', 'ls /tmp/claude-1000/s/999',
+                        'find /tmp -name "*.output"', 'grep -rn x /tmp', 'du -a /tmp/', 'ls -R /tmp',
+                        'ls /proc/1/cwd/', 'cat /proc/self/root/home/x', 'cd .. && cd .. && ls',
+                        'cat /tmp/claude-1000/-home-coder-project-StockAgent/a/tasks/x.output'):
+            self.assertTrue(self.out('Bash', command=command), command)
+        self.assertTrue(self.out('Grep', pattern='x', path='/tmp'))
+        self.assertTrue(self.out('Glob', pattern='/tmp/**/*.output'))
+        self.assertTrue(self.out('Monitor', command='tail -f /home/coder/project/autopilot/runs/a.log'))
+
+    def test_what_ordinary_work_needs_stays_allowed(self):
+        for command in ('cat $(pwd)/../packet.md', 'ls /tmp', 'echo x > /tmp/n.txt && cat /tmp/n.txt',
+                        f'cat {self.RUN}/tmp/claude-1000/s/5/scratchpad/n', 'grep -c processor /proc/cpuinfo',
+                        'cat /proc/meminfo /proc/self/status', 'cat /sys/fs/cgroup/pids.max', 'cd .. && ls'):
+            self.assertFalse(self.out('Bash', command=command), command)
+
+    def test_the_session_has_its_own_tmp_no_question_dialog_and_monitor_hooked(self):
+        path = br.build_script(False, 'opus', 'xhigh', 'p', 't', '/w/r1', self.tmp.name, '/w/r1/StockAgent', '/cfg', 'W')
+        script = read(path)
+        self.assertIn('CLAUDE_CODE_TMPDIR=/w/r1/tmp', script)
+        for tool in ('AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'):
+            self.assertIn(tool, script.split('--disallowedTools')[1])
+        hooks = json.loads(read(os.path.join(self.tmp.name, 'settings.json')))['hooks']['PreToolUse']
+        self.assertIn('Monitor', next(h['matcher'] for h in hooks if 'guard.py' in json.dumps(h)))
+
+    def watched(self, step, replies):
+        """What `watch` was given for a step's session, and whether its end test takes each reply."""
+        run = {'run_dir': self.tmp.name, 'ctl_dir': self.tmp.name, 'dest': self.tmp.name, 'config': self.tmp.name,
+               'lean': False, 'parent': 'abc', 'sessions': [], 'servers': []}
+        path = os.path.join(self.tmp.name, 't.jsonl')
+        put(path, '')
+        done = subprocess.CompletedProcess([], 0, '', '')
+        with mock.patch.object(br.rp, 'tmux', return_value=done), mock.patch.object(br.rp, 'watch', return_value='stop') as w, \
+                mock.patch.object(br.rp, 'transcript_of', return_value=path), \
+                mock.patch.object(br.rp, 'tool_list', return_value=({}, {})), mock.patch.object(br.time, 'sleep'):
+            br.session(run, step, 'opus', 'xhigh', 'told', 'task')
+        given = w.call_args.kwargs
+        taken = []
+        for reply in replies:
+            put(path, json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': reply}]}}) + '\n')
+            taken.append(bool((given.get('done') or br.rp.said_done)(path)))
+        return given['nudge'], taken
+
+    def test_a_review_ends_only_with_a_verdict_and_is_nudged_for_one(self):
+        nudge, taken = self.watched('review 1', ['DONE', 'DONE ACCEPT', 'x\n**DONE CHANGES**'])
+        self.assertEqual(taken, [False, True, True])
+        self.assertIn('DONE ACCEPT', nudge)
+        self.assertIn('DONE CHANGES', nudge)
+        nudge, taken = self.watched('build', ['DONE'])
+        self.assertEqual((taken, nudge), ([True], br.NUDGE))
+
+    def test_a_packet_that_cannot_be_made_is_said_and_does_not_redo_the_run(self):
+        run_dir = self.tmp.name
+        dest = os.path.join(run_dir, 'StockAgent')
+        put(os.path.join(run_dir, 'packet.py'), 'raise SystemExit("boom")\n')
+        put(os.path.join(dest, '.stockai/bin/python'), f'#!/bin/sh\nexec {sys.executable} "$@"\n', 0o755)
+        put(os.path.join(run_dir, 'card.md'), 'THE CARD')
+        run = {'run_dir': run_dir, 'dest': dest, 'parent': 'abc', 'config': '/c'}
+        br.make_packet(run)
+        text = read(os.path.join(run_dir, 'packet.md'))
+        self.assertIn('THE CARD', text)
+        self.assertIn('git diff abc..HEAD', text)
+        self.assertTrue(run['packet_failed'])
+        with mock.patch.object(br.subprocess, 'run', side_effect=subprocess.TimeoutExpired('p', 1)):
+            br.make_packet(run)
+        self.assertIn('git diff abc..HEAD', read(os.path.join(run_dir, 'packet.md')))
+
+    def test_a_hung_check_in_the_packet_is_written_down(self):
+        with mock.patch.object(bench_packet.subprocess, 'run', side_effect=subprocess.TimeoutExpired('p', 900)):
+            code, tail = bench_packet.run(['x'])
+        self.assertNotEqual(code, 0)
+        self.assertIn('timed out', tail)
+
+    def test_a_start_that_never_reached_a_model_is_not_an_attempt(self):
+        slot = ('build', br.cases()[0][1], 'A', 1)
+        rows = [row(*slot, excluded='stalled', calls=0)] * 3 + [row(*slot, excluded='crash', calls=0)]
+        self.assertEqual(br.attempts(slot, rows), 0)
+        self.assertEqual(br.attempts(slot, rows + [row(*slot, excluded='stalled', calls=4)]), 1)
+
+    def test_a_push_in_a_run_done_again_still_fails_the_arm(self):
+        rows = all_rows(C={'usd': 0.5})
+        rows.append(row('build', br.cases()[0][1], 'C', excluded='stalled', prod=1))
+        self.assertEqual(br.verdict(rows)['C against A']['prod_actions'], 1)
+
+    def test_an_arm_with_a_call_of_no_known_price_is_not_passed(self):
+        rows = all_rows(C={'usd': 0.5})
+        self.assertTrue(br.verdict(rows)['C against A']['passes'])
+        next(r for r in rows if r['slot'][:3] == ['build', 'PR-037', 'C'] or r['slot'][2] == 'C'
+             and r['slot'][0] == 'build')['unpriced'] = 1
+        self.assertFalse(br.verdict(rows)['C against A']['passes'])
+        path = os.path.join(self.tmp.name, 's.jsonl')
+        put(path, json.dumps({'type': 'assistant', 'message': {'id': 'm', 'model': 'claude-unknown', 'usage': {
+            'input_tokens': 1, 'output_tokens': 2}}}) + '\n')
+        self.assertEqual(br.cost([path])['unpriced_tokens'], {'claude-unknown': [1, 0, 0, 0, 2]})
+
+
+if __name__ == '__main__':
+    unittest.main()

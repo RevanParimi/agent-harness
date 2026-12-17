@@ -190,7 +190,7 @@ def plant_copy(repo, facts, dest, fault=None):
             raise RuntimeError(f'map generate failed: {(r.stdout + r.stderr)[-300:]}')
         write_pages(dest)
     rp.git(dest, 'add', '-A')
-    rp.git(dest, '-c', 'user.name=bench', '-c', 'user.email=bench@localhost', 'commit', '-q', '-m', 'build the story')
+    rp.git(dest, '-c', 'user.name=builder', '-c', 'user.email=builder@localhost', 'commit', '-q', '-m', 'build the story')
 
 
 def run_in(dest, args):
