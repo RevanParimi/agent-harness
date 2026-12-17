@@ -146,6 +146,111 @@ class Log(unittest.TestCase):
         self.assertEqual(self.rows("SELECT question, asked_by FROM qa ORDER BY asked_at"),
                          [("continue", "runner"), ("continue", "runner"), ("use B", "owner")])
 
+    def bench_folder(self, name, rows, kind="work"):
+        """One session file in a scratch copy's transcript folder, named as Claude names it."""
+        folder = self.root / f"claude/projects/-home-coder-{kind}-{name.split('/')[0]}-StockAgent"
+        path = folder / f"{name.split('/', 1)[1]}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+        return path
+
+    def results(self, *rows, file="bench-runs/results.jsonl"):
+        path = self.m.AP / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    @staticmethod
+    def one(ident, at):
+        return [ask("continue", at, "sdk"), *say(ident, at, text("ok"))]
+
+    def test_bench_sessions_are_collected_once_as_bench_and_named_by_run_and_step(self):
+        a, b = "r0123456789", "rabcdef0123"
+        # 12:52-13:35 IST is 07:22-08:05 UTC; the second run starts in the minute the first ends
+        self.bench_folder(f"{a}/s1", self.one("a1", "2026-12-17T07:23:00.000Z"))
+        self.bench_folder(f"{a}/s2", self.one("a2", "2026-12-17T07:40:00.000Z"))
+        self.bench_folder(f"{a}/s2/subagents/agent-9", say("a3", "2026-12-17T07:41:00.000Z", text("r")))
+        self.bench_folder(f"{b}/s3", self.one("b1", "2026-12-17T08:05:30.000Z"))
+        self.bench_folder("check-FIX-046-lean-1/s4", self.one("c1", "2026-12-07T03:29:00.000Z"), kind="replay-scratch")
+        self.write("work", self.one("w1", "2026-12-17T07:25:00.000Z"))
+        row = dict(slot=["fault", "056-b", "A", 1], attempt=1, check=False, started="2026-12-17 12:52 IST",
+                   finished="2026-12-17 13:35 IST", config=str(self.root / "claude"),
+                   sessions=[{"step": "review 1"}, {"step": "fix 1"}], grade_usd=0.25)
+        later = dict(row, slot=["fault", "056-b", "B", 1], started="2026-12-17 13:35 IST",
+                     finished="2026-12-17 14:13 IST", sessions=[{"step": "review 1"}], grade_usd=None)
+        other = dict(later, slot=["fault", "056-b", "C", 1], config=str(self.root / "claude-b"))
+        self.results(row, later, other)
+        self.results(dict(id="check-FIX-046-lean-1", started="2026-12-07 08:58 IST",
+                          finished="2026-12-07 09:17 IST"), file="replay/checks.jsonl")
+        self.collect(); self.collect("--all")
+        self.assertEqual(self.rows("SELECT session_id, kind, parent_id FROM sessions ORDER BY 1"),
+                         [("s1", "bench", None), ("s2", "bench", None), ("s2.agent-9", "bench", "s2"),
+                          ("s3", "bench", None), ("s4", "bench", None), ("work", "manual", None)])
+        self.assertEqual(self.rows("SELECT session_id, folder, run, step FROM bench ORDER BY 1"),
+                         [("s1", a, "fault-056-b-A-1 a1", "review 1"), ("s2", a, "fault-056-b-A-1 a1", "fix 1"),
+                          ("s3", b, "fault-056-b-B-1 a1", "review 1"),
+                          ("s4", "check-FIX-046-lean-1", "check-FIX-046-lean-1", None)])
+        self.assertEqual(self.rows("SELECT DISTINCT asked_by FROM qa WHERE session_id IN ('s1','s2','s3','s4')"),
+                         [("bench",)])
+        # by hand: 5 calls of 100 output at $20/M, 2 fresh at $4/M, 100 5 minute write at $5/M,
+        # 900 hour write at $8/M, 50,000 read at $0.2/M: $0.019708 a call, plus $0.25 of grading
+        line = self.m.status()
+        self.assertIn("bench: 5 sessions in 3 runs, 0.3M tokens, $0.10 + $0.25 grading", line)
+        self.assertNotIn("\n", line)
+
+    def test_a_bench_folder_named_by_its_row_needs_no_time_and_an_unknown_one_is_left_unnamed(self):
+        self.bench_folder("r1111111111/s1", self.one("a1", "2026-12-17T07:23:00.000Z"))
+        self.bench_folder("r2222222222/s2", self.one("a2", "2026-12-18T07:23:00.000Z"))
+        self.results(dict(slot=["build", "046", "A", 1], attempt=2, check=True, folder="r1111111111",
+                          started="2026-01-01 00:00 IST", finished="2026-01-01 00:01 IST",
+                          sessions=[{"step": "build"}, {"step": "check"}]))
+        self.collect()
+        self.assertEqual(self.rows("SELECT session_id, run, step FROM bench ORDER BY 1"),
+                         [("s1", "build-046-A-1 a2 check", None), ("s2", None, None)])
+        self.assertEqual(self.rows("SELECT kind FROM sessions ORDER BY session_id"), [("bench",), ("bench",)])
+
+    def test_a_behaviour_trial_is_named_by_its_folder_and_never_by_its_start_minute(self):
+        """Its row holds a start and a length but no end: two trials a minute apart both fit a session."""
+        self.bench_folder("r3333333333/s1", self.one("a1", "2026-12-09T03:07:30.000Z"), kind="replay-scratch")
+        self.bench_folder("r4444444444/s2", self.one("a2", "2026-12-09T03:13:30.000Z"), kind="replay-scratch")
+        self.results(dict(label="trial", story="box-event", started="2026-12-09 08:37 IST", seconds=55),
+                     dict(label="trial2", story="box-event", started="2026-12-09 08:43 IST", seconds=60,
+                          folder="r4444444444"), file="behaviour/results.jsonl")
+        self.collect()
+        self.assertEqual(self.rows("SELECT session_id, run FROM bench ORDER BY 1"),
+                         [("s1", None), ("s2", "behaviour-box-event-trial2")])
+
+    def test_a_trial_is_named_when_its_row_arrives_and_keeps_the_name_when_the_row_is_gone(self):
+        self.bench_folder("r0123456789/s1", self.one("a1", "2026-12-17T07:23:00.000Z"))
+        self.collect()
+        self.assertEqual(self.rows("SELECT run, step FROM bench"), [(None, None)])
+        self.results(dict(slot=["fault", "056-b", "A", 1], attempt=1, folder="r0123456789", sessions=[{"step": "review 1"}]))
+        self.collect()                                   # no transcript changed: the row alone names it
+        self.assertEqual(self.rows("SELECT run, step FROM bench"), [("fault-056-b-A-1 a1", "review 1")])
+        (self.m.AP / "bench-runs/results.jsonl").unlink()
+        self.collect()
+        self.assertEqual(self.rows("SELECT run, step FROM bench"), [("fault-056-b-A-1 a1", "review 1")])
+
+    def test_a_damaged_results_row_is_passed_over_and_stops_nothing(self):
+        self.bench_folder("r0123456789/s1", self.one("a1", "2026-12-17T07:23:00.000Z"))
+        good = dict(slot=["fault", "056-b", "A", 1], attempt=1, folder="r0123456789", sessions=[{"step": "review 1"}],
+                    grade_usd=0.5)
+        bad = [dict(good, sessions=["review 1"]), dict(good, sessions=7), dict(good, slot=3), dict(good, grade_usd="0.5"),
+               dict(good, sessions=[{"step": ["review", 1]}], grade_usd=None),
+               {"config": 5, "started": "2026-12-17 12:52 IST", "finished": "2026-12-17 13:35 IST"}]
+        self.results(good, *bad)
+        self.collect()
+        self.assertEqual(self.rows("SELECT run, step FROM bench"), [("fault-056-b-A-1 a1", "review 1")])
+        self.assertIn("$0.50 grading", self.m.status())
+        self.assertEqual(self.rows("SELECT count(*) FROM meta WHERE key = 'last_collect'"), [(1,)])
+
+    def test_a_bench_session_is_never_taken_for_a_phase(self):
+        self.bench_folder("r0123456789/s1", self.one("a1", "2026-12-04T00:30:20.000Z"))
+        (self.m.AP / "runs/1204-0600-p1.sh").write_text("")
+        (self.m.AP / "autopilot.log").write_text("2026-12-04 06:00 IST  phase 1 started: 1204-0600-p1 (Claude app: 'x')\n")
+        self.collect()
+        self.assertEqual(self.rows("SELECT session_id FROM phases"), [(None,)])
+        self.assertEqual(self.rows("SELECT kind FROM sessions"), [("bench",)])
+
     def test_secrets_never_reach_the_file(self):
         secrets = ["plainvaluekey", "sk-ant-" + "a1B2" * 8, "ghp_" + "Ab12" * 9, "hunter2hunter2", "me.x@example.com",
                    "dPq7" * 12, "abc123def456ghi"]

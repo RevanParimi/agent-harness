@@ -632,7 +632,7 @@ def run_slot(story, side, k, check=False, repo=REPO, timeout=None):
     name = 'replay-' + folder
     row = {'id': rid, 'story': story, 'side': side, 'k': k, 'attempt': n_try, 'check': check, 'started': now(),
            'parent': facts['parent'][:12], 'real': facts['real'][:12], 'model': MODEL, 'effort': EFFORT,
-           'claude': claude_version(), 'entrypoint': 'interactive tmux', 'config': config_dir}
+           'claude': claude_version(), 'entrypoint': 'interactive tmux', 'config': config_dir, 'folder': folder}
     if not check and os.path.realpath(config_dir) != os.path.realpath(PILOT_CONFIG):   # the accounts differ in connectors (M3, A1)
         row.update(error=f'the pilot runs on {PILOT_CONFIG}, not {config_dir}', excluded='another account', finished=now())
         return row

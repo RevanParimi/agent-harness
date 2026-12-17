@@ -7,6 +7,8 @@ It writes no log line of its own during a session: Claude Code, the runner and t
 leave records. This collects them before they are lost (Claude Code deletes a transcript after 30
 days), in one shape, again and again without doubles:
   ~/.claude*/projects/-home-coder-project*/**/*.jsonl   sessions, calls, tools, qa
+  ~/.claude*/projects/<a bench copy>/**/*.jsonl         the same, kind bench
+  bench-runs/, replay/, behaviour/ *.jsonl      bench (which run and step each bench session was)
   runs/<id>.*                                            phases
   autopilot.log, triage/runs.jsonl                       events
   SESSION_LOG.md                                         summaries
@@ -38,7 +40,11 @@ from pathlib import Path
 AP = Path(__file__).resolve().parent
 HOME = Path.home()
 ACCOUNTS = {"a": HOME / ".claude", "b": HOME / ".claude-b"}
-PROJECTS = ("-home-coder-project", "-home-coder-project-StockAgent")   # replay's scratch clones are left out
+PROJECTS = ("-home-coder-project", "-home-coder-project-StockAgent")   # the owner's and the phases' folders
+# The bench's and replay's scratch copies (HARNESS-21): one folder per attempt, kept after the copy is gone.
+BENCH_PROJECT = re.compile(r"-home-coder-(?:work-(r[0-9a-f]{10})|replay-scratch-([\w-]+))-StockAgent")
+BENCH_RESULTS = ("bench-runs/results.jsonl", "bench-runs/checks.jsonl", "replay/results.jsonl", "replay/checks.jsonl",
+                 "behaviour/results.jsonl")
 OWNER_LOG = Path(os.environ.get("AUTOPILOT_OWNER_LOG", "/home/coder/project/SESSION_LOG.md"))
 SECRET_FILES = [HOME / ".hc_api_key", HOME / ".hc_ping_key"]
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -71,6 +77,7 @@ CREATE TABLE IF NOT EXISTS events(
   id TEXT PRIMARY KEY, ts TEXT, source TEXT, run_id TEXT, text TEXT);
 CREATE TABLE IF NOT EXISTS summaries(
   id TEXT PRIMARY KEY, ts TEXT, title TEXT, story TEXT, run_id TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS bench(session_id TEXT PRIMARY KEY, folder TEXT, run TEXT, step TEXT);
 CREATE TABLE IF NOT EXISTS prices(
   model TEXT PRIMARY KEY, input REAL, cache_write_5m REAL, cache_write_1h REAL, cache_read REAL, output REAL, note TEXT);
 CREATE VIEW IF NOT EXISTS call_cost AS SELECT c.*, (c.input * p.input + c.cache_write_5m * p.cache_write_5m
@@ -279,7 +286,8 @@ def store(db: sqlite3.Connection, ident: str, got: dict, **about) -> None:
 def transcripts():
     """(path, account, project, parent session or None)"""
     for account, home in ACCOUNTS.items():
-        for project in PROJECTS:
+        copies = sorted(p.name for p in (home / "projects").glob("-home-coder-*") if BENCH_PROJECT.fullmatch(p.name))
+        for project in (*PROJECTS, *copies):
             base = home / "projects" / project
             for path in sorted(base.glob("*.jsonl")):
                 yield path, account, project, None
@@ -405,7 +413,10 @@ def collect(everything: bool = False) -> int:
                 if everything or held.get(str(path)) != (stat.st_size, stat.st_mtime):
                     run = run_of.get(parent or path.stem)
                     got = read_transcript(path, redact, phase=bool(run) and not parent)
-                    kind = "subagent" if parent else "phase" if run else "manual"
+                    kind = "bench" if BENCH_PROJECT.fullmatch(project) else "subagent" if parent else "phase" if run else "manual"
+                    for q in got["qa"]:
+                        if kind == "bench" and q["asked_by"] == "owner":      # the driver's prompt, never the owner's words
+                            q["asked_by"] = "bench"
                     with db:
                         store(db, name, got, parent=parent, account=account, kind=kind, run_id=run, project=project, now=now)
                         db.execute("INSERT OR REPLACE INTO sources VALUES (?,?,?,?,NULL)", (str(path), stat.st_size, stat.st_mtime, now))
@@ -421,6 +432,7 @@ def collect(everything: bool = False) -> int:
             db.executemany("INSERT OR IGNORE INTO events VALUES (?,?,?,?,?)", event_rows(redact))
             db.executemany("INSERT OR REPLACE INTO summaries VALUES (?,?,?,?,?,?)", summary_rows(redact))
             link_by_time(db)
+            link_bench(db)
             # A phase first read before its transcript was linked: the link settles what it is.
             db.execute("UPDATE sessions SET kind = 'phase', run_id = (SELECT run_id FROM phases p WHERE p.session_id = sessions.session_id) "
                        "WHERE kind = 'manual' AND session_id IN (SELECT session_id FROM phases WHERE session_id IS NOT NULL)")
@@ -438,10 +450,104 @@ def link_by_time(db: sqlite3.Connection) -> None:
         t = datetime.fromisoformat(began.replace("Z", "+00:00"))
         edge = lambda minutes: (t + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
         found = db.execute("SELECT s.session_id FROM sessions s JOIN qa q ON q.session_id = s.session_id AND q.n = 1 WHERE q.question = 'continue' "
-                           "AND s.parent_id IS NULL AND s.started BETWEEN ? AND ? AND s.session_id NOT IN (SELECT session_id FROM phases WHERE session_id IS NOT NULL)",
+                           "AND s.parent_id IS NULL AND s.kind != 'bench' AND s.started BETWEEN ? AND ? AND s.session_id NOT IN (SELECT session_id FROM phases WHERE session_id IS NOT NULL)",
                            (edge(-1), edge(4))).fetchall()
         if len(found) == 1:
             db.execute("UPDATE phases SET session_id = ?, linked = 'time' WHERE run_id = ?", (found[0][0], run))
+
+
+def sound(row) -> bool:
+    """A results row whose fields are of the kinds read here: a damaged one is passed over, so that it
+    never stops a collect."""
+    kinds = {"slot": list, "config": str, "folder": str, "sessions": list, "grade_usd": (int, float)}
+    return (isinstance(row, dict) and all(row.get(k) is None or isinstance(row[k], t) for k, t in kinds.items())
+            and all(isinstance(s, dict) and isinstance(s.get("step"), (str, type(None))) for s in row.get("sessions") or []))
+
+
+def bench_rows() -> list[dict]:
+    """What the bench, replay and behaviour drivers wrote about their runs: a row when a run ends."""
+    out = []
+    for name in BENCH_RESULTS:
+        try:
+            lines = (AP / name).read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if sound(row):
+                out.append(row)
+    return out
+
+
+def run_name(row: dict) -> str:
+    """'fault-056-b-A-1 a1' for a bench run, 'FIX-046-lean-1 a1' for a replay, 'behaviour-box-event-trial'."""
+    if row.get("label"):
+        return f"behaviour-{row.get('story')}-{row['label']}"
+    name = "-".join(map(str, row["slot"])) if row.get("slot") else str(row.get("id"))
+    return (name + (f" a{row['attempt']}" if row.get("attempt") else "")
+            + (" check" if row.get("slot") and row.get("check") else ""))
+
+
+def run_of_folder(rows: list[dict], folder: str, first: str, last: str, home: Path) -> dict | None:
+    """The results row of the run whose sessions were in `folder`, from `first` to `last` (UTC): the row
+    naming the folder, else (rows before 18 Dec 2026) the one of this account whose minutes hold them.
+    A row with no end (behaviour.py's) is never matched by time.
+    Runs are one at a time, so where one ends in the minute the next starts, the later one is meant."""
+    named = [r for r in rows if r.get("folder") == folder]
+    if named:
+        return named[-1]
+    held = []
+    for r in rows:
+        if r.get("folder") or r.get("config") and os.path.realpath(r["config"]) != os.path.realpath(home):
+            continue
+        try:
+            start, end = from_ist(r["started"][:16]), from_ist(r["finished"][:16])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if start[:16] <= first[:16] and last[:16] <= end[:16]:
+            held.append((start, r))
+    latest = max((start for start, _ in held), default=None)
+    found = [r for start, r in held if start == latest]
+    return found[-1] if len({run_name(r) for r in found}) == 1 else None      # a row graded again repeats its run
+
+
+def link_bench(db: sqlite3.Connection) -> None:
+    """Names each bench session by its run and step, again at every collect: a trial still running
+    has no row yet. A name once held stays when its row is gone. A step is named only when the row
+    lists as many sessions as the folder holds."""
+    folders: dict[tuple[str, str], list[tuple]] = {}
+    for ident, account, project, start, end in db.execute(
+            "SELECT session_id, account, project, started, ended FROM sessions WHERE kind = 'bench' "
+            "AND parent_id IS NULL ORDER BY started, session_id"):
+        folders.setdefault((account, project), []).append((ident, start, end))
+    rows = bench_rows()
+    for (account, project), sessions in folders.items():
+        m = BENCH_PROJECT.fullmatch(project)
+        folder = m[1] or m[2]
+        times = [t for _, start, end in sessions for t in (start, end) if t]
+        row = run_of_folder(rows, folder, min(times), max(times), ACCOUNTS.get(account, HOME)) if times else None
+        steps = (row or {}).get("sessions") or []
+        steps = [s.get("step") for s in steps] if len(steps) == len(sessions) else [None] * len(sessions)
+        db.executemany(f"INSERT OR {'REPLACE' if row else 'IGNORE'} INTO bench VALUES (?,?,?,?)", [
+            (ident, folder, run_name(row) if row else None, step) for (ident, _, _), step in zip(sessions, steps)])
+
+
+def bench_line(db: sqlite3.Connection) -> str:
+    """What the trials used, for the status line; nothing while none is held. The grader keeps no
+    transcript: its dollars are the rows' own."""
+    mine = "SELECT session_id FROM sessions WHERE kind = 'bench'"
+    count, tokens = db.execute("SELECT COUNT(*), SUM(input + cache_write_5m + cache_write_1h + cache_read + output) "
+                               "FROM sessions WHERE kind = 'bench'").fetchone()
+    if not count:
+        return ""
+    usd, unpriced = db.execute(f"SELECT SUM(usd), COUNT(*) - COUNT(usd) FROM call_cost WHERE session_id IN ({mine})").fetchone()
+    runs = db.execute("SELECT COUNT(DISTINCT folder) FROM bench").fetchone()[0]           # one folder per attempt
+    graded = sum(r.get("grade_usd") or 0 for r in bench_rows())
+    return (f"; bench: {count} sessions in {runs} runs, {(tokens or 0) / 1e6:.1f}M tokens, ${usd or 0:.2f}"
+            + (f" + ${graded:.2f} grading" if graded else "") + (f" ({unpriced} calls unpriced)" if unpriced else ""))
 
 
 def status() -> str:
@@ -455,6 +561,7 @@ def status() -> str:
         bad = int(meta.get("last_failed") or 0)
         return (f"harness log: {count('sessions')} sessions, {count('calls')} calls, {count('tools')} tool calls, "
                 f"{count('qa')} Q&A, {count('phases')} phases, {count('summaries')} summaries; collected {age}"
+                + bench_line(db)
                 + (f"; {bad} file(s) FAILED" if bad else ""))
 
 

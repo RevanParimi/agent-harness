@@ -823,7 +823,7 @@ def run_one(key, label, without=None, repo=REPO, timeout=None):
     name = 'replay-' + folder
     ist = datetime.datetime.now(replay.IST)
     row = {'label': label, 'story': key, 'started': replay.now(), 'ist': ist.strftime('%a %H:%M'), 'planted': without,
-           'model': MODEL, 'effort': EFFORT, 'claude': replay.claude_version(), 'harness': digests()}
+           'model': MODEL, 'effort': EFFORT, 'claude': replay.claude_version(), 'harness': digests(), 'folder': folder}
     texts = harness_texts(root, run_id, status, without, repo=repo)     # a bad --without stops before anything
     lock, old, kill = None, {}, None
     before = real_fingerprint(repo=repo)

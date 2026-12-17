@@ -232,6 +232,23 @@ class Review(Box):
         self.assertIn("1 'continue' sessions linked to no runner phase, counted as phases",
                       self.line(out, "the log lacks"))
 
+    def test_bench_sessions_are_in_no_story_and_no_manual_sum_and_have_their_own_figure(self):
+        self.tasks = {"FIX-901": ("done", "light")}
+        self.phase("a", [(SONNET, M, 0, 0, 0, 0)], header("FIX-901"))
+        self.session("chat", [(SONNET, M, 0, 0, 0, 0)], kind="manual")
+        self.session("trial", [(OPUS, 2 * M, 0, 0, 0, 0)], kind="bench")
+        self.db.execute("INSERT INTO qa(session_id, n, question, answer) VALUES ('trial', 1, 'continue', ?)",
+                        (header("FIX-901"),))
+        self.db.execute("INSERT INTO sessions(session_id, parent_id, kind, started) VALUES "
+                        "('trial.sub', 'trial', 'bench', '2026-12-10T05:00:00Z')")
+        self.db.execute("INSERT INTO calls VALUES ('trial.sub', 'x', 1, '2026-12-10T05:00:00Z', ?, ?, 0, 0, 0, 0)",
+                        (OPUS, M))
+        out = self.report()
+        self.assertIn("accepted stories: 1 · $2.00 median", "\n".join(out))
+        self.assertIn("1.0 phases mean", "\n".join(out))
+        self.assertIn("manual sessions $2.00 · bench sessions $12.00", self.line(out, "not counted above"))
+        self.assertIn("0 'continue' sessions linked to no runner phase", self.line(out, "the log lacks"))
+
     def test_a_watch_read_or_a_phase_naming_several_stories_is_charged_to_none(self):
         self.tasks = {"FIX-901": ("done", "light"), "FIX-902": ("done", "light")}
         self.phase("build", [(SONNET, M, 0, 0, 0, 0)], header("FIX-901"))

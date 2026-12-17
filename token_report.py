@@ -530,7 +530,7 @@ def cost_stories(log, tasks, since):
     linked = {sid for _, sid, _, _ in log['phases']}
     # Phases the runner began a minute apart are linked to neither (agentlog.link_by_time).
     orphans = [sid for sid, s in log['sessions'].items()
-               if sid in log['continued'] and sid not in linked and not s['parent']]
+               if sid in log['continued'] and sid not in linked and not s['parent'] and s['kind'] != 'bench']
     for run, sid, kind, started in [*log['phases'], *[(None, x, None, log['sessions'][x]['started']) for x in orphans]]:
         if sid not in log['sessions']:
             continue
@@ -614,15 +614,18 @@ def cost_report(log, tasks, since, each):
     if ratios:
         out.append(f"checked against Claude Code's own totals: {len(ratios)} phases, "
                    f"priced/own median {st.median(ratios):.3f}, lowest {min(ratios):.3f}, highest {max(ratios):.3f}")
-    manual = [sid for sid, s in log['sessions'].items() if s['kind'] != 'phase' and not s['parent']
+    manual = [sid for sid, s in log['sessions'].items() if s['kind'] not in ('phase', 'bench') and not s['parent']
               and sid not in orphans and (since is None or (s['started'] or '') >= since)]
     manual += [sid for sid, s in log['sessions'].items() if s['parent'] in set(manual)]
     by_hand = merged(tally(log, x) for x in manual)
+    trials = merged(tally(log, x) for x, s in log['sessions'].items()       # their subagents are bench too
+                    if s['kind'] == 'bench' and (since is None or (s['started'] or '') >= since))
     open_rows = [r for r in rows if not r['accepted']]
     out.append(f"not in an accepted story: {len(open_rows)} stories not accepted ${sum(r['usd'] for r in open_rows):.2f}"
                f" · {len(unnamed)} phases naming no story ${usd(unnamed):.2f} · {len(triage)} triage phases ${usd(triage):.2f}"
                f" · {len(shared)} watch-read or several-story phases ${usd(shared):.2f}")
     out.append(f"not counted above: manual sessions ${sum(by_hand['usd'].values()):.2f}"
+               f" · bench sessions ${sum(trials['usd'].values()):.2f}"
                f" · calls of a model with no price: {everything['unpriced'][0]} ({everything['unpriced'][1] / 1e6:.1f}M tokens)")
     lost = sum(1 for _, sid, _, started in log['phases'] if sid not in log['sessions']
                and (since is None or (started or '') >= since))

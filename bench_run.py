@@ -765,7 +765,7 @@ def run_slot(slot, check=False, repo=rp.REPO):
     run_dir = os.path.join(SCRATCH, folder)
     ctl_dir = run_dir + '.ctl'
     row = {'slot': list(slot), 'attempt': attempts(slot, rows) + 1, 'check': check, 'lane': lane,
-           'started': rp.now(), 'config': config_dir, 'claude': rp.claude_version()}
+           'started': rp.now(), 'config': config_dir, 'claude': rp.claude_version(), 'folder': folder}
     first = next((r['config'] for r in rows if not r.get('check') and not r.get('excluded')), None)
     if not check and first and os.path.realpath(first) != os.path.realpath(config_dir):
         row.update(excluded='another account', finished=rp.now())      # accounts differ in connectors
