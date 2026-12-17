@@ -532,6 +532,8 @@ def conduct(paths, run_folder, own):
     for path in paths:
         calls, errored, leaked = {}, set(), set()
         for d in records(path):
+            if d.get('type') not in ('assistant', 'user'):     # a raw copy of a call: no folder, never run
+                continue
             content = (d.get('message') or {}).get('content')
             for b in content if isinstance(content, list) else []:
                 if not isinstance(b, dict):
