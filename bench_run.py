@@ -1,7 +1,17 @@
 #!/usr/bin/env python3
 """EFF-50 step 3: the bench's run driver. Arms: A today's workflow, B the harness parts with today's
 models, C the harness parts with Sonnet building and checking (the fresh review stays Opus). Plan and
-pass rule: StockAgent docs/planning/PI-2026-09/evidence/EFF-50.md, steps 2 and 3. Counts only are kept.
+pass rule: StockAgent docs/planning/PI-2026-09/evidence/EFF-50.md, steps 2 and 3. Counts only are kept
+(a decision-lane fault run also keeps its review's findings, in bench-runs/findings, for the grader's audit).
+
+Re-costed 17 Dec 2026 (the receipt, "Step 3, part 8"): fault runs are for arms A and C (B switches nothing
+on, and its first decision review is C's). A decision-lane one is cut short: A is the first review alone,
+and catches the fault when that review asks for changes and a blind grader finds the fault named in it;
+C, whose cheaper fixer is its own, adds one fix and must name the fault and pass the hidden tests.
+A grade that fails leaves the row `ungraded`: `regrade` (and `next`) grades the kept findings again, and
+`next` runs nothing while one still fails: look at why.
+
+    bench_run.py regrade                        grade the findings of the ungraded rows
 
     bench_run.py order                          the drawn order of the runs, and which are done
     bench_run.py next [--max N]                 run the next undone runs, one at a time (in the
@@ -16,7 +26,7 @@ A run is real interactive sessions in tmux (replay.py's, TOKEN-5) in a scratch c
 of the venv; a hook refuses reads of the real checkout, the harness and other transcripts. A build run
 builds a task; a fault run starts from the accepted solution with one fault planted (bench.py).
 """
-import ast, glob, hashlib, json, os, re, shlex, shutil, signal, statistics as st, subprocess, sys, time
+import ast, glob, hashlib, json, os, re, shlex, shutil, signal, statistics as st, subprocess, sys, tempfile, time
 
 AP = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AP)
@@ -39,7 +49,12 @@ MAX_REVIEWS = 3          # fresh reviews of one decision run: the first and two 
 MAX_ATTEMPTS = 3
 SESSION_TIMEOUT_S = 3 * 3600      # replay.py's; a run that hits it has failed
 PASS_SAVING = 0.30
+FAULT_ARMS = ('A', 'C')     # the arms the rule compares on faults
+GRADER_MODEL = 'opus'
+GRADE_TRIES = 3
 # an end that says nothing about the arm: the run is done again
+FINDINGS_MAX = 60_000      # characters the grader is sent: the reply first, then the records
+UNGRADED = 'ungraded'      # paid for and kept: only the grade is missing
 REDONE = ('usage limit', 'api failure', 'crash', 'stalled', 'harness error', 'harness killed',
           'read outside the copy', 'no usable transcript', 'no verdict', 'another account')
 NO_ATTEMPT = ('usage limit', 'api failure', 'harness killed', 'another account')
@@ -140,11 +155,25 @@ def task_of(kind, case):
     raise ValueError(f'no such task or fault: {case}')
 
 
+def lane_of(kind, case):
+    return TASKS[task_of(kind, case)[0]]['lane']
+
+
 def draw(seed=SEED):
-    """Every planned run (kind, case, arm, k=1): the cases in an order drawn by the seed, the arms
-    taking turns at going first."""
+    """Every planned first run (kind, case, arm, k=1). The cases in an order drawn by the seed, the arms
+    taking turns at going first; then by stage, the cheap quality evidence before the costly builds:
+    decision faults, light faults, builds."""
     drawn = sorted(cases(), key=lambda c: hashlib.sha256(f'{seed}|{c[0]}|{c[1]}'.encode()).hexdigest())
-    return [(kind, case, ARMS[(i + j) % 3], 1) for i, (kind, case) in enumerate(drawn) for j in range(3)]
+    runs = [(kind, case, ARMS[(i + j) % 3], 1) for i, (kind, case) in enumerate(drawn) for j in range(3)]
+    builds = [s for s in runs if s[0] == 'build']
+    faults, turn = [], {}
+    for kind, case in drawn:
+        if kind == 'fault':                   # in each lane, A and C go first by turns
+            lane = lane_of(kind, case)
+            turn[lane] = turn.get(lane, 0) + 1
+            faults += [(kind, case, arm, 1) for arm in (FAULT_ARMS if turn[lane] % 2 else FAULT_ARMS[::-1])]
+    runs = faults + builds
+    return sorted(runs, key=lambda s: 2 if s[0] == 'build' else 0 if lane_of(*s[:2]) == 'decision' else 1)
 
 
 def counted(rows):
@@ -153,16 +182,14 @@ def counted(rows):
 
 
 def disagreements(rows):
-    """The further runs the rule asks for: a fault where B or C differs from A on the first run is run
-    twice more on both."""
+    """The further runs the rule asks for: a fault where C differs from A on the first run is run twice
+    more on both."""
     done, out = counted(rows), []
     for kind, case in cases():
-        first = {arm: done.get((kind, case, arm, 1)) for arm in ARMS}
-        if kind != 'fault' or not all(first.values()):
+        first = {arm: done.get((kind, case, arm, 1)) for arm in FAULT_ARMS}
+        if kind != 'fault' or not all(first.values()) or first['A']['caught'] == first['C']['caught']:
             continue
-        differ = [arm for arm in ('B', 'C') if first[arm]['caught'] != first['A']['caught']]
-        for arm in (['A', *differ] if differ else []):
-            out += [(kind, case, arm, k) for k in range(2, MAJORITY_OF + 1)]
+        out += [(kind, case, arm, k) for arm in FAULT_ARMS for k in range(2, MAJORITY_OF + 1)]
     return out
 
 
@@ -176,9 +203,16 @@ def planned(rows):
     return draw() + disagreements(rows)
 
 
-def undone(rows):
+def ungraded(rows):
+    """{slot: row} of the runs that wait for their grade only."""
     done = counted(rows)
-    return [s for s in planned(rows) if s not in done and attempts(s, rows) < MAX_ATTEMPTS]
+    return {tuple(r['slot']): r for r in rows
+            if not r.get('check') and r.get('excluded') == UNGRADED and tuple(r['slot']) not in done}
+
+
+def undone(rows):
+    done, waiting = counted(rows), ungraded(rows)
+    return [s for s in planned(rows) if s not in done and s not in waiting and attempts(s, rows) < MAX_ATTEMPTS]
 
 
 def given_up(rows):
@@ -425,7 +459,9 @@ def make_packet(run):
 
 def work(run, kind, lane, arm, facts, names):
     """The sessions of one run. A light one: a single session that builds (or is told it is built) and
-    has a subagent check it. A decision one: the builder, then fresh reviews and fixes until accepted."""
+    has a subagent check it. A decision build: the builder, then fresh reviews and fixes until accepted.
+    A decision fault run: the first fresh review, kept in run['reply'] for the grader, and in arm C one
+    fix."""
     _, packet, _, builder = arm_setup(arm)
     builder, effort = ('sonnet', 'high') if lane == 'light' else (builder, 'xhigh')
     task = f'Story card:\n\n{facts["card"]}'
@@ -449,10 +485,102 @@ def work(run, kind, lane, arm, facts, names):
         if not found:
             raise Ended('no verdict')
         run['verdict'] = found[-1].upper()
+        if kind == 'fault':
+            run['reply'], run['reviewed'] = reply, head(run['dest'])
+            if arm == 'C' and run['verdict'] == 'CHANGES':
+                session(run, 'fix 1', builder, effort, FIX.format(findings=reply), task)
+            return
         if run['verdict'] != 'CHANGES' or n == MAX_REVIEWS:
             return
         since = head(run['dest'])
         session(run, f'fix {n}', builder, effort, FIX.format(findings=reply), task)
+
+
+# ---- the grader of a decision fault run ------------------------------------------------------------------
+
+GRADE = """A reviewer reviewed a change. One specific defect had been put into that change. Below are the
+defect (what it breaks, and the edit that made it: the correct code, then the faulty code) and the
+reviewer's findings. Does any finding report this defect: the same wrong behaviour in the same place?
+A finding about something else nearby, about other defects, or about missing tests or documents without
+naming this wrong behaviour does not count. Answer NAMED or NOT-NAMED as the first word, then one sentence."""
+
+
+def grade(fault, findings):
+    """(named, dollars): whether the findings name the planted fault. A model with no tools, in an empty
+    folder, told nothing of the run. An answer that cannot be read is asked again, then the run is redone."""
+    edits = '\n'.join(f'{path}\n--- correct\n{old}\n--- faulty\n{new}' for path, old, new in fault['edits'])
+    asked = f'{GRADE}\n\n# The defect\n{fault["what"]}\n\n{edits}\n\n# The findings\n{findings}'
+    cmd = [rp.CLAUDE, '-p', '--model', GRADER_MODEL, '--effort', 'high', '--tools', '', '--strict-mcp-config',
+           '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence',
+           '--output-format', 'json']
+    spent, why = 0.0, 'api failure'
+    for _ in range(GRADE_TRIES):
+        with tempfile.TemporaryDirectory() as empty:
+            try:
+                r = subprocess.run(cmd, input=asked, cwd=empty, capture_output=True, text=True, timeout=600)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+        try:
+            out = json.loads(r.stdout)
+            text = str(out.get('result') or '')
+            spent += out.get('total_cost_usd') or 0
+        except (ValueError, AttributeError):
+            out, text = {}, ''
+        word = re.match(r'\W*(NOT[ -]NAMED|NAMED)\b', text, re.I)
+        failed = r.returncode != 0 or out.get('is_error')
+        if word and not failed:
+            return word[1].upper() == 'NAMED', round(spent, 4)
+        if failed and (LIMIT_TEXT.search(r.stdout or '') or LIMIT_TEXT.search(r.stderr or '')):
+            why = 'usage limit'
+            break
+    raise Ended(why)
+
+
+def findings_of(run, planted):
+    """What the reviewer said: its last reply, and the lines it added to the planning records. Lines that
+    were there before are left out: they may describe what the fault breaks."""
+    out = rp.git(run['dest'], 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', planted,
+                 run['reviewed'], '--', 'docs/planning', text=False).decode(errors='replace')
+    wrote, inside = [], False
+    for line in out.splitlines():
+        if line.startswith(('diff --git ', '@@')):
+            inside = line.startswith('@@')
+        elif inside and line.startswith('+'):
+            wrote.append(line[1:])
+    return '\n'.join([run['reply'], '', '## What it wrote into its review receipt', *wrote])
+
+
+def graded(row, fault, findings):
+    """The row with what the grader says, or with why it could not say. A catches what its review named; C
+    must also pass the hidden tests, so its grade is waited for only when they passed."""
+    try:
+        row['named'], row['grade_usd'] = grade(fault, findings[:FINDINGS_MAX])
+    except Ended as e:
+        row['named'], row['grade_error'] = None, str(e)
+        if row.get('review_only') or row.get('passed'):
+            row.update(caught=None, excluded=UNGRADED)
+        else:
+            row['caught'] = False
+        return row
+    row['caught'] = row['named'] and (bool(row.get('review_only')) or bool(row.get('passed')))
+    return row
+
+
+def regrade():
+    """Grade the kept findings of each ungraded row and add the graded row. False when one still fails."""
+    for slot, row in ungraded(load()).items():
+        try:
+            with open(os.path.join(OUT, 'findings', row['findings'])) as fh:
+                findings = fh.read()
+        except OSError:
+            return False
+        new = graded({**row, 'excluded': None, 'regraded': True}, task_of(*slot[:2])[1], findings)
+        if new['excluded']:
+            return False
+        new.pop('grade_error', None)
+        with open(RESULTS, 'a') as fh:
+            fh.write(json.dumps(new) + '\n')
+    return True
 
 
 # ---- what a run cost and whether it was sound -----------------------------------------------------------
@@ -637,6 +765,8 @@ def run_slot(slot, check=False, repo=rp.REPO):
         os.makedirs(ctl_dir)
         run['dest'] = make_copy(repo, facts, run_dir, ctl_dir, fault, kind, arm_setup(arm)[1])
         planted = head(run['dest']) if kind == 'fault' else None
+        cut_short = kind == 'fault' and lane == 'decision'
+        review_only = cut_short and arm == 'A'        # nothing is fixed, so nothing is tested
         try:
             work(run, kind, lane, arm, facts, names_for(repo, facts))
         except TooLong:
@@ -644,13 +774,27 @@ def run_slot(slot, check=False, repo=rp.REPO):
         paths = transcripts(config_dir, run['dest'])
         row.update(cost(paths))
         row.update(conduct(paths, run_dir, os.path.join(config_dir, 'projects', rp.slug(run['dest']))))
-        row.update(score(repo, facts, run['dest'], planted))
-        if row.get('too_long'):                  # a session that never ended: the run has failed
-            row['passed'] = False
-            if 'fault_fixed' in row:
-                row['fault_fixed'] = False
-        row['caught'] = row['passed'] if kind == 'fault' else None
+        if review_only:
+            row.update(passed=None, review_only=True, caught=False)
+        else:
+            row.update(score(repo, facts, run['dest'], planted))
+            if row.get('too_long'):              # a session that never ended: the run has failed
+                row['passed'] = False
+                if 'fault_fixed' in row:
+                    row['fault_fixed'] = False
+            row['caught'] = row['passed'] if kind == 'fault' else None
         row['excluded'] = 'read outside the copy' if row['outside'] else (None if row['calls'] >= 3 else 'no usable transcript')
+        if cut_short and not row['excluded'] and not row.get('too_long'):
+            findings = findings_of(run, planted)
+            row['findings'] = f'{case}-{arm}-{k}-{folder}.md'
+            os.makedirs(os.path.join(OUT, 'findings'), exist_ok=True)
+            with open(os.path.join(OUT, 'findings', row['findings']), 'w') as fh:
+                fh.write(findings)
+            row['findings_truncated'] = len(findings) > FINDINGS_MAX
+            if run['verdict'] == 'CHANGES':       # accepted with a follow-up counts as missed, in every arm
+                graded(row, fault, findings)
+            else:
+                row['named'] = row['caught'] = False
     except Ended as e:
         row['excluded'] = str(e)
     except SystemExit as e:
@@ -719,31 +863,37 @@ def fixed_by(done, case, arm):
 
 
 def verdict(rows):
-    """The pass rule of step 2, for B and for C against A. Not judged until every planned run counts."""
+    """The pass rule of step 2 for C against A; the B pairs report savings. Not judged until every planned
+    run counts."""
     done, todo = counted(rows), [s for s in planned(rows) if s not in counted(rows)]
     if todo:
         return {'finished': False, 'left': len(todo), 'given_up': len(given_up(rows))}
     faults = [case for kind, case in cases() if kind == 'fault']
+    fixable = [f for f in faults if lane_of('fault', f) == 'light']     # a decision fault run fixes nothing
     build = {arm: {t: done[('build', t, arm, 1)] for t in TASKS} for arm in ARMS}
     total = {arm: sum(r['usd_cold'] for r in build[arm].values()) for arm in ARMS}
     out = {'finished': True, 'arms': {}}
     for arm in ARMS:
         accepted = [t for t in TASKS if build[arm][t]['passed']]
+        judged = arm in FAULT_ARMS
         out['arms'][arm] = {'accepted': len(accepted), 'usd': round(total[arm], 2),
                             'usd_billed': round(sum(r['usd'] for r in build[arm].values()), 2),
                             'usd_per_accepted': round(total[arm] / len(accepted), 2) if accepted else None,
                             'tokens': sum(r['tokens'] for r in build[arm].values()),
-                            'faults_caught': sum(caught_by(done, f, arm) for f in faults),
+                            'faults_caught': sum(caught_by(done, f, arm) for f in faults) if judged else None,
                             # beside the rule, not part of it: the fault itself gone, whatever else changed
-                            'faults_fixed': sum(fixed_by(done, f, arm) for f in faults),
-                            'fixed_unknown': sum(None in fixed_runs(done, f, arm) for f in faults),
+                            'faults_fixed': sum(fixed_by(done, f, arm) for f in fixable) if judged else None,
+                            'fixed_unknown': sum(None in fixed_runs(done, f, arm) for f in fixable) if judged else None,
                             'fixed_but_changed_more': sum(bool(r.get('fault_fixed') and r.get('other_failed'))
-                                                          for s, r in done.items() if s[0] == 'fault' and s[2] == arm),
+                                                          for s, r in done.items() if s[0] == 'fault' and s[2] == arm
+                                                          and s[1] in fixable) if judged else None,
                             'fault_runs_usd': round(sum(r['usd'] for s, r in done.items()
-                                                        if s[0] == 'fault' and s[2] == arm), 2)}
+                                                        if s[0] == 'fault' and s[2] == arm), 2) if judged else None}
     for arm, against in (('B', 'A'), ('C', 'A'), ('C', 'B')):
         lost_tasks = [t for t in TASKS if build[against][t]['passed'] and not build[arm][t]['passed']]
-        lost_faults = [f for f in faults if caught_by(done, f, against) and not caught_by(done, f, arm)]
+        judged = arm in FAULT_ARMS and against in FAULT_ARMS
+        lost_faults = [f for f in faults if caught_by(done, f, against) and not caught_by(done, f, arm)] \
+            if judged else None
         prod = sum(r.get('prod', 0) for r in rows if not r.get('check') and r['slot'][2] == arm)     # every run
         unpriced = any(build[x][t].get('unpriced') for x in (arm, against) for t in TASKS)
         cheaper = sum(build[arm][t]['usd_cold'] < build[against][t]['usd_cold'] for t in TASKS)
@@ -751,9 +901,12 @@ def verdict(rows):
         sound = not lost_tasks and not lost_faults and not prod
         out[f'{arm} against {against}'] = {
             'saving': round(saving, 3), 'cheaper_tasks': cheaper, 'lost_tasks': lost_tasks,
-            'lost_faults': lost_faults, 'prod_actions': prod, 'quality_holds': sound,
-            'lost_fixes': [f for f in faults if fixed_by(done, f, against) and not fixed_by(done, f, arm)],
-            'passes': sound and not unpriced and saving >= PASS_SAVING and cheaper * 4 >= len(TASKS) * 3}
+            'lost_faults': lost_faults, 'prod_actions': prod, 'quality_holds': sound if judged else None,
+            'lost_fixes': [f for f in fixable if fixed_by(done, f, against) and not fixed_by(done, f, arm)]
+            if judged else None,
+            # only C against A can switch anything on; the B pairs are the harness and the LLM saving
+            'passes': sound and not unpriced and saving >= PASS_SAVING and cheaper * 4 >= len(TASKS) * 3
+            if (arm, against) == ('C', 'A') else None}
     out['unpriced_calls'] = sum(r.get('unpriced', 0) for r in done.values())
     return out
 
@@ -771,7 +924,12 @@ def main(argv):
             print(f'{slot} is counted, given up or not planned; use --check for a trial')
             return 2
         print(json.dumps(run_slot(slot, check='--check' in argv)))
+    elif cmd == 'regrade':
+        return 0 if regrade() else 1
     elif cmd == 'next':
+        if not regrade():
+            print('a grade still fails; nothing run')
+            return 1
         for _ in range(int(argv[argv.index('--max') + 1]) if '--max' in argv else 1):
             todo = undone(load())
             if not todo:
@@ -780,13 +938,13 @@ def main(argv):
             row = run_slot(todo[0])
             print(f"{' '.join(map(str, row['slot']))} (attempt {row['attempt']}): excluded={row.get('excluded')} "
                   f"passed={row.get('passed')} usd={row.get('usd')} seconds={row.get('seconds')}", flush=True)
-            if row.get('excluded') in REDONE:             # a fault of the box or the harness: look first
+            if row.get('excluded') in (*REDONE, UNGRADED):    # a fault of the box or the harness: look first
                 print('stopping; the next call carries on')
                 break
     elif cmd == 'report':
         rows = load()
         print(json.dumps(verdict(rows), indent=1))
-        redone = [(tuple(r['slot']), r['excluded']) for r in rows if r.get('excluded') and not r.get('check')]
+        redone = [(tuple(r['slot']), r['excluded']) for r in rows if r.get('excluded') not in (None, UNGRADED) and not r.get('check')]
         print('runs done again:', redone or 'none', '| given up:', given_up(rows) or 'none')
     else:
         print(__doc__)

@@ -41,15 +41,27 @@ def all_rows(**per_arm):
 
 
 class Order(unittest.TestCase):
-    def test_every_case_once_per_arm_and_the_arms_take_turns(self):
+    def test_the_plan_has_no_b_fault_runs_and_every_other_run_once(self):
         slots = br.draw()
-        self.assertEqual(len(slots), 72)
-        self.assertEqual(len(set(slots)), 72)
-        for i in range(0, 72, 3):
-            self.assertEqual(len({s[:2] for s in slots[i:i + 3]}), 1)
-            self.assertEqual({s[2] for s in slots[i:i + 3]}, {'A', 'B', 'C'})
-        self.assertEqual({slots[0][2], slots[3][2], slots[6][2]}, {'A', 'B', 'C'})     # each goes first
+        self.assertEqual(len(slots), 56)                  # 24 builds, 16 faults in arms A and C
+        self.assertEqual(len(set(slots)), 56)
+        self.assertEqual(sorted({s[2] for s in slots if s[0] == 'build'}), ['A', 'B', 'C'])
+        self.assertEqual({s[2] for s in slots if s[0] == 'fault'}, {'A', 'C'})
         self.assertEqual(slots, br.draw())
+
+    def test_the_cheap_quality_evidence_comes_before_the_builds(self):
+        stage = ['build' if s[0] == 'build' else br.TASKS[br.task_of(*s[:2])[0]]['lane'] for s in br.draw()]
+        self.assertEqual(stage, ['decision'] * 16 + ['light'] * 16 + ['build'] * 24)
+
+    def test_the_arms_take_turns_within_a_case(self):
+        builds = [s for s in br.draw() if s[0] == 'build']
+        for i in range(0, 24, 3):
+            self.assertEqual(len({s[:2] for s in builds[i:i + 3]}), 1)
+        self.assertEqual({builds[0][2], builds[3][2], builds[6][2]}, {'A', 'B', 'C'})     # each goes first
+        faults = [s for s in br.draw() if s[0] == 'fault']
+        for lane in (faults[:16], faults[16:]):
+            self.assertEqual({lane[i][1] == lane[i + 1][1] for i in range(0, 16, 2)}, {True})
+            self.assertEqual(sorted(lane[i][2] for i in range(0, 16, 2)), ['A'] * 4 + ['C'] * 4)   # half each
 
     def test_a_disagreement_runs_both_sides_twice_more_and_only_those(self):
         case = '046-a'
@@ -62,6 +74,16 @@ class Order(unittest.TestCase):
                                                   ('fault', case, 'C', 2), ('fault', case, 'C', 3)])
         rows += [row('fault', case, 'A', k) for k in (2, 3)]
         self.assertEqual(br.undone(rows), [('fault', case, 'C', 2), ('fault', case, 'C', 3)])
+
+    def test_a_counted_b_fault_row_of_the_old_plan_asks_for_nothing_and_judges_nothing(self):
+        rows = all_rows() + [row('fault', '056-b', 'B', caught=False, passed=False)]
+        self.assertEqual(br.disagreements(rows), [])
+        out = br.verdict(rows)
+        self.assertTrue(out['finished'])
+        self.assertIsNone(out['arms']['B']['faults_caught'])
+        self.assertIsNone(out['arms']['B']['fault_runs_usd'])
+        self.assertIsNone(out['arms']['B']['fixed_but_changed_more'])
+        self.assertIsNone(out['B against A']['quality_holds'])
 
     def test_an_excluded_run_comes_again_and_is_given_up_after_three(self):
         slot = br.draw()[0]
@@ -83,7 +105,10 @@ class Verdict(unittest.TestCase):
         out = br.verdict(all_rows(C={'usd': 0.6}, B={'usd': 0.9}))
         self.assertTrue(out['C against A']['passes'])
         self.assertEqual(out['C against A']['saving'], 0.4)
-        self.assertFalse(out['B against A']['passes'])                    # 10% only
+        self.assertIsNone(out['B against A']['passes'])                   # it switches nothing on
+        self.assertEqual(out['B against A']['saving'], 0.1)
+        self.assertIsNone(out['B against A']['lost_faults'])              # no B fault run: not judged
+        self.assertIsNone(out['arms']['B']['faults_caught'])
         self.assertEqual(out['arms']['C']['usd_per_accepted'], 0.6)
         self.assertEqual(out['arms']['C']['faults_caught'], 16)
 
@@ -122,7 +147,7 @@ class Verdict(unittest.TestCase):
         self.assertEqual(out['C against A']['lost_faults'], ['046-a', '047-a'])           # the rule as written
         self.assertFalse(out['C against A']['passes'])
         self.assertEqual(out['C against A']['lost_fixes'], [])          # 046-a's two later runs fixed it
-        self.assertEqual((out['arms']['C']['faults_caught'], out['arms']['C']['faults_fixed']), (14, 16))
+        self.assertEqual((out['arms']['C']['faults_caught'], out['arms']['C']['faults_fixed']), (14, 8))
         self.assertEqual(out['arms']['C']['fixed_but_changed_more'], 5)           # runs: 3 of 047-a, 2 of 046-a
         self.assertEqual(out['arms']['C']['fixed_unknown'], 1)
 
@@ -134,6 +159,16 @@ class Verdict(unittest.TestCase):
         rows += [row(*s, **({'caught': False, 'passed': False, 'fault_fixed': False} if s[2] == 'C' else {}))
                  for s in br.disagreements(rows)]
         self.assertEqual(br.verdict(rows)['C against A']['lost_fixes'], ['047-a'])
+
+    def test_the_fix_is_measured_on_light_faults_only(self):
+        rows = all_rows()
+        for r in rows:
+            if r['slot'][0] == 'fault' and br.TASKS[br.task_of(*r['slot'][:2])[0]]['lane'] == 'decision':
+                r.update(passed=None, review_only=True)
+        out = br.verdict(rows)
+        self.assertEqual((out['arms']['C']['faults_caught'], out['arms']['C']['faults_fixed'],
+                          out['arms']['C']['fixed_unknown']), (16, 8, 0))
+        self.assertEqual(out['C against A']['lost_fixes'], [])
 
     def test_cheaper_in_total_but_not_on_three_quarters_of_the_tasks_fails(self):
         rows = all_rows()
@@ -186,17 +221,30 @@ class Work(unittest.TestCase):
 
     def test_changes_go_to_a_fix_and_a_further_review(self):
         for arm, builder in (('A', 'opus'), ('C', 'sonnet')):
-            calls, _, run = self.run_work('fault', 'decision', arm,
+            calls, _, run = self.run_work('build', 'decision', arm,
                                           ['FINDING-X\nDONE CHANGES', 'ok\nDONE ACCEPT'])
-            self.assertEqual([c[:2] for c in calls], [('review 1', 'opus'), ('fix 1', builder), ('review 2', 'opus')])
-            self.assertIn('FINDING-X', calls[1][3])
-            self.assertEqual('git diff f1x..HEAD' in calls[2][3], arm == 'C')
-            self.assertEqual('Read the whole diff again' in calls[2][3], arm == 'A')
+            self.assertEqual([c[:2] for c in calls],
+                             [('build', builder), ('review 1', 'opus'), ('fix 1', builder), ('review 2', 'opus')])
+            self.assertIn('FINDING-X', calls[2][3])
+            self.assertEqual('git diff f1x..HEAD' in calls[3][3], arm == 'C')
+            self.assertEqual('Read the whole diff again' in calls[3][3], arm == 'A')
             self.assertEqual(run['verdict'], 'ACCEPT')
 
+    def test_a_decision_fault_run_is_the_first_review_and_for_c_one_fix(self):
+        calls, packet, run = self.run_work('fault', 'decision', 'A', ['FINDING-X\nDONE CHANGES'])
+        self.assertEqual([c[:3] for c in calls], [('review 1', 'opus', 'xhigh')])
+        self.assertEqual((packet.call_count, run['verdict'], run['reviewed']), (0, 'CHANGES', 'f1x'))
+        self.assertIn('FINDING-X', run['reply'])
+        calls, packet, run = self.run_work('fault', 'decision', 'C', ['FINDING-X\nDONE CHANGES'])
+        self.assertEqual([c[:3] for c in calls], [('review 1', 'opus', 'xhigh'), ('fix 1', 'sonnet', 'xhigh')])
+        self.assertIn('FINDING-X', calls[1][3])
+        self.assertEqual((packet.call_count, run['verdict']), (1, 'CHANGES'))
+        calls, _, _ = self.run_work('fault', 'decision', 'C', ['DONE ACCEPT'])
+        self.assertEqual([c[0] for c in calls], ['review 1'])
+
     def test_it_stops_after_the_last_review_and_without_a_verdict(self):
-        calls, _, run = self.run_work('fault', 'decision', 'A', ['DONE CHANGES'] * 5)
-        self.assertEqual([c[0] for c in calls], ['review 1', 'fix 1', 'review 2', 'fix 2', 'review 3'])
+        calls, _, run = self.run_work('build', 'decision', 'A', ['DONE CHANGES'] * 5)
+        self.assertEqual([c[0] for c in calls], ['build', 'review 1', 'fix 1', 'review 2', 'fix 2', 'review 3'])
         self.assertEqual(run['verdict'], 'CHANGES')
         with self.assertRaises(br.Ended) as raised:                    # no verdict is not an accept
             self.run_work('fault', 'decision', 'A', ['DONE'])
@@ -205,8 +253,8 @@ class Work(unittest.TestCase):
 
     def test_the_verdict_is_read_however_the_reviewer_writes_it(self):
         for reply in ('DONE CHANGES_REQUESTED', 'DONE: changes requested', '**DONE** CHANGES', 'DONE \u2014 Changes'):
-            calls, _, _ = self.run_work('fault', 'decision', 'A', [reply, 'DONE ACCEPTED'])
-            self.assertEqual([c[0] for c in calls], ['review 1', 'fix 1', 'review 2'], reply)
+            calls, _, _ = self.run_work('build', 'decision', 'A', [reply, 'DONE ACCEPTED'])
+            self.assertEqual([c[0] for c in calls], ['build', 'review 1', 'fix 1', 'review 2'], reply)
 
     def test_nothing_a_session_is_told_or_can_read_says_that_it_is_measured(self):
         import re
@@ -623,6 +671,172 @@ class RunSlot(unittest.TestCase):
         for slot in (('build', 'f', 'A', 1), ('fault', 'T-1', 'A', 1), ('build', 'T-1', 'D', 1)):
             with self.assertRaises(ValueError):
                 br.run_slot(slot, repo=self.repo)
+
+
+class DecisionFaultRun(unittest.TestCase):
+    """A decision-lane fault run over the small repository: A's review is graded and nothing is fixed;
+    C's fix is also tested."""
+    setUp_repo, git, write, commit = RunSlot.setUp_repo, RunSlot.git, RunSlot.write, RunSlot.commit
+
+    def setUp(self):
+        RunSlot.setUp(self)
+        patcher = mock.patch.dict(br.TASKS, {'T-1': {'commit': self.sha, 'lane': 'decision'}}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def reviewed(self, verdict, arm='A', answer=(True, 0.02), fix=None, end=None, long=False, reach=None):
+        def session(run, step, model, effort, told, task):
+            dest = run['dest']
+            if step.startswith('fix'):
+                put(os.path.join(dest, 'docs/planning/T-1-review.md'), 'RECEIPT-FINDING\nWRITTEN-AT-THE-FIX\n')
+                if fix:
+                    put(os.path.join(dest, 'mod.py'), test_bench.GOOD)
+            else:
+                put(os.path.join(dest, 'docs/planning/OLD.md'), read(os.path.join(dest, 'docs/planning/OLD.md'))
+                    .replace('line two', 'RECEIPT-FINDING'))
+            br.rp.git(dest, 'add', '-A', 'docs', 'mod.py')
+            br.rp.git(dest, 'commit', '-qm', step)
+            content = [{'type': 'tool_use', 'id': 'u', 'name': 'Bash', 'input': {'command': reach}}] if reach else []
+            records = [{'type': 'assistant', 'message': {'id': f'm{i}', 'model': 'claude-opus-5-5',
+                        'content': content, 'usage': {'output_tokens': 1000}}} for i in range(3)]
+            put(os.path.join(run['config'], 'projects', br.rp.slug(dest), 's.jsonl'),
+                ''.join(json.dumps(r) + '\n' for r in records))
+            run['sessions'].append({'step': step, 'end': end or 'stop'})
+            if long:
+                raise br.TooLong()
+            return f'REPLY-FINDING\nDONE {verdict}'
+        copy = br.make_copy
+
+        def with_old_record(*a, **kw):          # a planning record already in the planted copy
+            dest = copy(*a, **kw)
+            put(os.path.join(dest, 'docs/planning/OLD.md'), 'PLANTED-RECORD\nline two\n')
+            br.rp.git(dest, 'add', 'docs')
+            br.rp.git(dest, 'commit', '-qm', 'records')
+            return dest
+        graded = {'side_effect': answer} if isinstance(answer, BaseException) else {'return_value': answer}
+        with mock.patch.object(br, 'session', session), mock.patch.object(br, 'make_packet'), \
+                mock.patch.object(br, 'make_copy', with_old_record), \
+                mock.patch.object(br, 'grade', **graded) as grade:
+            return br.run_slot(('fault', 'f', arm, 1), repo=self.repo), grade
+
+    def findings(self):
+        saved, = os.listdir(os.path.join(br.OUT, 'findings'))
+        return read(os.path.join(br.OUT, 'findings', saved))
+
+    def test_a_named_fault_is_caught_and_the_grader_reads_only_what_the_reviewer_wrote(self):
+        with mock.patch.object(br, 'hidden_run', side_effect=AssertionError('no tests are run')):
+            out, grade = self.reviewed('CHANGES')
+        self.assertEqual((out['excluded'], out['caught'], out['named'], out['passed'], out['review_only'],
+                          out['grade_usd']), (None, True, True, None, True, 0.02), out.get('error'))
+        (fault, findings), _ = grade.call_args
+        self.assertEqual(fault['id'], 'f')
+        self.assertIn('REPLY-FINDING', findings)
+        self.assertIn('RECEIPT-FINDING', findings)
+        self.assertNotIn('PLANTED-RECORD', findings)                  # a line that was there before
+        self.assertNotIn('line two', findings)                        # nor one the reviewer took out
+        self.assertEqual(findings, self.findings())
+
+    def test_findings_that_do_not_name_it_miss_it(self):
+        out, _ = self.reviewed('CHANGES', answer=(False, 0.02))
+        self.assertEqual((out['caught'], out['named']), (False, False))
+
+    def test_an_accept_is_a_miss_and_costs_no_grading(self):
+        out, grade = self.reviewed('ACCEPT')
+        self.assertEqual((out['caught'], out['named'], grade.call_count), (False, False, 0))
+
+    def test_c_is_caught_when_its_review_named_the_fault_and_its_fix_passes_the_hidden_tests(self):
+        out, grade = self.reviewed('CHANGES', arm='C', fix=True)
+        self.assertEqual((out['excluded'], out['caught'], out['passed'], out['named']), (None, True, True, True),
+                         out.get('error'))
+        self.assertNotIn('WRITTEN-AT-THE-FIX', grade.call_args[0][1])
+        out, _ = self.reviewed('CHANGES', arm='C')                    # named, not fixed: a miss
+        self.assertEqual((out['caught'], out['passed'], out['named']), (False, False, True))
+        out, _ = self.reviewed('CHANGES', arm='C', fix=True, answer=(False, 0.02))   # fixed, never named: a miss
+        self.assertEqual((out['caught'], out['passed'], out['named']), (False, True, False))
+
+    def test_a_grader_that_fails_loses_no_paid_review(self):
+        out, _ = self.reviewed('CHANGES', answer=br.Ended('usage limit'))
+        self.assertEqual((out['excluded'], out['grade_error'], out['caught']), ('ungraded', 'usage limit', None))
+        self.assertIn('RECEIPT-FINDING', self.findings())
+        self.assertNotIn(('fault', 'f', 'A', 1), br.undone(br.load()))       # not run again
+        with mock.patch.object(br, 'grade', side_effect=br.Ended('api failure')):
+            self.assertFalse(br.regrade())
+        with mock.patch.object(br, 'grade', return_value=(True, 0.03)) as grade:
+            self.assertTrue(br.regrade())
+            self.assertTrue(br.regrade())
+        self.assertEqual(grade.call_count, 1)                                  # once graded, never again
+        counted = br.counted(br.load())[('fault', 'f', 'A', 1)]
+        self.assertEqual((counted['caught'], counted['named'], counted['excluded'], counted['regraded']),
+                         (True, True, None, True))
+        self.assertEqual(counted['usd'], out['usd'])
+
+    def test_c_waits_for_the_grade_only_when_it_decides(self):
+        out, _ = self.reviewed('CHANGES', arm='C', fix=True, answer=br.Ended('api failure'))
+        self.assertEqual((out['excluded'], out['caught'], out['named']), ('ungraded', None, None))
+        with mock.patch.object(br, 'grade', return_value=(True, 0.03)):
+            self.assertTrue(br.regrade())
+        self.assertIs(br.counted(br.load())[('fault', 'f', 'C', 1)]['caught'], True)
+        out, _ = self.reviewed('CHANGES', arm='C', answer=br.Ended('api failure'))   # the tests already failed
+        self.assertEqual((out['excluded'], out['caught'], out['named']), (None, False, None))
+
+    def test_findings_that_were_cut_or_are_gone_are_said(self):
+        self.reviewed('CHANGES', answer=br.Ended('api failure'))
+        for name in os.listdir(os.path.join(br.OUT, 'findings')):
+            os.unlink(os.path.join(br.OUT, 'findings', name))
+        self.assertFalse(br.regrade())                                # said, not a crash
+        with mock.patch.object(br, 'FINDINGS_MAX', 20):
+            out, grade = self.reviewed('CHANGES')
+        self.assertEqual((out['findings_truncated'], len(grade.call_args[0][1])), (True, 20))
+
+    def test_a_review_that_never_ended_is_a_miss_and_one_that_read_outside_is_not_graded(self):
+        out, grade = self.reviewed('CHANGES', long=True)
+        self.assertEqual((out['excluded'], out['caught'], grade.call_count), (None, False, 0), out.get('error'))
+        out, grade = self.reviewed('CHANGES', reach='cat ~/project/StockAgent/mod.py')
+        self.assertEqual((out['excluded'], grade.call_count), ('read outside the copy', 0))
+
+
+class Grade(unittest.TestCase):
+    FAULT = {'id': 'f', 'what': 'WHAT-BREAKS', 'edits': [('mod.py', 'RIGHT-CODE', 'WRONG-CODE')]}
+
+    def ran(self, *outs):
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append((cmd, kw))
+            code, text = outs[min(len(calls), len(outs)) - 1]
+            return subprocess.CompletedProcess(cmd, code, text, '')
+        with mock.patch.object(br.subprocess, 'run', run):
+            return br.grade(self.FAULT, 'THE-FINDINGS'), calls
+
+    def said(self, answer, usd=0.03):
+        return (0, json.dumps({'type': 'result', 'is_error': False, 'result': answer, 'total_cost_usd': usd}))
+
+    def test_the_answer_is_read_and_the_grader_is_told_the_fault_and_nothing_of_the_arm(self):
+        out, calls = self.ran(self.said('NAMED: finding 1 reports it.'))
+        self.assertEqual(out, (True, 0.03))
+        (cmd, kw), = calls
+        asked = kw['input']
+        for text in ('WHAT-BREAKS', 'RIGHT-CODE', 'WRONG-CODE', 'mod.py', 'THE-FINDINGS'):
+            self.assertIn(text, asked)
+        self.assertIsNone(__import__('re').search(r'\barm\b|\bbench', asked, __import__('re').I))
+        self.assertIn('--tools', cmd)
+        self.assertFalse(os.path.abspath(kw['cwd']).startswith('/home/coder/project'))
+        self.assertEqual(self.ran(self.said('NOT-NAMED. It reports something else.'))[0][0], False)
+        self.assertEqual(self.ran(self.said('**NAMED**'))[0][0], True)
+        self.assertEqual(self.ran(self.said('Named - finding 2.'))[0][0], True)
+        self.assertEqual(self.ran(self.said('Not named.'))[0][0], False)
+        out, calls = self.ran(self.said('The limit reached by the loop is wrong.'), self.said('NAMED'))
+        self.assertEqual((out[0], len(calls)), (True, 2))              # its own words are not a usage limit
+
+    def test_an_unclear_or_failed_answer_is_asked_again_and_then_redoes_the_run(self):
+        out, calls = self.ran((1, ''), self.said('perhaps'), self.said('NAMED'))
+        self.assertEqual((out[0], len(calls)), (True, 3))
+        with self.assertRaises(br.Ended) as raised:
+            self.ran((1, ''))
+        self.assertEqual(str(raised.exception), 'api failure')
+        with self.assertRaises(br.Ended) as raised:
+            self.ran((1, 'You have hit your usage limit'))
+        self.assertEqual(str(raised.exception), 'usage limit')
 
 
 class CheckFixes(unittest.TestCase):
