@@ -212,8 +212,17 @@ class Budget(unittest.TestCase):
         for argv in (['x', 'next', '--max', '2'], ['x', 'run', 'build', 'FIX-047', 'C', '1'],
                      ['x', 'run', 'build', 'FIX-047', 'C', '1', '--check']):          # a trial is paid for too
             with mock.patch.object(br, 'load', return_value=rows), mock.patch.object(br, 'regrade', return_value=True), \
-                    mock.patch.object(br, 'run_slot') as run:
+                    mock.patch.object(br.rp, 'load', return_value=[]), mock.patch.object(br, 'run_slot') as run:
                 self.assertEqual(br.main(argv), 3, argv)
+                run.assert_not_called()
+
+    def test_main_counts_the_trials_file_toward_the_stop(self):
+        trial = [row('fault', '046-a', 'C', usd=br.BUDGET_USD)]
+        for argv in (['x', 'next'], ['x', 'run', 'build', 'FIX-047', 'C', '1', '--check']):
+            with mock.patch.object(br, 'load', return_value=[]), mock.patch.object(br, 'regrade', return_value=True), \
+                    mock.patch.object(br.rp, 'load', return_value=trial) as rpl, mock.patch.object(br, 'run_slot') as run:
+                self.assertEqual(br.main(argv), 3, argv)
+                rpl.assert_called_with(br.CHECKS)
                 run.assert_not_called()
 
     def test_the_stop_is_checked_before_every_run_of_one_next_not_only_at_its_start(self):
@@ -236,6 +245,7 @@ class Budget(unittest.TestCase):
     def test_a_run_under_the_stop_goes_on(self):
         rows = [row('build', 'FIX-059', 'A', usd=1.0)]
         with mock.patch.object(br, 'load', return_value=rows), mock.patch.object(br, 'regrade', return_value=True), \
+                mock.patch.object(br.rp, 'load', return_value=[]), \
                 mock.patch.object(br, 'run_slot', return_value={'slot': ('a',), 'attempt': 1}) as run:
             br.main(['x', 'next', '--max', '1'])
             run.assert_called_once()
