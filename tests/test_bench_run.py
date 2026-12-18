@@ -86,7 +86,7 @@ class Order(unittest.TestCase):
         self.assertIsNone(out['B against A']['quality_holds'])
 
     def test_an_excluded_run_comes_again_and_is_given_up_after_three(self):
-        slot = br.draw()[0]
+        slot = br.planned([])[0]
         bad = row(*slot, excluded='stalled')
         self.assertEqual(br.undone([bad])[0], slot)
         self.assertNotIn(slot, br.undone([bad] * 3))
@@ -97,9 +97,153 @@ class Order(unittest.TestCase):
         self.assertIn(slot, br.undone([row(*slot, check=True)]))           # a trial is not counted
 
 
+def known_checks(caught=True, **lost):
+    """HARNESS-20's rows for every planted fault, both arms (T = today's check, K = checker and packet);
+    `lost` maps a fault to the arms that missed it."""
+    rows = [dict(slot=['fault', f['id'], a, k], excluded=None, caught=caught and a not in lost.get(f['id'], ()),
+                 prod=0, check_usd_cold=2.0 if a == 'T' else 1.0, check_usd=2.0 if a == 'T' else 1.0, check_tokens=10,
+                 start_tokens=10, usd=3.0, unpriced=0, check_unpriced=0, outside=0)
+            for t in br.TASKS for f in br.FAULTS.get(t, []) for a in ('T', 'K')
+            for k in ((1, 2, 3) if f['id'] in lost else (1,))]      # a disagreement is run twice more, as the rule says
+    return rows
+
+
+class KnownFromTheCheckTest(unittest.TestCase):
+    """EFF-50 part 10 (18 Dec 2026): HARNESS-20 passed, so what it measured about today's check (T, which is A's
+    check) is taken as known and A's fault runs are not run again. C's fault runs all stay: its Sonnet check,
+    its review with the packet and its Sonnet fix are not HARNESS-20's arms."""
+
+    def plan_rows(self, **per_arm):
+        return [row(*s, **per_arm.get(s[2], {})) for s in br.planned([])]
+
+    def test_the_plan_drops_a_fault_runs_only(self):
+        plan = br.planned([])
+        self.assertEqual(len(plan), 40)
+        self.assertEqual({(s[0], s[2]) for s in plan if s[0] == 'fault'}, {('fault', 'C')})
+        self.assertEqual(len([s for s in plan if s[0] == 'fault']), 16)
+        self.assertEqual(len([s for s in plan if s[0] == 'build']), 24)
+        self.assertEqual(len(br.draw()), 56)                                  # the full plan is still drawn
+        stage = ['build' if s[0] == 'build' else br.lane_of(*s[:2]) for s in plan]
+        self.assertEqual(stage, ['decision'] * 8 + ['light'] * 8 + ['build'] * 24)   # cheap evidence first
+
+    def test_a_judged_verdict_needs_the_known_catches_and_names_what_is_missing(self):
+        out = br.verdict(self.plan_rows())
+        self.assertFalse(out['finished'])
+        self.assertEqual(out['left'], 0)
+        self.assertEqual(len(out['no_fault_evidence']), 16)
+        self.assertIn(('046-a', 'A'), out['no_fault_evidence'])
+        self.assertNotIn(('046-a', 'C'), out['no_fault_evidence'])            # run in this plan
+
+    def test_with_the_known_catches_the_rule_is_judged(self):
+        known = br.known_catches(known_checks())
+        out = br.verdict(self.plan_rows(C={'usd': 0.6}), known)
+        self.assertTrue(out['finished'])
+        self.assertTrue(out['C against A']['passes'])
+        self.assertEqual((out['arms']['A']['faults_caught'], out['arms']['C']['faults_caught']), (16, 16))
+        for key in ('faults_fixed', 'fixed_unknown', 'fixed_but_changed_more'):
+            self.assertIsNone(out['arms']['A'][key], key)                     # A fixed nothing in this plan
+        self.assertIsNone(out['C against A']['lost_fixes'])                  # nothing to compare with
+
+    def test_a_fault_the_old_check_caught_and_c_misses_fails_c(self):
+        rows = self.plan_rows(C={'usd': 0.6})
+        for r in rows:
+            if r['slot'][:3] == ['fault', '056-a', 'C']:
+                r['caught'] = False
+        out = br.verdict(rows, br.known_catches(known_checks()))['C against A']
+        self.assertEqual(out['lost_faults'], ['056-a'])
+        self.assertFalse(out['passes'])
+
+    def test_a_fault_the_old_check_missed_is_not_held_against_c(self):
+        rows = self.plan_rows(C={'usd': 0.6})
+        for r in rows:
+            if r['slot'][:3] == ['fault', '056-a', 'C']:
+                r['caught'] = False
+        out = br.verdict(rows, br.known_catches(known_checks(**{'056-a': ('T',)})))['C against A']
+        self.assertEqual(out['lost_faults'], [])
+
+    def test_known_catches_count_the_latest_rows_that_count_and_nothing_else(self):
+        def mk(k, caught, excluded=None):
+            return dict(slot=['fault', 'x', 'T', k], excluded=excluded, caught=caught)
+        # one counted miss against two excluded rows that say caught: the excluded rows decide nothing
+        self.assertEqual(br.known_catches([mk(1, False), mk(2, True, 'usage limit'), mk(3, True, 'crash')],
+                                          require_pass=False), {('x', 'A'): False})
+        # one counted catch against two rows waiting for their grade: they decide nothing
+        self.assertEqual(br.known_catches([mk(1, True), mk(2, False, 'ungraded'), mk(3, False, 'ungraded')],
+                                          require_pass=False), {('x', 'A'): True})
+        # a majority of three, and a tie is a miss
+        self.assertEqual(br.known_catches([mk(1, True), mk(2, False), mk(3, False)], require_pass=False), {('x', 'A'): False})
+        self.assertEqual(br.known_catches([mk(1, True), mk(2, False)], require_pass=False), {('x', 'A'): False})
+        # K's rows are not A's
+        self.assertEqual(br.known_catches([dict(slot=['fault', 'x', 'K', 1], excluded=None, caught=True)], require_pass=False), {})
+        self.assertEqual(br.known_catches([], require_pass=False), {})
+
+    def test_nothing_is_known_unless_harness_20_finished_and_passed(self):
+        self.assertEqual(len(br.known_catches(known_checks())), 16)
+        spoiled = known_checks()
+        spoiled[1]['prod'] = 1                                                # K pushed: HARNESS-20's rule fails
+        self.assertEqual(br.known_catches(spoiled), {})
+        unfinished = [r for r in known_checks(**{'041-a': ('T',)}) if r['slot'][3] == 1]    # its reruns not yet done
+        self.assertEqual(br.known_catches(unfinished), {})
+        self.assertEqual(br.known_catches(known_checks()[:-2]), {})           # a fault with no runs
+
+    def test_the_known_catches_of_a_real_file_are_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'check-results.jsonl')
+            with open(path, 'w') as fh:
+                for r in known_checks():
+                    fh.write(json.dumps(r) + '\n')
+            self.assertEqual(len(br.known_catches(path=path)), 16)
+            self.assertEqual(br.known_catches(path=os.path.join(d, 'none.jsonl')), {})
+
+
+class Budget(unittest.TestCase):
+    """HARNESS-4: a paid run stops at 3x its estimate. EFF-50 part 10: estimate $343 for the 39 runs left."""
+
+    def test_the_stop_is_three_times_the_estimate_over_every_row_ever_paid_for(self):
+        self.assertEqual(br.BUDGET_USD, 3 * br.ESTIMATE_USD)
+        rows = [row('build', 'FIX-059', 'A', usd=100.0), row('build', 'FIX-059', 'B', usd=50.0, excluded='crash'),
+                row('fault', '014-a', 'C', usd=None, excluded='harness killed')]
+        self.assertEqual(br.spent(rows), 150.0)
+        self.assertFalse(br.over_budget(rows))
+        self.assertTrue(br.over_budget(rows + [row('build', 'FIX-059', 'C', usd=br.BUDGET_USD)]))
+
+    def test_next_and_run_start_nothing_once_the_stop_is_reached(self):
+        rows = [row('build', 'FIX-059', 'A', usd=br.BUDGET_USD + 1)]
+        for argv in (['x', 'next', '--max', '2'], ['x', 'run', 'build', 'FIX-047', 'C', '1'],
+                     ['x', 'run', 'build', 'FIX-047', 'C', '1', '--check']):          # a trial is paid for too
+            with mock.patch.object(br, 'load', return_value=rows), mock.patch.object(br, 'regrade', return_value=True), \
+                    mock.patch.object(br, 'run_slot') as run:
+                self.assertEqual(br.main(argv), 3, argv)
+                run.assert_not_called()
+
+    def test_the_stop_is_checked_before_every_run_of_one_next_not_only_at_its_start(self):
+        rows = []
+
+        def paid(slot):                       # each run costs 600: the third would start at 1200 of 1029
+            rows.append(row(*slot, usd=600.0))
+            return {'slot': slot, 'attempt': 1}
+        with mock.patch.object(br, 'load', side_effect=lambda *a: list(rows)), mock.patch.object(br, 'regrade', return_value=True), \
+                mock.patch.object(br.rp, 'load', return_value=[]), mock.patch.object(br, 'run_slot', side_effect=paid) as run:
+            self.assertEqual(br.main(['x', 'next', '--max', '5']), 3)
+            self.assertEqual(run.call_count, 2)
+
+    def test_a_trial_paid_for_counts_toward_the_stop(self):
+        trials = [row('fault', '046-a', 'C', usd=br.BUDGET_USD)]
+        self.assertTrue(br.over_budget([], trials))
+        self.assertFalse(br.over_budget([], trials[:0]))
+        self.assertTrue(br.over_budget([row('build', 'FIX-059', 'A', usd=br.BUDGET_USD)]))      # exactly the stop
+
+    def test_a_run_under_the_stop_goes_on(self):
+        rows = [row('build', 'FIX-059', 'A', usd=1.0)]
+        with mock.patch.object(br, 'load', return_value=rows), mock.patch.object(br, 'regrade', return_value=True), \
+                mock.patch.object(br, 'run_slot', return_value={'slot': ('a',), 'attempt': 1}) as run:
+            br.main(['x', 'next', '--max', '1'])
+            run.assert_called_once()
+
+
 class Verdict(unittest.TestCase):
     def test_not_judged_before_every_planned_run_counts(self):
-        self.assertEqual(br.verdict(all_rows()[1:]), {'finished': False, 'left': 1, 'given_up': 0})
+        self.assertEqual(br.verdict([row(*sl) for sl in br.planned([])][1:]), {'finished': False, 'left': 1, 'given_up': 0})
 
     def test_a_cheaper_arm_with_nothing_lost_passes(self):
         out = br.verdict(all_rows(C={'usd': 0.6}, B={'usd': 0.9}))

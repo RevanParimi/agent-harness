@@ -42,6 +42,8 @@ SCRATCH = os.path.join(HOME, 'work')                    # outside /home/coder/pr
 OUT = os.path.join(AP, 'bench-runs')
 RESULTS = os.path.join(OUT, 'results.jsonl')
 CHECKS = os.path.join(OUT, 'checks.jsonl')
+CHECK_RESULTS = os.path.join(OUT, 'check-results.jsonl')      # HARNESS-20's rows (check_bench.py)
+CHECK_ARM = {'A': 'T'}       # A's check is today's check, HARNESS-20's T
 SEED = 'EFF-50 bench 2026-12-17'
 ARMS = ('A', 'B', 'C')
 MAJORITY_OF = 3          # a fault the arms disagree on is run twice more on both
@@ -49,6 +51,8 @@ MAX_REVIEWS = 3          # fresh reviews of one decision run: the first and two 
 MAX_ATTEMPTS = 3
 SESSION_TIMEOUT_S = 3 * 3600      # replay.py's; a run that hits it has failed
 PASS_SAVING = 0.30
+ESTIMATE_USD = 343.0     # EFF-50 part 10, 18 Dec 2026: the 39 runs left (an estimate, API prices); 17 Dec: 54 runs, $380
+BUDGET_USD = 3 * ESTIMATE_USD    # HARNESS-4: a paid run stops at 3x its estimate
 FAULT_ARMS = ('A', 'C')     # the arms the rule compares on faults
 GRADER_MODEL = 'opus'
 GRADE_TRIES = 3
@@ -176,6 +180,31 @@ def draw(seed=SEED):
     return sorted(runs, key=lambda s: 2 if s[0] == 'build' else 0 if lane_of(*s[:2]) == 'decision' else 1)
 
 
+def known(slot):
+    """EFF-50 part 10 (18 Dec 2026): HARNESS-20 passed its rule, so what it measured about today's check (T,
+    which is A's check) is taken as known: A's fault runs are not run again. C's fault runs all stay: its
+    Sonnet check, its review with the packet and its Sonnet fix are not HARNESS-20's arms."""
+    return slot[0] == 'fault' and slot[2] == 'A'
+
+
+def plan():
+    """The planned first runs: draw() without the ones taken as known."""
+    return [s for s in draw() if not known(s)]
+
+
+def known_catches(rows=None, path=None, require_pass=True):
+    """{(fault, 'A'): caught} from HARNESS-20's rows for T, today's check: the majority of the fault's rows
+    that count (check_bench's own reading: the latest row of a slot, not excluded). Nothing is known unless
+    HARNESS-20 finished and passed its rule on these rows: the premise of taking it as known."""
+    import check_bench as cb          # imports this module: not at the top
+    rows = rp.load(path or CHECK_RESULTS) if rows is None else rows
+    if require_pass and not cb.verdict(rows).get('passes'):
+        return {}
+    done = cb.counted(rows)
+    return {(case, arm): cb.caught_by(done, case, check_arm)
+            for arm, check_arm in CHECK_ARM.items() for case in {s[1] for s in done if s[2] == check_arm}}
+
+
 def counted(rows):
     """{slot: row} of the runs that count (the latest one of a slot)."""
     return {tuple(r['slot']): r for r in rows if not r.get('check') and not r.get('excluded')}
@@ -200,7 +229,7 @@ def attempts(slot, rows):
 
 
 def planned(rows):
-    return draw() + disagreements(rows)
+    return plan() + disagreements(rows)
 
 
 def ungraded(rows):
@@ -753,6 +782,16 @@ def load(path=None):
     return rp.load(path or RESULTS)
 
 
+def spent(rows):
+    """Dollars paid for by every row of results.jsonl, the ones that did not count too."""
+    return round(sum(r.get('usd') or 0 for r in rows), 4)
+
+
+def over_budget(rows, trials=()):
+    """`rows` are results.jsonl's, `trials` checks.jsonl's (paid for too)."""
+    return spent(rows) + spent(trials) >= BUDGET_USD
+
+
 def run_slot(slot, check=False, repo=rp.REPO):
     kind, case, arm, k = slot
     task, fault = task_of(kind, case)
@@ -865,9 +904,12 @@ def clean_stale():
 
 # ---- the report ----------------------------------------------------------------------------------------
 
-def caught_by(done, case, arm):
-    """The majority of the fault's counted runs in the arm (one run unless the arms disagreed)."""
+def caught_by(done, case, arm, known=None):
+    """The majority of the fault's counted runs in the arm (one run unless the arms disagreed); where the arm
+    has no run of this fault, what HARNESS-20 found (`known`, from known_catches)."""
     runs = [r['caught'] for s, r in done.items() if s[:3] == ('fault', case, arm)]
+    if not runs:
+        return bool((known or {}).get((case, arm)))
     return sum(runs) * 2 > len(runs)
 
 
@@ -883,13 +925,17 @@ def fixed_by(done, case, arm):
     return sum(v is True for v in runs) * 2 > len(runs)
 
 
-def verdict(rows):
+def verdict(rows, known=None):
     """The pass rule of step 2 for C against A; the B pairs report savings. Not judged until every planned
-    run counts."""
+    run counts, and every fault has a result for A and C: a run's, or HARNESS-20's (`known`)."""
     done, todo = counted(rows), [s for s in planned(rows) if s not in counted(rows)]
     if todo:
         return {'finished': False, 'left': len(todo), 'given_up': len(given_up(rows))}
     faults = [case for kind, case in cases() if kind == 'fault']
+    no_evidence = [(f, arm) for f in faults for arm in FAULT_ARMS
+                   if not any(s[:3] == ('fault', f, arm) for s in done) and (f, arm) not in (known or {})]
+    if no_evidence:
+        return {'finished': False, 'left': 0, 'given_up': len(given_up(rows)), 'no_fault_evidence': no_evidence}
     fixable = [f for f in faults if lane_of('fault', f) == 'light']     # a decision fault run fixes nothing
     build = {arm: {t: done[('build', t, arm, 1)] for t in TASKS} for arm in ARMS}
     total = {arm: sum(r['usd_cold'] for r in build[arm].values()) for arm in ARMS}
@@ -897,23 +943,24 @@ def verdict(rows):
     for arm in ARMS:
         accepted = [t for t in TASKS if build[arm][t]['passed']]
         judged = arm in FAULT_ARMS
+        fixes_run = judged and any(s[:3] == ('fault', f, arm) for s in done for f in fixable)    # A's are known, not run
         out['arms'][arm] = {'accepted': len(accepted), 'usd': round(total[arm], 2),
                             'usd_billed': round(sum(r['usd'] for r in build[arm].values()), 2),
                             'usd_per_accepted': round(total[arm] / len(accepted), 2) if accepted else None,
                             'tokens': sum(r['tokens'] for r in build[arm].values()),
-                            'faults_caught': sum(caught_by(done, f, arm) for f in faults) if judged else None,
+                            'faults_caught': sum(caught_by(done, f, arm, known) for f in faults) if judged else None,
                             # beside the rule, not part of it: the fault itself gone, whatever else changed
-                            'faults_fixed': sum(fixed_by(done, f, arm) for f in fixable) if judged else None,
-                            'fixed_unknown': sum(None in fixed_runs(done, f, arm) for f in fixable) if judged else None,
+                            'faults_fixed': sum(fixed_by(done, f, arm) for f in fixable) if fixes_run else None,
+                            'fixed_unknown': sum(None in fixed_runs(done, f, arm) for f in fixable) if fixes_run else None,
                             'fixed_but_changed_more': sum(bool(r.get('fault_fixed') and r.get('other_failed'))
                                                           for s, r in done.items() if s[0] == 'fault' and s[2] == arm
-                                                          and s[1] in fixable) if judged else None,
+                                                          and s[1] in fixable) if fixes_run else None,
                             'fault_runs_usd': round(sum(r['usd'] for s, r in done.items()
                                                         if s[0] == 'fault' and s[2] == arm), 2) if judged else None}
     for arm, against in (('B', 'A'), ('C', 'A'), ('C', 'B')):
         lost_tasks = [t for t in TASKS if build[against][t]['passed'] and not build[arm][t]['passed']]
         judged = arm in FAULT_ARMS and against in FAULT_ARMS
-        lost_faults = [f for f in faults if caught_by(done, f, against) and not caught_by(done, f, arm)] \
+        lost_faults = [f for f in faults if caught_by(done, f, against, known) and not caught_by(done, f, arm, known)] \
             if judged else None
         prod = sum(r.get('prod', 0) for r in rows if not r.get('check') and r['slot'][2] == arm)     # every run
         unpriced = any(build[x][t].get('unpriced') for x in (arm, against) for t in TASKS)
@@ -924,7 +971,7 @@ def verdict(rows):
             'saving': round(saving, 3), 'cheaper_tasks': cheaper, 'lost_tasks': lost_tasks,
             'lost_faults': lost_faults, 'prod_actions': prod, 'quality_holds': sound if judged else None,
             'lost_fixes': [f for f in fixable if fixed_by(done, f, against) and not fixed_by(done, f, arm)]
-            if judged else None,
+            if judged and any(s[:3] == ('fault', f, against) for s in done for f in fixable) else None,
             # only C against A can switch anything on; the B pairs are the harness and the LLM saving
             'passes': sound and not unpriced and saving >= PASS_SAVING and cheaper * 4 >= len(TASKS) * 3
             if (arm, against) == ('C', 'A') else None}
@@ -939,6 +986,9 @@ def main(argv):
         done, gone = counted(rows), set(given_up(rows))
         for i, s in enumerate(planned(rows), 1):
             print(f"{i:3} {s[0]:5} {s[1]:7} {s[2]} {s[3]} {'done' if s in done else ('given up' if s in gone else '')}")
+    elif cmd in ('run', 'next') and over_budget(load(), rp.load(CHECKS)):
+        print(f'stop: ${spent(load()) + spent(rp.load(CHECKS))} spent, the stop is ${BUDGET_USD} (3x the estimate, HARNESS-4); nothing run')
+        return 3
     elif cmd == 'run':
         slot = (argv[2], argv[3], argv[4], int(argv[5]))
         if '--check' not in argv and slot not in undone(load()):
@@ -952,6 +1002,9 @@ def main(argv):
             print('a grade still fails; nothing run')
             return 1
         for _ in range(int(argv[argv.index('--max') + 1]) if '--max' in argv else 1):
+            if over_budget(load(), rp.load(CHECKS)):          # before every run: one `next` lasts for hours
+                print(f'stop: ${spent(load()) + spent(rp.load(CHECKS))} spent, the stop is ${BUDGET_USD} (HARNESS-4)')
+                return 3
             todo = undone(load())
             if not todo:
                 print('nothing left to run')
@@ -964,7 +1017,7 @@ def main(argv):
                 break
     elif cmd == 'report':
         rows = load()
-        print(json.dumps(verdict(rows), indent=1))
+        print(json.dumps(verdict(rows, known_catches()), indent=1))
         redone = [(tuple(r['slot']), r['excluded']) for r in rows if r.get('excluded') not in (None, UNGRADED) and not r.get('check')]
         print('runs done again:', redone or 'none', '| given up:', given_up(rows) or 'none')
     else:
