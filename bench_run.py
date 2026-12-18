@@ -352,8 +352,9 @@ def make_settings(lean, run_dir, ctl_dir, base=os.path.join(AP, 'settings.json')
     return path
 
 
-def build_script(lean, model, effort, prompt, task, run_dir, ctl_dir, dest, config_dir, name):
-    """As the runner starts a phase (bypassPermissions with its rails); lean adds TOKEN-5's start."""
+def build_script(lean, model, effort, prompt, task, run_dir, ctl_dir, dest, config_dir, name, agents=None):
+    """As the runner starts a phase (bypassPermissions with its rails); lean adds TOKEN-5's start; `agents`
+    (HARNESS-20) is a JSON text of subagent definitions, passed as --agents."""
     for file, text in (('prompt.txt', prompt), ('task.txt', task)):
         with open(os.path.join(ctl_dir, file), 'w') as fh:
             fh.write(text)
@@ -365,6 +366,8 @@ def build_script(lean, model, effort, prompt, task, run_dir, ctl_dir, dest, conf
         args.append('--strict-mcp-config')
         refused += ['Artifact', 'ArtifactData', 'ArtifactComments']
     args += ['--disallowedTools', *refused]
+    if agents:
+        args += ['--agents', agents]
     env = {**rp.session_env(config_dir), 'AUTOPILOT_RUN_ID': 'work',        # the rails hold a phase only
            'CLAUDE_CODE_TMPDIR': run_dir + '/tmp'}                          # apart from other sessions' records
     if os.path.realpath(config_dir) == os.path.realpath(os.path.join(HOME, '.claude')):
@@ -411,7 +414,7 @@ def session(run, step, model, effort, told, task, done=None, nudge=NUDGE):
     n = len(run['sessions']) + 1
     name = 'work-' + os.path.basename(run_dir)
     script = build_script(run['lean'], model, effort, RULES.format(parent=run['parent']) + '\n' + told, task,
-                          run_dir, ctl_dir, dest, config_dir, f'Work {os.path.basename(run_dir)} {n}')
+                          run_dir, ctl_dir, dest, config_dir, f'Work {os.path.basename(run_dir)} {n}', run.get('agents'))
     rp.tmux('kill-session', '-t', '=' + name)
     t0 = time.time()
     started = rp.tmux('new-session', '-d', '-s', name, '-x', '200', '-y', '50', '-c', dest, script)
