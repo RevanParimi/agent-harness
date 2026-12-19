@@ -36,11 +36,27 @@ probably away; they follow along in the Claude app, where this session is "Autop
   summary. The autopilot restarts the phase on Opus.
 - **Sonnet builds, Opus checks** (the owner cannot read the code, 24 Nov 2026). If you run on
   Sonnet and the phase changed code (anything beyond documents and planning records), before
-  committing ask a fresh subagent (Agent tool, general-purpose, model "opus", effort "xhigh") to
-  review the diff. It checks correctness, edge cases, tests that check the behaviour rather than
-  mirror the code, and AGENTS.md's boundaries. Fix what it finds, or record why not. Name the
-  check and its findings in the receipt and the summary. This adds to the light lane; the receipt
-  still says "accepted without a fresh-session review".
+  committing ask a fresh subagent to review the diff: Agent tool, subagent_type "checker", model
+  "opus", effort "xhigh", starting from the packet (HARNESS-22). It checks correctness, edge cases,
+  tests that check the behaviour rather than mirror the code, and AGENTS.md's boundaries. Fix what
+  it finds, or record why not. Name the check and its findings in the receipt and the summary. This
+  adds to the light lane; the receipt still says "accepted without a fresh-session review".
+  - **The packet** (card, diff, changed tests' and guards' results, callers): from the root of the
+    repository whose code changed, and not while a suite runs,
+    `/home/coder/project/StockAgent/.stockai/bin/python /home/coder/project/autopilot/bench_packet.py BASE CARD OUT --keep-html`.
+    BASE: `HEAD` while nothing of the story is committed, else the commit before its first change.
+    CARD: the story's card, `/home/coder/project/StockAgent/docs/planning/PI-2026-09/stories/<ID>.md`;
+    with no card, a file you write in your scratchpad with its STATE row. OUT: a new file there.
+    Stage the story's new files first with `git add -N <files>` (the broad-except guard reads only
+    files git knows), and once the packet is built take them out again with `git reset -q -- <files>`
+    (left staged that way they break `git stash`). A change in two repositories gets one packet for
+    each repository.
+  - **The brief** names each packet file (the checker reads more as it needs) and says what they do
+    not hold: it runs only changed `test_*.py` files (name any other test, such as a node test).
+    The packet carries every untracked file: say which are not the story's.
+  - If the Agent tool lists no `checker` (a runner started before HARNESS-22, or a manual session),
+    use "general-purpose" with the same model, effort and packet. If the packet cannot be built, say
+    so in the brief: the checker reads `git diff BASE` and runs the changed tests and guards itself.
 - **Every fix is proven by a test (owner, 10 Dec 2026: "It can miss a fix but it shouldn't miss
   testing").** Write the test that shows the bug first and see it fail; then fix. Commit the two
   under the fix's id, and before you call it done run `/home/coder/project/autopilot/autopilot.sh

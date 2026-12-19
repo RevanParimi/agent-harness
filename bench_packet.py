@@ -3,11 +3,15 @@
 tests' and the guards' results, and the callers of changed functions. Stands alone; it reads the
 repository in the current folder.
 
-    packet.py BASE_COMMIT CARD_FILE OUT_FILE
+    packet.py BASE_COMMIT CARD_FILE OUT_FILE [--keep-html]
+
+--keep-html: only the map's built pages and model.json are left out of the diff, so
+hand-written HTML and the map's documents stay in. Without it every HTML file and the map folder are left out.
 """
 import ast, os, re, subprocess, sys
 
 GENERATED = [':(exclude)docs/architecture-map', ':(exclude,glob)**/*.html']
+BUILT = [f':(exclude)docs/architecture-map/{name}' for name in ('atlas.html', 'index.html', 'model.json')]
 GUARDS = ['scripts/ci/check_broad_except.py', 'scripts/ci/check_deletions.py',
           'tools/architecture_map/model/check.py']
 TEST_FILE = re.compile(r'(^|/)test_[^/]*\.py$')
@@ -54,11 +58,11 @@ def callers(name):
     return hits[:CALLERS] + more
 
 
-def packet(base, card):
-    new = [f for f in git('ls-files', '--others', '--exclude-standard', '--', '.', *GENERATED).split('\n') if f]
-    changed = [f for f in git('diff', '--name-only', '--diff-filter=AM', base, '--', '.', *GENERATED).split('\n') if f]
+def packet(base, card, left_out=GENERATED):
+    new = [f for f in git('ls-files', '--others', '--exclude-standard', '--', '.', *left_out).split('\n') if f]
+    changed = [f for f in git('diff', '--name-only', '--diff-filter=AM', base, '--', '.', *left_out).split('\n') if f]
     changed += new
-    diff = git('diff', base, '--', '.', *GENERATED)
+    diff = git('diff', base, '--', '.', *left_out)
     diff += ''.join(git('diff', '--no-index', '--', '/dev/null', f) for f in new)
     out = ['# Story card', card, '# The diff (generated files left out)', '```diff', diff, '```', '# Changed tests']
     tests = [f for f in changed if TEST_FILE.search(f) and os.path.exists(f)]
@@ -85,7 +89,7 @@ def main(argv):
     with open(card_file, encoding='utf-8') as fh:
         card = fh.read()
     with open(out_file, 'w', encoding='utf-8') as fh:
-        fh.write(packet(base, card))
+        fh.write(packet(base, card, BUILT if '--keep-html' in argv[4:] else GENERATED))
     print(f'wrote {out_file}')
     return 0
 

@@ -440,6 +440,16 @@ run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty
     else lean=full; log "phase $n: the lean settings could not be written; it starts as before"; fi
   fi
   [ "$lean" = off ] || echo "$lean" > "$AP/runs/$id.lean"
+  local agents_arg=""   # HARNESS-22: the `checker` that protocol.md has Sonnet's code checked by
+  if python3 -I -c 'import json, sys
+d = json.load(open(sys.argv[1]))      # claude exits 1 on a definition it refuses
+assert list(d) == ["checker"]
+a = d["checker"]
+assert all(isinstance(a.get(k), str) and a[k] for k in ("description", "prompt"))
+assert isinstance(a.get("tools", []), list) and all(isinstance(t, str) for t in a.get("tools", []))
+assert a.get("effort") in (None, "low", "medium", "high", "xhigh", "max")' "$AP/agents.json" 2>/dev/null; then
+    agents_arg="--agents \"\$(cat \"$AP/agents.json\")\""
+  else log "phase $n: agents.json cannot be read; it starts without the checker agent"; fi
   cat > "$AP/runs/$id.sh" <<EOF
 #!/usr/bin/env bash
 cd "$REPO" || exit 1
@@ -449,7 +459,7 @@ export AUTOPILOT_CONTEXT_BUDGET="$CONTEXT_BUDGET" AUTOPILOT_PHASE_REPO="$REPO"
 $(acct_env "$ACCT")
 export CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1   # tmux input would count as "you are here" and skip pushes
 "$CLAUDE" --remote-control "Autopilot $n · $id · $model · $ACCT" --permission-mode bypassPermissions \\
-  --model "$model" --effort "$effort" $lean_args \\
+  --model "$model" --effort "$effort" $lean_args $agents_arg \\
   --settings "$settings" --add-dir /home/coder/project \\
   --append-system-prompt "\$(cat "$AP/runs/$id.prompt")" "$ask"
 touch "$AP/runs/$id.exited"
