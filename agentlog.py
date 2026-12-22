@@ -92,7 +92,9 @@ CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 # USD per million tokens. Solved from Claude Code's own session totals on this box (10 Dec 2026, 333
 # sessions, median error 0). A model not listed has no cost in call_cost (NULL), never a guess.
 NOTE = "solved from Claude Code's cost-state totals, 10 Dec 2026"
-PRICES = [("claude-opus-5-5", 4, 5, 8, 0.2, 20, NOTE), ("claude-sonnet-5-5", 2, 2.5, 4, 0.1, 10, NOTE)]
+LIST = "platform.claude.com pricing, read 22 Dec 2026"
+PRICES = [("claude-opus-5-5", 4, 5, 8, 0.2, 20, NOTE), ("claude-sonnet-5-5", 2, 2.5, 4, 0.1, 10, NOTE),
+          ("claude-opus-5-6", 4, 5, 8, 0.2, 20, LIST), ("claude-sonnet-5-6", 2, 2.5, 4, 0.1, 10, LIST)]
 
 PATTERNS = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S), "<secret>"),
