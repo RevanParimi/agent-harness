@@ -24,7 +24,6 @@ OPEN_DAYS = 7              # a question this old with no answer on record is "ol
 # a subject that names nothing: two entries called so are not about the same thing
 GENERAL = re.compile(r"(?:manual(?: session)?|autopilot|chat|q&a|questions?)(?: *\([^)]*\))?", re.I)
 NO_DECISION = re.compile(r"none\b|nothing(?: new)?\W*$", re.I)
-CUT = re.compile(r"\s*\[cut: \d+ more characters\]$")                                       # agentlog.py's mark on a long text
 ASIDE = re.compile(r"\((?:nothing|none|neither)\b[^)]*\)\.?$|Tokens \(autopilot", re.I)     # beside the question, not part of it
 
 
@@ -71,11 +70,11 @@ def rows_of(db: sqlite3.Connection) -> list[dict]:
         by_hand = night.is_manual(row["title"])
         row["phase"] = None if by_hand else phases.get(row["run_id"])
         row["kind"] = "phase" if row["run_id"] and not by_hand else "manual" if by_hand or (since and row["ts"] >= since) else None
-        key = CUT.sub("…", night.task_of(row))
+        key = night.CUT.sub("…", night.task_of(row))
         row["key"] = None if GENERAL.fullmatch(key) else key
         parts = [p.strip() for p in row["title"].split("·")]
         about = parts[1] if len(parts) > 2 and parts[1].lower() != "manual" else key      # "manual · the login · done"
-        row["name"] = CUT.sub("…", row["key"] or about)
+        row["name"] = night.CUT.sub("…", row["key"] or about)
         # of two parts the second is how it ended: "Why it slowed down · done"
         row["step"] = (night.title_parts(row["title"])[1] or None) if row["key"] and len(parts) > 2 else None
         row["took"], row["asked"] = taken(row["body"]), asked(row["body"])

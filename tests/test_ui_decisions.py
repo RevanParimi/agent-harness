@@ -166,6 +166,13 @@ class Asked(Decisions):
         self.told("2027-03-09T12:00:00Z", "WEB-9 · build · done", settles='WEB-1, "why it slowed down"')
         self.assertEqual(self.states(), {"q": "settled", "r": "open"})
 
+    def test_a_long_name_the_log_cut_short_is_closed_by_its_whole_title_too(self):
+        whole = "Two accounts side by side: the switch, and a list of tasks for all of the screens"
+        self.ask("2027-03-09T10:00:00Z", whole + " · done", ident="q", story=whole[:78] + "\n[cut: 3 more characters]")
+        self.assertEqual(self.entries()[0]["name"], whole)
+        self.told("2027-03-09T12:00:00Z", "WEB-9 · build · done", settles=f'WEB-1, "{whole}"')
+        self.assertEqual(self.states(), {"q": "settled"})
+
     def test_it_is_said_whether_it_was_settled_by_name(self):
         self.ask("2027-03-09T10:00:00Z", "WEB-1 · build · waits", ident="q")
         self.ask("2027-03-09T10:01:00Z", "WEB-2 · build · waits", ident="r")

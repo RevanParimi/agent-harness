@@ -92,6 +92,9 @@ def is_manual(title: str) -> bool:
     return "manual" in parts or parts == ["autopilot"]
 
 
+CUT = re.compile(r"\s*\[cut: \d+ more characters\]$")      # agentlog.py's mark on a long text
+
+
 def title_parts(title: str) -> tuple[str, str, str]:
     """"WEB-41 · implement · light · done" as subject, step and state."""
     parts = [p.strip() for p in title.split("·")]
@@ -114,9 +117,9 @@ def story_key(story: str) -> str:
 
 def task_of(summary: dict) -> str:
     """The task a summary is about. The log's own column holds the title's first part, also when that is
-    only the run's name."""
+    only the run's name, and cuts it when it is long: then the title says it whole."""
     story = summary["story"] or ""
-    return story_key(title_parts(summary["title"])[0] if RUN_NAME.fullmatch(story.strip()) else story)
+    return story_key(title_parts(summary["title"])[0] if RUN_NAME.fullmatch(story.strip()) or CUT.search(story) else story)
 
 
 def section(body: str, name: str) -> str | None:
