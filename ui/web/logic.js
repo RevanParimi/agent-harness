@@ -153,6 +153,9 @@
     return `${head} ${tail}`;
   }
 
+  /* questions of other sessions have no place on this page: then "nothing" is said of the autopilot only */
+  const calm = v => v.elsewhere ? 'The autopilot asks nothing new.' : 'Nothing new needs you.';
+
   function headline(v) {
     if (v.notBegun) return 'This night has not begun.';
     if (v.filtered && v.all.length) return filteredHeadline(v);
@@ -167,8 +170,8 @@
     const asked = q ? `${num(q).toLowerCase()} new question${q === 1 ? ' waits' : 's wait'} for you` : '';
     const second = x && q ? `${failed} and ${asked}.`
       : q ? `${asked[0].toUpperCase()}${asked.slice(1)}.`
-        : x ? `${failed}. Nothing new needs you.`
-          : 'Nothing new needs you.';
+        : x ? `${failed}. ${calm(v)}`
+          : calm(v);
     return `${first} ${second}`;
   }
 
@@ -225,6 +228,7 @@
     }
 
     const v = {
+      elsewhere: data.elsewhere || 0,
       night: data.night, tonight: data.tonight || null, earlier: data.earlier || null,
       // tonight may have no session yet, and must still be one step away from an earlier night
       later: data.later || (data.tonight && data.night < data.tonight ? data.tonight : null),

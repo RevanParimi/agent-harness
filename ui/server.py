@@ -110,6 +110,9 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
             elif url.path == "/decisions.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
                 self.answer(lambda: decisions.decisions_data(db, seen), "The decisions cannot be worked out.")
+            elif url.path == "/summary.json":
+                ident = parse_qs(url.query).get("id", [""])[0]
+                self.answer(lambda: decisions.summary_data(db, ident), "The summary cannot be worked out.")
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")
@@ -131,13 +134,17 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
                 except (ValueError, OverflowError):
                     self.send_json(400, {"error": "A night is a date, like 2027-03-10."})
                     return
-            self.answer(lambda: night.night_data(db, day), "The night cannot be worked out.")
+            def work() -> dict:
+                got = night.night_data(db, day)
+                return {**got, "elsewhere": decisions.elsewhere(db, got["night"])}
+
+            self.answer(work, "The night cannot be worked out.")
 
         def answer(self, work, otherwise: str) -> None:
             try:
                 data = work()
             except sessions.NotFound:
-                self.send_json(404, {"error": "This session is not in the log."})
+                self.send_json(404, {"error": f"This {'summary' if self.path.startswith('/summary') else 'session'} is not in the log."})
                 return
             except Exception as exc:  # the page must say it could not read, never look like a quiet night
                 print(f"{urlsplit(self.path).path}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)

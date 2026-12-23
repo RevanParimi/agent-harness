@@ -42,25 +42,27 @@ def asked(body: str) -> list[str] | None:
     return [] if night.is_nothing(items) else items
 
 
-def fates(rows: list[dict]) -> dict[int, tuple[str, int]]:
-    """Of each question (its place in `rows`) that has one: "settled" or "again", and by which later summary.
-    The rule is Tonight's (night.needs_you), but here one written by hand is listed too, so it can be asked again."""
+def fates(rows: list[dict]) -> dict[int, tuple[str, int, bool]]:
+    """Of each question (its place in `rows`) that has one: "settled" or "again", by which later summary, and whether that one
+    names it on a "Settles" line. The rule is Tonight's (night.needs_you), but here one written by hand is listed too."""
     waiting: dict[str, int] = {}
-    out: dict[int, tuple[str, int]] = {}
+    out: dict[int, tuple[str, int, bool]] = {}
     for i, row in enumerate(rows):
-        named = set(night.SETTLED_ID.findall((night.section(row["body"], "Settles") or "").split("\n")[0]))
-        for key in [k for k in waiting if (ids := set(night.SETTLED_ID.findall(k))) and ids <= named]:
-            out[waiting.pop(key)] = ("settled", i)
+        for key in [k for k in waiting if night.settles(row["body"], k)]:
+            out[waiting.pop(key)] = ("settled", i, True)
         if row["asked"] is None or not row["key"]:
             continue
         if row["key"] in waiting:
-            out[waiting.pop(row["key"])] = ("again" if row["asked"] else "settled", i)
+            if row["stands"]:
+                continue
+            out[waiting.pop(row["key"])] = ("again" if row["asked"] else "settled", i, False)
         if row["asked"]:
             waiting[row["key"]] = i
     return out
 
 
-def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
+def rows_of(db: sqlite3.Connection) -> list[dict]:
+    """Every summary in time, with who wrote it, its task, its name, and what it decided and asked."""
     phases = {r["run_id"]: r for r in db.execute("SELECT run_id, started, kind FROM phases")}
     rows = night.summaries_of(db)
     # until then a summary was filed with no run id, whoever wrote it
@@ -77,24 +79,33 @@ def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
         # of two parts the second is how it ended: "Why it slowed down · done"
         row["step"] = (night.title_parts(row["title"])[1] or None) if row["key"] and len(parts) > 2 else None
         row["took"], row["asked"] = taken(row["body"]), asked(row["body"])
+        row["stands"] = night.stands(night.bullets(night.section(row["body"], "Needs you") or ""))
+        row["work"] = night.work_of(row["phase"]["kind"] if row["phase"] else None, row["title"])
+        row["session"] = row["run_id"] if row["phase"] else None
+        row["night"] = night.night_of(parse(row["phase"]["started"] if row["phase"] else row["ts"]))
+    return rows
+
+
+def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
+    rows = rows_of(db)
     fate = fates(rows)
 
     out = []
     for i, row in enumerate(rows):
         if not row["took"] and not row["asked"]:
             continue
-        phase, question = row["phase"], None
+        question = None
         if row["asked"]:
-            state, by = fate.get(i, (None, None))
+            state, by, named = fate.get(i, (None, None, False))
             later = rows[by] if by is not None else None
             old = now - parse(row["ts"]) > timedelta(days=OPEN_DAYS)
             question = {"items": row["asked"], "state": state or ("old" if old else "open"),
-                        "then": later and {"name": later["name"], "at": later["ts"], "session": later["run_id"] if later["phase"] else None}}
+                        "then": later and {"name": later["name"], "at": later["ts"], "session": later["session"], "named": named}}
         out.append({
-            "id": row["id"], "at": row["ts"], "night": night.night_of(parse(phase["started"] if phase else row["ts"])),
+            "id": row["id"], "at": row["ts"], "night": row["night"],
             "story": row["key"], "name": row["name"], "step": row["step"],
-            "work": night.work_of(phase["kind"] if phase else None, row["title"]), "kind": row["kind"],
-            "session": row["run_id"] if phase else None, "took": row["took"], "asks": question,
+            "work": row["work"], "kind": row["kind"],
+            "session": row["session"], "took": row["took"], "asks": question,
         })
     return sorted(out, key=lambda e: e["at"], reverse=True)
 
@@ -109,6 +120,33 @@ def decisions_data(path: Path = night.DB, seen: str | None = None, now: datetime
         if seen and seen == collected:
             return {**head, "same": True}
         return {**head, "entries": entries_of(db, now)}
+
+
+def elsewhere(path: Path, day: str, now: datetime | None = None) -> int:
+    """How many questions of a night have no answer on record and are not on Tonight, which knows only the autopilot's."""
+    with contextlib.closing(night.connect(path)) as db:
+        return sum(e["night"] == day and not e["session"] and bool(e["asks"]) and e["asks"]["state"] in ("open", "old")
+                   for e in entries_of(db, now or datetime.now(timezone.utc)))
+
+
+def parts_of(body: str) -> list[dict]:
+    """A summary in its parts: what stands before the first name in bold has no title."""
+    lines = re.sub(rf"{night.INLINE}(?=\*\*(?:{night.PARTS}):?\*\*)", "\n", body or "")
+    out = []
+    for piece in re.split(r"^(?=\*\*[^*\n]+\*\*)", lines, flags=re.M):
+        head = re.match(r"\*\*([^*\n]+?):?\*\*[ \t:—-]*", piece)
+        items = night.bullets(piece[head.end():] if head else piece)
+        if head or items:
+            out.append({"title": head.group(1) if head else None, "items": items})
+    return out
+
+
+def summary_data(path: Path, ident: str) -> dict:
+    with contextlib.closing(night.connect(path)) as db:
+        row = next((r for r in rows_of(db) if r["id"] == ident), None)
+    if not row:
+        raise sessions.NotFound(ident)
+    return {"id": row["id"], "at": row["ts"], **{k: row[k] for k in ("name", "step", "work", "kind", "session")}, "parts": parts_of(row["body"])}
 
 
 def main(argv: list[str] | None = None) -> int:

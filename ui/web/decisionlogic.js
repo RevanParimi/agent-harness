@@ -13,6 +13,8 @@
   const OUTSIDE = 'Outside the autopilot'; // chats and other sessions: their summaries do not say which
   const WORD = { took: 'decision', asks: 'question' };
 
+  const LONG = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+  const NONE = n => `${n > 1 ? 'have' : 'has'} no answer on record`;
   const some = (n, word) => `${n ? n.toLocaleString('en-GB') : 'no'} ${word}${n > 1 ? 's' : ''}`;
   const big = text => text[0].toUpperCase() + text.slice(1);
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -23,6 +25,8 @@
   const clock = text => new Date(Date.parse(text) + 330 * 60000).toISOString().slice(11, 16);
   /* "Wed 10 Mar 20:00", on the owner's clock */
   const moment = text => { const d = S.dayOf(text), [n, month] = date(d).split(' '); return `${weekday(d)} ${n} ${month.slice(0, 3)} ${clock(text)}`; };
+  /* the night that is now, with the day after it */
+  const going = now => S.dayOf(new Date(Date.parse(now) - 18 * HOUR).toISOString());
   const wordsOf = q => (q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 
   function filterOf(chosen, night) {
@@ -54,15 +58,19 @@
     const { took, asked } = v, both = `${some(took, 'decision')} and ${some(asked, 'question')}`;
     if (!all.length) return 'The log holds no decision and no question yet.';
     const on = v.night ? ` on the night of ${date(v.night)}` : '';
-    if (f.on && !took && !asked) return 'Nothing matches. Loosen a filter to see the decisions again.';
+    if (f.on && !took && !asked) return 'Nothing matches. Change the search or a filter to see the decisions again.';
     const last = f.when.length ? ` in ${LAST[f.when[0]]}` : '';
     if (f.picks) return f.story && !f.words.length && !f.work.length && !f.kind.length ? `${f.story}: ${both}${on || last}.` : `${big(both)} match${on || last}.`;
     if (f.when.length) return `${big(both)}${last}.`;
     if (v.night && !took && !asked) return `No decision and no question${on}.`;
     const taken = `${big(some(took, 'decision'))} ${took > 1 ? 'were' : 'was'} taken for you`;
-    if (!v.night) return `${big(some(v.open.length, 'question'))} ${v.open.length > 1 ? 'are' : 'is'} open. ${taken} since ${date(S.dayOf(all[all.length - 1].at))}.`;
+    if (!v.night) {
+      const n = v.open.length, l = v.latest;
+      return `${n ? `${some(n, 'recent question')} ${NONE(n)}` : 'No recent question waits for an answer'}. `
+        + (!l.took ? 'No decision was recorded yet.' : `${big(some(l.took, 'decision'))} ${l.took > 1 ? 'were' : 'was'} taken for you ${l.night === going(v.now) ? `since ${LONG[weekday(l.night)]} evening` : `on the night of ${date(l.night)}`}.`);
+    }
     const open = v.openHere, was = asked > 1 ? 'were' : 'was';
-    return `${taken}${on}. ` + (!asked ? 'No question was asked.' : `${big(some(asked, 'question'))} ${was} asked, ${asked === 1 ? (open ? 'and is open' : 'and none is open') : `${open || 'none'} ${open > 1 ? 'are' : 'is'} open`}.`);
+    return `${taken}${on}. ` + (!asked ? 'No question was asked.' : `${big(some(asked, 'question'))} ${was} asked, ${asked === 1 ? (open ? `and ${NONE(1)}` : 'and is no longer asked') : open ? `${open} ${NONE(open)}` : 'none is asked any more'}.`);
   }
 
   /* `night`: only what belongs to it and the day after it, null for all; `what`: the list, 'took' or 'asks'; `state`: of the questions */
@@ -90,7 +98,7 @@
     const v = {
       now: data.now, night: night || null, what, state, all, facets, filtered: f.on, narrowed: false, words: f.words,
       took: sum(seen, e => size(e, 'took')), asked: asked.length,
-      openHere: asked.filter(e => e.asks.state === 'open').length,
+      openHere: asked.filter(e => ['open', 'old'].includes(e.asks.state)).length,
       // these two never follow a filter: what waits is said first, on every view of the page
       open: every.filter(e => e.asks && e.asks.state === 'open'),
       old: every.filter(e => e.asks && e.asks.state === 'old').length,
@@ -114,16 +122,21 @@
       v.bars.push({ key: k, count: sum(inside, mine), on: !!night && night >= k && night < plus(k, step) });
     }
 
+    const l = nights.filter(n => every.some(e => e.night === n && e.took.length)).pop() || null;
+    v.latest = { night: l, took: sum(every.filter(e => e.night === l), e => e.took.length) };
+
     const tasks = new Map();
     for (const e of all.filter(e => e.story && fits(e, f, 'story'))) { const c = mine(e); if (c) tasks.set(e.story, (tasks.get(e.story) || 0) + c); }
     v.tasks = [...tasks].map(([story, count]) => ({ story, count, on: story === f.story })).sort((a, b) => b.count - a.count || (a.story < b.story ? -1 : 1));
 
     const count = what === 'took' ? v.took : v.list.length;
     v.count = count;
-    v.find = 'Find a word';
+    v.to = '#took';                        // where the phone's "Show 5 decisions" leads
+    v.find = 'Task or word';
     v.show = count ? `Show ${some(count, WORD[what])}` : 'Nothing matches';
     v.headline = headline(v, f, every);
-    v.subLine = (night ? 'The night and the day after it, until 18:00.' : 'Read from the summaries the sessions wrote.')
+    const whole = sum(every, e => e.took.length);
+    v.subLine = (night ? 'The night and the day after it, until 18:00.' : every.length ? `${big(some(whole, 'decision'))} since ${date(S.dayOf(every[every.length - 1].at))}, read from the summaries the sessions wrote.` : 'Read from the summaries the sessions wrote.')
       + (data.collected_at ? ` Log read ${weekday(S.dayOf(data.collected_at))} ${clock(data.collected_at)}.` : '');
     v.behind = data.collected_at && now - Date.parse(data.collected_at) > HOUR ? data.collected_at : null;
     return v;
@@ -145,13 +158,20 @@
   /* a bar in words */
   function told(v, b) {
     const name = v.unit === 'week' ? `Week of ${date(b.key)}` : `Night of ${weekday(b.key)} ${date(b.key)}`;
-    const going = S.dayOf(new Date(Date.parse(v.now) - 18 * HOUR).toISOString());      // the night that is now, with its day
-    const open = v.unit === 'week' ? going >= b.key && going < plus(b.key, 7) : going === b.key;
+    const now = going(v.now), open = v.unit === 'week' ? now >= b.key && now < plus(b.key, 7) : now === b.key;
     return `${name}: ${some(b.count, WORD[v.what])}${open ? ', so far' : ''}.`;
   }
 
   /* the log's own words, begun with a capital; a name ("run.sh", "xhigh-2") stays as it is written */
   const begun = text => /^[a-z]+(?= |[,:;]\s)/.test(text) ? big(text) : text;
+
+  /* the highest bar in words; null: nothing to draw */
+  function most(v) {
+    const top = Math.max(0, ...v.bars.map(b => b.count)), ties = v.bars.filter(b => b.count === top);
+    if (!top) return null;
+    const [name, rest] = told(v, ties[0]).split(': ');
+    return `The most: ${some(top, WORD[v.what])}, ${ties.length > 1 ? `on ${ties.length} ${v.unit}s` : name[0].toLowerCase() + name.slice(1) + (/so far/.test(rest) ? ', so far' : '')}.`;
+  }
 
   /* "the choice: why" in its two halves; null: it is not written so */
   function halves(text) {
@@ -170,10 +190,10 @@
   function became(e) {
     const { state, then } = e.asks;
     if (state === 'open') return null;
-    return state === 'old' ? 'No answer on record.' : `${state === 'again' ? 'Asked again' : 'Settled'} by ${then.name}, ${moment(then.at)}.`;
+    return state === 'old' ? 'No answer on record.' : `${state === 'again' ? 'Asked again' : then.named ? 'Settled' : 'Not asked again'} by ${then.name}, ${moment(then.at)}.`;
   }
 
-  const api = { view, nights, told, begun, halves, marked, became, moment, weekday, STATES };
+  const api = { view, nights, told, most, begun, halves, marked, became, moment, weekday, STATES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DecisionLogic = api;
 })(this);

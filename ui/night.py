@@ -32,6 +32,7 @@ LIMIT_RETRY_MIN = 30       # the runner tries again this long after a usage limi
 STORY_ID = re.compile(r"[A-Z]{2,}(?:-[A-Z]+)*-\d+(?:-[A-Z]+\d+)*\b")      # WEB-41, and its watch WEB-41-W1
 # on a "Settles" line only, where nothing but ids is written: a single capital counts too (B-12-W1)
 SETTLED_ID = re.compile(r"\b[A-Z]+(?:-[A-Z]+)*-\d+(?:-[A-Z]+\d+)*\b")
+STILL = re.compile(r"\bstill (open|yours|waits?|waiting|stands?)\b", re.I)
 CARE = re.compile(r"\b(records?|watch(es)?|triage|read(s|-only)?|probe|status)\b")
 BUILD = re.compile(r"\b(implement\w*|build|built|finish\w*|fix|tests|design|replay|bench|analysis)\b")
 REVIEW = re.compile(r"((second|another) )?(fresh )?review\b")      # at the start of the step
@@ -141,6 +142,18 @@ def bullets(text: str) -> list[str]:
 
 def is_nothing(items: list[str]) -> bool:
     return not items or bool(re.match(r"(nothing|none)\b", items[0].strip().lower()))
+
+
+def stands(items: list[str]) -> bool:
+    """"Nothing new. Still open: …" asks nothing, and says that what was asked before is not settled."""
+    return is_nothing(items) and bool(STILL.search(" ".join(items)))
+
+
+def settles(body: str, key: str) -> bool:
+    """Whether a summary's "Settles" line names this task: all its ids, or, when it has none, its whole title in quotes."""
+    line = (section(body, "Settles") or "").split("\n")[0]
+    ids = set(SETTLED_ID.findall(key))
+    return ids <= set(SETTLED_ID.findall(line)) if ids else f'"{key.lower()}"' in line.lower()
 
 
 def work_of(kind: str | None, title: str | None) -> str | None:
@@ -321,15 +334,15 @@ def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict
 
     # a linked one tells what its phase did, but opens no question: what came of it is mostly told elsewhere
     for row in ({**r, "run_id": None if r.get("linked") else r["run_id"]} for r in summaries_of(db) if r["ts"] >= stamp(start)):
-        named = set(SETTLED_ID.findall((section(row["body"], "Settles") or "").split("\n")[0]))
-        # a task whose name holds several ids ("two watches (...)") needs all of them named
-        for key in [k for k in newest if (ids := set(SETTLED_ID.findall(k))) and ids <= named]:
+        for key in [k for k in newest if settles(row["body"], k)]:
             answered(key, "settled")
             del newest[key]
         asked = section(row["body"], "Needs you")
         if asked is None:
             continue
         key, items = task_of(row), bullets(asked)
+        if stands(items) and key in newest:
+            continue
         newest[key] = (row, items)
         # a question written by hand or filed with no run id is listed on no night: "asked again" would point nowhere
         if is_nothing(items) or is_manual(row["title"]) or not row["run_id"]:

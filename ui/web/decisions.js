@@ -6,11 +6,13 @@
 const L = DecisionLogic;
 const { $, el, button, tip, ist, count, nameOf, colour, keyed } = Parts;
 const { filters } = Shell, { filter } = filters;
-const PAGE = 20, FEW = 4, TASKS = 6;       // shown before "more": summaries, decisions of one, tasks
-const STATE = { open: 'Open', old: 'Older, no answer', again: 'Asked again', settled: 'Settled' };
+const page = () => Shell.phone() ? 6 : 20;   // summaries before "more"; few on a phone, where the bars and the tasks come after them
+const FEW = 4, TASKS = 6;                  // shown before "more": decisions of one summary, tasks
+const STATE = { open: 'No answer on record', old: 'Older, no answer', again: 'Asked again', settled: 'No longer asked' };
 const LISTS = { took: 'Decisions', asks: 'Questions' };
 
-const chosen = { what: 'took', state: 'all', shown: PAGE, whole: {}, tasks: false };           // Back brings it again
+const chosen = { what: 'took', state: 'all', shown: page(), whole: {}, tasks: false };         // Back brings it again
+let reading = null;                        // the summary being read: { id, from, data or error }
 let all = false;                           // every open question is shown: on a phone in a sheet
 let log = null, view = null, picked = null, ways = {};        // picked: the bar a finger chose
 let reads = 0, lastRead = '';
@@ -46,6 +48,29 @@ function toSession(id, key, cls, ...inside) {
   return a;
 }
 
+/* one written by hand has no session to open: its summary is read here, beside the page or in a phone's sheet */
+const toSummary = (id, key, cls, ...inside) => {
+  const b = keyed(key, button(cls, null, () => readSummary(id, key)));
+  b.append(...inside);
+  return b;
+};
+
+async function readSummary(id, from) {
+  const mine = reading = { id, from };
+  render();
+  $('#detail .dx').focus({ preventScroll: true });
+  try { mine.data = await Shell.read('summary.json?id=' + encodeURIComponent(id)); } catch (error) { mine.error = error.message; }
+  if (reading === mine) render();
+}
+
+function shutSummary() {
+  const { from } = reading;
+  reading = null;
+  render();
+  const again = document.querySelector(`[data-k="${CSS.escape(from)}"]`);
+  if (again) again.focus({ preventScroll: true });
+}
+
 /* ---------- what waits ---------- */
 
 const FIRST = 3;                            // on a narrower screen page.css shows two of them, on a phone one
@@ -55,7 +80,7 @@ function question(e, whole) {
   card.append(el('h3', 'clamp', L.begun(e.name)), el('p', 'mut', 'asked ' + L.moment(e.at)));
   for (const item of e.asks.items) said.append(el('p', '', L.begun(item)));
   card.append(said);
-  if (e.session) card.append(toSession(e.session, 'ask:' + e.id, 'go', 'Open the session'));
+  card.append(e.session ? toSession(e.session, 'ask:' + e.id, 'go', 'Open the session') : toSummary(e.id, 'ask:' + e.id, 'go', 'Read the summary'));
   return card;
 }
 
@@ -65,26 +90,30 @@ function showAll(on) {
   if (Shell.phone()) (on ? $('#detail .dx') : $('[data-k=waits]')).focus({ preventScroll: true });
 }
 
+const title = n => n ? `${count(n, 'recent question')} with no answer on record` : 'No recent question waits for an answer';
+
 function waits() {
   const open = view.open, n = open.length, p = panel('waits', null), head = el('div', 'whead'), says = el('div');
+  const wide = all && !Shell.phone(), folded = !wide && (view.filtered || !!view.night);      // what was chosen is not pushed off the screen
+  p.classList.toggle('folded', folded);
   if (!n) p.classList.add('calm');
-  says.append(el('h2', 't', n ? `${count(n, 'open question')} for you` : 'Nothing waits for you'),
-    el('p', 'mut', `Open means asked in the last ${log.open_days} days with no answer on record. An answer you gave only in a chat is not seen here.`));
+  says.append(el('h2', 't', title(n)));
+  if (!folded) says.append(el('p', 'mut', `Asked in the last ${log.open_days} days. One closes only when a later summary of the same task, or one that says “Settles”, closes it: some may be answered already.`));
   head.append(says);
   p.append(head);
-  const feet = el('div', 'wfeet'), wide = all && !Shell.phone();
+  const feet = el('div', 'wfeet');
   if (n) {
     const cards = el('div', 'asks3' + (wide ? '' : ' few'));
     cards.append(...(wide ? open : open.slice(0, FIRST)).map(e => question(e, wide)));
-    p.append(cards);
-    const more = keyed('waits', button('', wide ? 'Show fewer' : n > 1 ? `Read all ${n} in full` : 'Read it in full', () => showAll(!all)));
+    if (!folded) p.append(cards);
+    const more = keyed('waits', button('', wide ? 'Show fewer' : folded ? (n > 1 ? 'Read them' : 'Read it') : n > 1 ? `Read all ${n} in full` : 'Read it in full', () => showAll(!all)));
     more.setAttribute('aria-expanded', all);
     feet.append(more);
   }
-  if (view.old) feet.append(keyed('old', button('quiet', `${count(view.old, 'older one')} with no answer on record`, () => {
+  if (view.old && !folded) feet.append(keyed('old', button('quiet', `${count(view.old, 'older one')} with no answer on record`, () => {
     // all of them, so no filter or night may hide some
     filters.clear();
-    Object.assign(chosen, { what: 'asks', state: 'old', shown: PAGE });
+    Object.assign(chosen, { what: 'asks', state: 'old', shown: page() });
     picked = null;
     if (night()) Shell.visit(addressOf(null)); else render();
     $('#took').scrollIntoView({ block: 'start' });
@@ -93,19 +122,35 @@ function waits() {
   return p;
 }
 
+function summary(root) {
+  const top = el('div', 'dtop'), { data, error } = reading;
+  top.append(keyed('d:back', button('dx', all && Shell.phone() ? 'Back to the questions' : 'Back to the decisions', shutSummary)));
+  root.append(top);
+  if (!data) { root.append(el('p', 'mut', error || 'Reading the summary…')); return; }
+  root.append(el('h2', '', L.begun(data.name)), el('p', 'mut', [L.moment(data.at), data.step].filter(Boolean).join(' · ')));
+  for (const part of data.parts) {
+    if (part.title) root.append(el('h3', part.title === 'Needs you' ? 'open-ask' : '', part.title));
+    const ul = el('ul');
+    for (const item of part.items) ul.append(el('li', '', L.begun(item)));
+    root.append(ul);
+  }
+}
+
 /* on a phone the open questions are read in a sheet, its way out at the foot */
 function sheet() {
-  const root = $('#detail'), on = all && Shell.phone() && view.open.length > 0;
+  const root = $('#detail'), asks = !reading && all && Shell.phone() && view.open.length > 0, on = !!reading || asks;
   if (!on && !Shell.phone() && root.hidden) return;
-  const same = !root.hidden, scrolled = root.scrollTop;
+  const what = reading ? reading.id : 'asks', same = !root.hidden && root.dataset.id === what, scrolled = root.scrollTop;
+  root.dataset.id = on ? what : '';
   root.textContent = '';
   root.hidden = !on;
-  Shell.over(on && (() => showAll(false)));
+  Shell.over(on && (reading ? shutSummary : () => showAll(false)));
   if (!on) return;
-  root.setAttribute('aria-label', 'Open questions');
+  root.setAttribute('aria-label', reading ? 'Summary' : 'Questions with no answer');
+  if (reading) { summary(root); root.scrollTop = same ? scrolled : 0; return; }
   const top = el('div', 'dtop');
   top.append(keyed('d:back', button('dx', 'Back to the decisions', () => showAll(false))));
-  root.append(top, el('h2', '', `${count(view.open.length, 'open question')} for you`), ...view.open.map(e => question(e, true)));
+  root.append(top, el('h2', '', title(view.open.length)), ...view.open.map(e => question(e, true)));
   root.scrollTop = same ? scrolled : 0;
 }
 
@@ -122,7 +167,7 @@ function row(e) {
   const card = el('article', 'dec'), title = el('h3'), who = el('p', 'who'), when = el('p', 'when');
   card.style.setProperty('--c', colour('work', e.work));
   const name = words(el('span'), L.begun(e.name) + (e.step ? ', ' + e.step : ''));
-  title.append(e.session ? toSession(e.session, 'open:' + e.id, 'open', name) : name);
+  title.append(e.session ? toSession(e.session, 'open:' + e.id, 'open', name) : toSummary(e.id, 'open:' + e.id, 'open', name));
   when.append(el('strong', '', time(e.at)), el('span', '', ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' })));
   if (view.what === 'asks') who.append(el('span', 'bd ' + (e.asks.state === 'open' ? 'you' : e.asks.state), STATE[e.asks.state]));
   who.append(el('span', '', [e.kind === 'phase' ? nameOf('kind', 'phase') : e.kind === 'manual' ? 'Outside the autopilot' : '',
@@ -150,7 +195,7 @@ function list() {
   const box = el('section'), head = el('div', 'ph');
   box.id = 'took';
   head.append(Parts.segmented({ took: `${view.took.toLocaleString('en-GB')} ${view.took === 1 ? 'decision' : 'decisions'}`, asks: count(view.asked, 'question') },
-    chosen.what, k => { Object.assign(chosen, { what: k, state: 'all', shown: PAGE }); picked = null; render(); }, 'List'));
+    chosen.what, k => { Object.assign(chosen, { what: k, state: 'all', shown: page() }); picked = null; render(); }, 'List'));
   box.append(head);
   if (view.what === 'asks') {
     const states = el('div', 'states');
@@ -158,7 +203,7 @@ function list() {
     states.setAttribute('aria-label', 'What became of it');
     for (const s of view.states) {
       if (!s.count && s.key !== view.state) continue;
-      const b = keyed('state:' + s.key, button('chip1', s.key === 'all' ? 'All' : STATE[s.key], () => { Object.assign(chosen, { state: s.key, shown: PAGE }); picked = null; render(); }));
+      const b = keyed('state:' + s.key, button('chip1', s.key === 'all' ? 'All' : STATE[s.key], () => { Object.assign(chosen, { state: s.key, shown: page() }); picked = null; render(); }));
       b.append(el('b', '', s.count));
       b.setAttribute('aria-pressed', s.key === view.state);
       states.append(b);
@@ -181,7 +226,7 @@ function list() {
   }
   const left = view.list.length - chosen.shown;
   if (left > 0) {
-    box.append(keyed('more', button('all', `Show ${Math.min(PAGE, left)} more of ${left} ${view.what === 'took' ? 'summaries' : 'questions'}`, () => { chosen.shown += PAGE; render(); })));
+    box.append(keyed('more', button('all', `Show ${Math.min(20, left)} more of ${left} ${view.what === 'took' ? 'summaries' : 'questions'}`, () => { chosen.shown += 20; render(); })));
   }
   return box;
 }
@@ -191,10 +236,10 @@ function list() {
 function chart() {
   const v = view, n = v.bars.length, noun = LISTS[v.what];
   const p = panel('when1', v.unit === 'week' ? `${noun} week by week` : `${noun} night by night`);
-  const high = v.bars.reduce((a, b) => b.count > a.count ? b : a), top = Math.max(1, high.count) * 1.06, step = Math.max(1, Parts.stepFor(top));
+  const most = L.most(v), top = Math.max(1, ...v.bars.map(b => b.count)) * 1.06, step = Math.max(1, Parts.stepFor(top));
   const plot = el('div', 'plot'), axis = el('div', 'axis'), bars = el('div', 'bars');
   bars.setAttribute('role', 'img');
-  bars.setAttribute('aria-label', `The most: ${L.told(v, high)}`);
+  bars.setAttribute('aria-label', most);
   for (let t = 0; t <= top; t += step) {
     const line = el('span', t ? '' : 'zero', String(t));
     line.style.bottom = t / top * 100 + '%';
@@ -216,7 +261,7 @@ function chart() {
   const show = i => {
     [...bars.children].forEach((b, k) => b.classList.toggle('on', k === i));
     bars.classList.toggle('picked', i != null);
-    said.textContent = i == null ? `The most: ${L.told(v, high)}` : L.told(v, v.bars[i]);
+    said.textContent = i == null ? most : L.told(v, v.bars[i]);
     see.hidden = picked == null || !opens(picked);
   };
   const under = e => { const r = bars.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n))); };
@@ -276,7 +321,7 @@ function draw() {
   const grid = el('div', 'grid');
   if (log.entries.length) {
     const side = el('div', 'side1');
-    side.append(chart());
+    if (L.most(view)) side.append(chart());        // nothing matches: no bar to draw
     if (view.tasks.length) side.append(tasks());
     grid.append(waits(), side, list());
   } else grid.append(el('p', 'none', 'It fills with the first summary a session writes.'));
@@ -293,21 +338,23 @@ function render() {
 }
 
 function changed() {
-  chosen.shown = PAGE;
+  chosen.shown = page();
   picked = null;
   render();
 }
 
 function leave() {
   reads++;
-  view = picked = null;
+  view = picked = reading = null;
   all = false;
   tip(null);
 }
 
 function open(was) {
   leave();
-  if (was) Object.assign(chosen, was); else Object.assign(chosen, { shown: PAGE, whole: {}, tasks: false });
+  if (was) Object.assign(chosen, was); else Object.assign(chosen, { shown: page(), whole: {}, tasks: false });
+  // Tonight leads to the questions of its night
+  if (!was && (history.state || {}).list) Object.assign(chosen, { what: history.state.list, state: 'all' });
   if (log) render();
   else {
     $('#page').textContent = '';
@@ -345,7 +392,7 @@ Shell.page('decisions', {
   night(way) {
     const to = way === 'today' ? 'every' : ways[way];
     if (!to) return;
-    chosen.shown = PAGE;
+    chosen.shown = page();
     Shell.visit(addressOf(to === 'every' ? null : to));
   },
   kept: () => ({ ...chosen }),

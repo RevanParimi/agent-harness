@@ -126,7 +126,8 @@ summary of the same task has its own "Needs you" part: nothing **settles** it, a
 **replaces** it ("asked again"). A newer question written by hand, or in a summary with no run id, is listed on
 no night, so it settles the old one. A task is its id (`WEB-41 (stage 2)` is
 `WEB-41`, and so is `triage + WEB-41`; its watch `WEB-41-W1` is a task of its own).
-A summary of **another** task settles it with its own line `**Settles** WEB-41, API-9` (ids on that one line;
+"Nothing new. Still open: …" settles nothing (`night.stands`).
+A summary of **another** task settles it with its own line `**Settles** WEB-41, API-9` (ids on that one line, or a title without an id in quotes;
 an id with a single capital counts there). A task named by several ids ("two watches (WEB-42, API-47)") is
 settled when the line names all of them.
 Not covered: an answer that no later summary records either way; the question stays on that night.
@@ -273,10 +274,15 @@ hour its call was made, so a session over midnight is on both days, each with it
 One entry per summary that names a decision or a question: about 560 on 23 Dec, 120 KB sent. Both are read, never judged: a decision is one bullet under
 "Decisions I took" ("none" is none; "Nothing trimmed: …" is one), a question is the whole of "Needs you", whatever its lines.
 - **A part of a summary** (`night.section`, for every page) begins at its name in bold, at the start of a line or after a full stop ("… none. **Needs you** - may I?"),
-  or is the one plain bullet "- Needs you: …". It ends at the next such name. Before SCR-4 those in the middle of a line were missed; on Tonight nothing changed by it.
-- **What became of a question**, by Tonight's rule (same task, or a "Settles" line): **settled**, **asked again**, and otherwise **open** for 7 days and then
-  **older, no answer**. The log does not see an answer given only in a chat, and the page says so. Here the questions written by hand are listed too, so one
-  can be asked again by hand, where Tonight says "settled". The open ones of phases are exactly Tonight's.
+  or is the one plain bullet "- Needs you: …". It ends at the next such name. Before SCR-4 those in the middle of a line were missed.
+- **What became of a question**, by Tonight's rule (same task, or a "Settles" line): **no longer asked** ("Settled by" when a line names it, "Not asked again by"
+  when a later summary of the task asks nothing), **asked again**, and otherwise **no answer on record** for 7 days ("recent") and then **older, no answer**.
+  It is never called open or waiting: on 23 Dec 13 of the 16 recent ones had been answered in summaries of other tasks, which no rule can read. So the page says how one is closed.
+- **To close one**, a summary carries a line `**Settles** WEB-41, "Why it slowed down"`: the ids, or, for one with no id, its whole title in quotes.
+- **"Nothing new. Still open: …"** (also "still yours", "still waits") asks nothing and closes nothing: the task's earlier question stays, on Tonight too.
+- **Written by hand**, a question is on Decisions and not on Tonight, which knows the autopilot's only. So Tonight says "The autopilot asks nothing new" and how many
+  others have no answer (`elsewhere` in night.json), and leads to them. The recent ones of phases are exactly Tonight's.
+- **One with no session to open** can be read whole here (`summary.json?id=…`): beside the page on a computer, in the sheet on a phone.
 - **A subject that names nothing** ("manual", "autopilot", "chat") settles nothing and is no task; such an entry is called by the next part of its title.
 - **A night here runs from 18:00 to 18:00**: what was decided by day belongs to the night that had just ended, as Tonight's questions do. A phase counts by when
   it began. (On Sessions a night ends at 08:00.)
@@ -284,10 +290,14 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
   Before 5 Dec no summary had a run id: one that cannot be linked and does not say "manual" is "Not recorded".
 
 ## What the page says (`web/decisionlogic.js`, `web/decisions.js`; tests `tests/test_ui_decisions_page.py`, `tests/test_ui_decisions_browser.py`)
-- **The open questions come first and follow no filter, night or search.** Three on a computer, one on a phone, newest first; all of them unfold there, on a phone in a sheet.
+- **The recent questions with no answer come first and follow no filter, night or search.** Three on a computer, two on a tablet, one on a phone, newest first; all of them
+  unfold there, on a phone in a sheet. With a filter, a search or a night chosen they are one line, so that what was asked for is in sight.
+- **The headline** says those, and what was decided since the newest night began; the whole log's sum is the grey line under it.
 - **Decisions and Questions** are two lists of the same summaries, by night. Every count in the menus, the bars and the tasks is of the list on screen.
 - **The search** wants every word, in the text or in the task's name and step, and marks them. A summary shows only the decisions that match and says how many do not.
 - **A decision written "choice: why"** has its choice in a heavier letter. A text begins with a capital; a name like `run.sh` stays as it is written.
 - **The bars** are nights (weeks past 62), each in its place whatever the filter; a click opens the night, a finger's tap says what it is and offers it.
+  With no match there is no chart, and a tie is said as one.
+- **On a phone** six summaries are shown before "more", as the bars and the tasks come after them. "Show 5 decisions" in the filter's sheet leads to the list (`to`).
 - A page gives the filter bar its own words with `show` (the sheet's button) and `find` (the search field).
 - **On a phone the filter's sheet has a least height**, so that its search field stays above the keyboard also with two groups of choices.

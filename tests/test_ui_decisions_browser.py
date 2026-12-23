@@ -91,6 +91,12 @@ const base = process.argv[1], out = {}, errors = [];
   out.focus = await p.evaluate(() => document.activeElement.dataset.k);
   await click(p, '[data-k=waits]');
   out.fewCards = await p.locator('.ask1').count();
+  // one written by hand has no session: its summary is read beside the page
+  await click(p, '[data-k="open:x1"]');
+  await p.waitForSelector('#detail h2');
+  out.summary = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await texts(p, '#detail li'), at(p)];
+  await p.keyboard.press('Escape');
+  out.summaryShut = [await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k)];
   out.row = await text(p, '.dec:has-text("WEB-30")');
   out.choice = await text(p, '.dec:has-text("WEB-30") .points strong');
   await click(p, '.dec:has-text("WEB-30") .rest');
@@ -107,7 +113,10 @@ const base = process.argv[1], out = {}, errors = [];
   out.told = await text(p, '#when1 .told');
   await p.mouse.click(...spot);
   await ready(p);
-  out.night = [at(p), await text(p, 'h1'), await p.locator('.dec').count(), await text(p, '#waits h2'), await text(p, '#night')];
+  out.night = [at(p), await text(p, 'h1'), await p.locator('.dec').count(), await text(p, '#waits h2'), await text(p, '#night'), await p.locator('.ask1').count()];
+  await click(p, '[data-k=waits]');
+  out.unfold = await p.locator('.ask1').count();
+  await click(p, '[data-k=waits]');
   await p.goBack();
   await ready(p);
   out.back = [at(p), await p.locator('.dec').count()];
@@ -134,7 +143,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.task = [await text(p, 'h1'), await p.locator('#by .part').count(), await p.locator('#by .part').first().getAttribute('aria-pressed')];
   await click(p, '#by .part');
   out.untask = await text(p, 'h1');
-  await click(p, '.dec .open');
+  await click(p, '.dec a.open');
   out.session = at(p);
   await click(p, '#leave');
   out.returned = at(p);
@@ -145,18 +154,34 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '#menu a[data-page=decisions]');
   out.carried = at(p);
   await p.context().close();
+  // and Tonight says that others asked, and leads to them
+  p = await open('?night=2025-03-30');
+  out.tonight = [await text(p, 'h1'), await text(p, '#you')];
+  await click(p, '[data-k=elsewhere]');
+  out.others = [at(p), await texts(p, '.dec h3')];
+  await p.context().close();
 
   // 7. a phone: the open questions in a sheet, shut by Back; the filter's button in this page's words
   p = await open('decisions', 390, 844);
   out.phoneCards = await p.locator('#waits .ask1:visible').count();
   await click(p, '[data-k=waits]');
   out.sheet = [await p.locator('#detail .ask1').count(), await p.locator('#waits .ask1:visible').count(), await p.evaluate(() => document.querySelector('#main').inert)];
+  // a summary read from there leads back to the questions, by the phone's Back too
+  await click(p, '#detail [data-k="ask:x1"]');
+  await p.waitForSelector('#detail h2');
+  await p.goBack();
+  await p.waitForTimeout(200);
+  out.stillAsks = await p.locator('#detail .ask1').count();
   await p.goBack();
   await p.waitForTimeout(200);
   out.shut = [await p.locator('#detail').isHidden(), at(p), await p.evaluate(() => document.activeElement.dataset.k)];
   await click(p, '.pf');
   out.show = [await text(p, '.fshow'), await p.locator('.find').getAttribute('placeholder')];
+  await p.fill('.find', 'part');
   await click(p, '.fshow');
+  await p.waitForTimeout(200);
+  out.led = await p.evaluate(() => { const r = document.querySelector('#took').getBoundingClientRect(); return [Math.round(r.top), document.querySelectorAll('.dec').length]; });
+  await p.locator('.chip').first().click();
   const tap = await p.locator('#when1 .bars i').nth(4).evaluate(e => { e.scrollIntoView({ block: 'center' }); const a = e.getBoundingClientRect(); return [(a.left + a.right) / 2, a.bottom - 4]; });
   await p.touchscreen.tap(...tap);
   out.tapped = [await text(p, '#when1 .told'), at(p)];
@@ -211,8 +236,8 @@ class Browser(unittest.TestCase):
         cls.got = json.loads(run.stdout)
 
     def test_the_open_questions_come_first_newest_first_and_as_text(self):
-        self.assertEqual(self.got["head"], "3 questions are open. 66 decisions were taken for you since 1 March.")
-        self.assertEqual(self.got["cards"], ["The login asked Sun 30 Mar 20:30 May I sign in again?",
+        self.assertEqual(self.got["head"], "3 recent questions have no answer on record. 8 decisions were taken for you since Sunday evening.")
+        self.assertEqual(self.got["cards"], ["The login asked Sun 30 Mar 20:30 May I sign in again? Read the summary",
                                              "WEB-28 asked Fri 28 Mar 20:00 May <i>it</i> go live? And when? Open the session",
                                              "WEB-27 asked Thu 27 Mar 20:00 Shall the blue one stay? Open the session"])
         self.assertEqual(self.got["html"], 0)
@@ -225,6 +250,16 @@ class Browser(unittest.TestCase):
         self.assertEqual((self.got["choice"], self.got["unfolded"]), ("Kept <b>part 30</b> small:", 7))
         self.assertEqual((self.got["shown"], self.got["more"]), (20, 31))
 
+    def test_one_with_no_session_can_be_read_whole(self):
+        self.assertEqual(self.got["summary"], ["The login", ["Decisions I took", "Needs you", "Next"],
+                                               ["Did it.", "Left it alone.", "May I sign in again?", "WEB-9."], "decisions"])
+        self.assertEqual(self.got["summaryShut"], [True, "open:x1"])
+
+    def test_tonight_names_the_questions_it_leaves_out_and_leads_to_them(self):
+        self.assertIn("The autopilot asks nothing new.", self.got["tonight"][0])
+        self.assertIn("1 question from other sessions", self.got["tonight"][1])
+        self.assertEqual(self.got["others"], ["decisions?night=2025-03-30", ["The login"]])
+
     def test_the_bars_are_as_high_as_their_counts(self):
         bars = self.got["bars"]
         self.assertEqual(len(bars), 30)
@@ -234,16 +269,17 @@ class Browser(unittest.TestCase):
     def test_a_click_on_a_bar_opens_its_night_and_back_brings_the_list_as_it_was(self):
         self.assertEqual(self.got["told"], "Night of Sat 29 March: 2 decisions.")
         self.assertEqual(self.got["night"], ["decisions?night=2025-03-29",
-                                             "2 decisions were taken for you on the night of 29 March. 1 question was asked, and none is open.", 1,
-                                             "3 open questions for you", "‹ Night of 29 March ›"])
+                                             "2 decisions were taken for you on the night of 29 March. 1 question was asked, and is no longer asked.", 1,
+                                             "3 recent questions with no answer on record", "‹ Night of 29 March ›", 0])
+        self.assertEqual(self.got["unfold"], 3)
         self.assertEqual(self.got["back"], ["decisions", 31])
 
     def test_the_search_finds_and_marks(self):
         self.assertEqual(self.got["search"], ["30 decisions and no question match.", ["Kept", "small"], "6 more decisions of this summary do not match."])
-        self.assertEqual(self.got["asks"], [["0 decisions", "1 question"], ["WEB-27, build"], "3 open questions for you"])
+        self.assertEqual(self.got["asks"], [["0 decisions", "1 question"], ["WEB-27, build"], "3 recent questions with no answer on record"])
 
     def test_the_questions_by_what_became_of_them(self):
-        self.assertEqual(self.got["states"], ["All5", "Open3", "Older, no answer1", "Settled1"])
+        self.assertEqual(self.got["states"], ["All5", "No answer on record3", "Older, no answer1", "No longer asked1"])
         self.assertEqual(self.got["settled"], [["WEB-29, build"], "Settled by WEB-9, Sun 30 Mar 21:30."])
         self.assertEqual(self.got["old"], [["WEB-3, build"], "Older, no answer"])
 
@@ -258,8 +294,10 @@ class Browser(unittest.TestCase):
     def test_on_a_phone_the_open_questions_are_a_sheet_that_back_shuts(self):
         self.assertEqual((self.got["phoneCards"], self.got["tablet"]), (1, 2))
         self.assertEqual(self.got["sheet"], [3, 1, True])
+        self.assertEqual((self.got["stillAsks"], self.got["led"][1]), (3, 6))
+        self.assertTrue(0 <= self.got["led"][0] <= 60, self.got["led"])
         self.assertEqual(self.got["shut"], [True, "decisions", "waits"])
-        self.assertEqual(self.got["show"], ["Show 66 decisions", "Find a word"])
+        self.assertEqual(self.got["show"], ["Show 66 decisions", "Task or word"])
         self.assertEqual(self.got["placeholder"], "Find a task")
 
     def test_a_tap_on_a_bar_says_what_it_is_and_offers_the_night(self):
@@ -267,8 +305,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["seen"], "decisions?night=2025-03-05")
 
     def test_nothing_waiting_nothing_logged_and_nothing_read_each_say_so(self):
-        self.assertEqual(self.got["calm"][1:], ["Nothing waits for you", 0])
-        self.assertTrue(self.got["calm"][0].startswith("No question is open. "))
+        self.assertEqual(self.got["calm"][1:], ["No recent question waits for an answer", 0])
+        self.assertTrue(self.got["calm"][0].startswith("No recent question waits for an answer. "))
         self.assertEqual(self.got["none"], "No question here. There are decisions, one tap away.")
         self.assertEqual(self.got["empty"], ["The log holds no decision and no question yet.", "It fills with the first summary a session writes."])
         self.assertEqual(self.got["lost"], ["The decisions cannot be shown.", "The harness log cannot be read."])

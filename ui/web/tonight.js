@@ -142,8 +142,11 @@ function needsYou() {
   const q = view.questions, p = el('section', 'p' + (q.length ? '' : ' calm'));
   p.id = 'you';
   p.append(el('p', 'mut', 'Needs you'));
+  // a chat's questions are not the autopilot's: they are on Decisions, with the day after the night
+  const others = view.elsewhere ? button('quiet', `${count(view.elsewhere, 'question')} from other sessions`, () => Shell.visit('decisions?night=' + view.night, { state: { from: 'tonight', list: 'asks' } })) : '';
+  if (others) others.dataset.k = 'elsewhere';
   if (!q.length) {
-    p.append(el('p', 't', 'Nothing new needs you'), el('p', 'mut', 'No question from this night is open. Earlier nights are not counted.'));
+    p.append(el('p', 't', others ? 'The autopilot asks nothing new' : 'Nothing new needs you'), el('p', 'mut', others ? `${view.elsewhere > 1 ? 'Others have' : 'One other has'} no answer on record.` : 'No question from this night is open. Earlier nights are not counted.'), others);
     return p;
   }
   const open = chosen.allQuestions && !Shell.phone();
@@ -157,7 +160,7 @@ function needsYou() {
   });
   b.dataset.k = 'questions';
   b.setAttribute('aria-expanded', open);
-  p.append(b);
+  p.append(b, others);
   return p;
 }
 

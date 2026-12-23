@@ -9,6 +9,7 @@ import threading
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ui"))
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import decisions  # noqa: E402
 import night  # noqa: E402
 import server  # noqa: E402
+import sessions  # noqa: E402
 from test_ui_night import when  # noqa: E402
 from test_ui_sessions import NOW, Log  # noqa: E402
 
@@ -130,7 +132,7 @@ class Asked(Decisions):
         self.ran("p3", "2027-03-10T09:30:00Z", "WEB-1 · build · light · done", needs="- Nothing.")
         self.assertEqual(self.states(), {"q": "settled", "r": "open"})
         asks = {e["id"]: e["asks"] for e in self.entries()}
-        self.assertEqual(asks["q"]["then"], {"name": "WEB-1", "at": "2027-03-10T09:30:00Z", "session": "p3"})
+        self.assertEqual(asks["q"]["then"], {"name": "WEB-1", "at": "2027-03-10T09:30:00Z", "session": "p3", "named": False})
         self.assertIsNone(asks["r"]["then"])
 
     def test_asked_again_is_said_of_the_older_one(self):
@@ -145,6 +147,31 @@ class Asked(Decisions):
         self.assertEqual(self.states(), {"both": "open", "q": "settled"})
         self.told("2027-03-10T11:00:00Z", "WEB-9 · build · done", settles="WEB-42, API-47")
         self.assertEqual(self.states(), {"both": "settled", "q": "settled"})
+
+    def test_nothing_new_but_still_open_leaves_the_question_as_it_was_on_tonight_too(self):
+        self.ran("p1", "2027-03-10T14:29:00Z", "WEB-1 · build · light · done", needs="- File the form.")
+        for n, words in enumerate(("- Nothing new. Still open: file the form.", "nothing new (the form still waits).", "nothing. Still yours: the form."), start=2):
+            self.ran(f"p{n}", f"2027-03-10T1{n + 3}:29:00Z", "WEB-1 · build · light · done", needs=words)
+            self.assertEqual([e["asks"]["state"] for e in self.entries() if e["asks"]], ["open"])
+            self.assertEqual([q["id"] for q in self.read()["needs_you"]], ["p1"])
+        self.ran("p9", "2027-03-10T19:29:00Z", "WEB-1 · build · light · done", needs="- Nothing.")
+        self.assertEqual([e["asks"]["state"] for e in self.entries() if e["asks"]], ["settled"])
+        self.assertEqual(self.read()["needs_you"], [])
+
+    def test_a_settles_line_closes_one_with_no_id_by_its_whole_title_in_quotes(self):
+        self.ask("2027-03-09T10:00:00Z", "Why it slowed down · done", ident="q")
+        self.ask("2027-03-09T10:01:00Z", "Why it slowed · done", ident="r")
+        self.told("2027-03-09T11:00:00Z", "WEB-9 · build · done", settles="WEB-1, why it slowed down")
+        self.assertEqual(self.states(), {"q": "open", "r": "open"})
+        self.told("2027-03-09T12:00:00Z", "WEB-9 · build · done", settles='WEB-1, "why it slowed down"')
+        self.assertEqual(self.states(), {"q": "settled", "r": "open"})
+
+    def test_it_is_said_whether_it_was_settled_by_name(self):
+        self.ask("2027-03-09T10:00:00Z", "WEB-1 · build · waits", ident="q")
+        self.ask("2027-03-09T10:01:00Z", "WEB-2 · build · waits", ident="r")
+        self.told("2027-03-10T10:00:00Z", "WEB-9 · build · done", settles="WEB-1")
+        self.told("2027-03-10T11:00:00Z", "WEB-2 · build · done", needs="- Nothing.")
+        self.assertEqual({e["id"]: e["asks"]["then"]["named"] for e in self.entries()}, {"q": True, "r": False})
 
     def test_after_seven_days_it_is_old_not_open(self):
         self.ask("2027-03-04T04:00:00Z", "WEB-1 · build · waits", ident="week")
@@ -170,6 +197,31 @@ class Asked(Decisions):
         mine = {e["session"] for e in self.entries() if e["asks"] and e["asks"]["state"] == "open"}
         self.assertEqual(mine, {q["id"] for q in self.read()["needs_you"]})
         self.assertEqual(mine, {"p3"})
+
+
+class Elsewhere(Decisions):
+    def test_the_nights_questions_that_tonight_leaves_out_are_counted(self):
+        self.ran("p1", "2027-03-10T14:29:00Z", "WEB-1 · build · light · done", needs="- One?")
+        self.told("2027-03-10T15:00:00Z", "WEB-2 · manual · done", needs="- Two?")
+        self.told("2027-03-11T03:00:00Z", "Why it slowed down · done", needs="- Three?")
+        self.told("2027-03-09T15:00:00Z", "WEB-3 · manual · done", needs="- Another night?")
+        self.told("2027-03-10T16:00:00Z", "WEB-4 · manual · done", needs="- Four?")
+        self.told("2027-03-10T17:00:00Z", "WEB-4 · manual · done", needs="- Nothing.")
+        self.assertEqual(decisions.elsewhere(self.path, "2027-03-10", now=when(NOW)), 2)
+        self.assertEqual(len(self.read()["needs_you"]), 1)
+
+
+class Whole(Decisions):
+    def test_a_summary_can_be_read_whole_in_its_parts(self):
+        self.add("summaries", id="x", ts="2027-03-10T10:00:00Z", title="Why it slowed down · done", story="Why it slowed down", run_id=None,
+                 body="- Found `it`.\n  It was old.\n**What went wrong**\n- **One** thing.\nA line.\n**Commits and pushes** - none. **Needs you** - may I stop it? **Next** - WEB-9.\n")
+        got = decisions.summary_data(self.path, "x")
+        self.assertEqual((got["name"], got["at"], got["kind"], got["session"]), ("Why it slowed down", "2027-03-10T10:00:00Z", None, None))
+        self.assertEqual(got["parts"], [{"title": None, "items": ["Found it. It was old."]}, {"title": "What went wrong", "items": ["One thing. A line."]},
+                                        {"title": "Commits and pushes", "items": ["none."]}, {"title": "Needs you", "items": ["may I stop it?"]},
+                                        {"title": "Next", "items": ["WEB-9."]}])
+        with self.assertRaises(sessions.NotFound):
+            decisions.summary_data(self.path, "y")
 
 
 class Given(Decisions):
@@ -199,6 +251,10 @@ class Given(Decisions):
         status, got = get("/decisions.json")
         self.assertEqual((status, [e["took"] for e in got["entries"]]), (200, [["A."]]))
         self.assertTrue(get("/decisions.json?seen=2027-03-11T03%3A50%3A00Z")[1]["same"])
+        ident = got["entries"][0]["id"]
+        self.assertEqual(get("/summary.json?id=" + quote(ident))[1]["name"], "WEB-1")
+        self.assertEqual(get("/summary.json?id=zz"), (404, {"error": "This summary is not in the log."}))
+        self.assertEqual(get("/night.json?night=2027-03-09")[1]["elsewhere"], 0)
         self.path.unlink()
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(get("/decisions.json"), (503, {"error": "The harness log cannot be read."}))

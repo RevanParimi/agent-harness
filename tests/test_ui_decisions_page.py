@@ -50,27 +50,30 @@ class Page(unittest.TestCase):
 class Head(Page):
     def test_the_open_questions_first_then_the_decisions(self):
         got = self.view()
-        self.assertEqual(got["headline"], "1 question is open. 4 decisions were taken for you since 20 February.")
-        self.assertEqual(got["subLine"], "Read from the summaries the sessions wrote. Log read Thu 09:20.")
-        self.assertEqual(self.view(log(TWO))["headline"], "No question is open. 1 decision was taken for you since 10 March.")
+        self.assertEqual(got["headline"], "1 recent question has no answer on record. 2 decisions were taken for you since Wednesday evening.")
+        self.assertEqual(got["subLine"], "4 decisions since 20 February, read from the summaries the sessions wrote. Log read Thu 09:20.")
+        self.assertEqual(self.view(log(TWO))["headline"], "No recent question waits for an answer. 1 decision was taken for you on the night of 9 March.")
         self.assertEqual(self.view(log())["headline"], "The log holds no decision and no question yet.")
 
     def test_one_night_with_the_day_after_it(self):
         got = self.view(night="2027-03-10")
-        self.assertEqual(got["headline"], "2 decisions were taken for you on the night of 10 March. 1 question was asked, and is open.")
+        self.assertEqual(got["headline"], "2 decisions were taken for you on the night of 10 March. 1 question was asked, and has no answer on record.")
         self.assertEqual(got["subLine"], "The night and the day after it, until 18:00. Log read Thu 09:20.")
         self.assertEqual(self.view(night="2027-03-09")["headline"], "1 decision was taken for you on the night of 9 March. No question was asked.")
-        self.assertEqual(self.view(night="2027-03-08")["headline"], "1 decision was taken for you on the night of 8 March. 1 question was asked, and none is open.")
+        self.assertEqual(self.view(night="2027-03-08")["headline"], "1 decision was taken for you on the night of 8 March. 1 question was asked, and is no longer asked.")
         self.assertEqual(self.view(night="2027-03-01")["headline"], "No decision and no question on the night of 1 March.")
+        # an old one has no answer either: Tonight says so of that night too
+        self.assertEqual(self.view(night="2027-02-19")["headline"],
+                         "No decision was taken for you on the night of 19 February. 1 question was asked, and has no answer on record.")
         both = log(ONE, entry("e", asks=["Now?"], state="again", then=None))
         self.assertEqual(self.view(both, night="2027-03-10")["headline"],
-                         "2 decisions were taken for you on the night of 10 March. 2 questions were asked, 1 is open.")
+                         "2 decisions were taken for you on the night of 10 March. 2 questions were asked, 1 has no answer on record.")
 
     def test_with_a_filter_it_says_what_matches(self):
         self.assertEqual(self.view(chosen={"work": ["build"]})["headline"], "3 decisions and 2 questions match.")
         self.assertEqual(self.view(chosen={"q": "library"})["headline"], "1 decision and no question match.")
         self.assertEqual(self.view(chosen={"q": "library"}, night="2027-03-09")["headline"], "1 decision and no question match on the night of 9 March.")
-        self.assertEqual(self.view(chosen={"q": "zzz"})["headline"], "Nothing matches. Loosen a filter to see the decisions again.")
+        self.assertEqual(self.view(chosen={"q": "zzz"})["headline"], "Nothing matches. Change the search or a filter to see the decisions again.")
         self.assertEqual(self.view(chosen={"story": "WEB-41"})["headline"], "WEB-41: 3 decisions and 2 questions.")
         self.assertEqual(self.view(chosen={"when": ["d7"]})["headline"], "4 decisions and 2 questions in the last 7 days.")
 
@@ -158,6 +161,11 @@ class Chart(Page):
                          ("week", {"key": "2026-12-28", "count": 1, "on": False}, {"key": "2027-03-08", "count": 2, "on": False}))
         self.assertEqual(self.call("told", got, got["bars"][0]), "Week of 28 December: 1 decision.")
 
+    def test_what_was_the_most_also_when_nights_tie_or_nothing_matches(self):
+        self.assertEqual(self.call("most", self.view()), "The most: 2 decisions, night of Wed 10 March, so far.")
+        self.assertEqual(self.call("most", self.view(log(TWO, DONE))), "The most: 1 decision, on 2 nights.")
+        self.assertIsNone(self.call("most", self.view(chosen={"q": "zzz"})))
+
     def test_a_bar_in_words(self):
         got = self.view()
         self.assertEqual(self.call("told", got, got["bars"][-1]), "Night of Wed 10 March: 2 decisions, so far.")
@@ -192,7 +200,9 @@ class Words(Page):
         self.assertEqual(self.call("marked", "Kept", " "), [["Kept", False]])
 
     def test_what_became_of_a_question(self):
-        self.assertEqual(self.call("became", DONE), "Settled by WEB-41, Wed 10 Mar 20:00.")
+        self.assertEqual(self.call("became", DONE), "Not asked again by WEB-41, Wed 10 Mar 20:00.")
+        named = {**DONE, "asks": {**DONE["asks"], "then": {**DONE["asks"]["then"], "named": True}}}
+        self.assertEqual(self.call("became", named), "Settled by WEB-41, Wed 10 Mar 20:00.")
         again = {**DONE, "asks": {**DONE["asks"], "state": "again"}}
         self.assertEqual(self.call("became", again), "Asked again by WEB-41, Wed 10 Mar 20:00.")
         self.assertEqual(self.call("became", OLD), "No answer on record.")

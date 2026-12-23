@@ -369,6 +369,11 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .clamp4 p{display:inline}
 .clamp4 p+p::before{content:' · '}
 .go{color:inherit;text-decoration:none;align-self:flex-start;display:inline-flex;align-items:center;min-height:40px;margin-top:auto;font-size:15px;font-weight:500;text-decoration:underline;text-underline-offset:4px}
+#waits.folded{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding:14px 22px}
+#waits.folded .t{font-size:18px}
+#waits.folded .wfeet{margin-top:0}
+#you .quiet{padding:0;margin-top:2px;background:none;color:inherit;text-decoration:underline;text-underline-offset:4px;text-align:left}
+#detail h3.open-ask{display:inline-block;padding:3px 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
 .wfeet{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:14px}
 .wfeet button{min-height:42px;padding:0 18px;border-radius:9px;background:#fff;color:#3B1F8C;font-weight:500;font-size:15px}
 .wfeet .quiet{padding:0;background:none;color:#fff;text-decoration:underline;text-underline-offset:4px}
@@ -570,7 +575,7 @@ mark{background:#FFE9A8;color:inherit;border-radius:3px}
   #most .part .meter{grid-column:1/-1;grid-row:3}
   .feet .all{width:100%}
   .grid{gap:12px}
-  #waits{padding:16px}
+  #waits,#waits.folded{padding:16px}
   .asks3{grid-template-columns:minmax(0,1fr);margin-top:12px}
   .asks3.few>:nth-child(n+2){display:none}
   .side1{grid-template-columns:minmax(0,1fr);gap:12px;order:1}

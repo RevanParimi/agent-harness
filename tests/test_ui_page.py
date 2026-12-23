@@ -117,6 +117,9 @@ class Headline(Page):
         got = self.view(night(session("a", 0, 30, finished=True)))
         self.assertEqual(got["headline"], "One task finished. Nothing new needs you.")
 
+    def test_with_questions_of_other_sessions_nothing_is_said_of_the_autopilot_only(self):
+        self.assertEqual(self.view({**night(), "elsewhere": 2})["headline"], "Nothing ran this night. The autopilot asks nothing new.")
+
     def test_questions_and_failures_are_each_named_alone(self):
         two = [ASK, ("WEB-45", "2027-03-10T21:00:00Z", "Say yes or no.")]
         self.assertEqual(self.view(night(session("a", 0, 30), needs=two))["headline"],

@@ -123,7 +123,7 @@ function stepFor(top) {
 /* ---------- the filter bar: built once, so a slider being dragged or a word being typed stays ----------
    One bar and one filter for the whole app: what is chosen on a page is still chosen on the next.
    `changed` is called after every choice. `draw` takes a page's view: `facets` (its choices with their
-   counts), `sessions` (those in view; `show` and `find` are its own words for the sheet's button and the search), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no
+   counts), `sessions` (those in view; `show` and `find` are its own words for the sheet's button and the search, `to` what that button leads to), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no
    span has no hours. A page is offered only the groups that its `facets` hold; the others wait, unseen, for the page they
    were chosen on.
    On a phone the same choices are a sheet: `phone` gives the place of its button and the shell's `lift` and `lower`. */
@@ -241,7 +241,11 @@ function filterBar(root, changed, phone) {
     hours.append(ends[0].label, track, ends[1].label);
     bar.hours = { root: hours, track, ends };
     const rolls = el('div', 'froll'), foot = bar.foot = el('div', 'ffoot');
-    bar.show = button('fshow', '', () => sheet(false));
+    bar.show = button('fshow', '', () => {
+      sheet(false);
+      // to what it promised, where a page has something above it
+      if (view.to && view.filtered) $(view.to).scrollIntoView({ block: 'start' });
+    });
     foot.append(bar.show);
     rolls.append(facets, hours);
     bar.sheet.append(rolls, foot);
