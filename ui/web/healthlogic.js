@@ -30,7 +30,7 @@
   const TITLE = { restart: 'The machine restarted', killed: 'A process was ended for want of memory', memory: 'Memory passed the warning line', stopped: 'A runaway command was stopped',
     full: 'Close to the process limit', link: 'The link to the Claude app broke off' };
   function text(e, limit) {
-    if (e.kind === 'restart') return `${e.gap_s != null ? `The last reading before it is ${e.gap_s < 90 ? e.gap_s + ' seconds' : dur(Math.round(e.gap_s / 60))} older, with ${num(e.memory)} MB in use. ` : ''}Why it restarted is not recorded.`;
+    if (e.kind === 'restart') return `${e.gap_s != null ? `${num(e.memory)} MB were in use ${e.gap_s < 90 ? e.gap_s + ' seconds' : dur(Math.round(e.gap_s / 60))} before. ` : ''}Why is not recorded.`;
     if (e.kind === 'memory') return e.memory == null ? '' : `${num(e.memory)} MB in use${e.line ? `; the line was at ${num(e.line)} MB` : ''}.`;
     if (e.kind === 'full') return `${e.tasks == null ? 'Many' : num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes, and no single command to stop.`;
     if (e.kind === 'stopped') return e.tasks == null ? '' : `The machine had reached ${num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes.`;
@@ -85,8 +85,8 @@
       if (key === 'disk') { const gb = n => (n / 1024).toFixed(n < 10240 ? 1 : 0); e.big = gb(now.used); e.of = `of ${gb(now.limit)} GB`; } else {
         e.big = num(now.used);
         e.of = [now.limit && `of ${num(now.limit)}`, key === 'memory' && 'MB'].filter(Boolean).join(' ');
-        const high = latest(d, key).reduce((a, x) => x.v != null && (!a || x.v > a.v) ? x : a, null);
-        if (high) e.high = { v: high.v, share: high.v / top, from: high.from, said: `Highest in 24 hours: ${num(high.v)}, ${when(high.from, d.now)}` };
+        const high = now.high_24h;
+        if (high) e.high = { v: high.v, share: high.v / top, said: `24-hour high: ${num(high.v)}, ${when(high.at, d.now)}` };
         if (key === 'memory' && now.all) { e.all = { v: now.all, share: Math.min(1, now.all / top) }; }
       }
       e.says = `${e.big} ${e.of}`.trim();
@@ -133,7 +133,7 @@
       const end = p.going ? d.now : p.end;
       return { ...p, minutes: Math.round((Date.parse(end) - Date.parse(p.start)) / MIN), when: when(p.start, d.now), until: clock(p.end) };
     });
-    const v = { day: day || null, now: d.now, today, edges: edges(d), events: rows(d.events, d), pushes, pauses, waiting: d.waiting, restart: sinceRestart(d), kills: d.events.filter(e => e.kind === 'killed').length,
+    const v = { day: day || null, now: d.now, today, edges: edges(d), events: rows(d.events, d), pushes, pauses, waiting: d.waiting, restart: sinceRestart(d), counts: Object.fromEntries(Object.keys(TITLE).map(k => [k, d.events.filter(e => e.kind === k).length])),
       holds: rows(d.events.filter(e => !e.seen), d), pausing: pauses.find(p => p.going) || null, unread: d.unread.map(u => u.what) };
     v.deploys = { of: pushes.filter(p => p.how === 'out').length, known: pushes.filter(p => p.deploy).length, up: pushes.filter(p => p.deploy && p.deploy.good).length };
     if (!day) {
@@ -173,7 +173,7 @@
       marks: d.events.filter(e => e.kind !== 'link' && dayOf(e.at) === x.day).map(e => e.kind) }));
   }
 
-  const api = { view, amount, and, clock, short, some, num, when, dur, TITLE, NAMES };
+  const api = { view, amount, and, clock, short, some, num, times, when, dur, TITLE, NAMES };
   if (node) module.exports = api;
   else root.HealthLogic = api;
 })(this);

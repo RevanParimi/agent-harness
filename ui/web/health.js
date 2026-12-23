@@ -6,12 +6,12 @@
 const L = HealthLogic;
 const { $, el, button, keyed, tip } = Parts;
 const { amount, dur, num, some } = L;
-const FEW = 6, MORE = 20;                  // of a list, shown before "more"
+const FEW = 6, EVENTS = 4, MORE = 20;                  // of a list, shown before "more"
 const MEASURE = { memory: 'Memory', tasks: 'Processes' }, SPAN = { hours: '24 hours', days: 'Every day' };
 const WHAT = { memory: 'What the running processes hold. The file cache is not in it.', tasks: 'Processes and their threads, counted together.' };
 const MARK = { restart: '↻', killed: '✕', memory: '!', stopped: '✕', full: '!' };
 
-const fresh = { measure: 'memory', span: 'days', events: FEW, pushes: FEW, pauses: 4 };
+const fresh = { measure: 'memory', span: 'days', events: EVENTS, pushes: FEW, pauses: 5 };
 const chosen = { ...fresh };               // Back brings it again
 let log = null, view = null, reads = 0, picked = {};           // picked: the bar a finger chose, by chart
 
@@ -63,7 +63,7 @@ function edge(v) {
     const said = el('p', 'lsaid'), note = (cls, text) => { const s = el('span', cls, text); s.prepend(el('i')); said.append(s); };
     if (e.high) note('khigh', e.high.said);
     if (e.line) note('kline', e.key === 'memory' ? `Warning at ${num(e.line.v)}` : `At ${num(e.line.v)} a runaway command is stopped`);
-    if (e.all) note('kall', `With the file cache ${num(e.all.v)}: that part gives way`);
+    if (e.all) note('kall', `With file cache ${num(e.all.v)}, which gives way`);
     if (e.old) said.append(el('span', '', e.old));
     row.append(head, track);
     if (said.children.length) row.append(said);
@@ -77,8 +77,13 @@ function since(v) {
   if (v.unread.includes('events')) { p.append(nil('Not known: the log of events cannot be read.')); return p; }
   if (r) p.append(el('p', 'big', r.days ? some(r.days, 'day') : some(r.hours, 'hour')), el('p', 'mut', `Since ${r.when}`));
   else p.append(el('p', 'much', 'None on record'));
-  const from = log.events_from && L.short(SessionLogic.dayOf(log.events_from));
-  p.append(el('p', 'foot', v.kills ? `Memory ran out ${v.kills === 1 ? 'once' : v.kills + ' times'} since ${from}.` : `Memory never ran out since ${from}, when the log begins.`));
+  const from = log.events_from && L.short(SessionLogic.dayOf(log.events_from)), dl = el('dl');
+  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'passed the memory warning'], [['full', 'stopped'], 'reached the process limit’s guard'], [['restart'], 'restarted']]) {
+    const n = kinds.reduce((a, k) => a + v.counts[k], 0), d = el('div');
+    d.append(el('dt', '', what), el('dd', '', n ? L.times(n) : 'never'));
+    dl.append(d);
+  }
+  p.append(el('p', 'foot', `Since ${from}, when the log begins, it`), dl);
   return p;
 }
 
@@ -129,7 +134,7 @@ function bars(p, { id, list, line, axis, told, hint, label, open, under, tall = 
 
 const lineOf = key => { const now = log[key]; return key === 'memory' ? now && now.warn && { v: now.warn, name: `Warning at ${num(now.warn)} MB` } : now && { v: now.act, name: `The guard steps in at ${num(now.act)}` }; };
 const steps = top => CostLogic.axis(top).map(({ at: a }) => ({ at: a, text: num(a) }));
-const largest = (key, by) => by && by.length ? ` Largest then: ${L.and(by.map(b => `${b.name} (${num(b.n)}${key === 'memory' ? ' MB' : ''})`))}.` : '';
+const largest = (key, by) => by && by.length ? ` Largest then: ${L.and(by.map(b => `${b.name.replace(/^(A|The) /, w => w.toLowerCase())} (${num(b.n)}${key === 'memory' ? ' MB' : ''})`))}.` : '';
 
 function peaks(v) {
   const p = panel('peaks'), key = chosen.measure, span = chosen.span, head = el('div', 'ph'), both = el('div', 'segs2');
@@ -177,7 +182,7 @@ function events(v) {
   if (!v.events.length) { p.append(nil(v.day ? 'Nothing is on record for this day.' : 'Nothing is on record.')); return p; }
   return some1(p, v.events, 'events', e => {
     const row = el('div', 'ev' + (e.fault ? '' : ' calm')), name = el('strong', '', e.title);
-    row.append(el('span', 'emark', MARK[e.kind] || '·'), name, el('span', 'ewhen', v.day ? L.clock(e.at) : e.when), el('span', 'etext', e.text));
+    row.append(el('span', 'emark', MARK[e.kind] || '·'), el('span', 'ewhen', v.day ? L.clock(e.at) : e.when), name, el('span', 'etext', e.text));
     row.firstChild.setAttribute('aria-hidden', 'true');
     if (!e.seen) row.append(el('span', 'bd you', 'Not seen yet'));
     return row;
@@ -207,7 +212,7 @@ function pushes(v) {
   if (!v.day) {
     if (v.waiting) p.append(el('p', 'waits1', `${some(v.waiting.commits, 'commit')} ${v.waiting.commits === 1 ? 'waits' : 'wait'} for ${v.waiting.documents ? 'the next push of code: documents only' : 'the night’s window'}, as of ${L.when(v.waiting.at, v.now)}.`));
     p.append(el('p', 'mut', v.unread.includes('deploys') ? 'What sessions wrote on the deploys cannot be read now.'
-      : d.of ? `The deploy itself is not in the machine’s logs. For ${d.known} of ${some(d.of, 'push', 'pushes')} a session wrote down how it went${d.known ? `: ${d.up === d.known ? (d.up === 1 ? 'it came up' : 'all came up') : `${d.up} came up`}` : ''}.` : 'No push has gone out yet.'));
+      : d.of ? `The deploy itself is not in the machine’s logs. For ${d.known} of ${some(d.of, 'push', 'pushes')} a session wrote down how it went${d.known ? `: ${d.up === d.known ? (d.up === 1 ? 'it came up' : 'all came up') : `${d.up} came up, ${d.known - d.up} had not when it was read`}` : ''}.` : 'No push has gone out yet.'));
   }
   if (!v.pushes.length) { if (v.day) p.append(nil('None on this day.')); return p; }
   return some1(p, v.pushes, 'pushes', x => {

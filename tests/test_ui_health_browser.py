@@ -73,6 +73,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.hint = await text(p, '#peaks .told');
   out.since = await text(p, '#since');
   out.events = await texts(p, '#events .ev strong');
+  out.counts = await texts(p, '#since dl div');
   out.unseen = await p.locator('#events .bd.you').count();
   out.pushes = [await p.locator('#pushes .pu').count(), await text(p, '[data-k="more:pushes"]'), await text(p, '.waits1'), await text(p, '#pushes > .mut')];
   await click(p, '[data-k="more:pushes"]');
@@ -188,9 +189,9 @@ class Browser(unittest.TestCase):
 
     def test_the_lists(self):
         self.assertIn("3 days", self.got["since"])
-        self.assertEqual(len(self.got["events"]), 5)
+        self.assertEqual((len(self.got["events"]), self.got["counts"]), (4, ["ran out of memory once", "passed the memory warning once", "reached the process limit’s guard once", "restarted once"]))
         self.assertEqual(self.got["pushes"][:3], [6, "Show the other 6", "6 commits wait for the night’s window, as of 01:10."])
-        self.assertIn("For 2 of 8 pushes a session wrote down how it went: 1 came up.", self.got["pushes"][3])
+        self.assertIn("For 2 of 8 pushes a session wrote down how it went: 1 came up, 1 had not when it was read.", self.got["pushes"][3])
         self.assertEqual(self.got["more"][0], 12)
 
     def test_what_a_session_wrote_is_put_there_as_text(self):
@@ -209,7 +210,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(head, "Tue 9 Mar: the machine ran out of memory once and a process was ended and came close to its process limit once.")
         self.assertIn("9 March", night)
         self.assertEqual(parts, ["Memory", "Processes", "What happened", "Pushes", "Waiting for the usage limit"])
-        self.assertEqual(self.got["dayTold"][1], "Highest: 700 processes at 13:43. Largest then: A test browser (550), A test run (60) and The editor (34).")
+        self.assertEqual(self.got["dayTold"][1], "Highest: 700 processes at 13:43. Largest then: a test browser (550), a test run (60) and the editor (34).")
         self.assertEqual(self.got["back"], ["health", "Processes, the highest of each day"])
 
     def test_the_arrows_go_from_now_to_today_and_back(self):

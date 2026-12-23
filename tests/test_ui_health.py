@@ -109,8 +109,8 @@ class Health(unittest.TestCase):
     # --- now
     def test_now_is_the_newest_sample_against_the_boxs_own_limits(self):
         got = self.read()
-        self.assertEqual(got["memory"], {"at": "2027-03-10T05:59:00Z", "used": 1000, "all": 2500, "cache": 700, "limit": 7629, "warn": 4000})
-        self.assertEqual(got["tasks"], {"at": "2027-03-10T05:59:30Z", "used": 250, "limit": 1000, "high": 500, "act": 700})
+        self.assertEqual(got["memory"], {"at": "2027-03-10T05:59:00Z", "used": 1000, "all": 2500, "cache": 700, "limit": 7629, "warn": 4000, "high_24h": {"v": 1600, "at": "2027-03-10T05:59:30Z"}})
+        self.assertEqual(got["tasks"], {"at": "2027-03-10T05:59:30Z", "used": 250, "limit": 1000, "high": 500, "act": 700, "high_24h": {"v": 700, "at": "2027-03-09T08:13:38Z"}})
         self.assertTrue(0 < got["disk"]["used"] < got["disk"]["limit"])
         self.assertEqual(got["unread"], [])
 

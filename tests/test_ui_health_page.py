@@ -87,8 +87,8 @@ class Head(Page):
 class Now(Page):
     def test_each_edge_has_what_is_used_the_line_and_the_highest_of_a_day(self):
         memory, tasks, disk = self.quiet(disk={"used": 13393, "limit": 46610})["edges"]
-        self.assertEqual((memory["says"], round(memory["share"], 3), round(memory["line"]["share"], 3), memory["high"]["said"]), ("1,000 of 7,629 MB", .131, .524, "Highest in 24 hours: 1,600, 11:15"))
-        self.assertEqual((tasks["says"], tasks["line"]["v"], tasks["high"]["v"], tasks["high"]["said"]), ("250 of 1,000", 700, 700, "Highest in 24 hours: 700, Tue 9 Mar, 13:30"))
+        self.assertEqual((memory["says"], round(memory["share"], 3), round(memory["line"]["share"], 3), memory["high"]["said"]), ("1,000 of 7,629 MB", .131, .524, "24-hour high: 1,600, 11:29"))
+        self.assertEqual((tasks["says"], tasks["line"]["v"], tasks["high"]["v"], tasks["high"]["said"]), ("250 of 1,000", 700, 700, "24-hour high: 700, Tue 9 Mar, 13:43"))
         self.assertEqual((disk["says"], "high" in disk), ("13 of 46 GB", False))
 
     def test_what_is_not_recorded_is_said(self):
@@ -111,7 +111,7 @@ class Now(Page):
         self.assertEqual((full["title"], full["text"], full["when"]), ("Close to the process limit", "700 of 1,000 processes, and no single command to stop.", "Tue 9 Mar, 13:43"))
         self.assertEqual(killed["title"], "A process was ended for want of memory")
         self.assertEqual(memory["text"], "4,100 MB in use; the line was at 4,000 MB.")
-        self.assertEqual(restart["text"], "The last reading before it is 45 seconds older, with 800 MB in use. Why it restarted is not recorded.")
+        self.assertEqual(restart["text"], "800 MB were in use 45 seconds before. Why is not recorded.")
 
     def test_a_link_that_broke_off_twice_in_a_minute_is_one_row(self):
         events = [event("link", "2027-03-09T20:01:00Z"), event("link", "2027-03-09T20:00:00Z"), event("link", "2027-03-09T10:00:00Z")]

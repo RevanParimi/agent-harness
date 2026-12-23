@@ -358,13 +358,19 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
         days.append(one)
         day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
 
+    def high(*reads: list[tuple[int, int]]) -> dict | None:
+        """The highest reading of the last 24 hours, to its own minute."""
+        got = [(v, when) for some in reads for when, v in some if now.timestamp() - 86_400 <= when]
+        return (lambda top: {"v": top[0], "at": at(top[1])})(max(got, key=lambda x: x[0])) if got else None
+
     warn = re.search(WARN, places.monitor.read_text(errors="replace")) if places.monitor.exists() else None
     limit = number(places.cgroup / "memory.max")
     last, held = memory[-1] if memory else None, guard[-1] if guard else None
     return {
         "now": night.stamp(now), "unread": unread,
-        "memory": last and {"at": at(last[0]), "used": last[1], "all": last[2], "cache": last[3], "limit": limit and limit // MB, "warn": int(warn[1]) if warn else None},
-        "tasks": held and {"at": at(held[0]), "used": held[1], "limit": number(places.cgroup / "pids.max"), "high": taskguard.HIGH_AT, "act": taskguard.KILL_AT},
+        "memory": last and {"at": at(last[0]), "used": last[1], "all": last[2], "cache": last[3], "limit": limit and limit // MB, "warn": int(warn[1]) if warn else None,
+                            "high_24h": high([(x[0], x[1]) for x in memory], [(x[0], x[2]) for x in guard])},
+        "tasks": held and {"at": at(held[0]), "used": held[1], "limit": number(places.cgroup / "pids.max"), "high": taskguard.HIGH_AT, "act": taskguard.KILL_AT, "high_24h": high([(x[0], x[1]) for x in guard])},
         "disk": disk_of(places.disk),
         "events": [told(ev, unseen) for ev in reversed(once(events))], "events_from": at(first_event) if events else None,
         "days": days, "quarters": quarters, "slot": SLOT_MIN,
