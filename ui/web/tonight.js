@@ -67,6 +67,7 @@ function detail() {
   const same = root.dataset.id === chosen.open, scrolled = root.scrollTop;
   root.textContent = '';
   root.hidden = !s;
+  Shell.over(s && closeSession);
   if (!s) { chosen.open = null; root.dataset.id = ''; return; }
   root.dataset.id = s.id;
   const top = el('div', 'dtop');
@@ -328,7 +329,7 @@ function chart(canvas, budgetKey) {
     }
     g.fillStyle = '#655F80'; g.textAlign = 'left';
     let edge = -99;
-    const length = to - from, every = length > 500 ? (small ? 180 : 120) : length > 240 ? (small ? 120 : 60) : (small ? 60 : 30);
+    const length = to - from, every = Logic.hoursApart(length, W - left - right, g.measureText('00:00').width);
     for (let t = Math.ceil(from / every) * every; t <= to; t += every) {
       const w = g.measureText(hm(t)).width, x = Math.max(left - 4, Math.min(W - w - 2, X(t) - w / 2));
       if (x < edge + 10) continue;
@@ -614,6 +615,7 @@ function leave() {
   forgetNight();
   tip(null);
   $('#detail').hidden = true;
+  Shell.over();
   $('#page').textContent = '';
   filters.hide();
   $('#names').hidden = true;

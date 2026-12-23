@@ -18,6 +18,11 @@
   `shell.js` (`PHONE`) hold the same words; change both.
 - **Every page passes the phone check** (`PHONE-CHECK.md`, `phone_check.js`, `tests/test_ui_phone.py`): add the page to
   the test's `pages`, and what it opens to `OWN` in the check.
+- **A sheet over a phone's page** (`Shell.over(shut)`): the page behind it is dimmed and takes no tap; a tap outside shuts it.
+  On a computer the same panel opens beside the page, which stays live.
+- **`#page` is `aria-busy`** until the page's `open()` has read what it shows, so `open()` gives its promise back.
+- **"Needs you" names two things** on Tonight: how a session ended (the Result menu) and an open question (the panel), so
+  "Needs you 0" can stand above "1 new question". SCR-2, which shows every session's result, gives the first its own name.
 - **The night is not carried** from page to page yet: the first other page that has a night (Sessions, SCR-2) must move
   the chosen night beside `Shell.filters` and into the links.
 - **Back forgets an opened "See all" list**, so it can land higher on a long night. SCR-2 keeps the list's state with the

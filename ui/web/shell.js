@@ -65,12 +65,25 @@ function sheet(open) {
   const side = $('#side'), was = side.classList.contains('open');
   if (open === was) return false;
   side.classList.toggle('open', open);
-  $('#scrim').hidden = !open;
-  $('#main').inert = open;
+  hold();
   $('#more').setAttribute('aria-expanded', open);
   if (open) side.querySelector('a').focus({ preventScroll: true });
   else $('#more').focus({ preventScroll: true });
   return true;
+}
+
+/* A sheet over a phone's page: the page behind it waits, and a tap outside shuts it. `shut` is a page's own way to
+   shut what it opened; without it the page is free again. On a computer it opens beside the page, which stays live. */
+let shut = null;
+function over(way) {
+  shut = way || null;
+  hold();
+}
+function hold() {
+  const held = !!shut && PHONE.matches, waits = held || $('#side').classList.contains('open');
+  $('#main').inert = waits;
+  $('#tabs').inert = held;                 // the sheet lies over them
+  $('#scrim').hidden = !waits;
 }
 
 function drawMenu() {
@@ -130,7 +143,15 @@ async function back(e) {
   if (mine === arrivals && e.state && e.state.y) scrollTo(0, e.state.y);     // once the page is tall again
 }
 
+let entered = 0;
 function arrive() {
+  const mine = ++entered, done = enter();
+  // "busy" until the page has read what it shows, or has said that it could not
+  $('#page').setAttribute('aria-busy', true);
+  return Promise.resolve(done).finally(() => { if (mine === entered) $('#page').setAttribute('aria-busy', false); });
+}
+
+function enter() {
   const next = Pages.at(location.pathname) || Pages.list[0];
   sheet(false);
   if (current && current !== next) {
@@ -139,6 +160,7 @@ function arrive() {
     stale();
     filters.hide();
     $('#page').textContent = '';
+    over();
     for (const e of document.querySelectorAll('header [data-own],#detail')) e.hidden = true;
   }
   current = next;
@@ -189,8 +211,8 @@ function glass(){const out=$('#glass'),c=document.createElement('canvas'),q=Math
 
 function start() {
   buildMenu();
-  $('#scrim').onclick = () => sheet(false);
-  PHONE.addEventListener('change', () => sheet(false));
+  $('#scrim').onclick = () => { if (!sheet(false) && shut) shut(); };
+  PHONE.addEventListener('change', () => { sheet(false); hold(); });
   addEventListener('popstate', back);
   // a click anywhere else shuts an open menu
   document.addEventListener('click', e => { if (!e.target.closest('.facet')) filters.closeMenus(); });
@@ -216,6 +238,6 @@ function start() {
   ready.then(arrive).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
 }
 
-root.Shell = { page: (id, does) => { pages[id] = does; }, go, push, filters, title, headline, badge, status, stale };
+root.Shell = { page: (id, does) => { pages[id] = does; }, go, push, over, filters, title, headline, badge, status, stale };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

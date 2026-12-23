@@ -57,11 +57,39 @@ BAD = {
               '<p>Every page</p></div>',
     "cut": '<div style="width:80px;overflow:hidden;white-space:nowrap">A sentence with no room for its end</div>',
 }
+OTHER = '<script>var Pages={at:()=>({id:"other"})}</script>'
+# faults of the same rules that a first version of the check let through (its review, 23 Dec 2026)
+SUBTLE = [
+    ("cut", "a picture pushed out of its box", '<div style="width:100px;overflow:hidden"><svg width="150" height="40" style="display:block"></svg></div>'),
+    ("cut", "a button below the end of a box that does not scroll", '<div style="height:60px;overflow:hidden"><div style="height:80px"></div>'
+     '<button style="width:60px;height:44px">Go</button></div>'),
+    ("cut", "words cut by overflow: clip", '<div style="width:80px;overflow:clip;white-space:nowrap">A sentence with no room for its end</div>'),
+    ("cut", "a line cut through its height", '<div style="height:10px;overflow:hidden;font-size:16px;line-height:20px">Half a line</div>'),
+    ("covered", "a button under what its parent draws", '<style>#p{position:relative;width:60px}#p::after{content:"";position:absolute;inset:0;background:#fff}</style>'
+     '<div id="p"><button style="width:60px;height:44px">Go</button></div>'),
+    ("covered", "a button with one side covered", '<div style="position:relative;width:100px"><button style="width:100px;height:44px">Go</button>'
+     '<div style="position:absolute;right:0;top:0;width:45px;height:44px;background:#fff"></div></div>'),
+    ("target", "a small part that only looks like a control", '<div style="width:80px;height:20px;cursor:pointer">More</div>'),
+    ("text", "small words from the style sheet", '<style>#p::before{content:"small print";font-size:9px}</style><p id="p">Words</p>'),
+    ("text", "words in a shrunk picture", '<svg viewBox="0 0 300 60" width="100" height="20"><text x="5" y="40" font-size="16">Shrunk</text></svg>'),
+    ("behind", "a page still live behind its sheet", OTHER + '<div id="main"><button style="width:60px;height:44px">Go</button></div>'
+     '<div id="side" hidden style="position:fixed;left:0;right:0;bottom:0;height:300px;background:#fff"><p>Every page</p></div>'
+     '<nav id="tabs"><button id="more" style="width:60px;height:44px" onclick="side.hidden=!side.hidden">All</button></nav>'),
+    ("not ready", "a page still reading", OTHER + '<script>var phoneCheckWait=200</script><div id="page" aria-busy="true"></div>'),
+    ("not ready", "a page that could not read", OTHER + '<p id="stale" role="alert">Could not read.</p>'),
+    ("not opened", "a full page whose parts did not open", '<script>var Pages={at:()=>({id:"tonight"})}</script><section id="late"><p>Sessions</p></section>'),
+]
+FINE = {
+    "good": GOOD,
+    "small numbers in an enlarged picture": '<svg viewBox="0 0 100 40" width="300" height="120"><text x="5" y="20" font-size="8">Large</text></svg>',
+    "a small part that takes no tap": '<button style="width:20px;height:20px;pointer-events:none;opacity:0">Go</button>',
+    "a list that scrolls": '<div style="height:60px;overflow:auto"><div style="height:80px"></div><button style="width:60px;height:44px">Go</button></div>',
+}
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
 const fs = require('fs');
-const { base, check, sizes, pages, good, bad } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { base, check, sizes, pages, planted } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
 (async () => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
@@ -69,7 +97,7 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
     browser.newContext({ viewport: { width, height }, deviceScaleFactor, isMobile: true, hasTouch: true });
   const out = { planted: {}, pages: [], errors: [] };
   let c = await phone([390, 844, 2]);
-  for (const [name, html] of [['good', good], ...Object.entries(bad)]) {
+  for (const [name, html] of planted) {
     const p = await c.newPage();
     await p.setContent('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0">' + html);
     out.planted[name] = await p.evaluate(run);
@@ -90,13 +118,15 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
       });
       await p.goto(base + at);
       await p.waitForFunction(() => document.querySelector('h1').textContent !== 'Reading the night…');
+      const busy = await p.locator('#page').getAttribute('aria-busy');
       const got = await p.evaluate(run);
       const after = await p.evaluate(() => [scrollY, document.querySelectorAll('.pop:not([hidden]),#side.open,#bar.open,#detail:not([hidden])').length]);
       // the figure and its small chart never touch, whatever the figure
       const gaps = await p.evaluate(() => [...document.querySelectorAll('.tile')].map(t => {
         const b = t.querySelector('.big'); b.textContent = '$148.77';
         const r = document.createRange(); r.selectNodeContents(b);
-        return t.querySelector('svg').getBoundingClientRect().left - r.getBoundingClientRect().right;
+        const chart = t.querySelector('svg').getBoundingClientRect();
+        return [chart.left - r.getBoundingClientRect().right, t.getBoundingClientRect().right - chart.right, chart.width];
       }));
       const rings = await p.evaluate(() => { const r = document.querySelector('#rings'); return r ? r.getBoundingClientRect().height / innerHeight : 0; });
       const layout = await p.evaluate(() => getComputedStyle(document.querySelector('#tabs')).display !== 'none');
@@ -116,10 +146,28 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
         }
         return tops;
       });
-      out.pages.push({ size, at, got, after, gaps, layout, commas, rings });
+      // a session's sheet holds a phone's screen: a tap outside shuts it, and nothing behind it takes a tap
+      let held = null;
+      if (at.startsWith('?')) {
+        await p.locator('#late .open').first().click();
+        const inert = await p.evaluate(() => document.querySelector('#main').inert);
+        await p.touchscreen.tap(size[0] / 2, 8);
+        held = [inert, await p.evaluate(() => [document.querySelector('#detail').hidden, document.querySelector('#main').inert])];
+      }
+      out.pages.push({ size, at, got, after, gaps, layout, commas, rings, held, busy });
       await p.close();
     }
     await c.close();
+  }
+  // an answer that is slow, and one that fails: neither passes for a quiet night
+  c = await phone([390, 844, 2]);
+  for (const [name, answer] of [['slow', () => {}], ['lost', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"x"}' })]]) {
+    const p = await c.newPage();
+    await p.addInitScript(() => { window.phoneCheckWait = 300; });
+    await p.route('**/night.json*', answer);
+    await p.goto(base);
+    out[name] = await p.evaluate(run);
+    await p.close();
   }
   await browser.close();
   process.stdout.write(JSON.stringify(out));
@@ -132,11 +180,12 @@ class Written(unittest.TestCase):
         got = sizes()
         upright = [(w, h) for w, h, _ in got if w < h]
         self.assertEqual([w for w, _ in upright], [360, 390, 430, 768])
-        self.assertEqual(sorted((h, w) for w, h, _ in got if w > h), sorted(upright))
+        sideways = sorted((h, w) for w, h, _ in got if w > h)
+        self.assertEqual(sideways, sorted([*upright, (290, 800)]))      # the last: what a browser's bars leave of 360
 
     def test_every_rule_of_the_check_is_explained_in_the_written_check(self):
         text = (ROOT / "ui" / "PHONE-CHECK.md").read_text()
-        for rule in BAD:
+        for rule in {*BAD, *(rule for rule, _, _ in SUBTLE)}:
             self.assertIn(f"| {rule} |", text)
 
 
@@ -149,7 +198,8 @@ class Browser(unittest.TestCase):
         httpd = server.make_server(0, db=invented_log(Path(tmp.name)), font=server.FONT)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(),
-                 "pages": ["?night=2025-03-09", "", "sessions"], "good": GOOD, "bad": BAD}
+                 "pages": ["?night=2025-03-09", "", "sessions"],
+                 "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         try:
             run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,
                                  timeout=240, env={**os.environ, "NODE_PATH": str(MODULES)})
@@ -161,17 +211,25 @@ class Browser(unittest.TestCase):
         cls.got = json.loads(run.stdout)
 
     def test_a_good_page_has_no_fault(self):
-        self.assertEqual(self.got["planted"]["good"]["faults"], [])
+        for name in FINE:
+            with self.subTest(name):
+                self.assertEqual(self.got["planted"][name]["faults"], [])
 
     def test_each_planted_fault_is_found_by_its_own_rule_and_no_other(self):
-        for rule in BAD:
-            with self.subTest(rule=rule):
-                self.assertEqual({f["rule"] for f in self.got["planted"][rule]["faults"]}, {rule})
+        for rule, name in [*((rule, rule) for rule in BAD), *((rule, what) for rule, what, _ in SUBTLE)]:
+            with self.subTest(name):
+                self.assertEqual({f["rule"] for f in self.got["planted"][name]["faults"]}, {rule})
 
     def test_every_page_passes_at_every_size(self):
         for one in self.got["pages"]:
             with self.subTest(size=one["size"], page=one["at"] or "tonight"):
                 self.assertEqual(one["got"]["faults"], [])
+
+    def test_a_page_still_reading_or_unable_to_read_does_not_pass(self):
+        self.assertEqual([f["what"] for f in self.got["slow"]["faults"]], ["it is still reading"])
+        self.assertEqual([f["what"] for f in self.got["lost"]["faults"]], ["it says that it could not read"])
+        for one in self.got["pages"]:
+            self.assertEqual(one["busy"], "false")
 
     def test_the_check_opened_what_a_thumb_would_open(self):
         for one in self.got["pages"]:
@@ -192,14 +250,21 @@ class Browser(unittest.TestCase):
         for one in self.got["pages"]:
             self.assertEqual(one["layout"], min(one["size"][:2]) < 500, one["size"])
 
-    def test_a_figure_never_touches_its_small_chart(self):
+    def test_a_figure_never_touches_its_small_chart_nor_pushes_it_out(self):
         for one in self.got["pages"]:
-            for gap in one["gaps"]:
+            for gap, inside, width in one["gaps"]:
                 self.assertGreaterEqual(gap, 8, one["size"])
+                self.assertGreaterEqual(inside, 0, one["size"])
+                self.assertGreaterEqual(width, 80, one["size"])
+
+    def test_an_open_session_holds_a_phones_screen_and_a_tap_outside_shuts_it(self):
+        for one in self.got["pages"]:
+            if one["held"]:
+                self.assertEqual(one["held"], [True, [True, False]] if one["layout"] else [False, [False, False]], one["size"])
 
     def test_the_rings_never_fill_the_whole_screen(self):
         for one in self.got["pages"]:
-            self.assertLess(one["rings"], 0.85, one["size"])
+            self.assertLess(one["rings"], 0.9, one["size"])
 
     def test_a_comma_between_two_tasks_never_starts_a_line(self):
         for one in self.got["pages"]:

@@ -103,7 +103,7 @@ h2,h3{font-size:16px;font-weight:500}
 .q li+li{margin-top:6px}
 .q .go{min-height:40px;margin-top:8px;padding:0 16px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-weight:500}
 
-.tile{grid-column:span 4;display:grid;grid-template-columns:1fr 42%;overflow:hidden;min-height:146px}
+.tile{grid-column:span 4;display:grid;grid-template-columns:1fr minmax(0,42%);overflow:hidden;min-height:146px}
 .tile>div{padding:18px 12px 16px 20px}
 .tile .big{margin:8px 0 4px}
 .tile svg{width:100%;height:100%;display:block;border-left:1px solid var(--line)}
@@ -199,6 +199,8 @@ h2,h3{font-size:16px;font-weight:500}
   #when{order:-1;justify-self:start}
   h1:not(.bare){min-height:0}
 }
+/* beside the menu there is no room for a figure and its chart, two in a row */
+@media(max-width:920px){.tile{grid-column:1/-1}}
 /* a phone, upright or held sideways (shell.js asks the same) */
 @media (max-width:760px),(max-height:500px) and (max-width:1000px){
   #app{display:block;width:auto;margin:0;border-radius:0;background:none;box-shadow:none}
@@ -255,4 +257,18 @@ h2,h3{font-size:16px;font-weight:500}
   .tile,#you,#bad{grid-column:span 6}
   #rings{grid-template-columns:132px 1fr}
   header{min-height:0;padding-bottom:36px}
+  /* the open filter is one line, and the tabs are low: the page keeps more than half of what a browser leaves */
+  .pf{padding:0 14px}
+  #bar.open{flex-wrap:nowrap}
+  #bar.open .facets{flex:1;width:auto;flex-wrap:nowrap}
+  #bar.open .range{width:auto;flex:0 0 196px;min-width:0;gap:6px}
+  .fbtn{padding:0 11px;white-space:nowrap}
+  .fbtn::after{margin-left:7px}
+  .find{min-width:84px;width:84px;padding:0 10px}
+  .pop{max-height:calc(100vh - 134px)}
+  #tabs{height:53px;padding:4px 6px}
+  #tabs>*{flex-direction:row;gap:9px;min-height:44px}
+  #tabs b{position:static}
+  #side.open{bottom:53px;max-height:calc(100vh - 70px)}
+  #page{padding-bottom:75px}
 }

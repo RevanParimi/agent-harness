@@ -267,7 +267,12 @@
      right, [x of the arrow, width of its count]. */
   const roomFor = pushes => pushes.map(([x, width], i) => i + 1 === pushes.length || pushes[i + 1][0] - x >= width + 14);
 
-  const api = { view, step, hours, costText, barOf, hm, dur, labelSpot, roomFor, BUDGET };
+  /* How far apart the hours are written under the chart: an even step at which every label has room, so none is
+     dropped and no gap looks like another. 24: the space between two, and the shift of the first one inwards. */
+  const hoursApart = (length, width, label) => [30, 60, 120, 180, 360, 720].find(step =>
+    step >= (length > 500 ? 120 : length > 240 ? 60 : 30) && step / length * width >= label + 24) || 720;
+
+  const api = { view, step, hours, costText, barOf, hm, dur, labelSpot, roomFor, hoursApart, BUDGET };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

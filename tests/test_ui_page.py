@@ -98,6 +98,13 @@ class PushCounts(Page):
     def test_a_count_that_would_run_into_the_next_arrow_is_left_out(self):
         self.assertEqual(self.call("roomFor", [[100, 14], [120, 7], [160, 7]]), [False, True, True])
 
+    def test_the_hours_are_an_even_step_apart_at_which_every_label_has_room(self):
+        self.assertEqual(self.call("hoursApart", 840, 620, 35), 120)       # a computer: every two hours
+        self.assertEqual(self.call("hoursApart", 840, 300, 35), 180)
+        self.assertEqual(self.call("hoursApart", 840, 250, 35), 360)       # 360 px wide: three hours would drop 21:00
+        self.assertEqual(self.call("hoursApart", 120, 620, 35), 30)        # two chosen hours
+        self.assertEqual(self.call("hoursApart", 840, 20, 35), 720)
+
 
 class Headline(Page):
     def test_it_says_what_finished_what_failed_and_what_needs_you(self):
