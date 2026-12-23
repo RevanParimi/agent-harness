@@ -20,7 +20,8 @@ sys.path.insert(0, str(ROOT / "ui"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import server  # noqa: E402
-from test_ui_browser import MODULES, invented_log, playwright_here  # noqa: E402
+from test_ui_browser import MODULES, playwright_here  # noqa: E402
+from test_ui_sessions_browser import full_log  # noqa: E402
 
 CHECK = ROOT / "ui" / "phone_check.js"
 SIZE = re.compile(r"`(\d+)x(\d+)x(\d),mobile,touch(,landscape)?`")
@@ -114,8 +115,8 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
     await p.close();
   }
   await c.close();
-  for (const size of sizes) {
-    c = await phone(size);
+  const sized = async size => {
+    const c = await phone(size);
     for (const at of pages) {
       const p = await c.newPage();
       p.on('pageerror', e => out.errors.push(String(e)));
@@ -128,7 +129,7 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
         await r.fulfill({ contentType: 'application/json', body: JSON.stringify(got) });
       });
       await p.goto(base + at);
-      await p.waitForFunction(() => document.querySelector('h1').textContent !== 'Reading the night…');
+      await p.waitForSelector('#page[aria-busy=false]', { state: 'attached' });
       const busy = await p.locator('#page').getAttribute('aria-busy');
       const got = await p.evaluate(run);
       const after = await p.evaluate(() => [scrollY, document.querySelectorAll('.pop:not([hidden]),#side.open,.fsheet.open,#detail:not([hidden])').length]);
@@ -178,7 +179,9 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
       await p.close();
     }
     await c.close();
-  }
+  };
+  const left = [...sizes], lane = async () => { while (left.length) await sized(left.shift()); };
+  await Promise.all([lane(), lane()]);
   // an answer that is slow, and one that fails: neither passes for a quiet night
   c = await phone([390, 844, 2]);
   for (const [name, answer] of [['slow', () => {}], ['lost', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"x"}' })]]) {
@@ -187,6 +190,14 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
     await p.route('**/night.json*', answer);
     await p.goto(base);
     out[name] = await p.evaluate(run);
+    await p.close();
+  }
+  // asked before the page has read, it waits, and still knows a phone from a computer
+  {
+    const p = await c.newPage();
+    await p.route('**/night.json*', async r => { await new Promise(done => setTimeout(done, 500)); await r.continue(); });
+    await p.goto(base + '?night=2025-03-09');
+    out.early = await p.evaluate(run);
     await p.close();
   }
   // another night asked for with the arrow is "reading" too
@@ -224,10 +235,10 @@ class Browser(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
-        httpd = server.make_server(0, db=invented_log(Path(tmp.name)), font=server.FONT)
+        httpd = server.make_server(0, db=full_log(Path(tmp.name)), font=server.FONT)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(),
-                 "pages": ["?night=2025-03-09", "", "sessions"],
+                 "pages": ["?night=2025-03-09", "", "cost", "sessions", "sessions?session=big"],
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         try:
             run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,
@@ -261,6 +272,10 @@ class Browser(unittest.TestCase):
             self.assertEqual(one["busy"], "false")
         self.assertEqual(self.got["arrow"], "true")
 
+    def test_a_check_begun_before_the_page_has_read_waits_for_it(self):
+        self.assertEqual(self.got["early"]["faults"], [])
+        self.assertIn("the filter", self.got["early"]["states"])
+
     def test_the_open_filter_breaks_no_word_and_its_hours_can_be_set(self):
         for one in self.got["pages"]:
             if one["bar"]:
@@ -278,6 +293,17 @@ class Browser(unittest.TestCase):
                 self.assertEqual("all pages" in states, one["layout"], one["size"])
             elif not one["at"]:
                 self.assertIn("the questions", one["got"]["states"])
+
+    def test_the_check_opened_the_sessions_page_and_one_session(self):
+        for one in self.got["pages"]:
+            states = one["got"]["states"]
+            if one["at"] == "sessions":
+                for name in ("the filter" if one["layout"] else "Started by menu", "a filter on", "the highest first", "one session"):
+                    self.assertIn(name, states, one["size"])
+            elif "session=" in one["at"]:
+                for name in ("a bar of the chart", "the calls of one tool", "the calls that failed", "every point",
+                             "the notes of the system", "an answer"):
+                    self.assertIn(name, states, one["size"])
 
     def test_the_check_leaves_the_page_as_it_found_it(self):
         for one in self.got["pages"]:

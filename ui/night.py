@@ -21,9 +21,12 @@ from urllib.parse import quote
 DB = Path(__file__).resolve().parents[1] / "logs" / "harness.db"
 IST = timezone(timedelta(hours=5, minutes=30))
 MINUTES = 14 * 60          # 18:00 to 08:00 IST
+CONTEXT = ("coalesce(input,0) + coalesce(cache_read,0) + coalesce(cache_write_5m,0)"
+           " + coalesce(cache_write_1h,0)")      # a call's whole input
 POINTS = 40                # of one session's context line
 OPUS_GAP_MIN = 10          # a NEEDS_OPUS session's task is that of the Opus one starting this soon after
 PUSH_SUITE_MIN = 90        # a push's suite began at most this long before it
+OPEN_MIN = 45            # a chat with no cost yet and a call this long before the log's last reading still runs
 LIMIT_RETRY_MIN = 30       # the runner tries again this long after a usage limit
 
 STORY_ID = re.compile(r"[A-Z]{2,}(?:-[A-Z]+)*-\d+(?:-[A-Z]+\d+)*\b")      # WEB-41, and its watch WEB-41-W1
@@ -38,6 +41,9 @@ ASKED = re.compile(r"\b(blocked|waits?|waiting)\b.*\b(you|your|the owner)\b")
 PART = re.compile(r"\b(?:slice|stage|step|part|phase) (\d+|(?-i:[A-Z])\b)(?: of (\d+))?", re.I)   # one part of a task
 # the line most phases open with: it says nothing of the work
 HOUSEKEEPING = re.compile(r"(?:ran the )?(?:box check|phase brief)\b", re.I)
+# a phase that wrote its summary by hand puts its run's name before the task
+RUN_NAME = re.compile(r"autopilot \d{4}-\d{4}-p\w+", re.I)
+LANES = ("light", "decision path")
 ONE_WAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 
@@ -84,7 +90,9 @@ def is_manual(title: str) -> bool:
 def title_parts(title: str) -> tuple[str, str, str]:
     """"WEB-41 · implement · light · done" as subject, step and state."""
     parts = [p.strip() for p in title.split("·")]
-    step = parts[1] if len(parts) > 1 else ""
+    if len(parts) > 1 and RUN_NAME.fullmatch(parts[0]):
+        del parts[0]
+    step = parts[1] if len(parts) > 1 and parts[1].lower() not in LANES else ""
     state = re.sub(r"\s*\(autopilot[^)]*\)", "", parts[-1]) if len(parts) > 2 else ""
     return parts[0], step, state
 
@@ -97,6 +105,13 @@ def story_key(story: str) -> str:
         return found.group(0)
     named = set(STORY_ID.findall(story or ""))
     return named.pop() if len(named) == 1 else (story or "").strip()
+
+
+def task_of(summary: sqlite3.Row) -> str:
+    """The task a summary is about. The log's own column holds the title's first part, also when that is
+    only the run's name."""
+    story = summary["story"] or ""
+    return story_key(title_parts(summary["title"])[0] if RUN_NAME.fullmatch(story.strip()) else story)
 
 
 def section(body: str, name: str) -> str | None:
@@ -180,22 +195,19 @@ def thin(points: list[tuple[int, int]]) -> list[list[int]]:
     return [list(max(head[a:b], key=lambda p: p[1])) for a, b in zip(cuts, cuts[1:])] + [list(points[-1])]
 
 
-def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[dict]:
-    def minute(text: str) -> int:
-        return int((parse(text) - start).total_seconds() // 60)
-
-    # the phases of the night, and past its end the one an 07:59 handover to Opus points to
+def phases_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[tuple[sqlite3.Row, dict]]:
+    """Every phase that started in this time, each with what its summary and status say of it."""
+    # past the end too, for the one an 07:59 handover to Opus points to
     rows = db.execute(
         "SELECT p.run_id, p.started, p.ended, p.status, p.model, p.kind, s.session_id, s.cost_usd,"
         " s.context_peak, s.tool_calls FROM phases p LEFT JOIN sessions s ON s.session_id = p.session_id"
         " WHERE p.started >= ? AND p.started < ? ORDER BY p.started, p.run_id",
         (stamp(start), stamp(end + timedelta(minutes=OPUS_GAP_MIN)))).fetchall()
-    summaries = {}
-    for row in rows:
-        found = db.execute("SELECT title, story, body FROM summaries WHERE run_id = ? ORDER BY ts, rowid",
-                           (row["run_id"],)).fetchall()
-        own = [f for f in found if not is_manual(f["title"])]
-        summaries[row["run_id"]] = own[-1] if own else None
+    summaries: dict[str, sqlite3.Row | None] = {row["run_id"]: None for row in rows}
+    for found in db.execute("SELECT run_id, title, story, body FROM summaries WHERE run_id IS NOT NULL ORDER BY ts, rowid"):
+        if found["run_id"] in summaries and not is_manual(found["title"]):
+            summaries[found["run_id"]] = found
+    last = db.execute("SELECT max(started) FROM phases").fetchone()[0]
 
     out = []
     for i, row in enumerate(rows):
@@ -210,20 +222,11 @@ def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[
         title = told["title"] if told else None
         # Still running: no status word, the session's cost not yet written, and no phase started since.
         # (A phase that dies leaves no end either: the collector takes the end from the status word.)
-        alive = (not row["status"] and not row["ended"] and row["cost_usd"] is None
-                 and not db.execute("SELECT 1 FROM phases WHERE started > ?", (row["started"],)).fetchone())
+        alive = not row["status"] and not row["ended"] and row["cost_usd"] is None and last <= row["started"]
         result = result_of(row["status"], alive, summary["title"] if summary else None)
         did = bullets(section(summary["body"], "What I did") or "") if summary else []
-        calls = db.execute(
-            "SELECT ts, coalesce(input,0) + coalesce(cache_read,0) + coalesce(cache_write_5m,0)"
-            " + coalesce(cache_write_1h,0) FROM calls WHERE session_id = ? ORDER BY ts, n",
-            (row["session_id"],)).fetchall()
-        out.append({
-            "id": row["run_id"],
-            "start": minute(row["started"]),
-            "end": minute(row["ended"]) if row["ended"] else None,
-            "model": row["model"],
-            "story": (story_key(told["story"]) or None) if told else None,
+        out.append((row, {
+            "story": (task_of(told) or None) if told else None,
             "step": (title_parts(title)[1] or None) if title else None,
             "work": work_of(row["kind"], title),
             "result": result,
@@ -232,6 +235,24 @@ def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[
             "status": row["status"],
             "note": next((d for d in did if not HOUSEKEEPING.match(d)), did[0] if did else None),
             "done_items": did,
+        }))
+    return out
+
+
+def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[dict]:
+    def minute(text: str) -> int:
+        return int((parse(text) - start).total_seconds() // 60)
+
+    out = []
+    for row, told in phases_of(db, start, end):
+        calls = db.execute(f"SELECT ts, {CONTEXT} FROM calls WHERE session_id = ? ORDER BY ts, n",
+                           (row["session_id"],)).fetchall()
+        out.append({
+            "id": row["run_id"],
+            "start": minute(row["started"]),
+            "end": minute(row["ended"]) if row["ended"] else None,
+            "model": row["model"],
+            **told,
             "has_session": row["session_id"] is not None,
             "cost_usd": row["cost_usd"],
             "peak_context": row["context_peak"],
@@ -239,6 +260,21 @@ def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[
             "context": thin([(minute(ts), size) for ts, size in calls]),
         })
     return out
+
+
+def still_open(cost: float | None, ended: str | None, collected: str | None) -> bool:
+    """A chat or a trial leaves no word when it ends, only its cost."""
+    return (cost is None and bool(ended and collected)
+            and parse(collected) - parse(ended) <= timedelta(minutes=OPEN_MIN))
+
+
+def running_now(db: sqlite3.Connection, collected: str | None) -> int:
+    """What ran at the last reading, whichever night or day it began: the last phase, chats and trials."""
+    last = db.execute("SELECT p.status, p.ended, s.cost_usd FROM phases p LEFT JOIN sessions s USING(session_id)"
+                      " ORDER BY p.started DESC, p.run_id DESC LIMIT 1").fetchone()
+    others = db.execute("SELECT cost_usd, ended FROM sessions WHERE kind IN ('manual', 'bench') AND cost_usd IS NULL")
+    return (bool(last and not last["status"] and not last["ended"] and last["cost_usd"] is None)
+            + sum(still_open(row["cost_usd"], row["ended"], collected) for row in others))
 
 
 def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict[str, str]]:
@@ -268,7 +304,7 @@ def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict
         asked = section(row["body"], "Needs you")
         if asked is None:
             continue
-        key, items = story_key(row["story"]), bullets(asked)
+        key, items = task_of(row), bullets(asked)
         newest[key] = (row, items)
         # a question written by hand or with no run id is listed on no night: "asked again" would point nowhere
         if is_nothing(items) or is_manual(row["title"]) or not row["run_id"]:
@@ -283,8 +319,7 @@ def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict
                   "since": db.execute(later, (row["run_id"],)).fetchone()[0]}
                  for key, (row, items) in sorted(newest.items(), key=lambda kv: kv[1][0]["ts"])
                  if row["run_id"] in ran and not is_manual(row["title"]) and not is_nothing(items)]
-    for q in open_ones:
-        became[q["id"]] = "open"
+    became.update({runs[-1]: "open" for runs in waiting.values()})      # the earlier ones were asked again
     return open_ones, became
 
 
@@ -350,6 +385,7 @@ def night_data(path: Path = DB, day: str | None = None, now: datetime | None = N
         questions, became = needs_you(db, start)
         # the badge beside "Tonight" is the same whichever night is asked for
         tonight = night_of(now)
+        running_all = running_now(db, collected[0] if collected else None)
         tonight_asks = len(questions if day == tonight else needs_you(db, window(tonight)[0])[0])
     for s in sessions:
         s["asks"] = became.get(s["id"])      # None: no question of this session is on record
@@ -357,7 +393,7 @@ def night_data(path: Path = DB, day: str | None = None, now: datetime | None = N
     return {
         "night": day, "from": stamp(start), "to": stamp(end), "minutes": MINUTES,
         "now": stamp(now), "collected_at": collected[0] if collected else None,
-        "earlier": earlier, "later": later, "tonight": tonight, "tonight_asks": tonight_asks,
+        "earlier": earlier, "later": later, "tonight": tonight, "tonight_asks": tonight_asks, "running_now": running_all,
         "totals": {
             "sessions": len(sessions),
             "cost_usd": round(sum(s["cost_usd"] or 0 for s in sessions), 2),

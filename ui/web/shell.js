@@ -1,14 +1,17 @@
 /* The app around the pages: the menu, the addresses, the phone's bar, the one filter bar and the glass.
 
    A page's own script says what it does, once:
-     Shell.page('tonight', { open, close, changed, tick, key, resize })
-   open()     it is entered, or its address changed: read the address and draw. It may give a promise.
+     Shell.page('tonight', { open, close, changed, tick, key, resize, stays, night, kept })
+   open(kept) it is entered, or its address changed: read the address and draw. It may give a promise. Reached by Back,
+              it is given what kept() said when it was left.
    close()    it is left: drop what is still being read
    changed()  the filter changed
    tick()     a minute passed, or the window came back into view
    key(event) a key no menu took
    resize()   the window changed its size
    stays()    its own tab was tapped on another of its addresses: true, and said why, when that cannot be read now
+   night(way) an arrow of the night in the header was tapped: 'earlier', 'later', or 'today' (the button beside it)
+   kept()     what of the page's own state Back should bring again: a small plain object
    Only open() is needed. Moving between pages never loads the app again. */
 (function (root) {
 'use strict';
@@ -27,7 +30,6 @@ const icon = d => { const s = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 
 
 function linkTo(page) {
   const a = el('a', 'pl');
-  a.href = Pages.href(page.id);
   a.dataset.page = page.id;
   const n = el('b');
   n.hidden = true;
@@ -79,7 +81,7 @@ let layer = null;                          // { name, shut, step }: step is true
 let leaving = false, waiting = null;       // a step is being taken back (the browser does it a moment later), and what waits for that
 
 function step() {
-  history.replaceState({ ...history.state, y: scrollY }, '');
+  history.replaceState({ ...history.state, y: scrollY, kept: own().kept && own().kept() }, '');
   history.pushState({ layer: true }, '');
   layer.step = true;
 }
@@ -113,8 +115,8 @@ function hold() {
 function place() {
   const phone = PHONE.matches;
   if (layer && layer.name !== 'own') layer.shut();
-  if (phone) { $('#dock').prepend($('#night')); $('#foot').prepend($('#stale')); }
-  else { $('#when').append($('#night')); $('#bar').before($('#stale')); }
+  if (phone) { $('#dock').prepend($('#night'), $('#one')); $('#foot').prepend($('#stale')); }
+  else { $('#when').append($('#night'), $('#one')); $('#bar').before($('#stale')); }
   filters.place(phone);
   hold();
 }
@@ -128,8 +130,29 @@ function drawMenu() {
   $('#more').classList.toggle('on', !Pages.tabs().includes(current.id));
 }
 
-/* on the page, but not at its beginning (Tonight on an earlier night): the phone's tab is then a way there, not where you are */
-const away = is => { for (const a of document.querySelectorAll('a.pl[data-page=tonight]')) a.classList.toggle('away', is); };
+/* The night chosen on one page is the one the links to the others lead to. null: none. */
+let carried = null;
+function carry(night) {
+  carried = night;
+  for (const a of document.querySelectorAll('a.pl')) a.href = Pages.href(a.dataset.page, a.dataset.page === current.id ? null : night);
+}
+
+/* The night in the header, with its two arrows; `today` is the button beside it, `label` the words in place of a date */
+const dateOf = night => ist(night + 'T12:00:00+05:30', { day: 'numeric', month: 'long' });
+function drawNight(night, { earlier, later, today, label } = {}) {
+  const box = $('#night'), real = /^\d{4}-\d\d-\d\d$/.test(night || '') && !Number.isNaN(Date.parse(night));
+  box.hidden = !real && !label;
+  if (real) box.querySelector('span').replaceChildren(el('small', '', 'Night of'), ' ' + dateOf(night));   // two lines on a phone
+  else if (label) box.querySelector('span').replaceChildren(label);
+  $('#today').textContent = today || '';
+  $('#today').hidden = !today;
+  $('#earlier').disabled = !earlier;
+  $('#later').disabled = !later;
+  return real;
+}
+
+/* on the page, but not at its beginning (Tonight on an earlier night, one session): the phone's tab is then a way there, not where you are */
+const away = is => { for (const a of document.querySelectorAll('a.pl')) a.classList.toggle('away', is && a.dataset.page === current.id); };
 
 /* the count beside a page's name: what waits there. 0 or nothing known hides it */
 function badge(id, n) {
@@ -214,28 +237,34 @@ function headline(text, sub) {
 let at = null;                             // the address on screen
 history.scrollRestoration = 'manual';      // the page is drawn after it is read, so the app puts it back itself
 
-/* A new address, then what draws it. The place on the page that is left is kept with it, for Back. What lay over the
-   page goes, and its step in the history becomes the new address. */
-function move(address, then) {
-  if (leaving) { waiting = () => move(address, then); return; }
-  if (layer && layer.step) {
+/* A new address, then what draws it. The place on the page that is left is kept with it, for Back, and so is what the
+   page asks for. What lay over the page goes, and its step in the history becomes the new address. `instead`: the new
+   address takes the place of this one. `state` stays with the new address (its `from`: the page it was opened from). */
+function move(address, then, { instead, state = null } = {}) {
+  if (leaving) { waiting = () => move(address, then, { instead, state }); return; }
+  if (instead) history.replaceState(history.state, '', address);
+  else if (layer && layer.step) {
     layer.step = false;
     layer.shut();
-    history.replaceState(null, '', address);
+    history.replaceState(state, '', address);
   } else {
-    history.replaceState({ y: scrollY }, '');
-    history.pushState(null, '', address);
+    history.replaceState({ ...history.state, y: scrollY, kept: own().kept && own().kept() }, '');
+    history.pushState(state, '', address);
   }
   at = location.href;
   then();
 }
 
+const top = () => { scrollTo(0, 0); $('h1').focus({ preventScroll: true }); };
+/* go to any address of the app, for example one session; Back leads here again */
+const visit = (address, how) => move(address, () => { arrivals++; arrive(); top(); }, how);
+
 function go(id) {
-  const to = new URL(Pages.href(id), location.href).href;
-  const top = () => { scrollTo(0, 0); $('h1').focus({ preventScroll: true }); };
+  const elsewhere = !current || current.id !== id;
+  const to = new URL(Pages.href(id, elsewhere ? carried : null), location.href).href;
   if (to === location.href) { menu(false); top(); tick(); return; }       // here already: to its top, read again
-  if (current && current.id === id && own().stays && own().stays()) { menu(false); return; }       // it said why
-  move(to, () => { arrivals++; arrive(); top(); });
+  if (!elsewhere && own().stays && own().stays()) { menu(false); return; }       // it said why
+  visit(to);
 }
 
 const title = text => { document.title = 'Harness · ' + text; };
@@ -255,7 +284,7 @@ function popped(e) {
 }
 async function back(e) {
   const mine = ++arrivals;
-  await arrive();
+  await arrive(e.state && e.state.kept);
   if (mine === arrivals && e.state && e.state.y) scrollTo(0, e.state.y);     // once the page is tall again
 }
 
@@ -267,9 +296,9 @@ function reading(done) {
   return Promise.resolve(done).finally(() => { if (mine === readings) $('#page').setAttribute('aria-busy', false); });
 }
 
-const arrive = () => reading(enter());
+const arrive = kept => reading(enter(kept));
 
-function enter() {
+function enter(kept) {
   const next = Pages.at(location.pathname) || Pages.list[0];
   at = location.href;
   menu(false);
@@ -287,9 +316,11 @@ function enter() {
   title(current.name);
   $('h1').classList.toggle('bare', !current.ready);     // no filters below to hold still
   drawMenu();
+  carry(carried);
+  away(false);
   if (!current.ready) notBuilt();
   if (current !== Pages.list[0]) pulse();
-  return own().open && own().open();
+  return own().open && own().open(kept);
 }
 
 function notBuilt() {
@@ -358,6 +389,7 @@ function start() {
   homeScreen();
   place();
   $('#scrim').onclick = () => layer && layer.shut();
+  for (const [button, way] of [['#earlier', 'earlier'], ['#later', 'later'], ['#today', 'today']]) $(button).onclick = () => own().night && own().night(way);
   PHONE.addEventListener('change', place);
   addEventListener('popstate', popped);
   if (history.state && history.state.layer) { leaving = true; history.back(); }      // loaded again with something open
@@ -385,11 +417,11 @@ function start() {
   for (const change of ['online', 'offline']) addEventListener(change, tick);
   const ready = document.fonts.load('500 14px F').catch(() => {});
   // the page first, then the glass behind it: drawing the glass can take a second without a graphics chip
-  ready.then(arrive).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
+  ready.then(() => arrive()).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
   // so that it opens with no connection too (sw.js: the app's files, never the log)
   if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, over, read, unread, behind, reading, filters, title, headline, badge, status };
+root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, read, unread, behind, reading, filters, title, headline, badge, status };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

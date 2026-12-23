@@ -252,7 +252,8 @@
     // the log is read every half hour, so "running" is said as of that reading
     const read_at = data.collected_at ? clock(data.collected_at) : null;
     const some = n => `${n} session${n === 1 ? '' : 's'}`;
-    v.runLine = (runningAll ? `${some(runningAll)} running` : 'No session running') + (read_at ? ` at ${read_at.time}` : '');
+    const now = data.running_now ?? runningAll;          // of the whole log: chats too, and what began by day
+    v.runLine = (now ? `${some(now)} running` : 'No session running') + (read_at ? ` at ${read_at.time}` : '');
     const work = `${some(sessions.length)}, ${dur(busy)} of work${running ? `, ${running} still running` : ''}`;
     const shared = sessions.some(s => s.part) ? ' A session cut by the hours counts its share by time.' : '';
     v.subLine = (v.filtered && all.length ? (sessions.length ? `${work}, filtered.${shared}` : 'No session matches the filter.')

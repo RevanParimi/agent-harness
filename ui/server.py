@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, and the shell the others move into.
+"""The harness's own pages, from the harness log: Tonight, Sessions, and the shell the others move into.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py) and writes nothing. The
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py) and writes nothing. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
@@ -12,6 +12,7 @@ the device's own.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import sqlite3
@@ -25,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import night  # noqa: E402
+import sessions  # noqa: E402
 
 PORT = 8768
 CLIENT_LIMIT_S = 10      # a client that sends nothing cannot hold the page
@@ -38,6 +40,8 @@ FILES = {
     "/parts.js": ("parts.js", "text/javascript; charset=utf-8"),
     "/shell.js": ("shell.js", "text/javascript; charset=utf-8"),
     "/tonight.js": ("tonight.js", "text/javascript; charset=utf-8"),
+    "/sessionlogic.js": ("sessionlogic.js", "text/javascript; charset=utf-8"),
+    "/sessions.js": ("sessions.js", "text/javascript; charset=utf-8"),
     # for a phone's home screen
     "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -70,8 +74,10 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
     class Handler(BaseHTTPRequestHandler):
         timeout = CLIENT_LIMIT_S
 
-        def send(self, status: int, kind: str, body: bytes) -> None:
+        def send(self, status: int, kind: str, body: bytes, packed: bool = False) -> None:
             self.send_response(status)
+            if packed:
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             for name, value in HEADERS.items():
@@ -81,12 +87,20 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
             self.wfile.write(body)
 
         def send_json(self, status: int, data: dict) -> None:
-            self.send(status, "application/json; charset=utf-8", json.dumps(data, ensure_ascii=False).encode())
+            body = json.dumps(data, ensure_ascii=False).encode()
+            packed = "gzip" in self.headers.get("Accept-Encoding", "")      # the list of all sessions is long
+            self.send(status, "application/json; charset=utf-8", gzip.compress(body, 5) if packed else body, packed)
 
         def do_GET(self) -> None:
             url = urlsplit(self.path)
             if url.path == "/night.json":
                 self.night_json(parse_qs(url.query).get("night", [None])[0])
+            elif url.path == "/sessions.json":
+                seen = parse_qs(url.query).get("seen", [None])[0]
+                self.answer(lambda: sessions.list_data(db, seen), "The sessions cannot be worked out.")
+            elif url.path == "/session.json":
+                ident = parse_qs(url.query).get("id", [""])[0]
+                self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")
             elif url.path in FILES:
                 name, kind = FILES[url.path]
                 body = (HERE / "web" / name).read_bytes()
@@ -105,12 +119,17 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
                 except (ValueError, OverflowError):
                     self.send_json(400, {"error": "A night is a date, like 2027-03-10."})
                     return
+            self.answer(lambda: night.night_data(db, day), "The night cannot be worked out.")
+
+        def answer(self, work, otherwise: str) -> None:
             try:
-                data = night.night_data(db, day)
+                data = work()
+            except sessions.NotFound:
+                self.send_json(404, {"error": "This session is not in the log."})
+                return
             except Exception as exc:  # the page must say it could not read, never look like a quiet night
-                print(f"night.json: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
-                what = "The harness log cannot be read." if isinstance(exc, sqlite3.Error) else "The night cannot be worked out."
-                self.send_json(503, {"error": what})
+                print(f"{urlsplit(self.path).path}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                self.send_json(503, {"error": "The harness log cannot be read." if isinstance(exc, sqlite3.Error) else otherwise})
                 return
             self.send_json(200, data)
 

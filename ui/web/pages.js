@@ -1,14 +1,15 @@
 /* The app's pages: the one list that the menu, the phone's bar, the addresses and the titles are made
-   from. A page is in the menu as a link only when `ready` is true; the others are named as not built.
+   from. A page is in the menu as a link only when `ready` is true; the others are named as not built. One with
+   `nights` can show a single night, and is reached with the night chosen on the page before it.
    Its address is its id, always relative: behind code-server the app lives at /proxy/<port>/.
    server.py answers the same ids (tests/test_ui_shell.py holds the two together). */
 (function (root) {
   'use strict';
 
   const list = [
-    { id: 'tonight', name: 'Tonight', ready: true, question: 'What happened last night, and what needs me?',
+    { id: 'tonight', name: 'Tonight', ready: true, nights: true, question: 'What happened last night, and what needs me?',
       icon: 'M20 14.5A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10.5z' },
-    { id: 'sessions', name: 'Sessions', question: 'What did this session do, and why was it big?',
+    { id: 'sessions', name: 'Sessions', ready: true, nights: true, question: 'What did this session do, and why was it big?',
       icon: 'M4 6h10M4 12h16M9 18h11' },
     { id: 'cost', name: 'Cost', question: 'Where do the tokens go?', icon: 'M5 20V11M12 20V4M19 20V8' },
     { id: 'decisions', name: 'Decisions', question: 'What was decided for me, and what waits?',
@@ -32,7 +33,7 @@
     return last === '' || last === 'index.html' ? list[0] : find(last);
   }
 
-  const href = id => id === list[0].id ? './' : id;
+  const href = (id, night) => (id === list[0].id ? './' : id) + (night && find(id).nights ? '?night=' + night : '');
 
   /* The pages in a phone's bar: the first ones that work. */
   const tabs = (pages = list) => pages.filter(p => p.ready).slice(0, TABS).map(p => p.id);

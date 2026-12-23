@@ -59,7 +59,7 @@ const base = process.argv[1], out = {};
   // 2. a page left open moves to the next night: a single chosen task does not go with it
   p = await open(1440, '?night=2025-03-09');
   await p.locator('#late .s', { hasText: 'WEB-1' }).first().click();
-  await p.locator('.dall').click(); await settle(p);
+  await p.locator('[data-k="d:all"]').click(); await settle(p);
   out.oneTask = await text(p, '.clear');
   await p.route('**/night.json*', async r => {
     const got = await (await r.fetch()).json();

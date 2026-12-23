@@ -119,6 +119,18 @@ class Results(Base):
             got = self.one(title, status)
             self.assertEqual((got["work"], got["result"], got["finished"]), (work, result, finished))
 
+    def test_a_task_done_by_hand_in_a_phase_is_not_named_after_the_run(self):
+        self.check("Autopilot 0310-2100-p1 · WEB-41 · fresh review · decision path · accepted", "review", "done", True)
+        self.phase("p", "2027-03-10T15:00:00Z", "2027-03-10T15:20:00Z")
+        self.summary("p", "2027-03-10T15:19:00Z", "Autopilot 0310-2100-p1 · WEB-41 · implement · light · in progress",
+                     "Autopilot 0310-2100-p1", needs="- Choose one.")
+        got = self.read()
+        self.assertEqual([(s["story"], s["step"]) for s in got["sessions"] if s["id"] == "p"], [("WEB-41", "implement")])
+        self.assertEqual([q["story"] for q in got["needs_you"]], ["WEB-41"])
+
+    def test_the_lane_of_a_task_is_not_its_step(self):
+        self.assertEqual(night.title_parts("WEB-41 and records · light · done"), ("WEB-41 and records", "", "done"))
+
     def test_the_rules_on_a_summary_title(self):
         self.check("WEB-41 · implement · light · done", "build", "done", True)
         self.check("WEB-41 · implement · decision path · waits for its fresh review", "build", "done", False)

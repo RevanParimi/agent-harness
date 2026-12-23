@@ -26,7 +26,7 @@
   <div id="main">
     <header>
       <div><h1 aria-live="polite" tabindex="-1">Reading the night…</h1><p id="sub"></p><p id="names" data-own hidden></p></div>
-      <div id="when"><button type="button" id="today" data-own hidden>Tonight</button><div id="night" data-own hidden role="group" aria-label="Night"><button type="button" id="earlier" aria-label="Earlier night">‹</button><span></span><button type="button" id="later" aria-label="Later night">›</button></div></div>
+      <div id="when"><button type="button" id="today" data-own hidden>Tonight</button><div id="night" data-own hidden role="group" aria-label="Night"><button type="button" id="earlier" aria-label="Earlier night">‹</button><span></span><button type="button" id="later" aria-label="Later night">›</button></div><div id="one" data-own hidden role="group" aria-label="Session"><button type="button" id="leave">All sessions</button><button type="button" id="before" aria-label="Earlier session">‹</button><button type="button" id="after" aria-label="Later session">›</button></div></div>
     </header>
     <div id="stale" role="alert" hidden></div>
     <div id="bar" hidden></div>
@@ -42,5 +42,7 @@
 <script src="parts.js"></script>
 <script src="shell.js"></script>
 <script src="tonight.js"></script>
+<script src="sessionlogic.js"></script>
+<script src="sessions.js"></script>
 </body>
 </html>

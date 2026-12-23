@@ -6,20 +6,23 @@
 const { hm } = Logic;
 const HOUR_STEP = 10;                      // the hours move in tens of minutes
 
-const RESULT = { done: 'Completed', you: 'Needs you', failed: 'Failed', back: 'Sent back', handed: 'Handed over', running: 'Running' };
+const RESULT = { done: 'Completed', you: 'Stopped for you', failed: 'Failed', back: 'Sent back', handed: 'Handed over', running: 'Running', none: 'No result' };
 const MARK = { you: '?', failed: '✕' };
 const NAMES = {
   work: { build: 'Build', review: 'Review', care: 'Upkeep', unknown: 'Not recorded' },
   result: RESULT,
-  model: { opus: 'Opus', sonnet: 'Sonnet', unknown: 'Not recorded' },
+  model: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', unknown: 'Not recorded' },
+  kind: { phase: 'Autopilot', manual: 'Chat', bench: 'Bench trial', subagent: 'Helper' },
+  size: { s: 'Under 100K', m: '100 to 200K', l: '200 to 300K', x: 'Over 300K', unknown: 'Not recorded' },
+  when: { d1: 'Last 24 hours', d7: 'Last 7 days', d30: 'Last 30 days' },
 };
 const GREY = '#C9C5D8';
 const COLOUR = {
   work: { build: '#6D44C9', review: '#2A8FCB', care: '#CF5A9A' },
   result: { done: '#12A594', you: '#EDB11E', failed: '#D2334C', back: '#4D4670', handed: '#8E86A8', running: '#655F80' },
-  model: { opus: '#3A2670', sonnet: '#A08BE0' },
+  model: { opus: '#3A2670', sonnet: '#A08BE0', haiku: '#B5762A' },
 };
-const colour = (group, key) => COLOUR[group][key] || GREY;
+const colour = (group, key) => (COLOUR[group] || {})[key] || GREY;
 const nameOf = (group, key) => NAMES[group][key] || key;
 const STRIPES = 'repeating-linear-gradient(45deg,#655F80 0 2px,#fff 2px 5px)';
 const paint = result => result === 'running' ? STRIPES : colour('result', result);
@@ -109,22 +112,25 @@ function stepFor(top) {
    One bar and one filter for the whole app: what is chosen on a page is still chosen on the next.
    `changed` is called after every choice. `draw` takes a page's view: `facets` (its choices with their
    counts), `sessions` (those in view), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no
-   span has no hours.
+   span has no hours. A page is offered only the groups that its `facets` hold; the others wait, unseen, for the page they
+   were chosen on.
    On a phone the same choices are a sheet: `phone` gives the place of its button and the shell's `lift` and `lower`. */
-const GROUPS = { work: 'Work', result: 'Result', model: 'Model' };
+const GROUPS = { work: 'Work', result: 'Result', model: 'Model', kind: 'Started by', size: 'Context', when: 'Time' };
+const SINGLE = ['when'];                   // of these only one can be chosen
+const nothing = () => ({ ...Object.fromEntries(Object.keys(GROUPS).map(g => [g, []])), story: null, q: '', a: 0, b: null });
 
 function filterBar(root, changed, phone) {
-  const filter = { work: [], result: [], model: [], story: null, q: '', a: 0, b: null };
+  const filter = nothing();
   const bar = { facets: {} };
   let view = null, small = false;          // small: a phone's screen
 
   function clear() {
-    Object.assign(filter, { work: [], result: [], model: [], story: null, q: '', a: 0, b: null });
+    Object.assign(filter, nothing());
     bar.find.value = '';
   }
 
   function toggle(group, key) {
-    filter[group] = filter[group].includes(key) ? filter[group].filter(k => k !== key) : [...filter[group], key];
+    filter[group] = filter[group].includes(key) ? filter[group].filter(k => k !== key) : SINGLE.includes(group) ? [key] : [...filter[group], key];
     changed();
   }
 
@@ -183,6 +189,8 @@ function filterBar(root, changed, phone) {
         const open = pop.hidden;
         closeMenus();
         pop.hidden = !open;
+        pop.classList.remove('back');           // from the button's left edge; from its right one where that leaves the screen
+        if (open && pop.getBoundingClientRect().right > document.documentElement.clientWidth - 8) pop.classList.add('back');
         b.setAttribute('aria-expanded', open);
       });
       b.setAttribute('aria-expanded', false);
@@ -191,7 +199,7 @@ function filterBar(root, changed, phone) {
       pop.setAttribute('aria-label', GROUPS[g]);
       wrap.append(b, el('h3', 'fname', GROUPS[g]), pop);
       facets.append(wrap);
-      bar.facets[g] = { button: b, pop, options: {} };
+      bar.facets[g] = { wrap, button: b, pop, options: {} };
     }
     bar.find = el('input', 'find');
     bar.find.type = 'search';
@@ -233,6 +241,8 @@ function filterBar(root, changed, phone) {
     view = v;
     root.hidden = bar.button.hidden = false;
     for (const g in GROUPS) {
+      bar.facets[g].wrap.hidden = !view.facets[g];
+      if (!view.facets[g]) continue;
       const f = bar.facets[g], picked = filter[g].map(k => nameOf(g, k));
       f.button.textContent = !picked.length ? GROUPS[g] : picked.length === 1 ? picked[0] : `${picked.length} of ${GROUPS[g].toLowerCase()}`;
       f.button.classList.toggle('on', !!picked.length);
@@ -241,6 +251,7 @@ function filterBar(root, changed, phone) {
         if (!f.options[o.key]) {
           const b = button('opt', null, () => toggle(g, o.key)), mark = el('i'), n = el('b');
           mark.style.background = g === 'result' ? paint(o.key) : colour(g, o.key);
+          mark.hidden = !COLOUR[g];          // only what has a colour of its own shows one
           b.append(mark, el('span', '', nameOf(g, o.key)), n);
           f.pop.append(b);
           f.options[o.key] = { button: b, count: n };
@@ -276,7 +287,7 @@ function filterBar(root, changed, phone) {
       c.setAttribute('aria-label', 'Remove ' + text);
       bar.chips.append(c);
     };
-    for (const g in GROUPS) for (const k of filter[g]) chip(nameOf(g, k), () => filter[g] = filter[g].filter(x => x !== k));
+    for (const g in GROUPS) for (const k of view.facets[g] ? filter[g] : []) chip(nameOf(g, k), () => filter[g] = filter[g].filter(x => x !== k));
     if (filter.story) chip(filter.story, () => filter.story = null);
     if (filter.q.trim()) chip(`“${filter.q.trim()}”`, () => { filter.q = ''; bar.find.value = ''; });
     if (view.narrowed) chip(`${hm(view.a)} to ${hm(view.b)}`, () => { filter.a = 0; filter.b = null; });

@@ -72,9 +72,14 @@ A row per page. Fixed faults are named, so the next page does not repeat them.
 | Date | Page | Nights | Faults found, then fixed | Now | Lighthouse (phone): access, practice |
 |---|---|---|---|---|---|
 | 23 Dec 2026 | Tonight | full, with a question; empty | Small switches 36 px high from 761 px up; search field 15 px there; marks on the chart 12 px; the last choice of a long menu under the tabs at 800x360; sideways, the menus opened below the screen and the open filter with the tabs took more than half of it; the cost chart cut off at 768; the page still live behind an open session | no fault at all ten sizes | 100 (was 98: a heading level was skipped), 100 |
+| 23 Dec 2026 | Sessions, and one session (SCR-2) | every night; one night; a phase with helpers; the longest chat | The last two menus opened past the right edge of a tablet. By eye only: the bars of the sizes were not as high as their counts | no fault at all ten sizes | 100 (was 96: a list badly built), 100 |
 | 23 Dec 2026 | Tonight in the phone shell (MOB-2) | full, with a question; one session | The filter's Clear and the way out of a session at the top, out of a thumb's reach; the questions opened above their own button; held sideways the hours shared a line with a menu and shrank | no fault at all ten sizes | 100, 100 |
 
 Seen by eye in that run and fixed: a phone held sideways got the computer's layout; at 768 px the cost touched its
 chart; the rings filled the sideways screen; a comma could start a line; at 360 the hour
 21:00 was dropped, so the steps looked even and were not. Each has a test now. Left for MOB-5: the page moves while it loads
 (Lighthouse, layout shift 0.174; after MOB-2 0.133).
+
+In the SCR-2 run the ten sizes were measured in the installed Chromium by a script (`phone_check.js`, the same file, 50 checks, no console error), and 360, 768,
+844 and 1440 looked at with the DevTools tool. The check itself was wrong once: begun before the page had read, it took a phone for a
+computer. It waits first now. A figure that is drawn (a bar's height) is not checked by it: each page tests that itself.

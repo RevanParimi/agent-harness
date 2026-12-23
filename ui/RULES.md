@@ -4,12 +4,14 @@
 - **One list of pages**, `pages.js`: name, question, icon, address. The menu, the phone's bar, the titles and the
   addresses come from it; `server.py` answers the same ids. A page becomes a link the day `ready: true` is set.
   Until then the menu names it under "Not built yet", as plain text with no icon: no entry leads nowhere. Its address says so.
-- **An address** is the page's id (`sessions`), Tonight's is the bare one. All are relative, because behind
+- **An address** is the page's id (`sessions`), Tonight's is the bare one; one session has its own (`sessions?session=<run or id>`). All are relative, because behind
   code-server the app lives at `/proxy/<port>/`. Moving between pages keeps the app loaded; Back works; a click for
   a new tab is the browser's. Back returns to the same place on the page. The title names an earlier night.
 - **One filter** for the whole app (`Shell.filters`): it stays on from page to page and is drawn by the same bar. A
-  page gives it its choices with counts (`draw(view, whole)`); a view with no `span` has no hours.
-- **The menu's badge and "running" line** are true on every page: away from Tonight the shell reads them itself.
+  page gives it its choices with counts (`draw(view, whole)`); a view with no `span` has no hours. A group that a page's `facets`
+  leave out is neither shown nor applied there; it waits for the page it was chosen on.
+- **The menu's badge and "running" line** are true on every page: away from Tonight the shell reads them itself. "Running" is
+  `running_now`: every phase, chat and trial of the whole log, as the Sessions page lists them, also what began by day.
 - A page is one script that calls `Shell.page(id, { open, close, changed, tick, key, resize })`; what it was still
   reading when it is left never draws over the next page. Shared parts are in `parts.js`: use them, add to them.
 - **On a phone** what the thumb needs lies at the foot of the screen (`#foot`), in this order: what may not be so (below), the
@@ -44,15 +46,14 @@
   outside the login. A new file of the app goes into `FILES` (server.py) and `APP` (sw.js); a test holds them together.
   Where the browser does not offer to add it, "All pages" says how in words. Not tried on a real phone, nor through code-server's login.
 - **`#page` is `aria-busy`** until the page's `open()` has read what it shows, so `open()` gives its promise back.
-- **"Needs you" names two things** on Tonight: how a session ended (the Result menu) and an open question (the panel), so
-  "Needs you 0" can stand above "1 new question". SCR-2, which shows every session's result, gives the first its own name.
-- **The night is not carried** from page to page yet: the first other page that has a night (Sessions, SCR-2) must move
-  the chosen night beside `Shell.filters` and into the links.
-- **For SCR-2, a wrong count** (found 23 Dec): a phase that did a task by hand writes a title like "Autopilot 0310-2100-p1 · WEB-41 · …",
-  so Tonight names the run as the task and counts it as finished. The id then stands in the step.
+- **"Needs you" is an open question** (the panel). A session that ended because it could not go on without the owner reads
+  **"Stopped for you"** (the Result menu, the badge): the two are counted apart and named apart.
+- **The chosen night is carried**: a page that shows one night calls `Shell.carry(night)`, and the links to the other pages with
+  `nights` in `pages.js` lead to that night. `Shell.drawNight` draws the arrows; the page answers `night(way)`.
+- **Back brings a page as it was left**: `kept()` gives what to keep (a list's order, how much of it is shown) and `open(kept)` gets it.
+  `Shell.visit(address, { state: { from } })` opens one thing from a list; `{ instead: true }` puts it in the place of this one, so
+  stepping through ten sessions is still one Back.
 - **For MOB-3:** the tasks by name take up to five lines on a small phone and push "Needs you" down: one line that opens them in a sheet.
-- **Back forgets an opened "See all" list**, so it can land higher on a long night. SCR-2 keeps the list's state with the
-  place in `history.state`.
 
 # The Tonight page's data: how a row becomes what the page shows
 
@@ -77,7 +78,8 @@ One session per row of `phases`, joined to its `sessions` row. `totals.no_sessio
 
 ## The phase's summary
 The newest `summaries` row with the phase's run id, leaving out hand-written ones (a title with a `manual` part,
-or just `autopilot`). A title reads `TASK · step · lane · state`. The note is the first bullet of "What I did"
+or just `autopilot`). A title reads `TASK · step · lane · state`. A phase that wrote it by hand puts its run's name first
+("Autopilot 0310-2100-p1 · WEB-41 · …"): that name is dropped, and a lane is never taken for a step. The note is the first bullet of "What I did"
 that does not open with "Box check" or "Phase brief" (unless there is no other).
 
 ## Kind of work (first that fits)
@@ -94,7 +96,7 @@ that does not open with "Box check" or "Phase brief" (unless there is no other).
 |---|---|
 | running | no status, the session's cost not yet written, and no phase has started since |
 | failed | `BLOCKED`, `INTERRUPTED`, or no status and not running (it died without a word) |
-| needs you | `NEEDS_OWNER`, or `NOTHING_LEFT` (nothing can proceed without the owner) |
+| needs you ("Stopped for you") | `NEEDS_OWNER`, or `NOTHING_LEFT` (nothing can proceed without the owner) |
 | handed over | `NEEDS_OPUS` (a handover to Opus, not a failure) or `STOPPED` (the owner stopped it, or the sign-in failed) |
 | sent back | a review whose state says changes requested, sent back, not accepted or rejected |
 | handed over | the state says handed over, in progress, or not yet accepted/committed/finished; or the step says "handed over" |
@@ -123,7 +125,7 @@ A summary of **another** task settles it with its own line `**Settles** WEB-41, 
 an id with a single capital counts there). A task named by several ids ("two watches (WEB-42, API-47)") is
 settled when the line names all of them.
 Not covered: an answer that no later summary records either way; the question stays on that night.
-A session that asked reads "Needs you · settled" or "Needs you · asked again" (a newer question replaced it)
+A session that asked reads "Stopped for you · settled" or "Stopped for you · asked again" (a newer question replaced it)
 and loses its "?"; the panel says when a question was asked and how many sessions have started since the
 one that asked.
 
@@ -178,3 +180,43 @@ sessions in view, round at the ends.
 ## Left out
 The mock-up's step strip (Read, Plan, Write, Test) and its A/B choice: the log does not hold them. Task titles in
 plain words are not in the log either; the page has the task id, the step and the note.
+
+# The Sessions page's data (`sessions.py`; tests `tests/test_ui_sessions.py`)
+    python3 ui/sessions.py                    # every session
+    python3 ui/sessions.py --id 0310-2100-p1  # one: a phase by its run, any other by its session id
+
+## Which sessions
+Every phase (also one with no session record), every chat (`manual`) and every bench trial, newest first. A helper (`subagent`)
+is not in the list: it is counted in the session that started it, and opens from there. `tokens` is all that was read and written
+(new, cache written, cache read, output), **with** the helpers'; `peak`, `tools` and `cost_usd` are the session's own row (its cost
+already includes them). Task, step, work, result and question come from the same rules as Tonight's (`night.phases_of`). A chat and a
+trial have no result ("No result"), except **running**: no cost yet, and a call within 45 minutes of the log's last reading.
+A chat is called by the owner's first words in it, a trial by its run and step.
+The page keeps the list and asks each minute with `?seen=<the last reading>`; a log that is no newer answers only that.
+
+## What filled a session
+The size of the context before each call is measured. What came between two calls is **worked out**:
+1. the model's own writing first: the output of the call before, at most what was added (thinking, commands, files it wrote);
+2. the rest to the tools called there, by the length of their answers (evenly when none has a length: a loaded guide or tool);
+3. with no tool there, it is a message: a question, a note of the system.
+
+On the real log of 23 Dec the rest came to 2.2 to 2.7 characters a token for eight of ten calls with one answer, commands and files alike, so
+length is a fair measure. A context that shrinks by more than 20K at once **was cut back** (25 times in 45,000 calls); smaller losses go
+against its own writing. "What filled it" runs from the start, or the last cut, up to the highest point, and adds up to it exactly.
+"What each tool brought in" is over the whole session, so it can be more. A picture has no length of its own: with other
+answers beside it, it is counted too low.
+`growth` has 60 bars at most, each the highest of its calls. Kept per tool: its 8 biggest calls, and the first 12 that failed.
+A question's growth is given only when the calls of all questions add up to the session's. Texts are cut at 1,200 and 3,000 characters, and say so.
+
+## What the page says (`web/sessionlogic.js`, `web/sessions.js`; tests `tests/test_ui_sessions_page.py`, `tests/test_ui_sessions_browser.py`)
+- **Past the budget** is more than 200,000 tokens of context, counted unrounded. Red is that part, nothing else.
+- **The sizes** (under 100K, to 200K, to 300K, over) are bars and a filter in one. Their counts follow the other filters.
+- **The bars in the list** share one scale of 500K; the few longer ones are drawn cut off at the right, with their figure beside them.
+- **Every night, or one**: the arrow left of "Every night" leads to the newest; right of the newest night comes every night again. On one
+  night "Time" is not offered. The hours chosen on Tonight are not applied here, and are not shown as if they were.
+- **One session** answers in this order: how big and what filled most of it (the headline), what it did, how it grew, what filled it,
+  its tools, its biggest calls, its helpers, what it was told. "Most of it" is said from half on, otherwise "the largest part". Parts under
+  1% are one line. A tool shows its own calls; the notes of the system are left out until asked for.
+- **The arrows** beside "All sessions" go through the list as it is filtered, in time, and stop at its ends.
+- `haiku` has the colour `#B5762A`, checked beside Opus and Sonnet with the validator (worst pair 22.9 for colour-blind eyes, 8 needed).
+- **For SCR-3:** what filled *all* sessions is not summed anywhere yet; `growth` gives it per session in under 0.1 s.

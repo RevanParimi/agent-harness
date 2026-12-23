@@ -118,6 +118,10 @@ function detail() {
   if (s.did.length) list(s.result === 'running' ? 'So far' : 'What it did', s.did);
   else root.append(el('p', 'mut', 'No summary was recorded for this session.'));
 
+  const whole = button('dall', 'See what filled it', () => Shell.visit('sessions?session=' + encodeURIComponent(s.id), { state: { from: 'tonight' } }));
+  whole.dataset.k = 'd:whole';
+  if (s.peak != null) root.append(whole);
+
   const siblings = view.all.filter(x => s.story && x.story === s.story).length;
   if (siblings > 1 && filter.story !== s.story) {
     const all = button('dall', `Show all ${siblings} sessions of ${s.story}`, () => {
@@ -589,20 +593,18 @@ function render() {
 /* ---------- which night ---------- */
 
 const asked = () => new URLSearchParams(location.search).get('night');
-const dateOf = night => ist(night + 'T12:00:00+05:30', { day: 'numeric', month: 'long' });
+const { dateOf } = Shell;
 const nightName = night => 'Night of ' + dateOf(night);
 let shown = { night: null, tonight: null };     // the last night that was read
 let ways = {};                                  // where the arrows lead now
 
 /* the night in the header, also while it is being read or could not be */
 function drawNight(night, to) {
-  const box = $('#night'), real = /^\d{4}-\d\d-\d\d$/.test(night || '') && !Number.isNaN(Date.parse(night));
   ways = to || {};
-  box.hidden = !real;
-  if (real) box.querySelector('span').replaceChildren(el('small', '', 'Night of'), ' ' + dateOf(night));   // two lines on a phone
-  const elsewhere = real && !!shown.tonight && night !== shown.tonight;
-  $('#today').hidden = !elsewhere;
-  Shell.away(elsewhere);
+  const elsewhere = !!shown.tonight && night !== shown.tonight;
+  const real = Shell.drawNight(night, { ...ways, today: elsewhere && 'Tonight' });
+  Shell.away(real && elsewhere);
+  Shell.carry(real && elsewhere ? night : null);
   Shell.title(real && night !== shown.tonight ? nightName(night) : 'Tonight');
   $('#earlier').disabled = !ways.earlier;
   $('#later').disabled = !ways.later;
@@ -655,8 +657,9 @@ function leave() {
   $('#names').hidden = true;
 }
 
-function openNight() {
+function openNight(kept) {
   leave();
+  if (kept) Object.assign(chosen, kept);
   drawNight(asked() || shown.tonight);
   Shell.headline('Reading the night…');
   return load();
@@ -691,16 +694,14 @@ async function load() {
   }
 }
 
-$('#earlier').onclick = () => ways.earlier && go(ways.earlier);
-$('#later').onclick = () => ways.later && go(ways.later);
-$('#today').onclick = () => go(shown.tonight);
-
 Shell.page('tonight', {
   open: openNight,
   close: leave,
   changed: render,
   tick: load,
   stays: () => stays(shown.tonight),
+  night(way) { const to = way === 'today' ? shown.tonight : ways[way]; if (to) go(to); },
+  kept: () => ({ allSessions: chosen.allSessions, sort: chosen.sort }),
   resize() {
     if (onPhone !== Shell.phone()) { onPhone = Shell.phone(); render(); }        // the questions change their place
     else if (drawChart) drawChart();

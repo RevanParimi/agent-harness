@@ -5,7 +5,8 @@
    The network always comes first; the kept copy is used only when there is no answer. The copy is changed as a
    whole, when every file of one version has arrived, so old and new files are never mixed. */
 'use strict';
-const APP = ['./', 'page.css', 'logic.js', 'pages.js', 'parts.js', 'shell.js', 'tonight.js', 'app.webmanifest',
+const APP = ['./', 'page.css', 'logic.js', 'pages.js', 'parts.js', 'shell.js', 'tonight.js',
+  'sessionlogic.js', 'sessions.js', 'app.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-full.png', 'outfit.woff2'];
 const KEPT = 'harness-app';
 const address = name => new URL(name, registration.scope).href;

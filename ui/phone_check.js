@@ -13,7 +13,7 @@ async () => {
   const TYPING = H - (upright ? 380 : H < 320 ? 150 : H < 500 ? 210 : 430);
   const CONTROLS = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=tab],[role=link],[onclick],[tabindex="0"]';
   // the pages, the night, the filter, and the way out of whatever lies over the page
-  const THUMB = '#tabs a,#tabs button,#night button,.pf,.fshow,.ffoot .clear,.dx,.dn,[data-thumb]';
+  const THUMB = '#tabs a,#tabs button,#night button,.pf,.fshow,.ffoot .clear,.dx,.dn,#one button,[data-thumb]';
   const FIELDS = 'textarea,select,[contenteditable=true],input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])';
 
   const $ = s => document.querySelector(s);
@@ -280,13 +280,13 @@ async () => {
   const press = s => { const e = $(s); if (!shown(e) || e.disabled) return false; e.click(); return true; };
   const phone = () => shown($('.pf'));      // there the filter is a sheet; elsewhere a bar with three menus
   const filter = open => { const b = $('.pf'); if (phone() && (b.getAttribute('aria-expanded') === 'true') !== open) $(open ? '.pf' : '.fshow').click(); };
-  const menu = n => ['Work', 'Result', 'Model'].map((label, i) => ({
-    name: label + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')) && !phone(),
+  const menu = n => ['Work', 'Result', 'Model', 'Started by', 'Context', 'Time'].map((label, i) => ({
+    name: label + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')) && !phone() && shown(document.querySelectorAll('.fbtn')[i]),
     open: () => { document.querySelectorAll('.fbtn')[i].click(); },
     shut: () => { document.querySelectorAll('.fbtn')[i].click(); },
   }))[n];
   const SHELL = [
-    menu(0), menu(1), menu(2),
+    menu(0), menu(1), menu(2), menu(3), menu(4), menu(5),
     { name: 'the filter', within: '.fsheet', sheet: true, here: phone, open: () => filter(true), shut: () => filter(false) },
     { name: 'a filter on', here: () => shown($('#bar')),
       open: () => { const b = $('.pop .opt:not([hidden]):not(:disabled)'); if (!b) return false; b.click(); return true; },
@@ -299,6 +299,19 @@ async () => {
       shut: () => $('.chips .chip').click() },
     { name: 'all pages', within: '#side', sheet: true, here: () => shown($('#more')), open: () => press('#more'), shut: () => press('#more') },
   ];
+  const read = async () => { for (let left = 100; left > 0 && (left > 98 || $('#page[aria-busy=true]')); left--) await wait(50); };
+  const ONE = () => [
+    { name: 'a bar of the chart', open: () => { const e = $('#grow .bars'); if (!shown(e)) return false; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.right - 4 })); return true; }, shut: () => {} },
+    { name: 'the calls of one tool', open: () => press('#tools .tool'), shut: () => press('#tools .tool.on') },
+    { name: 'the calls that failed', open: () => press('#steps [data-k="Calls:failed calls"]'), shut: () => press('#steps [data-k="Calls:all"]') },
+    { name: 'every point', open: () => press('#did [data-k^=fold]'), shut: () => press('#did [data-k^=fold]') },
+    { name: 'the notes of the system', open: () => press('[data-k=noted]'), shut: () => press('[data-k=noted]') },
+    { name: 'an answer', open: () => press('#asked summary'), shut: () => press('#asked summary') },
+  ];
+  // the page first: until it has read, a phone's filter button is not there, and the check would take it for a computer
+  const here = typeof Pages === 'object' ? Pages.at(location.pathname) : null;
+  const reading = () => !!$('#page[aria-busy=true]');
+  for (let left = typeof phoneCheckWait === 'number' ? phoneCheckWait : 10000; here && reading() && left > 0; left -= 100) await wait(100);
   // `full`: the page has something to show. Then every state in `must` has to open, or the check saw too little
   const OWN = {
     tonight: { full: () => shown($('#late')), must: [...(phone() ? ['the filter', 'the filter with a choice'] : ['Work menu', 'Result menu', 'Model menu']), 'a filter on', 'one session'], open: [
@@ -306,19 +319,23 @@ async () => {
       { name: 'every session', open: () => press('[data-k=sessions]'), shut: () => press('[data-k=sessions]') },
       { name: 'one session', within: '#detail', sheet: true, open: () => press('#late .open'), shut: () => press('#detail .dx') },
     ] },
+    // a list, and one session at an address of its own: opened from the list here, or asked for directly
+    sessions: /[?&]session=/.test(location.search)
+      ? { full: () => shown($('#grow')), must: ['a bar of the chart', 'the calls of one tool'], open: ONE() }
+      : { full: () => shown($('#list .ses')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the highest first', 'one session'], open: [
+        { name: 'the highest first', open: () => press('[data-k="Order:peak"]'), shut: () => press('[data-k="Order:late"]') },
+        { name: 'one session', open: async () => press('#list .open') && read(), shut: async () => { press('#leave'); await wait(100); await read(); } },
+      ] },
   };
 
-  const here = typeof Pages === 'object' ? Pages.at(location.pathname) : null;
-  const reading = () => !!$('#page[aria-busy=true]');
-  for (let left = typeof phoneCheckWait === 'number' ? phoneCheckWait : 10000; here && reading() && left > 0; left -= 100) await wait(100);
   if (here && reading()) fault('not ready', 'the page', 'it is still reading');
   else if (here && shown($('#stale')) && !/behind|newer/.test($('#stale').dataset.kind)) fault('not ready', 'the page', 'it says that it could not read');
   const own = here && OWN[here.id], full = own ? own.full() : null;
   await look('as it opens');
   for (const one of here ? [...SHELL, ...(own ? own.open : [])] : []) {
-    if (one.here && !one.here() || one.open() === false) { filter(false); skipped.push(one.name); continue; }
+    if (one.here && !one.here() || await one.open() === false) { filter(false); skipped.push(one.name); continue; }
     await look(one.name, one.within, one.sheet);
-    one.shut();
+    await one.shut();
   }
   for (const must of full ? own.must : []) if (!states.includes(must)) fault('not opened', must, 'the page is full, but this did not open');
   if (document.activeElement !== document.body) document.activeElement.blur();
