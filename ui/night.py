@@ -44,6 +44,7 @@ PART = re.compile(r"\b(?:slice|stage|step|part|phase) (\d+|(?-i:[A-Z])\b)(?: of 
 HOUSEKEEPING = re.compile(r"(?:ran the )?(?:box check|phase brief)\b", re.I)
 # a phase that wrote its summary by hand puts its run's name before the task
 RUN_NAME = re.compile(r"autopilot \d{4}-\d{4}-p\w+", re.I)
+IN_RUN = re.compile(r"\s*\(autopilot[^()]*\)")
 HEADING = re.compile(r"#* *(\d{4}-\d\d-\d\d \d\d:\d\d) IST · (.+)")      # of a summary, as a phase closes with it
 LANES = ("light", "decision path")
 # the parts of a summary; one of these names in bold is a heading in the middle of a line too, after a full stop
@@ -97,13 +98,10 @@ CUT = re.compile(r"\s*\[cut: \d+ more characters\]$")      # agentlog.py's mark 
 
 def title_parts(title: str) -> tuple[str, str, str]:
     """"WEB-41 · implement · light · done" as subject, step and state."""
-    parts = [p.strip() for p in title.split("·")]
-    if len(parts) > 1 and RUN_NAME.fullmatch(parts[0]):
-        del parts[0]
-    if len(parts) > 1 and RUN_NAME.fullmatch(parts[-1]):
-        del parts[-1]
+    parts = [p.strip() for p in IN_RUN.sub("", title).split("·")]
+    parts = [p for p in parts if not RUN_NAME.fullmatch(p)] or parts          # the run's name says nothing of the task
     step = parts[1] if len(parts) > 1 and parts[1].lower() not in LANES else ""
-    state = re.sub(r"\s*\(autopilot[^)]*\)", "", parts[-1]) if len(parts) > 2 else ""
+    state = parts[-1] if len(parts) > 2 else ""
     return parts[0], step, state
 
 

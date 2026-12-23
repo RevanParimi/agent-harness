@@ -83,6 +83,22 @@ class List(Log):
         self.assertEqual([got[k] for k in ("id", "story", "step", "work", "result", "asks", "text")],
                          ["p1", "WEB-41", "implement", "build", "you", "open", "Did the thing."])
 
+    def test_a_handover_to_opus_is_told_from_the_others(self):
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:01:00Z", status="NEEDS_OPUS")
+        self.phase("p2", "2027-03-10T14:02:00Z", "2027-03-10T14:30:00Z", status="STOPPED")
+        self.session("chat")
+        got = {s["id"]: (s["result"], s["to_opus"]) for s in sessions.list_data(self.path, now=when(NOW))["sessions"]}
+        self.assertEqual(got, {"p1": ("handed", True), "p2": ("handed", False), "chat": (None, False)})
+
+    def test_a_session_started_beside_the_autopilot_for_one_task_belongs_to_it(self):
+        asked = {"one": "Do the next step of the WEB-41 research, then stop.", "three": "Do the next story of the chain (WEB-9, 10 and 11), then stop.",
+                 "none": "Do the next task of the page, then stop.", "talk": "Why did WEB-41 fail?"}
+        for n, (ident, question) in enumerate(asked.items()):
+            self.session(ident)
+            self.add("qa", session_id=ident, n=1, asked_by="owner", question=question)
+        got = {s["id"]: (s["story"], s["shared"], s["result"]) for s in sessions.list_data(self.path, now=when(NOW))["sessions"]}
+        self.assertEqual(got, {"one": ("WEB-41", None, None), "three": (None, ["WEB-9", "WEB-10", "WEB-11"], None), "none": (None, None, None), "talk": (None, None, None)})
+
     def test_a_phase_with_no_session_record_has_no_figure_and_is_still_listed(self):
         self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:30:00Z", session=False)
         got = self.all()[0]

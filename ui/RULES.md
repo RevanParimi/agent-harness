@@ -199,7 +199,7 @@ is not in the list: it is counted in the session that started it, and opens from
 (new, cache written, cache read, output), **with** the helpers'; `peak`, `tools` and `cost_usd` are the session's own row (its cost
 already includes them). Task, step, work, result and question come from the same rules as Tonight's (`night.phases_of`). A chat and a
 trial have no result ("No result"), except **running**: no cost yet, and a call within 45 minutes of the log's last reading.
-A chat is called by the owner's first words in it, a trial by its run and step, or by the code of its folder ("Trial r0123456789") while the
+A chat is called by the owner's first words in it (or by its task, when it was started for one: "Do the next step of the WEB-41 …"), a trial by its run and step, or by the code of its folder ("Trial r0123456789") while the
 log has none. A phase with no summary shows its **last answer** instead, under that name: all that is known of it, not a task read into it.
 The page keeps the list and asks each minute with `?seen=<the last reading>`; a log that is no newer answers only that.
 
@@ -305,26 +305,34 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
 - **On a phone the filter's sheet has a least height**, so that its search field stays above the keyboard also with two groups of choices.
 
 # The Trends page (`web/trendlogic.js`, `web/trends.js`; tests `tests/test_ui_trends_page.py`, `tests/test_ui_trends_browser.py`)
-It reads the Sessions page's list (`sessions.json`) and has no reading of its own, so the two cannot disagree. Only the autopilot's phases count.
+It reads the Sessions page's list (`sessions.json`) and has no reading of its own, so the two cannot disagree.
 - **A week** runs from Monday to Sunday by the owner's clock. A session counts in the week it began, a task in the week that finished it. 12 weeks
   are drawn at most; the arrows reach the older ones. One week has an address (`trends?week=2027-03-08`; any day of it will do).
 - **A finished task** is one that a session finished and none after that sent back, failed, asked the owner about **or handed over**. On Tonight, which
   judges one night, a later handover does not reopen it; over the whole log it means the work goes on (on 23 Dec: one task still running, one that was
   only looked at again). Of the 138 tasks left on 23 Dec, 137 are done in the planning file and one is not in it. It counts once, at its last finish, with **all**
-  its sessions of any week, helpers too: the figure Cost gives for it.
+  its sessions of any week, helpers too.
+- **Work beside the autopilot** counts with its task when the session was started for that one task by the fixed words "Do the next … of the WEB-41 …"
+  (`sessions.started_for`; it then belongs to that task on Sessions and Cost too). Else work moved out of the autopilot would look like a saving: on 23 Dec one
+  task read 3.8M in place of 53.9M. Such a session is none of the autopilot's in the shares. When the words name several tasks ("WEB-9, 10, 11"), whose tokens
+  they were is not known: those tasks have no figure, and the page says so. A chat that only speaks of a task is not counted with it.
+- **Not in any task's figure**, and said under the first chart: sessions that name no task (48 of 440), sessions with no tokens on record (25), bench trials, chats.
 - **Upkeep alone** (watches, triage) is not a task to compare: such small jobs would make the typical one look cheaper. They are counted under a week.
 - **Typical** is the middle one: half took more, half less. **The average** is lifted by a few large ones; it is split by work. The headline speaks of the typical.
 - **The comparison** is this week and the last against the two before them. A change is called one only when chance would make it less than once in twenty
   times: Mann and Whitney's rank test for the sizes and the sessions of a task, Fisher's exact test for the shares. Otherwise "No clear change"; with fewer than
   5 on a side "Too few to tell".
-- **Like for like.** Another mix of work moves the typical task by itself: on 23 Dec it was 34% cheaper, but the two weeks before held 19 large tasks of
-  documenting the app, and fixes alone showed no clear change. So the headline of a change always says whether the largest kind of task with enough on both sides
-  shows it too. A kind is the first word of a task's name (`FIX`); those with fewer than 5 finished tasks are one line. Choosing a kind fills the search in (`FIX-`).
-- **Sent back** is a share of the reviews that gave a verdict, **failed** and **handed over** of the sessions that ended. The three charts share one scale. A fault
-  that a review had fixed by itself leaves no mark in the log, so "sent back" is rare (1 of 56 on 23 Dec) and does not say how good the work was. Handing over is
-  no failure, so its change is said and not judged.
+- **Another mix of work is no improvement.** A kind of task (the first word of its name: `FIX`) with 5 or more finished on one side and none on the other moves the
+  typical one by itself. The comparison is then made again without those kinds, shown under the row, and **the headline claims a change only if it stays**: else it begins
+  "Not clearly better". On 23 Dec: 25% less, but none without 19 large tasks of documenting the app. With no such kind, the largest kind that has
+  enough on both sides is named instead. Kinds with fewer than 5 finished tasks are one line.
+- **Choosing a kind** fills the search in (`FIX-`); the other kinds stay beside it. On a phone the page goes to its top, where the answer is.
+- **Sent back** is a share of the reviews that gave a verdict, **failed** and **handed over** of the sessions that ended; what is drawn shares one scale. One with
+  two weeks or fewer to show is a line, not a chart. A fault that a review had fixed by itself leaves no mark in the log, so "sent back" is rare (1 of 56 on 23 Dec) and
+  does not say how good the work was. Handing over is no failure, so its change is said and not judged.
 - **The filter**: Work and Model take their sessions' part of each finished task; the task is still judged on all of them. The search looks in the task's name only.
   A session's model is its own, its helpers' tokens included, as on Sessions (Cost splits them by call).
-- **Pointing at a week** in one chart reads it out under all four; a click opens it, a finger's tap offers it. **Back** also takes off the task that Cost chose
+- **Pointing at a week** in one chart reads it out under all; a click opens it, a finger's tap offers it. **Back** also takes off the task that Cost chose
   when it was opened from here.
-- **For MOB-5:** `sessions.json` took 13 seconds on a busy box (load 36), and a page gives up after 20.
+- **Left:** the kinds are shown by their code; plain names for them would be the owner's to give. **For MOB-5:** `sessions.json` took 13 seconds on a busy box
+  (load 36), and a page gives up after 20.

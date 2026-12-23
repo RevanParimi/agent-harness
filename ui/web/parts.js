@@ -255,7 +255,7 @@ function filterBar(root, changed, phone) {
   /* a choice's own name on this page, else the usual one */
   const label = (g, key) => ((view.facets[g] || []).find(o => o.key === key) || {}).name || nameOf(g, key);
 
-  /* `whole` says what is in view when nothing is chosen */
+  /* `whole` says what is in view when nothing is chosen, if that needs saying */
   function draw(v, whole) {
     view = v;
     root.hidden = bar.button.hidden = false;
@@ -322,7 +322,7 @@ function filterBar(root, changed, phone) {
     if (chosen > 1) {
       bar.chips.prepend(button('chip', 'Clear all', () => { clear(); changed(); bar.button.focus({ preventScroll: true }); }));
     }
-    if (!view.filtered) bar.chips.append(el('span', 'mut', whole));
+    if (!view.filtered && whole) bar.chips.append(el('span', 'mut', whole));
   }
 
   function hide() {

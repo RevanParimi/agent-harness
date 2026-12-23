@@ -76,6 +76,7 @@ A row per page. Fixed faults are named, so the next page does not repeat them.
 | 23 Dec 2026 | Cost (SCR-3) | every day; two single days | None by the check. By eye only: on a tablet names broke in the middle of a word, the dollars ran past their panel, a row's detail was squeezed beside its figures | no fault at all ten sizes | 100, 100 |
 | 23 Dec 2026 | Decisions (SCR-4) | every night; two single nights | The links to a session 20 px high, then a line over their edge; on one night the filter's sheet was so short that its search field lay behind the keyboard (now a least height, for every page) | no fault at all ten sizes | 100, 100 |
 | 23 Dec 2026 | Tonight in the phone shell (MOB-2) | full, with a question; one session | The filter's Clear and the way out of a session at the top, out of a thumb's reach; the questions opened above their own button; held sideways the hours shared a line with a menu and shrank | no fault at all ten sizes | 100, 100 |
+| 23 Dec 2026 | Trends (SCR-5) | every week; one week; made-up logs of 7 and 14 weeks | The figures over the bars ran into each other on a tablet held upright (three charts in a row there; now one under the other). By eye only: the figure took its room from the bar, so 48% and 58% were drawn the same height; with a seventh week the week names touched at 360 | no fault at all ten sizes | 100, 100 |
 
 Seen by eye in that run and fixed: a phone held sideways got the computer's layout; at 768 px the cost touched its
 chart; the rings filled the sideways screen; a comma could start a line; at 360 the hour

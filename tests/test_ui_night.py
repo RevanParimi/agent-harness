@@ -216,6 +216,10 @@ class Results(Base):
         self.check("WEB-41 · implement and accept · light · done · autopilot 0310-2100-p1", "build", "done", True)
         self.check("WEB-41 · fresh review · decision path · changes requested · autopilot 0310-2100-p1", "review", "back", False)
 
+    def test_a_runs_name_is_no_step(self):
+        self.assertEqual(night.title_parts("WEB-41 restart · autopilot 0310-2100-p1 · light · done"), ("WEB-41 restart", "", "done"))
+        self.assertEqual(night.title_parts("WEB-41 step 3, part 7 (autopilot 9 · 0310-2100-p9) · light · in progress"), ("WEB-41 step 3, part 7", "", "in progress"))
+
     def test_work_that_goes_on_or_was_not_finished_is_handed_over(self):
         self.check("WEB-41 · research · light · goes on (autopilot 0310-2100-p1)", "build", "handed", False)
         self.check("WEB-41 · fresh review · decision path · not finished (usage limit)", "review", "handed", False)

@@ -8,7 +8,8 @@
   const SHOWN = 12;                        // weeks drawn
   const LEAST = 5;                         // tasks or sessions on each side, or nothing is compared
   const SURE = 1.96, CHANCE = .05;         // a difference this large comes by chance once in twenty times
-  const WORK = ['build', 'review', 'care', 'unknown'], MODEL = ['opus', 'sonnet', 'haiku', 'unknown'];
+  const WORK = ['build', 'review', 'care', 'unknown', 'outside'],      // outside: beside the autopilot, by a session started for the task
+    MODEL = ['opus', 'sonnet', 'haiku', 'unknown'];
   const REOPENS = ['back', 'failed', 'you', 'handed'];      // work handed over after a "done" goes on (Tonight, of one night, lets that stand)
   const NAMED = /^([A-Z]{2,})(?:-[A-Z]+)*-\d/;        // "FIX-41" is one of the FIX tasks
 
@@ -48,7 +49,7 @@
 
   /* The finished tasks, each in the week that finished it. Judged on all their sessions; the filter then takes its part of the tokens */
   function tasksOf(all, f) {
-    const by = new Map(), tasks = [], upkeep = [];
+    const by = new Map(), tasks = [], upkeep = [], shared = new Set(all.flatMap(s => s.shared || []));
     for (const s of all) if (s.story) by.set(s.story, [...(by.get(s.story) || []), s]);
     for (const [story, list] of by) {
       let end = null;
@@ -59,7 +60,7 @@
       if (!list.some(s => s.work === 'build' || s.work === 'review')) { upkeep.push(weekOf(end)); continue; }
       const kind = NAMED.exec(story);
       tasks.push({ story, week: weekOf(end), kind: kind && kind[1], sessions: mine.length,
-        tokens: mine.some(s => s.tokens == null) ? null : sum(mine, s => s.tokens),
+        tokens: shared.has(story) || mine.some(s => s.tokens == null) ? null : sum(mine, s => s.tokens),
         works: WORK.map(key => ({ key, tokens: sum(mine.filter(s => s.work === key), s => s.tokens || 0) })).filter(w => w.tokens) });
     }
     return { tasks, upkeep };
@@ -101,6 +102,18 @@
     return anything ? list : list.map(c => ({ ...c, change: 'none' }));
   }
 
+  /* The same comparison without the kinds of task that stand on one side only: five or more there, none on the other. Such a kind moves the
+     typical task by itself, and says nothing of whether the work got cheaper. null when there is none */
+  function fairly(before, now, kinds) {
+    const gone = kinds.filter(k => Math.min(...k.counts) === 0 && Math.max(...k.counts) >= LEAST);
+    if (!gone.length) return null;
+    const names = gone.map(k => k.key), rest = list => list.filter(t => !names.includes(t.kind)), a = rest(before.tasks), b = rest(now.tasks);
+    const size = list => list.filter(t => t.tokens != null).map(t => t.tokens), each = list => list.map(t => t.sessions);
+    const mean = list => list.length ? sum(list, t => t.sessions) / list.length : null;
+    return { names, left: before.tasks.length - a.length + now.tasks.length - b.length, said: gone.map(k => `${Math.max(...k.counts)} ${k.key}`).join(' and ') + ' tasks',
+      tokens: ranked(size(a), size(b)), each: { ...ranked(each(a), each(b)), before: mean(a), now: mean(b) } };
+  }
+
   /* does the largest kind of task that has enough on both sides show the same change? Another mix of work can make one by itself */
   function alike(v, change) {
     const kind = v.kinds.filter(k => k.change === 'less' || k.change === 'more' || k.change === 'same').sort((a, b) => Math.min(...b.counts) - Math.min(...a.counts))[0];
@@ -111,16 +124,29 @@
   /* the search for one kind of task, as the page's own rows fill it in: "FIX-" */
   const onlyKind = f => !f.work.length && !f.model.length && !f.story && /^[a-z]{2,}-$/.test(f.q) ? f.q.slice(0, -1).toUpperCase() : null;
 
+  /* whose tokens the headline speaks of */
+  const PART = { build: 'The build part', review: 'The review part', care: 'The upkeep part', opus: 'Opus’s part', sonnet: 'Sonnet’s part', haiku: 'Haiku’s part' };
+  function subject(f) {
+    const kind = onlyKind(f), one = [...f.work, ...f.model];
+    if (!f.on || f.story) return 'A finished task takes';
+    if (kind) return `A finished ${kind} task takes`;
+    return `${!f.q && one.length === 1 && PART[one[0]] ? PART[one[0]] + ' of a finished task' : 'The part of a finished task that matches'} is`;
+  }
+  const howFar = by => by > 1 ? Math.round(by * 100) + '%' : percent(Math.abs(by));
+
   function headline(v, f, any, from) {
     if (!any) return 'The log holds no session of the autopilot yet.';
     if (!v.total) return 'Nothing matches. Loosen a filter to see the weeks again.';
-    const c = v.compare[0], n = v.now.sizes.length, kind = onlyKind(f);
+    const c = v.compare[0], n = v.now.sizes.length, kind = onlyKind(f), fair = v.fair;
     if (c.now == null) return `No task has finished since ${date(from)}${f.on ? ' that matches' : ''}.`;
-    const head = kind ? `A finished ${kind} task takes ${tokens(c.now)} tokens` : f.on ? `What matches takes ${tokens(c.now)} tokens of a finished task` : `A finished task takes ${tokens(c.now)} tokens`;
+const head = `${subject(f)} ${tokens(c.now)} tokens`;
     if (c.change === 'none') return `${head}. It is too early to compare.`;
     if (c.change === 'few') return `${head}. ` + (n < LEAST ? `${some(n, 'finished task')} ${n === 1 ? 'is' : 'are'} too few to compare.` : 'Too few finished in the two weeks before to compare.');
     if (c.change === 'same') return `${head}. That is no clear change from the two weeks before.`;
-    return `${head}, ${percent(Math.abs(c.by)) === '100%' && c.by > 1 ? Math.round(c.by * 100) + '%' : percent(Math.abs(c.by))} ${c.change} than in the two weeks before.${kind ? '' : ' ' + alike(v, c.change)}`;
+    const change = `${head}, ${howFar(c.by)} ${c.change} than in the two weeks before`;
+    if (!fair) return `${change}.${kind ? '' : ' ' + alike(v, c.change)}`;
+    if (fair.tokens.change === c.change) return `${change}, also with ${fair.said} left out.`;
+    return `Not clearly ${c.change === 'less' ? 'better' : 'worse'}. ${head}, against ${tokens(c.before)} before, but without ${fair.said} ${fair.tokens.change === 'few' ? 'too few are left to compare' : 'there is no clear change'}.`;
   }
 
   function weekHeadline(w, f) {
@@ -134,9 +160,10 @@
   /* `week`: any day of the one to show, null for all of them */
   function view(data, chosen, week) {
     const f = filterOf(chosen), today = monday(dayOf(data.now));
-    const all = data.sessions.filter(s => s.kind === 'phase').map(s => ({ ...s, work: s.work || 'unknown', model: s.model || 'unknown', week: weekOf(s) }))
+    // the autopilot's own, and what was started beside it for a task: that counts with its task and nowhere else
+    const every = data.sessions.filter(s => s.kind === 'phase' || s.kind === 'manual' && (s.story || s.shared)).map(s => ({ ...s, work: s.kind === 'phase' ? s.work || 'unknown' : 'outside', model: s.model || 'unknown', week: weekOf(s) }))
       .sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.id < b.id ? -1 : 1);
-    const seen = all.filter(s => fits(s, f)), { tasks, upkeep } = tasksOf(all, f);
+    const all = every.filter(s => s.kind === 'phase'), seen = all.filter(s => fits(s, f)), { tasks, upkeep } = tasksOf(every, f);
     const over = (from, to) => figures(tasks.filter(t => t.week >= from && t.week <= to), seen.filter(s => s.week >= from && s.week <= to));
     const first = all.length ? all[0].week : today, open = week ? monday(week) : null;
 
@@ -148,19 +175,21 @@
 
     // this week and the one before it, against the two before those
     const half = plus(today, -7), start = plus(today, -21), now = over(half, today), before = over(start, plus(today, -14));
-    const mine = tasks.filter(t => t.week >= shown[0]), names = [...new Set(mine.map(t => t.kind).filter(Boolean))];
+    // with one kind chosen the others stay beside it, to go from one to the next
+    const mine = (onlyKind(f) ? tasksOf(every, { ...f, q: '' }).tasks : tasks).filter(t => t.week >= shown[0]), names = [...new Set(mine.map(t => t.kind).filter(Boolean))];
     const kinds = names.map(key => {
       const own = mine.filter(t => t.kind === key && t.tokens != null), sizes = list => list.map(t => t.tokens);
       const a = sizes(own.filter(t => t.week >= start && t.week < half)), b = sizes(own.filter(t => t.week >= half));
       return { key, n: own.length, weeks: shown.map(w => middle(sizes(own.filter(t => t.week === w)))), each: shown.map(w => own.filter(t => t.week === w).length),
         counts: [a.length, b.length], ...ranked(a, b) };
     }).filter(k => k.n >= LEAST).sort((a, b) => b.n - a.n);
+    const fair = onlyKind(f) ? null : fairly(before, now, kinds), drawn = all.filter(s => s.week >= shown[0]);
 
     const facet = (group, order) => [...new Set([...order.filter(k => all.some(s => s[group] === k)), ...f[group]])].map(key => ({ key, on: f[group].includes(key),
       ...(key === 'unknown' ? { name: 'Not recorded' } : {}), count: all.filter(s => s[group] === key && fits(s, f, group)).length }));
     const ran = [...new Set(all.map(s => s.week))];
     const v = {
-      weeks, older, total: seen.length, kinds, otherKinds: mine.length - sum(kinds, k => k.n), now, before,
+      weeks, older, total: seen.length, kinds, fair, missing: { task: drawn.filter(s => !s.story).length, tokens: drawn.filter(s => s.tokens == null).length, of: drawn.length }, otherKinds: mine.length - sum(kinds, k => k.n), now, before,
       spans: [`${span(start, plus(half, -1))}`, `${date(half)} to today`],
       compare: compare(before, now, all.some(s => s.week < half)),
       facets: { work: facet('work', WORK), model: facet('model', MODEL) }, filtered: f.on, narrowed: false, sessions: seen,
@@ -173,7 +202,7 @@
     }
     v.headline = open ? weekHeadline(v.week, f) : headline(v, f, all.length, half);
     const t = data.collected_at && new Date(Date.parse(data.collected_at) + 330 * 60000);
-    const count = open ? `${plain(v.week.tasks.length, 'finished task')} and ${plain(v.sessions.length, 'session')} of the autopilot.` : `${plain(tasks.length, 'finished task')} and ${plain(seen.length, 'session')} of the autopilot since ${date(dayOf((all[0] || data.now).start || data.now))}.`;
+    const count = open ? `${plain(v.sessions.length, 'session')} of the autopilot.` : `${plain(tasks.length, 'finished task')} and ${plain(seen.length, 'session')} of the autopilot since ${date(dayOf((all[0] || data.now).start || data.now))}.`;
     v.subLine = ((v.sessions.length ? count : '') + (t ? ` Log read ${t.toUTCString().slice(0, 3)} ${t.toISOString().slice(11, 16)}.` : '')).trim();
     v.behind = data.collected_at && Date.parse(data.now) - Date.parse(data.collected_at) > 3600000 ? data.collected_at : null;
     return v;
@@ -185,7 +214,7 @@
     return `${a.split(' ')[1] === b.split(' ')[1] ? a.split(' ')[0] : a} to ${b}`;
   }
 
-  const api = { view, rank, fisher, span, middle, LEAST };
+  const api = { view, rank, fisher, howFar, LEAST };
   if (node) module.exports = api;
   else root.TrendLogic = api;
 })(this);

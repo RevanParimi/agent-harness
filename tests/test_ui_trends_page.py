@@ -21,7 +21,7 @@ def ses(ident, week, story="WEB-1", tokens=10 * M, n=0, **more):
     """A session of a week, by its place in WEEKS; `n`: hours after Monday 10:30 IST."""
     day = date.fromisoformat(WEEKS[week]) if isinstance(week, int) else date.fromisoformat(week)
     return {"id": ident, "kind": "phase", "start": f"{day + timedelta(days=n // 24)}T{5 + n % 18:02}:00:00Z", "end": None, "model": "opus", "story": story,
-            "step": "build", "work": "build", "result": "done", "finished": True, "to_opus": False, "tokens": tokens, "text": "Did it.", **more}
+            "step": "build", "work": "build", "result": "done", "finished": True, "to_opus": False, "shared": None, "tokens": tokens, "text": "Did it.", **more}
 
 
 def log(sessions, now="2027-03-31T04:00:00Z", read="2027-03-31T03:50:00Z"):
@@ -77,6 +77,21 @@ class Tasks(Page):
         got = self.week([ses("a", 3, tokens=None), ses("b", 3, n=1), ses("c", 3, "WEB-2", 4 * M)])
         self.assertEqual((len(got["tasks"]), got["typical"], got["unmeasured"]), (2, 4 * M, 1))
         self.assertIsNone(self.week([ses("a", 3, tokens=None)])["typical"])
+
+    def test_work_on_a_task_beside_the_autopilot_counts_with_it_and_not_as_a_session_of_the_autopilot(self):
+        beside = ses("c", 3, tokens=30 * M, kind="manual", work=None, result=None, finished=False)
+        got = self.week([ses("a", 3, tokens=4 * M), beside])
+        self.assertEqual((got["typical"], got["tasks"][0]["sessions"], got["sessions"]), (34 * M, 2, 1))
+        self.assertEqual([(w["key"], w["tokens"]) for w in got["tasks"][0]["works"]], [("build", 4 * M), ("outside", 30 * M)])
+        self.assertEqual(self.view(log([ses("a", 3, tokens=4 * M), beside]), {"work": ["build"]})["weeks"][-1]["typical"], 4 * M)
+
+    def test_work_beside_it_on_several_tasks_at_once_leaves_them_without_a_figure(self):
+        got = self.week([*tasks(3, [4, 6]), ses("c", 3, None, kind="manual", work=None, result=None, finished=False, shared=["WEB-300", "WEB-77"])])
+        self.assertEqual((len(got["tasks"]), got["typical"], got["unmeasured"]), (2, 6 * M, 1))
+
+    def test_what_is_in_no_figure_is_counted(self):
+        got = self.view(log([*tasks(3, [4]), ses("n", 3, None), ses("t", 0, "WEB-2", tokens=None)]))
+        self.assertEqual(got["missing"], {"task": 1, "tokens": 1, "of": 3})
 
     def test_chats_and_trials_are_not_here(self):
         got = self.week([ses("a", 3), ses("c", 3, None, kind="manual", work=None, result=None, finished=False), ses("t", 3, None, kind="bench", work=None, result=None, finished=False)])
@@ -151,11 +166,20 @@ class Head(Page):
         """Large tasks of one kind in the weeks before, none now: the fall is theirs, not that of like against like."""
         data = log(tasks(0, [60, 61, 62, 63, 64, 65] * 2, "MAP") + tasks(1, [18, 22, 26, 20, 24]) + tasks(2, [19, 23, 25, 21]) + tasks(3, [20, 24]))
         got = self.view(data)
-        self.assertEqual(got["headline"], "A finished task takes 22.0M tokens, 64% less than in the two weeks before. WEB tasks alone show no clear change.")
+        self.assertEqual(got["headline"], "Not clearly better. A finished task takes 22.0M tokens, against 61.0M before, but without 12 MAP tasks there is no clear change.")
+        self.assertEqual((got["fair"]["left"], got["fair"]["names"], got["fair"]["tokens"]["before"], got["fair"]["tokens"]["change"]), (12, ["MAP"], 22 * M, "same"))
+
+    def test_a_change_that_stays_without_them_is_said_so(self):
+        got = self.view(log(tasks(0, [60, 61, 62, 63, 64], "MAP") + tasks(1, [40, 41, 42, 43, 44, 45]) + tasks(3, [10, 11, 12, 13, 14, 15])))
+        self.assertEqual(got["headline"], "A finished task takes 12.5M tokens, 72% less than in the two weeks before, also with 5 MAP tasks left out.")
+
+    def test_a_dearer_one_is_not_clearly_worse_either(self):
+        got = self.view(log(tasks(1, [18, 22, 26, 20, 24]) + tasks(3, [19, 23, 25, 21, 20]) + tasks(2, [60, 61, 62, 63, 64, 65] * 2, "MAP")))
+        self.assertTrue(got["headline"].startswith("Not clearly worse. A finished task takes"), got["headline"])
 
     def test_no_kind_with_enough_tasks_in_both_is_said_too(self):
         got = self.view(log(tasks(0, [60, 61, 62, 63, 64, 65], "MAP") + tasks(3, [18, 19, 20, 21, 22, 23])))
-        self.assertEqual(got["headline"], "A finished task takes 20.5M tokens, 67% less than in the two weeks before. No kind of task has enough in both to check it like for like.")
+        self.assertEqual(got["headline"], "Not clearly better. A finished task takes 20.5M tokens, against 62.5M before, but without 6 MAP and 6 WEB tasks too few are left to compare.")
 
     def test_no_clear_change_too_few_and_more_are_said(self):
         self.assertEqual(self.view(log(tasks(0, [10, 30, 50, 70, 20]) + tasks(3, [9, 29, 49, 60, 18])))["headline"], "A finished task takes 29.0M tokens. That is no clear change from the two weeks before.")
@@ -165,7 +189,8 @@ class Head(Page):
 
     def test_one_kind_of_task_chosen_is_named(self):
         self.assertEqual(self.view(chosen={"q": "WEB-"})["headline"], "A finished WEB task takes 12.5M tokens, 62% less than in the two weeks before.")
-        self.assertTrue(self.view(chosen={"q": "WEB-", "work": ["build"]})["headline"].startswith("What matches takes 12.5M"))
+        self.assertTrue(self.view(chosen={"q": "WEB-", "work": ["build"]})["headline"].startswith("The part of a finished task that matches is 12.5M"))
+        self.assertTrue(self.view(chosen={"model": ["opus"]})["headline"].startswith("Opus’s part of a finished task is 12.5M tokens, 62% less than"))
 
     def test_nothing_is_said_as_nothing(self):
         self.assertEqual(self.view(log([]))["headline"], "The log holds no session of the autopilot yet.")
@@ -185,6 +210,11 @@ class Kinds(Page):
         got = self.view(log(tasks(0, [30, 40, 50]) + tasks(3, [10, 20]) + tasks(1, [5] * 4, "API") + [ses("p", 3, "PORT-UI-2"), ses("n", 3, "a job with no name")]))
         self.assertEqual([(k["key"], k["n"], k["weeks"]) for k in got["kinds"]], [("WEB", 5, [40 * M, None, None, 15 * M])])
         self.assertEqual(got["otherKinds"], 6)
+
+    def test_a_kind_that_is_chosen_leaves_the_others_beside_it(self):
+        data = log([*CLEAR["sessions"], *tasks(3, [1] * 6, "API")])
+        self.assertEqual([k["key"] for k in self.view(data, {"q": "API-"})["kinds"]], ["WEB", "API"])
+        self.assertEqual([k["key"] for k in self.view(data, {"q": "api-3"})["kinds"]], ["API"])
 
     def test_each_kind_is_compared_like_the_whole(self):
         got = self.view()["kinds"][0]
@@ -215,7 +245,7 @@ class Filters(Page):
         self.assertEqual([(o["key"], o["count"]) for o in got["model"]], [("opus", 2), ("sonnet", 0)])
 
     def test_the_headline_says_it_speaks_of_a_part(self):
-        self.assertEqual(self.view(self.DATA, {"work": ["review"]})["headline"], "What matches takes 2.0M tokens of a finished task. It is too early to compare.")
+        self.assertEqual(self.view(self.DATA, {"work": ["review"]})["headline"], "The review part of a finished task is 2.0M tokens. It is too early to compare.")
 
 
 class OneWeek(Page):

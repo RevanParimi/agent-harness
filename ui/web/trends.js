@@ -7,7 +7,7 @@ const L = TrendLogic, { tokens, date } = SessionLogic, { percent, axis } = CostL
 const { el, button, tip, ist, colour, nameOf, nameFor, keyed, count } = Parts;
 const { filters } = Shell, { filter } = filters;
 const FEW = 8, MORE = 20;                  // of a list, shown before "more"
-const NAMED = 8;                           // so many weeks have room for a figure over each bar
+const NAMED = 7;                           // so many weeks have room for a figure over each bar
 
 const chosen = { how: 'typical', tasks: FEW, back: FEW, failed: FEW, handed: FEW };       // Back brings it again
 let log = null, view = null, picked = null;                    // picked: the week a finger chose, by its place
@@ -18,6 +18,9 @@ const week = () => { const w = param('week'); return w && /^\d{4}-\d\d-\d\d$/.te
 const addressOf = w => 'trends' + (w ? '?week=' + w : '');
 const short = d => ist(d + 'T12:00:00+05:30', { day: 'numeric', month: 'short' });
 const million = n => n == null ? '' : n >= 1e7 ? Math.round(n / 1e6) + 'M' : tokens(n);         // over a bar: "28M", "8.4M"
+
+/* the kinds of work, and what was done on a task outside the autopilot, which has none */
+const workName = key => key === 'outside' ? 'Beside the autopilot' : nameOf('work', key);
 
 const panel = (id, title, ...more) => {
   const p = el('section', 'p');
@@ -111,24 +114,27 @@ function perTask(v) {
       : 'Average: all tokens of a week’s finished tasks, by number of tasks. A few large ones lift it.',
     told: w => `${weekName(w)}: ${w.tasks.length ? count(w.tasks.length, 'finished task') : 'no finished task'}`
       + (w[chosen.how] == null ? '.' : typical ? `, a typical one with ${tokens(w.typical)}.`
-        : `, ${tokens(w.average)} each. ${w.parts.map(x => `${nameOf('work', x.key)} ${tokens(x.tokens)}`).join(', ')}.`),
+        : `, ${tokens(w.average)} each. ${w.parts.map(x => `${workName(x.key)} ${tokens(x.tokens)}`).join(', ')}.`)
+      + (w.unmeasured ? ` Of ${w.unmeasured} more not every token is on record.` : ''),
   });
   if (!typical) {
     const key = el('p', 'key');
-    for (const k of ['build', 'review', 'care', 'unknown'].filter(k => v.weeks.some(w => w.parts.some(x => x.key === k)))) {
+    for (const k of ['build', 'review', 'care', 'unknown', 'outside'].filter(k => v.weeks.some(w => w.parts.some(x => x.key === k)))) {
       const one = el('span'), mark = el('i');
       mark.style.background = colour('work', k);
-      one.append(mark, nameOf('work', k));
+      one.append(mark, workName(k));
       key.append(one);
     }
     p.querySelector('.tell').before(key);
   }
+  const m = v.missing, no = [m.task && `${m.task} name no task`, m.tokens && `${m.tokens} have no tokens on record`].filter(Boolean);
+  p.append(el('p', 'mut', (no.length ? `Of ${count(m.of, 'session')} ${no.join(' and ')}: they are in no task’s figure. ` : '') + 'Bench trials and most chats belong to no task.'));
   return p;
 }
 
 /* ---------- the last two weeks against the two before ---------- */
 
-const MEASURE = { tokens: 'Tokens per finished task', each: 'Sessions per finished task', finished: 'Tasks finished', back: 'Reviews that sent work back', failed: 'Sessions that failed', handed: 'Sessions handed over' };
+const MEASURE = { tokens: 'Tokens, typical finished task', each: 'Sessions per finished task, average', finished: 'Tasks finished', back: 'Reviews that sent work back', failed: 'Sessions that failed', handed: 'Sessions handed over' };
 const CHANGE = { less: 'Fewer', more: 'More', same: 'No clear change', few: 'Too few to tell', none: '' };
 const reads2 = (c, side) => c[side] == null ? '–' : c.key === 'tokens' ? tokens(c[side]) : c.key === 'each' ? c[side].toFixed(1) : c.key === 'finished' ? String(c[side]) : percent(c[side]);
 
@@ -138,9 +144,10 @@ function against(v) {
   for (const s of v.spans) { const th = el('th', '', s.replace(/([A-Z][a-z]{2})[a-z]+/g, '$1')); th.scope = 'col'; head.append(th); }
   table.append(head);
   for (const c of v.compare) {
-    const row = el('tr'), name = el('th', '', MEASURE[c.key]), sure = c.change === 'less' || c.change === 'more';
+    const row = el('tr'), name = el('th', '', MEASURE[c.key]), moved = c.change === 'less' || c.change === 'more';
+    const alike = v.fair && moved && v.fair[c.key], sure = moved && (!alike || alike.change === c.change);     // moved by another mix of work: said, not stressed
     name.scope = 'row';
-    const word = c.key === 'tokens' && sure ? `${c.by > 1 ? Math.round(c.by * 100) + '%' : percent(Math.abs(c.by))} ${c.change}` : c.key === 'finished' ? 'This week is not over' : CHANGE[c.change];
+    const word = c.key === 'tokens' && moved ? `${L.howFar(c.by)} ${c.change}` : c.key === 'finished' ? 'This week is not over' : c.key === 'handed' && moved ? `${CHANGE[c.change]}, no fault by itself` : CHANGE[c.change];
     if (word) name.append(el('small', sure ? 'sure' : '', word));
     row.append(name);
     ['before', 'now'].forEach((side, i) => {
@@ -149,6 +156,12 @@ function against(v) {
       row.append(cell);
     });
     table.append(row);
+    if (!alike) continue;
+    const rest = el('tr', 'rest1'), what = el('th', '', `Without ${v.fair.said}`);
+    what.scope = 'row';
+    what.append(el('small', '', alike.change === c.change ? `Still ${alike.change === 'less' ? 'fewer' : 'more'}` : CHANGE[alike.change]));
+    rest.append(what, el('td', '', reads2({ ...alike, key: c.key }, 'before')), el('td', '', reads2({ ...alike, key: c.key }, 'now')));
+    table.append(rest);
   }
   p.append(table, el('p', 'mut foot', 'A change is named only when chance would make it less than once in twenty times.'));
   return p;
@@ -162,10 +175,23 @@ const RATE = {
   handed: ['Handed over', 'The work went on in a next session, mostly to keep the context small. No failure.', 'session', ''],
 };
 function rates(v) {
-  const top = Math.max(.1, ...v.weeks.flatMap(w => Object.keys(RATE).map(k => w[k].share || 0)));      // one scale, so the three can be compared
-  return Object.entries(RATE).map(([key, [title, what, word, more]]) => {
-    const p = panel(key, title);
+  // with one or two weeks to show, a line says more than a chart
+  const all = Object.keys(RATE), few = all.filter(k => v.weeks.filter(w => w[k].n).length <= 2), box = el('div', 'fewer');
+  for (const key of few) {
+    const [title, what, word, more] = RATE[key], hit = v.weeks.filter(w => w[key].n), of = v.weeks.reduce((a, w) => a + w[key].of, 0), n = hit.reduce((a, w) => a + w[key].n, 0);
+    const p = panel(key, title, el('p', 'much', of ? `${n || 'None'} of ${count(of, word)}${more ? ' ' + more : ''}` : `No ${word}${more ? ' ' + more : ''}`));
     p.classList.add('rate');
+    if (hit.length) p.append(el('p', '', hit.map(w => w.going ? 'this week' : `in the week of ${date(w.key)}`).join(' and ').replace(/^./, c => c.toUpperCase()) + '.'));
+    p.append(el('p', 'mut', what));
+    box.append(p);
+  }
+  return [...(few.length ? [box] : []), ...charts3(v, all.filter(k => !few.includes(k)))];
+}
+function charts3(v, keys) {
+  const top = Math.max(.1, ...v.weeks.flatMap(w => Object.keys(RATE).map(k => w[k].share || 0)));      // one scale, so the three can be compared
+  return keys.map(key => {
+    const [title, what, word, more] = RATE[key], p = panel(key, title);
+    p.classList.add('rate', ...(keys.length === 1 ? ['alone'] : []));
     return chart(p, {
       label: `${title}, by week`, top, value: w => w[key].share, figure: w => w[key].of ? percent(w[key].share).replace('under ', '<') : '–',
       parts: () => [[1, colour('result', key)]], hint: what,
@@ -184,7 +210,7 @@ function kinds(v) {
   head.append(el('span', '', ''), el('span', '', `Typical, by week since ${date(v.weeks[0].key)}`), el('span', '', 'Before'), el('span', '', 'Last two weeks'), el('span'));
   p.append(head);
   for (const k of v.kinds) {
-    const on = filter.q === k.key + '-', row = keyed('kind:' + k.key, button('like', null, () => { filter.q = on ? '' : k.key + '-'; changed(); }));
+    const on = filter.q.trim().toUpperCase() === k.key + '-', row = keyed('kind:' + k.key, button('like', null, () => { filter.q = on ? '' : k.key + '-'; changed(); if (Shell.phone()) scrollTo(0, 0); }));       // the answer is at the top
     row.setAttribute('aria-pressed', on);
     const name = el('strong', '', k.key), mini = el('span', 'mini');
     name.append(el('small', '', count(k.n, 'task')));
@@ -223,7 +249,7 @@ function some(p, list, key, draw) {
   const rows = el('div', 'rows'), left = list.length - chosen[key];
   rows.append(...list.slice(0, chosen[key]).map(draw));
   p.append(rows);
-  if (left > 0) p.append(keyed('more:' + key, button('all', `Show ${Math.min(MORE, left)} more of ${left}`, () => { chosen[key] += MORE; render(); })));
+  if (left > 0) p.append(keyed('more:' + key, button('all', left <= MORE ? `Show the other ${left}` : `Show ${MORE} more of ${left}`, () => { chosen[key] += MORE; render(); })));
   return p;
 }
 
@@ -232,11 +258,12 @@ function finished(w) {
   const top = w.tasks.length ? w.tasks[0].tokens : 0;
   some(p, w.tasks, 'tasks', t => {
     const e = keyed('task:' + t.story, link(el('a', 'part'), 'cost?task=' + encodeURIComponent(t.story))), name = el('span', 'name', t.story), meter = el('span', 'meter');
-    name.append(el('small', '', [count(t.sessions, 'session'), ...t.works.map(x => `${nameOf('work', x.key)}${t.works.length > 1 ? ' ' + tokens(x.tokens) : ''}`)].join(' · ')));
+    name.append(el('small', '', [count(t.sessions, 'session'), ...t.works.map(x => `${workName(x.key)}${t.works.length > 1 ? ' ' + tokens(x.tokens) : ''}`)].join(' · ')));
     for (const x of t.works) { const i = el('i'); i.style.width = x.tokens / top * 100 + '%'; i.style.background = colour('work', x.key); meter.append(i); }
     e.append(name, el('b', '', t.tokens == null ? 'Not recorded' : tokens(t.tokens)), meter);
     return e;
   });
+  if (w.unmeasured) p.append(el('p', 'mut foot', `Of ${count(w.unmeasured, 'task')} not every token is on record; ${w.unmeasured === 1 ? 'it is' : 'they are'} not in the typical figure.`));
   if (w.upkeep) p.append(el('p', 'mut foot', `${count(w.upkeep, 'task')} of upkeep alone (watches, triage) ${w.upkeep === 1 ? 'is' : 'are'} not counted here.`));
   return p;
 }
@@ -281,7 +308,7 @@ function draw() {
   Shell.away(!!w);
   Shell.drawNight(w && view.week.key, { ...ways, label: 'Every week', today: w && 'Every week', unit: 'week' });
   Shell.title(['Trends', w && 'week of ' + Shell.dateOf(view.week.key)].filter(Boolean).join(', '));
-  if (log.sessions.some(s => s.kind === 'phase')) filters.draw(view, w ? 'The whole week' : 'Every session'); else filters.hide();
+  if (log.sessions.some(s => s.kind === 'phase')) filters.draw(view, ''); else filters.hide();
   const grid = el('div', 'grid');
   if (!view.sessions.length && !(w && view.week.tasks.length)) grid.append(el('p', 'none', view.filtered ? 'Clear a filter to see how it went.' : w ? 'Another week, or every week, is one tap away.' : 'It fills with the first session of the autopilot.'));
   else if (w) grid.append(...oneWeek(view.week));

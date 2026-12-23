@@ -38,6 +38,9 @@ MARKS = re.compile(r"\*\*|`|^#+ +", re.M)      # how a text is laid out, not wha
 # in one line: the date a last answer was filed under, and its first heading (the task and step stay: it is the only place they are)
 FILED = re.compile(r"\A\d{4}-\d\d-\d\d(?: \d\d:\d\d IST)? · |^What I did *$", re.M)
 FOLDER = re.compile(r"\br[0-9a-f]{10}\b")      # a trial's scratch copy
+# how a session beside the autopilot is started: "Do the next step of the WEB-41 research, then stop." Several tasks: "(WEB-9, 10, 11)"
+STARTED_FOR = re.compile(r"Do the next \w+ of\b")
+SEVERAL = re.compile(r"\b([A-Z]{2,}(?:-[A-Z]+)*-)(\d+)((?:(?:, and|,| and) \d+\b)*)")
 IMAGE = re.compile(r"\[image\]\s*")
 
 # what a tool's answer is to a reader: the group it fills the context with
@@ -93,6 +96,13 @@ def opening(text: str | None) -> str | None:
     return short(words, FIRST) if words else "A picture" if text else None
 
 
+def started_for(text: str | None) -> list[str]:
+    """The tasks that a session outside the autopilot was started to work on, by its first words; mostly none."""
+    if not STARTED_FOR.match(text or ""):
+        return []
+    return [head + n for head, one, more in SEVERAL.findall(text) for n in (one, *re.findall(r"\d+", more))]
+
+
 def last_answers(db: sqlite3.Connection, session_id: str | None = None) -> dict[str, str]:
     """Per session, the last answer on record: all that is known of a phase that wrote no summary."""
     rows = db.execute("SELECT session_id, answer FROM qa WHERE coalesce(answer, '') != '' AND (? IS NULL OR session_id = ?)"
@@ -142,7 +152,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
             "end": row["ended"] or (real["ended"] if real else None),
             "model": model_of(real["model"])[0] if real and real["model"] else row["model"],
             "story": told["story"], "step": told["step"], "work": told["work"], "result": told["result"],
-            "finished": told["finished"], "to_opus": told["to_opus"], "asks": became.get(row["run_id"]), "text": short(told["note"] or FILED.sub("", answers.get(row["session_id"], "")), NOTE),
+            "finished": told["finished"], "to_opus": told["to_opus"], "shared": None, "asks": became.get(row["run_id"]), "text": short(told["note"] or FILED.sub("", answers.get(row["session_id"], "")), NOTE),
             **figures(row["session_id"])})
     first = dict(db.execute("SELECT session_id, question FROM qa WHERE asked_by = 'owner' ORDER BY n DESC").fetchall())
     trial = {row["session_id"]: row for row in db.execute("SELECT session_id, folder, run, step FROM bench")}
@@ -150,9 +160,11 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
         if ident in seen or not row["started"]:
             continue
         bench = trial.get(ident)
+        tasks = started_for(first.get(ident)) if row["kind"] == "manual" else []
         out.append({
             "id": ident, "kind": row["kind"], "start": row["started"], "end": row["ended"], "model": model_of(row["model"])[0],
-            "story": None, "step": None, "work": None, "finished": False, "to_opus": False, "asks": None,
+            "story": tasks[0] if len(tasks) == 1 else None, "shared": tasks if len(tasks) > 1 else None,       # of several, whose is not known
+            "step": None, "work": None, "finished": False, "to_opus": False, "asks": None,
             "result": "running" if still_open(row["cost_usd"], row["ended"], collected) else None,
             "text": trial_name(*(bench[k] if bench else None for k in ("run", "step", "folder")), row["project"]) if row["kind"] == "bench"
             else opening(first.get(ident)), **figures(ident)})
