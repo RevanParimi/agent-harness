@@ -831,7 +831,12 @@ class Runner(Sandbox):
         self.run_autopilot()
         self.assertEqual(self.unpushed(), 1)
         self.assertNotIn("the full suite failed", self.notes())
-        self.assert_held_end(phases=0)
+        self.assert_no_phase_after()
+
+    def assert_no_phase_after(self) -> None:
+        """The push runs beside the next phase (HARNESS-31): at most that one had started; none starts after it."""
+        self.assertLessEqual(self.launched(), 1, self.runner_log())
+        self.assert_held_end(phases=self.launched())
 
     def test_the_runner_holds_the_push_even_if_the_suite_script_does_not_ask(self):
         self.commit()
@@ -840,7 +845,7 @@ class Runner(Sandbox):
                       'echo "$(/bin/date -u +%FT%TZ) ANOMALY anon=2600MB" >> "$AUTOPILOT_EVENTS_LOG"')
         self.run_autopilot()
         self.assertEqual(self.unpushed(), 1)
-        self.assert_held_end(phases=0)
+        self.assert_no_phase_after()
 
     def test_a_failed_suite_is_still_called_a_failed_suite(self):
         self.commit()

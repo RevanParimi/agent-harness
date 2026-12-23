@@ -78,8 +78,12 @@ probably away; they follow along in the Claude app, where this session is "Autop
   suite before you fix.
 - **The runner may be testing a push when your phase starts** (HARNESS-31): its full suite runs in
   the clean copy, beside you, and the prompt says so. The checkout is yours: read, edit, commit.
-  Until it ends: no test, no proof, no packet, no second suite, install no package, and do not amend
-  or rebase commits already on main (the tested commit is pushed as it is). A suite you need waits
+  Until it ends: no test, no proof, no packet, no browser, screenshots or bench, no second suite,
+  install no package, do not edit the scripts the push runs from `/home/coder/project/autopilot`
+  (`autopilot.sh`, `prepush-suite.sh`, `proof.py`, `scan_secrets.py`, `config.py`, `githooks/`),
+  and do not amend or rebase commits already on main (the tested commit is pushed as it is). When
+  it passes, main is pushed and the app redeploys (about 27 minutes): start no production write until
+  then. A suite you need waits
   for it: `autopilot.sh pushing wait` in the background, then the suite (`suite start` waits by
   itself). `autopilot.sh pushing` says whether one is under way.
 - **A story's suite runs in a clean copy** (HARNESS-31), so the checkout stays free for the next

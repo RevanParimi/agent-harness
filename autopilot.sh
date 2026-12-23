@@ -284,17 +284,19 @@ left_behind() {  # one line: what the checkout holds that a push of main does no
 story_busy() { [ -e "$CFG_STATE_DIR/runs/suite/lock" ] && ! flock -n -s "$CFG_STATE_DIR/runs/suite/lock" true 2>/dev/null; }
 story_note() {  # for a phase that starts beside one
   story_busy || return 0
-  printf '\n# A story suite is running\n\n%s. Until it ends: no test, proof, packet or second suite on this box, and install no package in the checkout. Light work only (protocol: a story'"'"'s suite runs in a clean copy).\n' "$("$AP/story-suite.sh" status)"
+  printf '\n# A story suite is running\n\n%s. Until it ends: no test, proof, packet, browser, screenshots, bench or second suite on this box, and install no package in the checkout. Light work only (protocol: a story'"'"'s suite runs in a clean copy).\n' "$("$AP/story-suite.sh" status)"
 }
 # HARNESS-31, part 2 (owner, 24 Dec 2026): a push from the clean copy runs beside the next phase. One push at a
 # time: its lock, which its suite inherits. $FLAGS/push_testing is there while that suite runs, and names the commit.
 PUSH_PID=""
+said_once() {  # $1 flag, $2 value: true the first time; in a file, for the push beside runs in a subshell
+  [ "$(cat "$FLAGS/$1" 2>/dev/null)" != "$2" ] && echo "$2" > "$FLAGS/$1"
+}
 push_busy() { [ -e "$FLAGS/push.lock" ] && ! flock -n -s "$FLAGS/push.lock" true 2>/dev/null; }
 push_now() {  # maybe_push under that lock; 6 also when another push holds it
   local fd rc
   exec {fd}>>"$FLAGS/push.lock"
   flock -w 2 "$fd" || { exec {fd}>&-; return 6; }        # 2 s: a look at the lock is not a push
-  echo "$BASHPID" > "$FLAGS/push.lock"                   # whose tree `stop now` ends
   rm -f "$FLAGS/push_testing"
   maybe_push; rc=$?
   rm -f "$FLAGS/push_testing"
@@ -305,8 +307,10 @@ push_beside() {  # between phases: start the push and go on to the phase once it
   copy_on || { push_now; return 0; }     # from the checkout itself: nothing may work in it meanwhile
   push_busy && return 0                  # the one under way; the next look is after the next phase
   [ -z "$PUSH_PID" ] || wait "$PUSH_PID"
+  flush_notes
   rm -f "$FLAGS/push_testing"
-  ( export AUTOPILOT_DETACHED_RUN=1; push_now ) </dev/null & PUSH_PID=$!   # the marker: context_budget.py
+  # the marker is for context_budget.py; its notes wait in a file of their own (flush_notes)
+  ( export AUTOPILOT_DETACHED_RUN=1; OWNER_LOG=$FLAGS/push_notes; push_now ) </dev/null & PUSH_PID=$!
   while kill -0 "$PUSH_PID" 2>/dev/null && [ ! -e "$FLAGS/push_testing" ]; do sleep 1; done
 }
 push_finish() {  # before the runner ends: the push under way is waited for, so it ends in a clear state
@@ -314,15 +318,21 @@ push_finish() {  # before the runner ends: the push under way is waited for, so 
   ! kill -0 "$PUSH_PID" 2>/dev/null || log "runner waits for the push under way to end"
   wait "$PUSH_PID"; PUSH_PID=""
 }
-tree_of() { local k; echo "$1"; for k in $(pgrep -P "$1" 2>/dev/null); do tree_of "$k"; done; }
-push_tree() {  # the push's processes: none unless the lock names one that is still this script (never 0, 1 or a reused pid)
-  local pid; read -r pid < "$FLAGS/push.lock" 2>/dev/null
-  case "$pid" in ''|*[!0-9]*|0|1) return 0 ;; esac
-  ! grep -qa autopilot.sh "/proc/$pid/cmdline" 2>/dev/null || tree_of "$pid"
+flush_notes() {  # after a phase's own entry and token line, so no push note parts them (agentlog.py reads by entry)
+  [ -s "$FLAGS/push_notes" ] && mv "$FLAGS/push_notes" "$FLAGS/push_notes.taken" || return 0
+  cat "$FLAGS/push_notes.taken" >> "$OWNER_LOG" && rm -f "$FLAGS/push_notes.taken"
+}
+push_holders() {  # the push's own processes: each holds its lock open, inherited. A look at the lock (flock) is none.
+  local fd pid                      # so also a suite whose leader has gone, and never a number read earlier
+  for fd in /proc/[0-9]*/fd/*; do
+    [ "$fd" -ef "$FLAGS/push.lock" ] || continue
+    pid=${fd#/proc/}; pid=${pid%%/*}
+    [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = flock ] || echo "$pid"
+  done 2>/dev/null | sort -u
 }
 push_note() {  # for a phase that starts beside a push's suite
   [ -e "$FLAGS/push_testing" ] && push_busy || return 0
-  printf '\n# The runner is testing a push\n\nThe full suite on %s runs in the clean copy, beside this phase. The checkout is yours: read, edit, commit. Until it ends: no test, proof, packet or second suite, install no package, and do not amend or rebase commits already on main. A suite of your own waits for it (autopilot.sh pushing wait).\n' "$(cat "$FLAGS/push_testing")"
+  printf '\n# The runner is testing a push\n\nThe full suite on %s runs in the clean copy, beside this phase. The checkout is yours: read, edit, commit. Until it ends: no test, proof, packet, browser, screenshots, bench or second suite, install no package, do not amend or rebase commits already on main, and do not edit the harness scripts the push runs (autopilot.sh, prepush-suite.sh, proof.py, scan_secrets.py, config.py, githooks/ in the live folder). A suite of your own waits for it (autopilot.sh pushing wait). When it passes, main is pushed and the app redeploys (about 27 minutes): start no production write until then.\n' "$(cat "$FLAGS/push_testing")"
 }
 # HARNESS-30 (owner, 23 Dec 2026): commits that hold only documents wait and go out with the next code
 # push. They go out alone from CFG_DOCS_LATE (push.docs_alone_from; StockAgent's 04:45, so the suite, about 45 min,
@@ -354,13 +364,13 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   in_window || { log "push: $a commit(s) wait for a job-free window"; return 0; }
   git -C "$REPO" merge-base --is-ancestor origin/main "$sha" || { log "push: origin/main moved; left for a session to rebase"; return 0; }
   if docs_wait "$sha"; then        # 6: not now, so push_wait goes on waiting
-    [ "${DOCS_SAID:-}" = "$sha" ] || log "push: $a commit(s) of documents only wait for the next code push; alone from $(printf '%02d:%02d' $((CFG_DOCS_LATE / 60)) $((CFG_DOCS_LATE % 60))) $(TZ="$CFG_ZONE" date +%Z) or once one is 20 h old"
-    DOCS_SAID=$sha; return 6
+    ! said_once docs_said "$sha" || log "push: $a commit(s) of documents only wait for the next code push; alone from $(printf '%02d:%02d' $((CFG_DOCS_LATE / 60)) $((CFG_DOCS_LATE % 60))) $(TZ="$CFG_ZONE" date +%Z) or once one is 20 h old"
+    return 6
   fi
   if story_busy; then      # 6: not now. It holds the box, and the proof before ours would run beside it (HARNESS-31)
     touch "$FLAGS/push_held"
-    [ "${STORY_SAID:-}" = "$sha" ] || log "push: $a commit(s) wait: a story's suite holds the box"
-    STORY_SAID=$sha; return 6
+    ! said_once story_said "$sha" || log "push: $a commit(s) wait: a story's suite holds the box"
+    return 6
   fi
   if copy_on; then
     why=$(push_copy "$sha") || { log "push: the clean copy could not be made ($why); not pushed, next time"
@@ -385,8 +395,10 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
     # 8: the secret scan found a possible secret in the commits to push (HARNESS-15); the inbox has the line.
     [ "$rc" = 8 ] && { log "push: the secret scan held the push (a hit, hooks or ignore file not as committed, or the scan could not run: autopilot/last_suite.log; a hit also writes INBOX.md)"
       note "Push held by the secret scan (autopilot/last_suite.log; INBOX.md for a hit)."; return 0; }
-    log "push: suite failed; not pushed (autopilot/last_suite.log)"
-    note "Push held: the full suite failed on ${sha:0:7}. See autopilot/last_suite.log."; return 0
+    # 3, 4 and 5 are the guard's: a stop, not a red test (a phase may work beside the suite and add to the memory)
+    why=""; case "$rc" in 3) why="the guard stopped it for memory" ;; 4) why="the guard stopped it for time" ;; 5) why="a signal stopped it" ;; esac
+    log "push: suite failed${why:+ (exit $rc: $why, not a red test)}; not pushed (autopilot/last_suite.log)"
+    note "Push held: the full suite failed on ${sha:0:7}${why:+ (exit $rc: $why, not a red test)}. See autopilot/last_suite.log."; return 0
   fi
   in_window || { log "push: the window closed during the suite; next window"; return 0; }
   box_gate "push of $a commit(s)" || return 0     # an event during the suite
@@ -700,20 +712,23 @@ case "${1:-}" in
     if [ "${2:-}" = now ]; then
       running=0; ! tmux has-session -t "$SES" 2>/dev/null || running=1    # before the runner is ended below
       if story_busy; then "$AP/story-suite.sh" stop; fi       # first: what follows may kill us
-      if push_busy; then     # the runner first, so it starts nothing more; then the push, all of it
-        pids=$(push_tree)                                    # before the runner goes: a child then loses its parent
+      if push_busy; then     # the runner first, so it starts nothing more; then the push: whatever holds its lock
         rp=$(tmux list-panes -t "$SES:runner" -F '#{pane_pid}' 2>/dev/null)
         [ -z "$rp" ] || kill -KILL "$rp" 2>/dev/null
-        kill -TERM $pids 2>/dev/null
+        kill -TERM $(push_holders) 2>/dev/null
         for _ in $(seq 1 60); do push_busy || break; sleep 1; done
-        ! push_busy || kill -KILL $pids 2>/dev/null
+        if push_busy; then kill -KILL $(push_holders) 2>/dev/null; sleep 2; fi      # looked up again
         git -C "$REPO" fetch -q origin main 2>/dev/null
-        log "stop now ended the push under way; $(ahead) commit(s) still wait"
+        if push_busy; then log "stop now: a process of the push still holds its lock and could not be ended; $(ahead) commit(s) still wait"
+        elif [ "$(ahead)" = 0 ]; then log "stop now: the push had already gone through; nothing waits"
+          note "stop now: the push under way had already gone through (Railway redeploys)."
+        else log "stop now ended the push under way; $(ahead) commit(s) still wait"; fi
+        flush_notes
       fi
       if [ $running = 1 ]; then
         i=$(ls -t "$AP"/runs/*.sh 2>/dev/null | head -n 1); i=${i##*/}; i=${i%.sh}   # the phase running now
         [ -n "$i" ] && [ ! -e "$CFG_STATE_DIR/runs/$i.exited" ] && mark_stopped "$i"           # first: this may kill us
-        log "stopped at once by the owner"; tmux kill-session -t "$SES" 2>/dev/null
+        log "stopped at once by the owner"; tmux kill-session -t "$SES" 2>/dev/null || :   # gone already, with the runner
       else echo "autopilot is not running"; fi
     else
       touch "$FLAGS/stop"; echo "autopilot stops after the current phase"
@@ -836,7 +851,7 @@ case "${1:-}" in
     [ -z "$CFG_ERR" ] || { log "runner not started: $CFG_ERR"; exit 1; }
     max=${2:-$MAX_DEFAULT}; ACCT=${3:-a}; n=0; fails=0; held_end=0; mode=${5:-}; kind=$mode
     CONTEXT_BUDGET=${4:-$CONTEXT_BUDGET}   # as `start` read it: a running tmux server passes no environment on
-    rm -f "$FLAGS/push_wait" "$FLAGS/takeover"
+    rm -f "$FLAGS/push_wait" "$FLAGS/takeover" "$FLAGS/docs_said" "$FLAGS/story_said"    # a new runner says it again
     log "runner started on account $ACCT (at most $max phases${mode:+, $mode})"
     while :; do
       [ -f "$FLAGS/stop" ] && { log "stop requested; runner ends"; rm -f "$FLAGS/stop"; break; }
@@ -855,6 +870,7 @@ case "${1:-}" in
       box_gate "next phase" || { held_end=1; break; }   # an event during a push's quick steps or its suite
       case "$kind" in triage) model=$LIGHT_MODEL ;; p0) model=$(pick_model "$P0") ;; *) model=$(pick_model) ;; esac
       n=$((n + 1)); run_phase "$n" "$max" "$model" "$kind"; rc=$?
+      flush_notes
       if [ $rc = 3 ]; then
         box_gate "phase $n on $MONEY_MODEL" || { held_end=1; break; }
         log "phase $n is decision-path work; restarting it on $MONEY_MODEL"
@@ -869,7 +885,7 @@ case "${1:-}" in
         [ $fails -ge 2 ] && { log "two phases in a row ended without a status; runner ends"; note "Autopilot stopped: two sessions in a row ended without a status. Look at: tmux attach -t $SES, or autopilot/autopilot.log"; break; }
       else fails=0; fi
     done
-    push_finish
+    push_finish; flush_notes
     if [ $held_end = 0 ] && box_gate "any push at the end"; then
       push_wait
       if [ -f "$FLAGS/takeover" ]; then   # a start while it only waited to push: become that run

@@ -122,7 +122,8 @@ class UnfinishedWork(Pushes):
                       'git -C "$AUTOPILOT_REPO" commit -q --allow-empty -m later; '
                       'git -C "$AUTOPILOT_ORIGIN" rev-parse main >> "$SCEN/first"; }')
         self.env["AUTOPILOT_ORIGIN"] = str(self.origin)
-        self.scenario("phase1.sh", 'git -C "$AUTOPILOT_ORIGIN" rev-parse main >> "$SCEN/first"; finish NOTHING_LEFT')
+        self.scenario("phase1.sh", '"$SANDBOX_AP/autopilot.sh" pushing wait >/dev/null; '      # it runs beside (HARNESS-31)
+                      'git -C "$AUTOPILOT_ORIGIN" rev-parse main >> "$SCEN/first"; finish NOTHING_LEFT')
         self.run_autopilot(max_phases=1)
         self.assertEqual((self.scen / "first").read_text().split()[-1], finished, self.runner_log())
         self.assertEqual(self.pushed(), self.git("rev-parse", "main"))       # the end of the run carries it

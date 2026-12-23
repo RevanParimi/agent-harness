@@ -520,7 +520,7 @@ log() { :; }; note() { :; }; say() { echo "$*"; }
 health_line() { :; }; ensure_guard() { :; }; ensure_page() { :; }; ensure_tonight() { :; }
 ensure_evening() { :; }; tmux() { :; }
 maybe_push() { M=$((M + 1)); [ "$STOP_PUSH" = "$M" ] && touch "$FLAGS/stop"; return 0; }
-push_beside() { maybe_push; }; push_finish() { :; }
+push_beside() { maybe_push; }; push_finish() { :; }; flush_notes() { :; }
 push_wait() { say push_wait; [ "$TAKEOVER" = 0 ] || echo "1 a 0 " > "$FLAGS/takeover"; }
 pick_model() { echo light; }
 box_gate() { local v=${BOX[$B]:-1}; B=$((B + 1)); [ "$v" = 1 ]; }
@@ -712,10 +712,11 @@ git() { case " $* " in
     *" status "*) [ "$STATUS" = 1 ] || return 1; [ "$DIRTY" = 0 ] || echo " M a.py" ;;
     *" push "*) say push; [ "$PUSHED" = 1 ] ;;
   esac; }
-""", function("maybe_push")]
+""", function("said_once"), function("maybe_push")]
         for n, c in enumerate(cases):
             script.append(f"""
 echo "case {n}"
+rm -f "$FLAGS/docs_said" "$FLAGS/story_said"       # each case is a new runner: it has said nothing yet
 ( BOXN=0 WN=0 FETCH={c['fetch']} MAIN={c['main']} AHEAD={c['ahead']} BOX1={c['box']} CLEAR={c['clear']}
   W1={c['window']} ANCESTOR={c['ancestor']} DOCS={c['docs']} COPY={c['copy']} COPY_OK={c['copy_ok']}
   BRANCH={c['branch']} STATUS={c['status']} DIRTY={c['dirty']} RC={c['rc']} W2={c['window2']}

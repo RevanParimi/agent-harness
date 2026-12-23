@@ -8,6 +8,8 @@ let go: never more than a minute. Every test ends what it started.
 """
 from __future__ import annotations
 
+import os
+import signal
 import sys
 import time
 import unittest
@@ -77,6 +79,9 @@ class TheNextPhase(Beside):
         self.assertIn("# The runner is testing a push", self.prompt(1))
         self.assertIn(self.finished[:7], self.prompt(1))
         self.assertIn("no test, proof", self.prompt(1))
+        for part in ("browser, screenshots, bench", "the app redeploys", "start no production write",
+                     "do not edit the harness scripts the push runs"):
+            self.assertIn(part, self.prompt(1))
         self.assertIn("proof not run", self.read("proof"))
         self.assertIn("rc 6", self.read("proof"))
 
@@ -103,6 +108,26 @@ class TheNextPhase(Beside):
         self.assertIn("push: main was rewritten during the suite", self.runner_log())
         sent = self.git("log", "--format=%H", "main", cwd=self.origin)
         self.assertNotIn(self.finished, sent)
+
+    def test_the_pushs_note_waits_for_the_phase_it_ran_beside(self):
+        # a note in the middle of a phase would part that phase's entry from the token line the runner adds after it
+        self.phase_script(1, f"until_ '[ \"$({ORIGIN})\" != {self.old} ]'",
+                          "until_ '[ ! -e \"$SANDBOX_AP/flags/push_testing\" ]'", '/bin/sleep 0.5',
+                          f'cp "{self.owner}" "$SCEN/midway"', 'echo "### the phase entry" >> "' + str(self.owner) + '"',
+                          'finish NOTHING_LEFT')
+        self.run_autopilot(max_phases=1)
+        self.assertNotIn("Pushed 1 waiting commit", self.read("midway"))
+        notes = self.notes()
+        self.assertIn("Pushed 1 waiting commit", notes, self.runner_log())
+        self.assertLess(notes.index("### the phase entry"), notes.index("Pushed 1 waiting commit"))
+
+    def test_a_suite_stopped_for_memory_is_not_called_a_red_test(self):
+        self.scenario("suite_rc", "3")
+        self.phase_script(1, "until_ 'grep -q ^end \"$SCEN/runs.log\"'", 'finish NOTHING_LEFT')
+        self.run_autopilot(max_phases=1)
+        self.assertEqual(self.pushed(), self.old)
+        self.assertIn("exit 3: the guard stopped it for memory, not a red test", self.runner_log())
+        self.assertIn("not a red test", self.notes())
 
     def test_a_red_suite_beside_a_phase_pushes_nothing(self):
         self.scenario("suite_rc", "1")
@@ -161,6 +186,49 @@ class StoppingIt(Beside):
         self.scenario("during_suite.sh", "true")
         self.run_autopilot(max_phases=1)
         self.assertEqual(self.pushed(), self.finished, self.runner_log())
+
+    def lock_holders(self) -> list[int]:
+        lock, held = os.stat(self.ap / "flags" / "push.lock"), []
+        for pid in processes_of(str(self.ap)):
+            try:
+                if any(os.path.samestat(os.stat(fd), lock) for fd in Path(f"/proc/{pid}/fd").iterdir()):
+                    held.append(pid)
+            except OSError:
+                pass
+        return held
+
+    def suite_processes(self) -> list[int]:
+        return [p for p in processes_of(str(self.ap)) if "prepush-suite" in self.cmdline(p)]
+
+    def ended_by_stop_now(self) -> None:
+        done = self.ap_sh("stop", "now")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.wait_for(lambda: not self.suite_processes(), "the push's suite to end", 20)
+        self.wait_for(lambda: not self.running(), "the runner to end")
+        self.assertIn("no push is running", self.ap_sh("pushing").stdout)
+        time.sleep(1)
+        self.assertEqual(self.pushed(), self.old)
+        self.assertIn("commit(s) still wait", self.runner_log())
+
+    def test_stop_now_ends_the_push_the_runner_makes_at_its_end(self):
+        self.git("push", "-q", "origin", "main")
+        self.old = self.pushed()
+        self.phase_script(1, 'commit', 'touch "$SCEN/hold"', 'finish NOTHING_LEFT')
+        self.assertEqual(self.ap_sh("start", "1").returncode, 0)
+        self.wait_for(lambda: bool(self.runs_of("begin")), "the suite of the push at the end")
+        self.ended_by_stop_now()
+
+    def test_stop_now_ends_the_suite_of_a_push_whose_leader_is_gone(self):
+        self.hold()
+        self.phase_script(1, 'read -r _')
+        self.assertEqual(self.ap_sh("start", "1").returncode, 0)
+        self.wait_for(lambda: bool(self.runs_of("begin")) and self.launched() == 1, "the suite and the phase")
+        leaders = [p for p in self.lock_holders() if "autopilot.sh" in self.cmdline(p)]     # the push job
+        self.assertTrue(leaders)
+        for pid in leaders:
+            os.kill(pid, signal.SIGKILL)
+        self.assertTrue(self.suite_processes())                  # its suite lives on and holds the lock
+        self.ended_by_stop_now()
 
     @staticmethod
     def cmdline(pid: int) -> str:
