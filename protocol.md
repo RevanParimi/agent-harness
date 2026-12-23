@@ -56,7 +56,8 @@ probably away; they follow along in the Claude app, where this session is "Autop
     The packet carries every untracked file: say which are not the story's.
   - If the Agent tool lists no `checker` (a runner started before HARNESS-22, or a manual session),
     use "general-purpose" with the same model, effort and packet. If the packet cannot be built, say
-    so in the brief: the checker reads `git diff BASE` and runs the changed tests and guards itself.
+    so in the brief: after the suite, the checker reads `git diff BASE` and runs the changed tests and
+    guards itself.
 - **Every fix is proven by a test (owner, 10 Dec 2026: "It can miss a fix but it shouldn't miss
   testing").** Write the test that shows the bug first and see it fail; then fix. Commit the two
   under the fix's id, and before you call it done run `/home/coder/project/autopilot/autopilot.sh
@@ -68,6 +69,20 @@ probably away; they follow along in the Claude app, where this session is "Autop
 - **Full suite on this box:** only through the memory guard, `.stockai/bin/python
   scripts/ci/guarded_suite.py` (in the StockAgent folder), never bare `pytest`, one at a time.
   It takes longer than one foreground command may: run it in the background.
+  **The checker runs beside it, not after it** (HARNESS-30, owner 23 Dec 2026). Build the packet
+  first, then start the suite and the checker together. Its brief says the suite is running: the
+  checker only reads: it runs no test, guard or Python tool, and names what it wants run, which you
+  run after the suite. A fix after the check or the suite means a new suite run: stop the running
+  suite before you fix.
+- **Never sit watching a background run** (HARNESS-30): a bench, pilot or review run that works on
+  its own is not waited for. You do wait for your own suite, guard and checker. Write the run's next
+  step in STATE, HANDOFF and the story's resume file, and give the story's STATE row
+  `waits_for_run` = {"done_file": "<a file that is not there yet and that the run writes when it ends;
+  delete an old one first>", "look_at": "YYYY-MM-DD HH:MM", IST, when to look even without it}.
+  Then point `active_task` and `next_task` at the next ready story (the runner picks the model by it),
+  commit and end the phase. With no other story ready, wait for the run here. A run left behind
+  must not hold the suite lock in the push window. The phase that takes the story up again removes
+  `waits_for_run` first, or it stays ahead of every other story.
 - **The box allows 1,000 processes and threads in all** (`/sys/fs/cgroup/pids.max`). At the cap
   nothing new starts and the Remote Control links crash. 30 Nov 07:03 IST: a reviewer's thread
   stress test (LOG-1, `stress.py` with `COMPLAIN_EVERY_S = 0`) reached 944 threads; do not run it

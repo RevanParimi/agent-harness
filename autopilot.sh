@@ -261,6 +261,25 @@ left_behind() {  # one line: what the checkout holds that a push of main does no
   fi
   echo "${out:-nothing}"
 }
+# HARNESS-30 (owner, 23 Dec 2026): commits that hold only documents wait and go out with the next code
+# push. They go out alone from DOCS_LATE (minutes after midnight IST: 04:45, so the suite, about 45 min,
+# ends before the window closes at 06:20), or at any hour of the window once one is DOCS_STALE old: the
+# runner looks only between phases, so a night's 04:45 can fall inside one long phase. Only docs/ and the .md files at the root count:
+# anything else, a prompt kept as .md too, is code. In doubt it is code, so it is only ever pushed sooner.
+DOCS_LATE=285
+DOCS_STALE=$((20 * 3600))
+docs_only() {  # $1 commit: true when all that it changes over origin/main is documents
+  local files
+  files=$(git -C "$REPO" -c core.quotePath=false diff --no-renames --name-only origin/main "$1" 2>/dev/null) || return 1
+  ! grep -qvE '^docs/|^[^/]+\.md$' <<<"$files"
+}
+docs_wait() {  # $1 commit: true while its documents wait
+  local t oldest
+  t=$((10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M)))
+  (( t < DOCS_LATE )) && docs_only "$1" || return 1
+  oldest=$(git -C "$REPO" log --format=%ct "origin/main..$1" 2>/dev/null | sort -n | head -n 1)
+  [ -n "$oldest" ] && (( $(date +%s) - oldest < DOCS_STALE ))
+}
 maybe_push() {  # fast-forward pushes of main only, inside a window; never forces. Every hold writes a log line.
   local a sha at=$REPO why left rc=0
   git -C "$REPO" fetch -q origin main 2>/dev/null || { log "push: fetch failed"; return 0; }
@@ -271,6 +290,10 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   push_clear "$sha" || { log "push: $a commit(s) held until $HOLD_STORY is done (owner, 26 Nov)"; return 0; }
   in_window || { log "push: $a commit(s) wait for a job-free window"; return 0; }
   git -C "$REPO" merge-base --is-ancestor origin/main "$sha" || { log "push: origin/main moved; left for a session to rebase"; return 0; }
+  if docs_wait "$sha"; then        # 6: not now, so push_wait goes on waiting
+    [ "${DOCS_SAID:-}" = "$sha" ] || log "push: $a commit(s) of documents only wait for the next code push; alone from 04:45 IST or once one is 20 h old"
+    DOCS_SAID=$sha; return 6
+  fi
   if copy_on; then
     why=$(push_copy "$sha") || { log "push: the clean copy could not be made ($why); not pushed, next time"
       note "Push held: the runner's clean copy of main could not be made ($why). The old way: autopilot.sh pushcopy off."; return 0; }
@@ -303,19 +326,19 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
     note "Pushed $a waiting commit(s) to main in a job-free window (Railway redeploys). Stayed behind in the checkout: $left."
   else log "push failed (see above)"; fi
 }
-push_wait() {  # at the end: wait up to 24 h for a window, then push what is waiting
+push_wait() {  # at the end: wait up to 48 h for a window, then push what is waiting
   # While it only sleeps here, the runner marks itself $FLAGS/push_wait, so `start` hands it
   # $FLAGS/takeover and it becomes a new run at once (owner, 5 Dec 2026: waiting to push must
   # never block a new start; a new run pushes between its phases and at its end anyway).
   # The mark is off while it runs the pre-push suite or pushes, so nothing cuts those.
   local i k
-  for i in $(seq 1 288); do
+  for i in $(seq 1 576); do          # 48 h: documents can wait past the 1st, which has no window
     git -C "$REPO" fetch -q origin main 2>/dev/null
     k=$(ahead) || { log "push: main could not be read in $REPO; not waiting for a window"; return 0; }
     [ "$k" -gt 0 ] || return 0
     box_gate "push of $k commit(s)" || return 0
     push_clear main || { log "push: $(ahead) commit(s) held until $HOLD_STORY is done; not waiting for a window"; return 0; }
-    in_window && { maybe_push; [ $? = 6 ] || return 0; }   # 6: try again after the wait below
+    in_window && { maybe_push; [ $? = 6 ] || return 0; }   # 6: try again after the wait below (box held, or documents wait)
     [ "$i" = 1 ] && log "runner waits for a job-free window to push $(ahead) commit(s); a start takes it over"
     touch "$FLAGS/push_wait"
     for k in $(seq 1 30); do
