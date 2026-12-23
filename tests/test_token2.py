@@ -197,8 +197,9 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.logged().count("the context budget hook failed"), 1)
 
     def test_the_autopilots_settings_run_this_hook_after_every_tool(self):
-        hooks = json.loads((SOURCE / "settings.json").read_text())["hooks"]["PostToolUse"]
-        self.assertEqual(len(hooks), 1)
+        entries = json.loads((SOURCE / "settings.json").read_text())["hooks"]["PostToolUse"]
+        hooks = [e for e in entries if e["hooks"][0]["command"].endswith("context_budget.py")]
+        self.assertEqual(len(hooks), 1)                       # other hooks may stand beside it (HARNESS-9)
         self.assertNotIn("matcher", hooks[0])
         command = hooks[0]["hooks"][0]["command"]
         self.assertTrue(command.startswith("python3 -I "), command)
