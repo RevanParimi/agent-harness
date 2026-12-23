@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -119,7 +120,19 @@ class TheCard(Hook):
         for _ in range(4):
             self.edit()
             self.assertEqual(self.broke("python3 build.py", "error: build failed", is_interrupt=True), "")
-            self.assertEqual(self.ran(TEST_CMD, ""), "")
+            for extra in ({"backgroundTaskId": "b1"}, {"interrupted": True}):
+                self.assertEqual(self.send({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                            "tool_input": {"command": TEST_CMD},
+                                            "tool_response": {"stdout": ONE, **extra}}), "", extra)
+
+    def test_polling_for_something_slow_is_a_wait_but_a_short_pause_before_a_check_is_not(self):
+        for command in ("sleep 120; python3 status.py", "while ! python3 ready.py; do sleep 5; done",
+                        "until python3 ready.py; do sleep 2; done"):
+            for _ in range(4):
+                self.assertEqual(self.broke(command, "error: not ready"), "", command)
+        said = [self.broke("python3 server.py & sleep 2; curl -fsS localhost:8000/health",
+                           "curl: (7) Failed to connect: connection refused") for _ in range(3)]
+        self.assertIn(STOP, said[2])
 
     def test_waiting_between_two_tries_adds_nothing(self):
         self.tries(2)
@@ -148,9 +161,10 @@ class TheCard(Hook):
         for name in ("-k test_tax", "tests/test_basket.py::test_tax"):
             command = f"python3 -m pytest tests/test_basket.py {name}" if name.startswith("-k") else f"python3 -m pytest {name}"
             line = "FAILED tests/test_basket.py::test_total - AssertionError: 4 != 5\n1 failed in 0.1s\n"
-            self.tries(2, line, "python3 -m pytest tests/test_basket.py")
+            whole = "python3 -m pytest tests/test_basket.py | tail -n 5"
+            self.tries(2, line, whole)
             self.ran(command, "1 passed in 0.1s\n")
-            self.assertIn(STOP, self.tries(1, line, "python3 -m pytest tests/test_basket.py")[0], name)
+            self.assertIn(STOP, self.tries(1, line, whole)[0], name)
             self.ran("python3 -m pytest tests/test_basket.py", "4 passed in 0.1s\n")
 
 
@@ -194,7 +208,7 @@ class WhatIsATry(Hook):
                     "tests/test_basket.py:12: AssertionError\n"
                     "=========================== short test summary info ============================\n"
                     "FAILED tests/test_basket.py::test_total\n1 failed in 0.2s\n")
-        command = "python3 -m pytest -q tests/test_basket.py"
+        command = "python3 -m pytest -q tests/test_basket.py | tail -n 20"
         for error in ("AttributeError: no total", "assert 0 == 5", "assert 4 == 5"):
             self.edit()
             self.assertEqual(self.ran(command, report(error)), "", error)
@@ -270,6 +284,136 @@ class WhatIsATry(Hook):
             self.assertEqual(self.send({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash",
                                         "tool_input": {"command": "git push -f"}, "is_interrupt": False,
                                         "error": "PreToolUse:Bash hook error: refused: a force push is not allowed"}), "")
+
+
+class FoundByTheCheck(Hook):
+    """Each of these stopped a phase that was not stuck, or missed one that was."""
+
+    CRASH = ('Traceback (most recent call last):\n  File "/srv/shop/load.py", line 3, in <module>\n'
+             "    rows = read()\nValueError: price list is empty\n")
+
+    def test_a_green_run_that_logs_a_traceback_is_a_pass(self):
+        self.tries(2)
+        self.ran(TEST_CMD, self.CRASH + PASSED)
+        self.assertEqual(self.tries(2), ["", ""])
+        for _ in range(4):
+            self.edit()
+            self.assertEqual(self.ran(TEST_CMD, self.CRASH + PASSED), "")
+
+    def test_a_run_whose_exit_status_is_not_hidden_and_is_zero_did_not_crash(self):
+        self.assertEqual(self.tries(4, self.CRASH, "bash nightly.sh report"), [""] * 4)
+
+    def test_a_broken_pipe_from_head_is_not_a_crash(self):
+        pipe = self.CRASH.replace("ValueError: price list is empty", "BrokenPipeError: [Errno 32] Broken pipe")
+        self.assertEqual(self.tries(4, pipe, "python3 report.py | head -n 3"), [""] * 4)
+
+    def test_a_pass_of_something_else_resets_nothing(self):
+        line = "FAILED tests/test_basket.py::Basket::test_total - AssertionError: 4 != 5\n1 failed in 0.1s\n"
+        command = "python3 -m pytest tests/test_basket.py | tail -n 5"
+        for other in ("python3 -m unittest discover -s tests -p test_menu.py",
+                      "python3 -m pytest tests/test_basket.py::Basket::test_tax",
+                      "python3 -m unittest tests.test_basket.Other",
+                      "python3 -m pytest tests/frontend",
+                      "grep -n \"pytest\" notes/receipt.md"):
+            self.tries(2, line, command)
+            self.ran(other, "41 passed in 1s\nOK\n")
+            self.assertIn(STOP, self.tries(1, line, command)[0], other)
+            self.ran(command, "4 passed in 0.1s\n")
+
+    def test_messages_cut_short_or_ending_in_a_hint_do_not_merge_different_errors(self):
+        def report(error):
+            return ("_______________________ test_total_with_tax _______________________\n"
+                    f"E       {error}\nE       Use -v to get more diff\n\n"
+                    "=========================== short test summary info ============================\n"
+                    "FAILED tests/test_basket.py::test_total_with_tax - AssertionErro...\n1 failed in 0.2s\n")
+        for error in ("AssertionError: no price for tea", "AssertionError: tax is missing", "assert 4 == 5"):
+            self.edit()
+            self.assertEqual(self.ran("python3 -m pytest -q tests/test_basket.py | tail -n 20", report(error)), "")
+
+    def test_fewer_failures_each_time_is_progress(self):
+        command = "python3 -m unittest tests.test_basket 2>&1 | tail -n 3"
+        for count in (3, 2, 1):
+            self.edit()
+            self.assertEqual(self.ran(command, f"Ran 4 tests in 0.1s\n\nFAILED (failures={count})\n"), "")
+
+    def test_a_status_code_in_a_test_recommends_parking_not_a_login(self):
+        for error in ("AssertionError: 401 != 200", "AssertionError: 503 != 200"):
+            said = self.tries(3, unit_output(("test_login", error)))[2]
+            self.assertRegex(said, r"Recommended: park")
+            self.ran(TEST_CMD, PASSED)
+
+    def test_no_option_tells_a_phase_to_start_the_next_story_itself(self):
+        said = self.tries(3)[2]
+        self.assertNotIn("take the next", said)
+        self.assertIn("end the phase", said)
+
+    def test_a_very_long_line_is_read_quickly(self):
+        began = time.monotonic()
+        for output in ("a1" * 60_000, "FAILED a.py" + "::x" * 30 + " !", "x@" * 30_000 + " error"):
+            self.broke("python3 dump.py", output)
+            self.ran("python3 -m pytest x | cat", output)
+        self.assertLess(time.monotonic() - began, 10)
+
+    def test_different_outputs_that_end_in_the_same_line_are_different_errors(self):
+        for message in ("a.py:3:1: unused import os", "a.py:9:5: name is not defined", "b.py:1:1: missing colon"):
+            self.assertEqual(self.broke("lint check .", f"{message}\nFound 1 error."), "")
+
+    def test_a_success_of_the_same_subcommand_resets(self):
+        for n in range(5):
+            self.assertEqual(self.broke(f'git commit -m "part {n}"', "error: the hook refused this commit"), "", n)
+            self.ran(f'git commit -m "part {n}, again"', "[chain/x 1a2b3c4] part\n")
+
+    def test_writing_notes_or_dumps_is_not_a_change(self):
+        self.ran(TEST_CMD, ONE)
+        for path in ("docs/notes.md", "/srv/shop/run.log"):
+            self.edit(path, tool="Write")
+            self.assertEqual(self.ran(TEST_CMD, ONE), "")
+        self.ran("python3 dump.py > /tmp/rows.json", "")
+        for _ in range(3):
+            self.assertEqual(self.ran(TEST_CMD, ONE), "")
+
+    def test_an_inline_script_that_is_rewritten_and_fails_the_same_way_is_tried_again(self):
+        crash = self.CRASH.replace("ValueError: price list is empty", "KeyError: 'price'")
+        said = [self.broke(f"python3 - <<'E'\nrows = read({n})\nprint(rows['price'])\nE", crash) for n in range(3)]
+        self.assertEqual(said[:2], ["", ""])
+        self.assertIn(STOP, said[2])
+
+    def test_other_ways_of_changing_a_file_count(self):
+        for change in ("cp fixed/basket.py basket.py", "perl -pi -e 's/4/5/' basket.py",
+                       "git checkout HEAD~1 -- basket.py", "git stash pop", "ruff check --fix .", "mv a.py basket.py"):
+            self.ran(change, "")
+            said = self.ran(TEST_CMD, ONE)
+            self.ran(change, "")
+            self.ran(TEST_CMD, ONE)
+            self.ran(change, "")
+            self.assertIn("tries have", self.ran(TEST_CMD, ONE), change)
+            self.ran(TEST_CMD, PASSED)
+
+    def test_a_log_name_with_a_time_in_it_is_the_same_error(self):
+        said = [self.broke("npm run build", f"npm error A complete log: /home/x/.npm/2026-01-0{n}T07_10_1{n}_123Z-debug.log")
+                for n in (1, 2, 3)]
+        self.assertIn(STOP, said[2])
+
+    def test_a_known_value_never_reaches_the_message_or_the_state_in_part(self):
+        for value in ("1234abcd-4b2e-4d6a-9f1c-77aa88bb99cc", "qwertyzuiopasdfghjkl-invented-value-000111222"):
+            line = "error: " + "x " * 100 + f"rejected {value}"
+            for _ in range(3):
+                said = self.send({"hook_event_name": "PostToolUseFailure", "tool_name": "Bash",
+                                  "tool_input": {"command": "cloudctl push"}, "is_interrupt": False,
+                                  "error": f"Exit code 1\n{line}\nerror: {value}"},
+                                 env={"AUTOPILOT_RUN_ID": RUN, "SHOP_TOKEN": value})
+            state = (self.ap / "runs" / f"{RUN}.tries.json").read_text()
+            for part in (value[:12], value[-12:]):
+                self.assertNotIn(part, state + said)
+
+    def test_a_test_file_run_as_a_script_resets_when_it_passes(self):
+        output = ONE.replace("tests.test_basket.Basket", "__main__.Basket")
+        self.tries(2, output, "python3 tests/test_basket.py 2>&1 | tail -n 20")
+        self.ran("python3 tests/test_basket.py 2>&1 | tail -n 20", PASSED)
+        self.assertEqual(self.tries(2, output, "python3 tests/test_basket.py 2>&1 | tail -n 20"), ["", ""])
+
+    def test_a_pattern_with_a_bar_in_quotes_is_not_a_run(self):
+        self.assertEqual(self.tries(4, ONE, 'grep -nE "make|python3 |FAIL|Error" run.log'), [""] * 4)
 
 
 class TheMessage(Hook):
