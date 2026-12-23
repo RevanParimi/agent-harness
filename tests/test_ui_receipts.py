@@ -330,6 +330,10 @@ class Pushed(Proven):
         self.product.push("2027-03-10T19:06:00Z")
         push = self.one()["checks"]["push"]
         self.assertEqual((push["at"], push["by"]), ("2027-03-10T19:06:00Z", None))                    # its last part
+        self.product.commit("WEB-41: bluest", "core/menu.py")
+        self.product.push("2027-03-11T10:00:00Z", how="fetch origin: fast-forward")
+        push = self.one()["checks"]["push"]
+        self.assertEqual((push["at"], push["by"]), (None, "2027-03-11T10:00:00Z"))                    # its last part went out from elsewhere
 
 
 class Whole(Proven):
