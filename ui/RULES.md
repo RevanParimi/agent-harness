@@ -16,6 +16,8 @@
   Escape, a tap outside, or going to a page).
 - **The night is not carried** from page to page yet: the first other page that has a night (Sessions, SCR-2) must move
   the chosen night beside `Shell.filters` and into the links.
+- **Back forgets an opened "See all" list**, so it can land higher on a long night. SCR-2 keeps the list's state with the
+  place in `history.state`.
 
 # The Tonight page's data: how a row becomes what the page shows
 
