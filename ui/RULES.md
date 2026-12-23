@@ -436,7 +436,7 @@ is and which events hold the autopilot is the harness's own rule: `box_events.py
   that is close now, then a measure (memory, processes, disk) with no reading or one older than 5 minutes. What happened in the last 24 hours is said beside it.
 - **How far from the limits**: the whole track is the limit, so the empty part is the room that is left. Violet is now, the ink mark the highest of 24 hours, the red dashes the line where the harness steps in, the stripes the file cache.
 - **The bars** start with every day; the other choice is the last 24 hours in quarters of an hour. A quarter or a day with no reading is striped, never zero. A mark over a bar is the gravest event of that day, with the number of them when there are more.
-  The warning line was moved (2,500 MB until 27 Nov): over many days it is named today's, and a day whose event tells of its own line has that one.
+  The warning line was moved (2,500 MB until 27 Nov): over many days it is named today's, and a day whose event tells of its own line has that one. The line is named in the key above the chart, not on it, where a day's mark can stand; marks that would touch stand over each other.
 - **One day** has its address (`health?day=2027-03-09`); the arrows go by days, and after today comes "Now".
 - **No filter here**: none of the shared groups fits a machine. What is chosen on another page waits.
 - **Left:** the load on the processors is in no log. Restarts have no reason on record.

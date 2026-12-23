@@ -120,6 +120,16 @@ const base = process.argv[1], out = {}, errors = [];
   out.far = [await text(p, 'h1'), await text(p, '#page .none')];
   await p.context().close();
 
+  // marks of days next to each other, as high as the line and as each other, stay apart from each other and from the line's name
+  p = await open('health', 360, 800, d => {
+    const day = i => new Date(Date.parse('2027-03-10T06:00:00Z') - (29 - i) * 864e5).toISOString().replace('.000', '');
+    d.days = [...Array(30)].map((_, i) => ({ day: day(i).slice(0, 10), memory: { peak: 3990, at: day(i), by: [] }, tasks: null, restarts: 0, kills: 0, paused: 0 }));
+    d.events = [2, 3, 4, 5, 5, 6, 20, 22].map(i => ({ at: day(i), kind: 'restart', seen: true, gap_s: null })).reverse();
+  });
+  out.apart = await p.locator('#peaks').evaluate(e => { const r = [...e.querySelectorAll('.hbar b, .budget b')].map(b => { const g = document.createRange(); g.selectNodeContents(b); return g.getBoundingClientRect(); }); return [r.length, r.flatMap((a, i) => r.slice(i + 1).filter(b => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 3 && b.top < a.bottom - 3)).length]; });
+  out.key = await texts(p, '#peaks .marks span');
+  await p.context().close();
+
   // 4. a phone: a tap says what a bar is, with the way to its day
   p = await open('health', 390, 844);
   out.order = await p.locator('#page .p').evaluateAll(all => all.map(e => e.id));
@@ -216,6 +226,10 @@ class Browser(unittest.TestCase):
 
     def test_a_day_without_its_readings_has_the_pushes_in_the_room_of_the_charts(self):
         self.assertEqual(self.got["room"], [["day-memory", 100], ["day-tasks", 100], ["pushes", 100]])
+
+    def test_marks_never_run_into_each_other_nor_into_the_name_of_the_line(self):
+        self.assertEqual(self.got["apart"], [7, 0])
+        self.assertEqual(self.got["key"], ["Warning today: 4,000 MB", "↻Restarted"])
 
     def test_the_arrows_go_from_now_to_today_and_back(self):
         self.assertEqual(self.got["arrows"], ["health?day=2027-03-10", "Today: no trouble of the machine on record.", "health"])

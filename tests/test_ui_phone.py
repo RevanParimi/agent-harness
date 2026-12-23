@@ -6,6 +6,7 @@ holds the sizes). Here: a planted fault for every rule, then every built page on
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import re
@@ -16,14 +17,17 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ui"))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import health  # noqa: E402
 import server  # noqa: E402
 from test_ui_browser import MODULES, playwright_here  # noqa: E402
 from test_ui_sessions_browser import full_log  # noqa: E402
+from test_ui_health import NOW  # noqa: E402
 from test_ui_health_browser import full_logs  # noqa: E402
 from test_ui_tasks_browser import invented_plan  # noqa: E402
 
@@ -262,8 +266,9 @@ class Browser(unittest.TestCase):
                  "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "tasks", "proof", "health", "health?day=2027-03-08", "sessions", "sessions?session=big"],
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         try:
-            run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,
-                                 timeout=240, env={**os.environ, "NODE_PATH": str(MODULES)})
+            with mock.patch.object(health, "health_data", functools.partial(health.health_data, now=NOW)):       # its logs are of that day
+                run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,
+                                     timeout=240, env={**os.environ, "NODE_PATH": str(MODULES)})
         finally:
             httpd.shutdown()
             httpd.server_close()
@@ -285,6 +290,8 @@ class Browser(unittest.TestCase):
         for one in self.got["pages"]:
             with self.subTest(size=one["size"], page=one["at"] or "tonight"):
                 self.assertEqual(one["got"]["faults"], [])
+                if one["at"].startswith("health"):
+                    self.assertTrue(one["got"]["full"])
 
     def test_a_page_still_reading_or_unable_to_read_does_not_pass(self):
         self.assertEqual([f["what"] for f in self.got["slow"]["faults"]], ["it is still reading"])

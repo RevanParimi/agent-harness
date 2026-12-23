@@ -92,22 +92,37 @@ function since(v) {
 
 /* ---------- bars ----------
    `list`: [{ name, v }], null for no reading; `line`: a limit to draw; `told(x)`: the line read out; `open(x)`: where a bar leads */
+const HIGH = 10;                                       // of a hundred of the chart's height: what a mark takes on a phone
+/* how high each mark stands: on its bar, or over the mark of a day beside it, for on a phone a mark is wider than a bar */
+function marksAt(list, top) {
+  const put = [], step = Math.min(600, innerWidth - 116) / list.length;                 // from one bar to the next, at the least
+  list.forEach((x, i) => {
+    if (!x.marks || !x.marks.length) return;
+    let at = (x.v || 0) / top * 100;
+    const near = put.filter(m => (i - m.i) * step < (m.wide || x.marks.length > 1 ? 22 : 15)).sort((a, b) => a.at - b.at);
+    for (const m of near) if (Math.abs(m.at - at) < HIGH) at = m.at + HIGH;
+    put.push({ i, at, wide: x.marks.length > 1 });
+  });
+  return new Map(put.map(m => [m.i, m.at]));
+}
+
 function bars(p, { id, list, line, axis, told, hint, label, open, under, tall = 0 }) {
-  const top = Math.max(tall, line ? line.v : 0, ...list.map(x => x.v || 0)) * 1.06 || 1, plot = el('div', 'plot hb'), box = el('div', 'bars' + (open ? ' opens' : '')), lines = el('div', 'axis');
+  const highest = Math.max(tall, line ? line.v : 0, ...list.map(x => x.v || 0)) * 1.06 || 1, over = Math.max(0, ...marksAt(list, highest).values()) + HIGH;
+  const top = highest * Math.max(1, over / 110), stand = marksAt(list, top), plot = el('div', 'plot hb'), box = el('div', 'bars' + (open ? ' opens' : '')), lines = el('div', 'axis');
   for (const { at: a, text } of axis(top)) { const s = el('span', a ? '' : 'zero', text); s.style.bottom = a / top * 100 + '%'; lines.append(s); }
   box.setAttribute('role', 'img');
   box.setAttribute('aria-label', label);
   if (list.length > 60) box.classList.add('thin');
-  for (const x of list) {
+  for (const [i, x] of list.entries()) {
     const one = el('span', 'hbar'), bar = el('i');
     bar.style.height = x.v ? Math.max(.6, x.v / top * 100) + '%' : 0;
     if (x.v == null) one.classList.add('nil');
-    if (x.marks && x.marks.length) { const m = el('b', '', MARK[x.marks[0]]); if (x.marks.length > 1) m.append(el('small', '', String(x.marks.length))); m.style.bottom = bar.style.height; one.append(m); }
+    if (x.marks && x.marks.length) { const m = el('b', '', MARK[x.marks[0]]); if (x.marks.length > 1) m.append(el('small', '', String(x.marks.length))); m.style.bottom = stand.get(i) + '%'; one.append(m); }
     one.append(bar);
     box.append(one);
   }
   plot.append(lines, box);
-  if (line) { const b = el('div', 'budget'); b.style.bottom = line.v / top * 100 + '%'; b.append(el('b', '', line.name)); plot.append(b); }
+  if (line) { const b = el('div', 'budget'); b.style.bottom = line.v / top * 100 + '%'; if (!line.told) b.append(el('b', '', line.name)); plot.append(b); }
   const ends = el('p', 'ends hb'), said = el('p', 'told'), foot = el('div', 'tell'), n = list.length;
   ends.append(...under.map(t => el('span', '', t)));
   said.setAttribute('aria-live', 'polite');
@@ -153,8 +168,11 @@ function peaks(v) {
   const said = x => x.v == null ? `${x.name}: no reading on record.${x.also ? ` ${x.also}` : ''}` : span === 'days' ? `${x.name}: ${amount(key, x.v)} at ${L.clock(x.at)}.${most(x)}` : `${x.name}: ${amount(key, x.v)} at most.`;
   const hint = span === 'days' ? `Highest: ${amount(key, high.v)} ${high.on} at ${L.clock(high.at)}.${most(high)}` : `Highest: ${amount(key, high.v)}, between ${high.name.replace(' to ', ' and ')}.`;
   const marks = span === 'days' ? [...new Set(list.flatMap(x => x.marks.map(m => MARK[m])))] : [];
-  if (marks.length) { const k = el('p', 'marks'); k.append(...Object.keys(KEY).filter(m => marks.includes(m)).map(m => { const one = el('span', '', KEY[m]); one.prepend(el('b', '', m)); return one; })); p.append(k); }
-  return bars(p, { id: 'peaks', list, line: lineOf(key, null, span === 'days'), axis: steps, told: said, hint, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
+  const line = lineOf(key, null, span === 'days'), k = el('p', 'marks');
+  if (line) { const one = el('span', 'mline', line.name); one.prepend(el('i')); k.append(one); }          // here and not on the line, where a day's mark can stand
+  if (marks.length) k.append(...Object.keys(KEY).filter(m => marks.includes(m)).map(m => { const one = el('span', '', KEY[m]); one.prepend(el('b', '', m)); return one; }));
+  if (k.children.length) p.append(k);
+  return bars(p, { id: 'peaks', list, line: line && { ...line, told: true }, axis: steps, told: said, hint, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
     label: `${p.querySelector('h2').textContent}. ${hint}`, open: span === 'days' ? x => Shell.visit(addressOf(x.day)) : null,
     under: span === 'days' ? ends(list) : [0, 48, 95].map(i => L.when(list[i].from, v.now)) });
 }
