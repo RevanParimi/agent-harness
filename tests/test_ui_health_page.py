@@ -78,6 +78,8 @@ class Head(Page):
         self.assertEqual(self.quiet(tasks=None)["headline"], f"The log of processes holds no reading, {end}")
         self.assertEqual(self.quiet(tasks={"at": "2027-03-10T05:55:00Z"})["headline"], "The machine is all right.")
         self.assertEqual(self.quiet(tasks={"at": "2027-03-10T05:50:00Z", "used": 900})["headline"], f"The process count has not been read since 11:20, {end}")
+        self.assertEqual(self.quiet(tasks={"at": "2027-03-10T05:50:00Z"})["subLine"], "Memory was last read at 11:29. 3 days without a restart.")
+        self.assertEqual(self.quiet(tasks=None)["subLine"], "Memory was last read at 11:29. 3 days without a restart.")
         self.assertEqual(self.quiet(memory=None)["headline"], f"The log of memory holds no reading, {end}")
         self.assertEqual(self.quiet(disk=None)["headline"], f"The disk cannot be read, {end}")
 
@@ -128,7 +130,7 @@ class Now(Page):
         one = event("limit", "2027-03-08T04:30:00Z", refused=40737, before=True)
         got = self.quiet(events=[one])
         self.assertEqual((got["events"][0]["title"], got["events"][0]["when"], got["events"][0]["text"], got["events"][0]["fault"], got["counts"]["limit"]),
-                         ("The process limit was reached", "Mon 8 Mar, before 10:00", "40,737 starts of a process were refused. They were counted when the log of processes began.", True, 1))
+                         ("The process limit was reached", "Mon 8 Mar, before 10:00", "40,737 starts of a process were refused before the log of processes began.", True, 1))
         self.assertEqual(self.quiet("2027-03-08", events=[one])["headline"], "Mon 8 Mar: the machine reached its process limit once.")
         one = event("limit", "2027-03-10T04:30:00Z", refused=1, before=False)
         self.assertEqual((self.quiet(events=[one])["headline"], self.quiet(events=[one])["events"][0]["text"]),
@@ -197,6 +199,13 @@ class Day(Page):
         line = lambda *e, day="2027-03-08": self.quiet(day, events=list(e))["warned"]  # noqa: E731
         self.assertEqual(line(event("memory", "2027-03-08T05:00:00Z", memory=2600, line=2500)), 2500)
         self.assertEqual((line(event("memory", "2027-03-07T05:00:00Z", memory=2600, line=2500)), line(event("memory", "2027-03-08T05:00:00Z", memory=2600, line=None))), (None, None))
+
+    def test_a_highest_whose_own_reading_is_gone_is_marked_so(self):
+        gone = lambda day: self.quiet(day)["gone"]  # noqa: E731
+        self.assertEqual((gone("2027-03-09"), gone("2027-03-05")), ({"memory": False, "tasks": False}, {"memory": True, "tasks": False}))
+        d = copy.deepcopy(self.data["quarters"])
+        d["2027-03-09"]["memory"][95] = None                    # the reading of 23:59
+        self.assertEqual(self.quiet("2027-03-09", quarters=d)["gone"], {"memory": True, "tasks": False})
 
     def test_now_leads_back_to_today(self):
         got = self.view()

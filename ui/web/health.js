@@ -170,7 +170,7 @@ function dayPeaks(v, key) {
     return p;
   }
   return bars(p, { id: 'day-' + key, list, line: lineOf(key, v.warned), axis: steps, told: x => x.v == null ? `${x.name}: no reading.` : `${x.name}: ${amount(key, x.v)} at most.`,
-    hint: `Highest: ${amount(key, top.peak)} at ${L.clock(top.at)}.${largest(key, top.by)}`, label: `${MEASURE[key]} on this day. Highest: ${amount(key, top.peak)}`, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
+    hint: `Highest: ${amount(key, top.peak)} at ${L.clock(top.at)}.${largest(key, top.by)}${v.gone[key] ? ' That reading itself is gone; the highest was kept.' : ''}`, label: `${MEASURE[key]} on this day. Highest: ${amount(key, top.peak)}`, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
     under: ['00:00', '12:00', '24:00'] });
 }
 
@@ -250,7 +250,9 @@ function draw() {
   else if (day) {
     const main = el('div', 'plan8'), side = el('div', 'plan4');
     main.append(dayPeaks(v, 'memory'), dayPeaks(v, 'tasks'));
-    side.append(events(v), pushes(v), pauses(v));
+    (log.quarters[day] ? side : main).append(pushes(v));          // a day whose readings are gone has no charts, so there is room beside the events
+    side.prepend(events(v));
+    side.append(pauses(v));
     grid.append(main, side);
   } else {
     if (v.holds.length) grid.append(holds(v));

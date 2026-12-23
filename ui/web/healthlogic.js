@@ -33,7 +33,7 @@
     if (e.kind === 'restart') return `${e.gap_s != null ? `${num(e.memory)} MB were in use ${e.gap_s < 90 ? e.gap_s + ' seconds' : dur(Math.round(e.gap_s / 60))} before. ` : ''}The machine’s log does not say why.`;
     if (e.kind === 'memory') return e.memory == null ? '' : `${num(e.memory)} MB in use${e.line ? `; the line was at ${num(e.line)} MB` : ''}.`;
     if (e.kind === 'full') return `${e.tasks == null ? 'Many' : num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes. No single command was large enough to stop, so the autopilot held new work and pushes.`;
-    if (e.kind === 'limit') return `${some(e.refused, 'start')} of a process ${e.refused === 1 ? 'was' : 'were'} refused.${e.before ? ' They were counted when the log of processes began.' : ''}`;
+    if (e.kind === 'limit') return `${some(e.refused, 'start')} of a process ${e.refused === 1 ? 'was' : 'were'} refused${e.before ? ' before the log of processes began' : ''}.`;
     if (e.kind === 'stopped') return e.tasks == null ? '' : `The machine had reached ${num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes.`;
     if (e.kind === 'link') return 'It is account a’s link.';
     return '';
@@ -146,7 +146,7 @@
     if (!day) {
       Object.assign(v, { earlier: all[all.length - 1] || null, later: null, headline: nowHeadline(d, v) });
       const r = v.restart, last = d.memory && d.memory.at;
-      v.subLine = [last && `Last reading ${when(last, d.now)}.`, r && (r.days ? `${some(r.days, 'day')} without a restart.` : `It restarted at ${r.when}.`)].filter(Boolean).join(' ');
+      v.subLine = [last && (!d.tasks || silence(d.tasks, d) ? `Memory was last read at ${when(last, d.now)}.` : `Last reading ${when(last, d.now)}.`), r && (r.days ? `${some(r.days, 'day')} without a restart.` : `It restarted at ${r.when}.`)].filter(Boolean).join(' ');
       v.series = Object.fromEntries(['memory', 'tasks'].map(key => [key, {
         hours: latest(d, key).map(x => ({ ...x, name: `${when(x.from, d.now)} to ${clock(new Date(Date.parse(x.from) + d.slot * MIN).toISOString())}` })),
         days: spread(d, key),
@@ -165,6 +165,8 @@
       return { v: x, name: `${at(n * d.slot)} to ${at((n + 1) * d.slot)}` };
     }) : [] }]));
     const own = d.events.filter(e => on(e.at)), title = day === today ? 'Today' : short(day), did = counted(own);
+    // the day's highest was kept, its own reading was not: the chart is empty at that time
+    v.gone = Object.fromEntries(['memory', 'tasks'].map(key => { const top = v.one && v.one[key], q = d.quarters[day]; return [key, !!top && (!q || q[key][Math.floor((Date.parse(top.at) - Date.parse(day + 'T00:00:00+05:30')) / (d.slot * MIN))] == null)]; }));
     v.warned = (own.find(e => e.line) || { line: null }).line;           // the warning line that held on that day, where its event says it
     if (!v.one) { v.headline = `No log of the machine reaches ${date(day)}.`; v.subLine = ''; return v; }
     const known = v.one.restarts != null, out = v.pushes.filter(p => p.how === 'out').length;

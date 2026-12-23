@@ -634,7 +634,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #edge,#peaks,#pushes{grid-column:span 8}
 #since,#events,#pauses{grid-column:span 4}
 #edge,#since,#peaks,#events,#pushes,#pauses,.daypeak{padding:18px 20px 16px;min-width:0}
-.plan4>#events,.plan4>#pushes,.plan4>#pauses{grid-column:1/-1}
+.plan4>#events,.plan4>#pushes,.plan4>#pauses,.plan8>#pushes{grid-column:1/-1}
 .limit{padding:14px 0 0}
 .limit+.limit{margin-top:14px;border-top:1px solid #EEEBF5}
 .lh{display:flex;align-items:baseline;gap:12px;justify-content:space-between}
@@ -674,7 +674,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .hbar i{flex:1;border-radius:4px 4px 0 0}
 .thin .hbar i{border-radius:2px 2px 0 0}
 .hbar b{position:absolute;left:50%;transform:translateX(-50%);margin-bottom:3px;font-size:14px;line-height:17px;font-weight:600}
-.hbar b small{font-size:12px;font-weight:500;margin-left:1px}
+.hbar b small{font-size:14px;font-weight:500;margin-left:1px}
 .marks{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;font-size:14px;color:var(--ink2)}
 .marks b{display:inline-block;min-width:16px;margin-right:4px;font-weight:600;color:var(--ink)}
 .hbar.nil{background:repeating-linear-gradient(135deg,transparent 0 5px,#F4F1FA 5px 7px)}
@@ -902,6 +902,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #now h2+.tk{margin-top:0;padding:6px 8px}
   #now .said2{display:none}
   .plan8,.plan4{display:contents}
+  .plan8>#pushes,.plan8:has(>#pushes)~.plan4>#pauses{order:1}
   #edge,#since,#peaks,#events,#pushes,#pauses,.daypeak{padding:16px 16px 14px}
   .segs2{width:100%}
   .segs2 .seg{flex:1 1 auto}

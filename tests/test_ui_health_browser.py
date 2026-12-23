@@ -112,6 +112,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.context().close();
   p = await open('health?day=2027-03-05');
   out.first = [await p.locator('#earlier').isDisabled(), await text(p, 'h1'), await texts(p, '.daypeak .much')];
+  out.room = await p.evaluate(() => [...document.querySelectorAll('.plan8>.p')].map(e => [e.id, Math.round(e.getBoundingClientRect().width / e.parentElement.getBoundingClientRect().width * 100)]));
   await click(p, '#today');
   out.first.push(at(p));
   await p.context().close();
@@ -212,6 +213,9 @@ class Browser(unittest.TestCase):
         self.assertEqual(parts, ["Memory", "Processes", "What happened", "Pushes", "Waiting for the usage limit"])
         self.assertEqual(self.got["dayTold"][1], "Highest: 700 processes at 13:43. Largest then: a test browser (550), a test run (60) and the editor (34).")
         self.assertEqual(self.got["back"], ["health", "Processes, the highest of each day"])
+
+    def test_a_day_without_its_readings_has_the_pushes_in_the_room_of_the_charts(self):
+        self.assertEqual(self.got["room"], [["day-memory", 100], ["day-tasks", 100], ["pushes", 100]])
 
     def test_the_arrows_go_from_now_to_today_and_back(self):
         self.assertEqual(self.got["arrows"], ["health?day=2027-03-10", "Today: no trouble of the machine on record.", "health"])
