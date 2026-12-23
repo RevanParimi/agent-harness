@@ -23,6 +23,10 @@
 - **`#page` is `aria-busy`** until the page's `open()` has read what it shows, so `open()` gives its promise back.
 - **"Needs you" names two things** on Tonight: how a session ended (the Result menu) and an open question (the panel), so
   "Needs you 0" can stand above "1 new question". SCR-2, which shows every session's result, gives the first its own name.
+- **For MOB-2, from the phone check's review:** a menu that scrolls gives no hint of it (800x360: "Handed over" is out of
+  sight); "Clear" puts the focus in the search field, which would open a keyboard; Filter, the night arrows and "Back to the
+  night" are all out of a thumb's reach; at 768 px the menu takes a quarter of the width; the page that cannot be read
+  has no "try again".
 - **The night is not carried** from page to page yet: the first other page that has a night (Sessions, SCR-2) must move
   the chosen night beside `Shell.filters` and into the links.
 - **Back forgets an opened "See all" list**, so it can land higher on a long night. SCR-2 keeps the list's state with the
