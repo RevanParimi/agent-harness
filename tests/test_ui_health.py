@@ -266,7 +266,8 @@ class Health(unittest.TestCase):
         self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- The runner pushed 12 commits at 01:10. I checked the deploy: SUCCESS, `/health` 200. PR-1 is live.")),
                          {"a": ("I checked the deploy: SUCCESS, /health 200.", True)})
         # not over another line, not past a sentence between them, not when the sentence before tells of no push, and never against a name of its own
-        for body in ("- The runner pushed at 01:10.\n- I checked the deploy: SUCCESS.", "- The runner pushed at 01:10. Then I read. The deploy succeeded.", "- At 01:10 I began. The deploy succeeded.",
+        for body in ("- The runner pushed at 01:10.\n- I checked the deploy: SUCCESS.", "- No deploy waits. The runner pushed at 01:10.\n- I checked the deploy: SUCCESS.",
+                     "- The runner pushed at 01:10. Then I read. The deploy succeeded.", "- At 01:10 I began. The deploy succeeded.",
                      "- The runner pushed at 01:10. The deploy of 1234567 succeeded.", "- The runner pushed at 01:10. The 05:10 deploy succeeded."):
             self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", body)), {}, body)
 
