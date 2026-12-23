@@ -136,6 +136,7 @@ class Sums(Page):
     def test_tasks_and_sessions_are_by_tokens_and_the_rest_is_said(self):
         got = self.view()
         self.assertEqual([(t["story"], t["tokens"], t["sessions"]) for t in got["tasks"]], [("WEB-41", 5_000_000, 1), ("WEB-9", 2_500_000, 1)])
+        self.assertEqual(got["tasks"][1]["works"], [{"key": "review", "tokens": 2_500_000}])
         self.assertEqual(got["untasked"], 2_500_000)
         self.assertEqual([s["id"] for s in got["sessions"]], ["b", "r", "c", "t", "n"])
         self.assertEqual(sum(s["tokens"] for s in got["sessions"]), got["total"])
@@ -201,6 +202,10 @@ class Chart(Page):
         for by in ("model", "work"):
             got = self.view(by=by)
             self.assertEqual(sum(p["tokens"] for b in got["bars"] for p in b["parts"]), got["total"])
+
+    def test_the_key_keeps_one_order_whichever_came_first(self):
+        data = log([BUILD], [use("b", "2027-03-01T10", model=1), use("b", "2027-03-02T10")])
+        self.assertEqual([k["name"] for k in self.view(data)["key"]], ["Opus", "Haiku"])
 
     def test_one_day_is_shown_by_the_hour(self):
         got = self.view(day="2027-03-09")

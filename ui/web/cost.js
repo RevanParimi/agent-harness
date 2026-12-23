@@ -69,8 +69,8 @@ function chart(v) {
   }
   plot.append(axis, bars);
 
-  const key = el('p', 'key'), there = new Map(v.bars.flatMap(b => b.parts).map(s => [s.key, s.name]));
-  for (const [k, name] of there) {
+  const key = el('p', 'key');
+  for (const { key: k, name } of v.key) {
     const one = el('span'), mark = el('i');
     mark.style.background = colour(chosen.split, k);
     one.append(mark, name);
@@ -121,9 +121,9 @@ function kinds(v) {
       row.append(meter(part, cls), el('dd', '', percent(part)), el('dt', '', of));
       dl.append(row);
     };
-    d.append(el('h3', '', name), el('b', '', tokens(k.tokens)), el('p', 'mut', what));
+    d.append(el('h3', '', name), el('b', '', tokens(k.tokens)), el('p', 'mut', what), el('span', 'usd', k.usd == null ? '' : dollars(k.usd)));
     share(k.share, 'of the tokens');
-    if (k.usd != null) share(k.cost, `of the dollars, ${dollars(k.usd)}`, 'pale');
+    if (k.usd != null) share(k.cost, 'of the dollars', 'pale');
     d.append(dl);
     p.append(d);
   }
@@ -182,7 +182,7 @@ function sides(v) {
   const box = el('div', 'sides');
   const models = panel('models', 'Which model'), accounts = panel('accounts', 'Which account');
   for (const m of v.models) {
-    models.append(line({ ...m, name: nameOf('model', m.key), sub: m.versions.join(' and ') }, { act: choose({ model: [m.key] }, m.on), key: 'model:' + m.key }));
+    models.append(line({ ...m, name: nameOf('model', m.key), sub: m.versions.join(', ') }, { act: choose({ model: [m.key] }, m.on), key: 'model:' + m.key }));
   }
   for (const a of v.accounts) accounts.append(line({ ...a, name: nameOf('account', a.key) }, { act: choose({ account: [a.key] }, a.on), key: 'account:' + a.key }));
   box.append(models, accounts);
@@ -203,7 +203,7 @@ function most(v) {
   for (const o of list.slice(0, chosen.shown)) {
     const told = { tokens: o.tokens, share: o.tokens / v.total, usd: o.usd, bar: o.tokens / top };
     rows.append(tasks
-      ? line({ ...told, name: o.story, sub: count(o.sessions, 'session') }, { key: 'task:' + o.story, act: () => { filter.story = o.story; changed(); scrollTo(0, 0); } })
+      ? line({ ...told, name: o.story, sub: [count(o.sessions, 'session'), ...(o.works.length > 1 ? o.works.map(w => `${nameOf('work', w.key)} ${tokens(w.tokens)}`) : o.works.map(w => nameOf('work', w.key)))].join(' · ') }, { key: 'task:' + o.story, act: () => { filter.story = o.story; changed(); scrollTo(0, 0); } })
       : line({ ...told, name: nameFor(o), sub: [nameOf('kind', o.kind), short(o.at.slice(0, 10)), ...o.models.map(m => nameOf('model', m))].join(' · ') },
         { key: 'open:' + o.id, href: 'sessions?session=' + encodeURIComponent(o.id) }));
   }

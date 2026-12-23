@@ -110,7 +110,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.mouse.move(x, y);
   out.hover = await text(p, '.told');
   await p.mouse.click(x, y); await ready(p);
-  out.day = [at(p), await text(p, 'h1'), await text(p, '#night span'), await text(p, '#days h2'), await see(p, '#days .bars > i'), await p.title()];
+  out.day = [at(p), await text(p, 'h1'), await text(p, '#night span'), await text(p, '#days h2'), await p.locator('#days .bars > i').count(), await p.title()];
   await click(p, '#later');
   out.later = at(p);                       // the 5th had nothing: past it
   out.names = await p.locator('#later').getAttribute('aria-label');

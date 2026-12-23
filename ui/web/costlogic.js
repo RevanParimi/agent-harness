@@ -175,11 +175,15 @@
 
     const own = by(seen, r => r.s), entry = ([s, mine]) => ({ ...s, tokens: sum(mine, r => r.tokens), usd: costOf(mine), models: [...new Set(mine.filter(r => !r.helper).map(r => r.model))] });
     const busiest = [...own].map(entry).sort((a, b) => b.tokens - a.tokens);
-    const tasks = [...by(busiest.filter(s => s.story), s => s.story)].map(([story, mine]) => ({ story, sessions: mine.length, tokens: sum(mine, s => s.tokens),
+    const tasks = [...by(busiest.filter(s => s.story), s => s.story)].map(([story, mine]) => ({ story, sessions: mine.length,
+      works: inOrder([...new Set(mine.map(s => s.work))], KEYS.work).map(k => ({ key: k, tokens: sum(mine.filter(s => s.work === k), s => s.tokens) })),
+      tokens: sum(mine, s => s.tokens),
       usd: mine.some(s => s.usd != null) ? sum(mine, s => s.usd || 0) : null })).sort((a, b) => b.tokens - a.tokens);
     const unknown = seen.filter(r => !r.usd), helpers = sum(seen.filter(r => r.helper), r => r.tokens);
 
+    const shown = [...new Set(bars.flatMap(b => b.parts.map(p => p.key)))];
     const v = {
+      key: inOrder(shown, KEYS[split === 'work' ? 'work' : 'model']).map(k => ({ key: k, name: NAME[k] || k })),
       day: day || null, unit, bars, now: data.now, total, usd, filtered: f.on, narrowed: false, facets, sessions: busiest, tasks,
       untasked: total - sum(tasks, t => t.tokens), kinds, made, context, purposes, helpers,
       models: list('model', r => r.model, mine => ({ versions: [...new Set(mine.map(r => r.version).filter(Boolean))].sort() })).sort((a, b) => b.tokens - a.tokens),
