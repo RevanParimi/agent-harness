@@ -89,7 +89,7 @@ def version() -> str:
 
 
 def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None) -> HTTPServer:
-    places = places or health.Places(db.parent.parent)      # the harness's own logs lie beside its database
+    places = places or health.Places(db.parent.parent, product=receipts.root_of(plan_file))      # the harness's own logs lie beside its database
 
     class Handler(BaseHTTPRequestHandler):
         timeout = CLIENT_LIMIT_S

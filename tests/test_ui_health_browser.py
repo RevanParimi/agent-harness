@@ -184,12 +184,12 @@ class Browser(unittest.TestCase):
     def test_a_bar_is_as_high_as_its_day_and_the_line_lies_at_its_value(self):
         self.assertEqual(self.got["bars"], [round(v / 4000 / 1.06, 2) for v in (2157, 0, 0, 1300, 1500, 1600)])
         self.assertEqual(self.got["budget"], round(1 / 1.06, 2))
-        self.assertEqual(self.got["marks"], ["↻", "!", "!"])
-        self.assertEqual(self.got["hint"], "Highest: Fri 5 Mar: 2,157 MB at 18:50.")
+        self.assertEqual(self.got["marks"], ["↻", "!", "✕2"])
+        self.assertEqual(self.got["hint"], "Highest: 2,157 MB on Fri 5 Mar at 18:50.")
 
     def test_the_lists(self):
         self.assertIn("3 days", self.got["since"])
-        self.assertEqual((len(self.got["events"]), self.got["counts"]), (4, ["ran out of memory once", "passed the memory warning once", "reached the process limit’s guard once", "restarted once"]))
+        self.assertEqual((len(self.got["events"]), self.got["counts"]), (4, ["ran out of memory once", "passed the memory warning once", "reached the process limit never", "came close to it, on record since Mon 8 Mar once", "restarted once"]))
         self.assertEqual(self.got["pushes"][:3], [6, "Show the other 6", "6 commits wait for the night’s window, as of 01:10."])
         self.assertIn("For 2 of 8 pushes a session wrote down how it went: 1 came up, 1 had not when it was read.", self.got["pushes"][3])
         self.assertEqual(self.got["more"][0], 12)
@@ -201,7 +201,7 @@ class Browser(unittest.TestCase):
 
     def test_the_other_measure_and_the_last_24_hours(self):
         self.assertEqual(self.got["hours"][:2], ["Processes, the last 24 hours", 96])
-        self.assertEqual(self.got["hours"][2], "Highest: Tue 9 Mar, 13:30 to 13:45: 700 processes at most.")
+        self.assertEqual(self.got["hours"][2], "Highest: 700 processes, between Tue 9 Mar, 13:30 and 13:45.")
         self.assertEqual((self.got["read"], self.got["stays"]), ("11:30 to 11:45: no reading on record.", "Processes, the last 24 hours"))
 
     def test_a_bar_opens_its_day_and_back_brings_the_page_as_it_was(self):

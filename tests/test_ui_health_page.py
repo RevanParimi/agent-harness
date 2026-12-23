@@ -72,6 +72,15 @@ class Head(Page):
         self.assertEqual(got["headline"], "The machine’s monitor has been silent since Tue 9 Mar, 11:24, so nobody knows whether it is all right.")
         self.assertEqual(got["edges"][0]["old"], "As of Tue 9 Mar, 11:24: nothing newer was read")
 
+    def test_a_process_count_that_nobody_reads_is_never_all_right(self):
+        end = "so this page cannot say that the machine is all right."
+        self.assertEqual(self.quiet(unread=[{"what": "guard"}], tasks=None)["headline"], f"The log of processes cannot be read, {end}")
+        self.assertEqual(self.quiet(tasks=None)["headline"], f"The log of processes holds no reading, {end}")
+        self.assertEqual(self.quiet(tasks={"at": "2027-03-10T05:55:00Z"})["headline"], "The machine is all right.")
+        self.assertEqual(self.quiet(tasks={"at": "2027-03-10T05:50:00Z", "used": 900})["headline"], f"The process count has not been read since 11:20, {end}")
+        self.assertEqual(self.quiet(memory=None)["headline"], f"The log of memory holds no reading, {end}")
+        self.assertEqual(self.quiet(disk=None)["headline"], f"The disk cannot be read, {end}")
+
     def test_close_to_an_edge_now(self):
         self.assertEqual(self.quiet(memory={"used": 4001})["headline"], "Memory is past its warning line now: 4,001 of 7,629 MB.")
         self.assertEqual(self.quiet(memory={"used": 4000})["headline"], "The machine is all right.")
@@ -103,15 +112,34 @@ class Now(Page):
     def test_every_day_from_the_first_with_a_reading(self):
         got = self.view()["series"]
         self.assertEqual([(d["name"], d["v"], d["marks"]) for d in got["memory"]["days"]], [("Fri 5 Mar", 2157, []), ("Sat 6 Mar", None, []), ("Sun 7 Mar", None, ["restart"]),
-                         ("Mon 8 Mar", 1300, ["memory"]), ("Tue 9 Mar", 1500, ["full", "killed"]), ("Today, so far", 1600, [])])
+                         ("Mon 8 Mar", 1300, ["memory"]), ("Tue 9 Mar", 1500, ["killed", "full"]), ("Today, so far", 1600, [])])
         self.assertEqual(got["tasks"]["days"][0]["name"], "Mon 8 Mar")
+        self.assertEqual([d["also"] for d in got["memory"]["days"][-3:]], ["Also that day: memory passed the warning line (10:30).", "Also that day: a process was ended for want of memory (11:30) and close to the process limit (13:43).", ""])
+
+    def test_a_kind_that_came_often_on_a_day_is_said_once(self):
+        got = self.quiet(events=[event("restart", f"2027-03-08T0{h}:00:00Z") for h in (7, 5, 4)])["series"]["memory"]["days"][3]
+        self.assertEqual((got["marks"], got["also"]), (["restart"] * 3, "Also that day: the machine restarted (3 times)."))
+
+    def test_the_highest_of_all_is_said_with_its_day(self):
+        got = self.view()["series"]["memory"]["days"]
+        self.assertEqual((got[0]["on"], got[-1]["on"]), ("on Fri 5 Mar", "today"))
+
+    def test_the_process_limit_itself(self):
+        one = event("limit", "2027-03-08T04:30:00Z", refused=40737, before=True)
+        got = self.quiet(events=[one])
+        self.assertEqual((got["events"][0]["title"], got["events"][0]["when"], got["events"][0]["text"], got["events"][0]["fault"], got["counts"]["limit"]),
+                         ("The process limit was reached", "Mon 8 Mar, before 10:00", "40,737 starts of a process were refused. They were counted when the log of processes began.", True, 1))
+        self.assertEqual(self.quiet("2027-03-08", events=[one])["headline"], "Mon 8 Mar: the machine reached its process limit once.")
+        one = event("limit", "2027-03-10T04:30:00Z", refused=1, before=False)
+        self.assertEqual((self.quiet(events=[one])["headline"], self.quiet(events=[one])["events"][0]["text"]),
+                         ("The machine is all right now. In the last 24 hours it reached its process limit once.", "1 start of a process was refused."))
 
     def test_events_in_words(self):
         full, killed, memory, restart = [e for e in self.view()["events"] if e["kind"] != "link"]
-        self.assertEqual((full["title"], full["text"], full["when"]), ("Close to the process limit", "700 of 1,000 processes, and no single command to stop.", "Tue 9 Mar, 13:43"))
+        self.assertEqual((full["title"], full["text"], full["when"]), ("Close to the process limit", "700 of 1,000 processes. No single command was large enough to stop, so the autopilot held new work and pushes.", "Tue 9 Mar, 13:43"))
         self.assertEqual(killed["title"], "A process was ended for want of memory")
         self.assertEqual(memory["text"], "4,100 MB in use; the line was at 4,000 MB.")
-        self.assertEqual(restart["text"], "800 MB were in use 45 seconds before. Why is not recorded.")
+        self.assertEqual(restart["text"], "800 MB were in use 45 seconds before. The machine’s log does not say why.")
 
     def test_a_link_that_broke_off_twice_in_a_minute_is_one_row(self):
         events = [event("link", "2027-03-09T20:01:00Z"), event("link", "2027-03-09T20:00:00Z"), event("link", "2027-03-09T10:00:00Z")]
@@ -124,6 +152,11 @@ class Now(Page):
         self.assertEqual(got[1]["text"], "Unfinished files in the work folder.")
         self.assertEqual(self.view()["deploys"], {"of": 2, "known": 2, "up": 1})
 
+    def test_a_push_that_a_session_sent(self):
+        push = {"how": "out", "began": "2027-03-09T21:00:00Z", "at": "2027-03-09T21:00:00Z", "commits": 2, "sha": "c" * 40, "by": "session"}
+        got = self.view(pushes=[push])["pushes"][0]
+        self.assertEqual((got["mark"], got["text"], got["took"], got["sha"]), (["done", "Went out"], "Sent by a session, not the autopilot.", None, "ccccccc"))
+
     def test_a_push_is_being_tested_only_while_that_can_be_so(self):
         began = lambda t: self.view(pushes=[{"how": None, "began": t, "at": None, "commits": 2, "sha": "a"}])["pushes"][0]["how"]  # noqa: E731
         self.assertEqual((began("2027-03-10T05:00:00Z"), began("2027-03-10T04:00:00Z")), ("going", "none"))
@@ -132,6 +165,12 @@ class Now(Page):
         got = self.view()
         self.assertEqual([(p["name"], p["v"], p["n"]) for p in got["paused"] if p["v"]], [("Sun 7 Mar", 30, 1), ("Mon 8 Mar", 20, 0), ("Today, so far", 20, 1)])
         self.assertEqual([p["minutes"] for p in got["pauses"]], [20, 50])
+
+    def test_a_pause_that_ends_on_another_day_says_which(self):
+        got = self.view()["pauses"]
+        self.assertEqual((got[1]["when"], got[1]["until"]), ("Sun 7 Mar, 23:30", "Mon 8 Mar, 00:20"))
+        over = self.view(pauses=[{"start": "2027-03-09T18:00:00Z", "end": "2027-03-09T19:00:00Z", "account": "a", "going": False}, {"start": "2027-03-08T08:00:00Z", "end": "2027-03-08T09:00:00Z", "account": "a", "going": False}])["pauses"]
+        self.assertEqual([(p["when"], p["until"]) for p in over], [("Tue 9 Mar, 23:30", "today, 00:30"), ("Mon 8 Mar, 13:30", "14:30")])
 
 
 class Day(Page):
@@ -149,6 +188,15 @@ class Day(Page):
         self.assertEqual(self.quiet("2027-03-05")["headline"], "Fri 5 Mar: the log of the machine’s events begins later.")
         far = self.quiet("2026-03-05")
         self.assertEqual((far["headline"], far["earlier"], far["later"]), ("No log of the machine reaches 5 March.", None, None))
+
+    def test_a_day_is_not_called_quiet_when_a_log_cannot_be_read(self):
+        self.assertEqual(self.quiet("2027-03-08", unread=[{"what": "events"}], events=[])["headline"], "Mon 8 Mar: the log of the machine’s events cannot be read.")
+        self.assertEqual(self.quiet("2027-03-08", unread=[{"what": "guard"}])["headline"], "Mon 8 Mar: no trouble of the machine on record, but the log of processes cannot be read.")
+
+    def test_a_day_has_the_warning_line_that_held_then(self):
+        line = lambda *e, day="2027-03-08": self.quiet(day, events=list(e))["warned"]  # noqa: E731
+        self.assertEqual(line(event("memory", "2027-03-08T05:00:00Z", memory=2600, line=2500)), 2500)
+        self.assertEqual((line(event("memory", "2027-03-07T05:00:00Z", memory=2600, line=2500)), line(event("memory", "2027-03-08T05:00:00Z", memory=2600, line=None))), (None, None))
 
     def test_now_leads_back_to_today(self):
         got = self.view()

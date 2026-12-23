@@ -419,19 +419,24 @@ is and which events hold the autopilot is the harness's own rule: `box_events.py
 - **A day is the clock's day in India**, as in the daily line, not a night.
 - **What was largest at the peak**: of the largest processes the sample names, one name counts once and three are shown. Only as long as the monitor's log holds that minute. A name can be cut (the log cuts at 110 characters).
 - **An event** is a line of the two events logs, a restart once however often it is told of. **Not seen** is `box-events.json`, by the runner's own rule.
+- **The process limit itself** (1,000) leaves no event line: the box counts the starts it refused (`refused=` in the guard's log), from 0 at every restart. A rise is an event; rises within ten minutes
+  of each other are one. What was counted when the guard was first switched on (40,737 on 30 Nov) is an event "before" that minute, as long as the log still begins with that start.
 - **A push** (`night.runs_of`, the same rule as Tonight's): it begins with its tests and ends with the runner's next word on it. With no such word within 90 minutes: how it ended is not recorded.
   "Not started" is a push the runner would not begin (unfinished files, a hold). Waiting for its hour is no try; what waits is the newest word since the last push.
+- **A push that a session sent** is not in the runner's log. It is read from git's own record of origin/main in the StockAgent copy beside the harness (`receipts.pushes_of`): moved there by this machine, and not one
+  of the runner's. That record forgets after 90 days. On 24 Dec: 80 pushes, 69 by the runner and 11 by sessions.
 - **A pause for the usage limit** runs from the first "usage limit" line to 30 minutes after the last, or to the next phase. The runner writes no line when it goes on, so the end is an estimate of at most 30 minutes too long.
   Only the autopilot's own pauses: this track's and other sessions' are in no log.
 - **The deploy** is not in any log of the machine. What a session wrote on it is shown in its own words, and only when the sentence names the push: by its commit, else by its time to the minute, within
-  48 hours. "Last night's deploy succeeded" names none and counts for nothing. So most pushes read "No word on its deploy": that is a gap in the record, not a failed deploy.
+  48 hours; or when it comes right after a sentence, on the same line, that told of that push, and names no other. "Last night's deploy succeeded" names none and counts for nothing. So many pushes (36 of 80) read "No word found on its deploy": that is a gap in the record, not a failed deploy.
 - **One log that cannot be read** is said where it is missing; the rest of the page stands.
 
 ## What the page says (`web/healthlogic.js`, `web/health.js`; tests `tests/test_ui_health_page.py`, `tests/test_ui_health_browser.py`)
 - **"The machine is all right" is said only when it can be known**: first a log that cannot be read, then an event that holds the autopilot, then a monitor silent for more than 5 minutes, then a limit
-  that is close now. What happened in the last 24 hours is said beside it.
+  that is close now, then a measure (memory, processes, disk) with no reading or one older than 5 minutes. What happened in the last 24 hours is said beside it.
 - **How far from the limits**: the whole track is the limit, so the empty part is the room that is left. Violet is now, the ink mark the highest of 24 hours, the red dashes the line where the harness steps in, the stripes the file cache.
-- **The bars** start with every day; the other choice is the last 24 hours in quarters of an hour. A quarter or a day with no reading is striped, never zero. A mark over a bar is an event of that day.
+- **The bars** start with every day; the other choice is the last 24 hours in quarters of an hour. A quarter or a day with no reading is striped, never zero. A mark over a bar is the gravest event of that day, with the number of them when there are more.
+  The warning line was moved (2,500 MB until 27 Nov): over many days it is named today's, and a day whose event tells of its own line has that one.
 - **One day** has its address (`health?day=2027-03-09`); the arrows go by days, and after today comes "Now".
 - **No filter here**: none of the shared groups fits a machine. What is chosen on another page waits.
 - **Left:** the load on the processors is in no log. Restarts have no reason on record.

@@ -24,17 +24,18 @@
   /* ---------- events ---------- */
 
   const DID = {                            // in a sentence: "the machine …"
-    restart: n => `restarted${n > 1 ? ' ' + times(n) : ''}`, killed: n => `ran out of memory ${times(n)} and a process was ended`, memory: n => `passed its memory warning ${times(n)}`,
+    restart: n => `restarted${n > 1 ? ' ' + times(n) : ''}`, limit: n => `reached its process limit ${times(n)}`, killed: n => `ran out of memory ${times(n)} and a process was ended`, memory: n => `passed its memory warning ${times(n)}`,
     stopped: n => `had a runaway command stopped${n > 1 ? ' ' + times(n) : ''}`, full: n => `came close to its process limit ${times(n)}`,
   };
-  const TITLE = { restart: 'The machine restarted', killed: 'A process was ended for want of memory', memory: 'Memory passed the warning line', stopped: 'A runaway command was stopped',
+  const TITLE = { restart: 'The machine restarted', limit: 'The process limit was reached', killed: 'A process was ended for want of memory', memory: 'Memory passed the warning line', stopped: 'A runaway command was stopped',
     full: 'Close to the process limit', link: 'The link to the Claude app broke off' };
   function text(e, limit) {
-    if (e.kind === 'restart') return `${e.gap_s != null ? `${num(e.memory)} MB were in use ${e.gap_s < 90 ? e.gap_s + ' seconds' : dur(Math.round(e.gap_s / 60))} before. ` : ''}Why is not recorded.`;
+    if (e.kind === 'restart') return `${e.gap_s != null ? `${num(e.memory)} MB were in use ${e.gap_s < 90 ? e.gap_s + ' seconds' : dur(Math.round(e.gap_s / 60))} before. ` : ''}The machine’s log does not say why.`;
     if (e.kind === 'memory') return e.memory == null ? '' : `${num(e.memory)} MB in use${e.line ? `; the line was at ${num(e.line)} MB` : ''}.`;
-    if (e.kind === 'full') return `${e.tasks == null ? 'Many' : num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes, and no single command to stop.`;
+    if (e.kind === 'full') return `${e.tasks == null ? 'Many' : num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes. No single command was large enough to stop, so the autopilot held new work and pushes.`;
+    if (e.kind === 'limit') return `${some(e.refused, 'start')} of a process ${e.refused === 1 ? 'was' : 'were'} refused.${e.before ? ' They were counted when the log of processes began.' : ''}`;
     if (e.kind === 'stopped') return e.tasks == null ? '' : `The machine had reached ${num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes.`;
-    if (e.kind === 'link') return 'Account a’s. It is started again after a minute.';
+    if (e.kind === 'link') return 'It is account a’s link.';
     return '';
   }
   /* one after another of the same kind within ten minutes is one row */
@@ -43,11 +44,12 @@
     for (const e of events) {
       const last = out[out.length - 1];
       if (last && last.kind === e.kind && e.kind === 'link' && Date.parse(last.at) - Date.parse(e.at) < 10 * MIN) { last.n++; last.title = `${TITLE[e.kind]}, ${times(last.n)}`; last.at = e.at; continue; }
-      out.push({ kind: e.kind, at: e.at, n: 1, seen: e.seen, title: TITLE[e.kind], text: text(e, d.tasks && d.tasks.limit), fault: e.kind !== 'link' });
+      out.push({ kind: e.kind, at: e.at, before: e.before, n: 1, seen: e.seen, title: TITLE[e.kind], text: text(e, d.tasks && d.tasks.limit), fault: e.kind !== 'link' });
     }
-    return out.map(r => ({ ...r, when: when(r.at, d.now) }));
+    return out.map(r => ({ ...r, when: r.before ? `${short(dayOf(r.at))}, before ${clock(r.at)}` : when(r.at, d.now) }));
   }
-  const counted = events => ['killed', 'restart', 'full', 'stopped', 'memory'].map(k => [k, events.filter(e => e.kind === k).length]).filter(([, n]) => n).map(([k, n]) => DID[k](n));
+  const GRAVE = ['killed', 'limit', 'stopped', 'restart', 'full', 'memory'];         // the gravest first
+  const counted = events => GRAVE.map(k => [k, events.filter(e => e.kind === k).length]).filter(([, n]) => n).map(([k, n]) => DID[k](n));
 
   /* ---------- pushes ---------- */
 
@@ -57,8 +59,8 @@
     const how = p.how || (newest && (Date.parse(d.now) - Date.parse(p.began)) / MIN <= SUITE ? 'going' : 'none');
     const took = p.at && p.at !== p.began ? Math.round((Date.parse(p.at) - Date.parse(p.began)) / MIN) : null;
     const why = p.why && p.why.replace(/;? *(next time|not pushed).*$/, '').replace(/\buncommitted (or untracked )?(changes|files) in the checkout/, 'unfinished files in the work folder');
-    return { how, mark: HOW[how], at: p.at || p.began, when: when(p.at || p.began, d.now), sha: p.sha, commits: p.commits, name: p.commits ? some(p.commits, 'commit') : 'A push',
-      took, text: how === 'held' ? why && why[0].toUpperCase() + why.slice(1) + '.' : WHY[how] || '', left: p.behind ? +(/^\d+/.exec(p.behind) || [0])[0] : 0, deploy: p.deploy || null };
+    return { how, mark: HOW[how], at: p.at || p.began, when: when(p.at || p.began, d.now), sha: p.sha && p.sha.slice(0, 7), commits: p.commits, name: p.commits ? some(p.commits, 'commit') : 'A push',
+      took, text: how === 'held' ? why && why[0].toUpperCase() + why.slice(1) + '.' : p.by === 'session' ? 'Sent by a session, not the autopilot.' : WHY[how] || '', left: p.behind ? +(/^\d+/.exec(p.behind) || [0])[0] : 0, deploy: p.deploy || null };
   }
 
   /* ---------- how far from the edge ---------- */
@@ -106,7 +108,7 @@
   }
 
   function nowHeadline(d, v) {
-    const lost = d.unread.map(u => u.what), quiet = silence(d.memory, d);
+    const lost = d.unread.map(u => u.what), quiet = silence(d.memory, d), still = silence(d.tasks, d), sorry = 'so this page cannot say that the machine is all right.';
     if (lost.includes('memory') || lost.includes('events')) return `The machine’s ${lost.includes('memory') && lost.includes('events') ? 'own logs' : lost.includes('memory') ? 'memory log' : 'log of events'} cannot be read, so this page cannot say that it is all right.`;
     const more = v.pausing ? ` The autopilot waits for the usage limit and tries again at ${clock(v.pausing.end)}.` : '';
     if (v.holds.length) {
@@ -116,6 +118,10 @@
     if (quiet) return `The machine’s monitor has been silent since ${when(quiet, d.now)}, so nobody knows whether it is all right.`;
     const near = v.edges.find(e => e.over);
     if (near) return (near.key === 'memory' ? `Memory is past its warning line now: ${near.says}.` : near.key === 'tasks' ? `The machine is close to its process limit now: ${near.says}.` : `The disk is almost full: ${near.says}.`) + more;
+    if (!d.memory) return `The log of memory holds no reading, ${sorry}`;
+    if (!d.tasks) return `The log of processes ${lost.includes('guard') ? 'cannot be read' : 'holds no reading'}, ${sorry}`;
+    if (still) return `The process count has not been read since ${when(still, d.now)}, ${sorry}`;
+    if (!d.disk) return `The disk cannot be read, ${sorry}`;
     const recent = counted(d.events.filter(e => Date.parse(d.now) - Date.parse(e.at) < DAY));
     const push = v.pushes[0], stuck = push && ['failed', 'refused'].includes(push.how) ? ' The last push did not go out.' : '';
     return (recent.length ? `The machine is all right now. In the last 24 hours it ${and(recent)}.` : 'The machine is all right.') + (more || stuck);
@@ -131,7 +137,8 @@
     const on = text => dayOf(text) === day;
     const pushes = d.pushes.map((p, n) => pushed(p, n === 0, d)), pauses = d.pauses.map(p => {
       const end = p.going ? d.now : p.end;
-      return { ...p, minutes: Math.round((Date.parse(end) - Date.parse(p.start)) / MIN), when: when(p.start, d.now), until: clock(p.end) };
+      return { ...p, minutes: Math.round((Date.parse(end) - Date.parse(p.start)) / MIN), when: when(p.start, d.now), again: clock(p.end),
+        until: (dayOf(p.end) === dayOf(p.start) ? '' : dayOf(p.end) === today ? 'today, ' : short(dayOf(p.end)) + ', ') + clock(p.end) };
     });
     const v = { day: day || null, now: d.now, today, edges: edges(d), events: rows(d.events, d), pushes, pauses, waiting: d.waiting, restart: sinceRestart(d), counts: Object.fromEntries(Object.keys(TITLE).map(k => [k, d.events.filter(e => e.kind === k).length])),
       holds: rows(d.events.filter(e => !e.seen), d), pausing: pauses.find(p => p.going) || null, unread: d.unread.map(u => u.what) };
@@ -157,10 +164,12 @@
       const at = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       return { v: x, name: `${at(n * d.slot)} to ${at((n + 1) * d.slot)}` };
     }) : [] }]));
-    const title = day === today ? 'Today' : short(day), did = counted(d.events.filter(e => on(e.at)));
+    const own = d.events.filter(e => on(e.at)), title = day === today ? 'Today' : short(day), did = counted(own);
+    v.warned = (own.find(e => e.line) || { line: null }).line;           // the warning line that held on that day, where its event says it
     if (!v.one) { v.headline = `No log of the machine reaches ${date(day)}.`; v.subLine = ''; return v; }
     const known = v.one.restarts != null, out = v.pushes.filter(p => p.how === 'out').length;
-    v.headline = did.length ? `${title}: the machine ${and(did)}.` : known ? `${title}: no trouble of the machine on record.` : `${title}: the log of the machine’s events begins later.`;
+    v.headline = did.length ? `${title}: the machine ${and(did)}.` : v.unread.includes('events') ? `${title}: the log of the machine’s events cannot be read.`
+      : known ? `${title}: no trouble of the machine on record${v.unread.includes('guard') ? ', but the log of processes cannot be read' : ''}.` : `${title}: the log of the machine’s events begins later.`;
     v.subLine = [v.one.paused ? `The usage limit held the autopilot for ${dur(v.one.paused)}.` : '', out ? `${some(out, 'push', 'pushes')} went out.` : ''].filter(Boolean).join(' ');
     return v;
   }
@@ -169,8 +178,12 @@
   function spread(d, key) {
     const from = d.days.findIndex(x => x[key]);
     if (from < 0) return [];
-    return d.days.slice(from).map(x => ({ day: x.day, v: x[key] ? x[key].peak : null, at: x[key] && x[key].at, by: x[key] ? x[key].by : [], name: x.day === dayOf(d.now) ? 'Today, so far' : short(x.day),
-      marks: d.events.filter(e => e.kind !== 'link' && dayOf(e.at) === x.day).map(e => e.kind) }));
+    return d.days.slice(from).map(x => {
+      const own = d.events.filter(e => e.kind !== 'link' && dayOf(e.at) === x.day), is = x.day === dayOf(d.now);
+      const also = GRAVE.map(k => [k, own.filter(e => e.kind === k)]).filter(([, l]) => l.length).map(([k, l]) => `${TITLE[k][0].toLowerCase() + TITLE[k].slice(1)} (${l.length > 1 ? times(l.length) : l[0].before ? 'before ' + clock(l[0].at) : clock(l[0].at)})`);
+      return { day: x.day, v: x[key] ? x[key].peak : null, at: x[key] && x[key].at, by: x[key] ? x[key].by : [], name: is ? 'Today, so far' : short(x.day), on: is ? 'today' : `on ${short(x.day)}`,
+        marks: own.map(e => e.kind).sort((a, b) => GRAVE.indexOf(a) - GRAVE.indexOf(b)), also: also.length ? `Also that day: ${and(also)}.` : '' };
+    });
   }
 
   const api = { view, amount, and, clock, short, some, num, times, when, dur, TITLE, NAMES };

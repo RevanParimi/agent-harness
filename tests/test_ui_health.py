@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -94,7 +95,22 @@ def put(folder: Path, notes=(), **more) -> health.Places:
     db.executemany("INSERT INTO summaries(id, ts, title, story, run_id, body) VALUES (?, ?, 't', 's', NULL, ?)", [(str(i), ts, body) for i, (ts, body) in enumerate(notes)])
     db.commit()
     db.close()
-    return health.Places(harness, box=box, cgroup=cgroup)
+    product = folder / "product"
+    subprocess.run(["git", "init", "-q", str(product)], check=True, timeout=30)
+    return health.Places(harness, box=box, cgroup=cgroup, product=product)
+
+
+def sent(product: Path, *steps) -> list[str]:
+    """Commits and where origin/main then was, as git itself keeps it: (when, commits, how)."""
+    heads = []
+    for when, count, how in steps:
+        env = {**os.environ, **{f"GIT_{who}_{what}": v for who in ("AUTHOR", "COMMITTER") for what, v in (("NAME", "x"), ("EMAIL", "x@example.org"), ("DATE", when))}}
+        run = lambda *a: subprocess.run(["git", "-C", str(product), *a], env=env, check=True, capture_output=True, text=True, timeout=30).stdout.strip()  # noqa: E731
+        for _ in range(count):
+            run("commit", "-q", "--allow-empty", "-m", "x")
+        run("update-ref", "--create-reflog", "-m", how, "refs/remotes/origin/main", "HEAD")
+        heads.append(run("rev-parse", "HEAD"))
+    return heads
 
 
 class Health(unittest.TestCase):
@@ -132,7 +148,7 @@ class Health(unittest.TestCase):
 
     def test_what_was_largest_at_the_peak_counts_one_name_once(self):
         self.read()
-        self.assertEqual(self.days["03-09"]["memory"]["by"], [{"name": "Claude, Autopilot 7", "n": 900}, {"name": "python3 seen.py", "n": 800}])
+        self.assertEqual(self.days["03-09"]["memory"]["by"], [{"name": "Claude, Autopilot 7", "n": 900}, {"name": "The script seen.py", "n": 800}])
         self.assertEqual(self.days["03-09"]["tasks"]["by"], [{"name": "A test browser", "n": 550}, {"name": "A test run", "n": 60}, {"name": "The editor", "n": 34}])
 
     def test_a_day_is_drawn_in_quarters_of_an_hour_with_gaps_where_nothing_was_read(self):
@@ -164,6 +180,28 @@ class Health(unittest.TestCase):
     def test_without_the_mark_nothing_was_seen_as_the_harness_has_it(self):
         self.assertEqual([e["seen"] for e in self.read(seen="{")["events"]], [True, False, False, False, False])
 
+    # --- the process limit itself: the counter of refused starts
+    def refused(self, *counts, first="2027-03-08 09:59:00 IST  START pid 7; logs closely\n"):
+        lines = [guard(f"08 {10 + i // 60:02}:{i % 60:02}:00", 150, 1300).replace("refused=0", f"refused={n}") for i, n in counts]
+        got = self.read(guard_old=None, guard=first + "".join(lines), events=EVENTS, guard_events=None)
+        return [(e["at"][11:16], e["refused"], e["before"]) for e in reversed(got["events"]) if e["kind"] == "limit"]
+
+    def test_starts_refused_before_the_guard_was_first_switched_on_are_an_event(self):
+        self.assertEqual(self.refused((0, 40737), (1, 40737), (60, 40737)), [("04:30", 40737, True)])
+        self.assertEqual(self.got["events"][-2]["kind"], "limit")            # among the others by its time, and it does not hold the autopilot
+        self.assertTrue(self.got["events"][-2]["seen"])
+        self.assertEqual(self.got["tasks_from"], "2027-03-08T04:30:00Z")
+
+    def test_every_rise_of_the_counter_is_an_event_and_minutes_after_each_other_are_one(self):
+        self.assertEqual(self.refused((0, 0), (1, 5), (2, 9), (8, 12), (40, 13)), [("04:31", 12, False), ("05:10", 1, False)])
+
+    def test_a_restart_sets_the_counter_back_and_is_no_event(self):
+        self.assertEqual(self.refused((0, 0), (1, 5), (30, 0), (60, 3)), [("04:31", 5, False), ("05:30", 3, False)])
+        self.assertEqual(self.refused((0, 0), (1, 5), (30, 3)), [("04:31", 5, False), ("05:00", 3, False)])
+
+    def test_a_log_whose_beginning_was_cut_off_does_not_say_when_the_first_were_refused(self):
+        self.assertEqual(self.refused((0, 7), (1, 7), first=""), [])
+
     # --- the runner
     def test_how_every_push_ended(self):
         got = [(p["how"], p["commits"], p["sha"], p["began"][11:16], p["at"] and p["at"][11:16]) for p in reversed(self.read()["pushes"])]
@@ -185,6 +223,29 @@ class Health(unittest.TestCase):
         self.assertEqual(got, [("10T05:40", "10T06:10", "a", True), ("07T18:00", "07T18:50", "b", False)])
         self.assertEqual([self.days[d]["paused"] for d in ("03-05", "03-07", "03-08", "03-10")], [None, 30, 20, 20])         # over midnight; up to now
 
+    # --- pushes that a session sent
+    def test_a_push_that_the_runner_did_not_send_is_told_too(self):
+        self.read()
+        a, b, c, d = sent(self.places.product, ("2027-03-07T18:30:00Z", 3, "fetch: fast-forward"), ("2027-03-08T21:00:00Z", 2, "update by push"), ("2027-03-08T21:30:00Z", 1, "update by push"), ("2027-03-10T05:50:00Z", 4, "update by push"))
+        self.places.runner.write_text(RUNNER.replace("bbbbbbb", b[:7]))
+        got = health.health_data(self.places, NOW)
+        out = [(p["sha"][:7], p["commits"], p["at"], p.get("by")) for p in got["pushes"] if p["how"] == "out"]
+        self.assertEqual(out, [(d[:7], 4, "2027-03-10T05:50:00Z", "session"), (c[:7], 1, "2027-03-08T21:30:00Z", "session"), (b[:7], 1, "2027-03-07T21:10:00Z", None), ("aaaaaaa", 12, "2027-03-07T19:40:00Z", None)])
+        self.assertEqual([p["began"] for p in got["pushes"]], sorted((p["began"] for p in got["pushes"]), reverse=True))
+        self.assertIsNone(got["waiting"])                                     # what waited at 01:10 went out with it
+        self.assertEqual(got["unread"], [])
+
+    def test_a_word_on_the_deploy_finds_a_sessions_push_too(self):
+        self.read([("2027-03-08T22:00:00Z", "- Pushed at 03:00 IST. Railway 1234 SUCCESS, /health 200.")])
+        sent(self.places.product, ("2027-03-08T21:30:00Z", 1, "update by push"))
+        self.assertEqual([p["deploy"]["good"] for p in health.health_data(self.places, NOW)["pushes"] if "deploy" in p], [True])
+
+    def test_without_the_repository_the_pushes_of_sessions_are_not_known(self):
+        self.read()
+        shutil.rmtree(self.places.product)
+        got = health.health_data(self.places, NOW)
+        self.assertEqual((got["unread"], len(got["pushes"])), ([{"what": "sent"}], 6))
+
     # --- the deploy: only a sentence that names the push
     def deploy(self, *notes):
         self.read(notes)
@@ -193,6 +254,21 @@ class Health(unittest.TestCase):
     def test_a_word_on_the_deploy_belongs_to_the_push_it_names(self):
         self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "**What I did**\n- Read `bbbbbbb`: deployed, /health 200. Nothing else.\n- Deploy checked: the 01:10 push reads SUCCESS.")),
                          {"b": ("Read bbbbbbb: deployed, /health 200.", True), "a": ("Deploy checked: the 01:10 push reads SUCCESS.", True)})
+
+    def test_a_half_sentence_after_a_semicolon_belongs_to_the_push_before_it(self):
+        self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- Brief clean. The runner pushed 12 commits at 01:10 IST (`aaaaaaa`); Railway `961fccda` SUCCESS, `/health` 200 at 12:03.")),
+                         {"a": ("The runner pushed 12 commits at 01:10 IST (aaaaaaa); Railway 961fccda SUCCESS, /health 200 at 12:03.", True)})
+
+    def test_deploy_ok_is_a_good_word(self):
+        self.assertTrue(self.deploy(("2027-03-08T03:00:00Z", "- Six stories went out at 01:10 IST today (deploy OK, /health 200)."))["a"][1])
+
+    def test_the_result_in_the_next_sentence_belongs_to_the_push_just_named(self):
+        self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- The runner pushed 12 commits at 01:10. I checked the deploy: SUCCESS, `/health` 200. PR-1 is live.")),
+                         {"a": ("I checked the deploy: SUCCESS, /health 200.", True)})
+        # not over another line, not past a sentence between them, not when the sentence before tells of no push, and never against a name of its own
+        for body in ("- The runner pushed at 01:10.\n- I checked the deploy: SUCCESS.", "- The runner pushed at 01:10. Then I read. The deploy succeeded.", "- At 01:10 I began. The deploy succeeded.",
+                     "- The runner pushed at 01:10. The deploy of 1234567 succeeded.", "- The runner pushed at 01:10. The 05:10 deploy succeeded."):
+            self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", body)), {}, body)
 
     def test_a_commit_goes_before_a_time(self):
         self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- The 01:10 push (bbbbbbb) deployed.")), {"b": ("The 01:10 push (bbbbbbb) deployed.", True)})

@@ -23,6 +23,7 @@ for folder in (HERE, HERE.parent):
         sys.path.append(str(folder))
 
 import night  # noqa: E402
+import receipts  # noqa: E402
 
 try:                       # the harness's own readers, beside this folder: without them this page says so, and the others go on
     import box_events
@@ -37,23 +38,26 @@ MB = 1_048_576
 SLOT_MIN = 15              # a day is drawn in quarters of an hour
 SLOTS = 24 * 60 // SLOT_MIN
 BIGGEST = 3                # what was largest at a peak
+RUN_ON_S = 600             # starts refused this soon after each other are one event
 DEPLOY_H = 48              # a session's word on a push comes at most this long after it
 RESTART_WORDS = re.compile(r"last_sample_before=\[(\S+) .*?\banon=(\d+)MB")
 MEASURE = re.compile(r"\b(tasks|anon|count|code)=(\d+)")
-GUARD = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d):(\d\d) IST  (?:SAMPLE|HIGH) tasks=(\d+) anon=(\d+)MB(?:.*? top: (.*))?")
+GUARD = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d):(\d\d) IST  (?:SAMPLE|HIGH) tasks=(\d+) anon=(\d+)MB(?:.*?\brefused=(\d+))?(?:.*? top: (.*))?")
 RUNNER = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d) IST  (.*)")
 # the daily line that box_health.py keeps: the only record of a day whose samples are gone
 DAILY = re.compile(r"### Box health (\d{4}-\d\d-\d\d) \(IST day\) · peak anon ([\d,]+) MB at (\d\d:\d\d) IST \(([\d,]+) samples?\b")
 WARN = re.compile(r"ANON_WARN_MB:-(\d+)")
 LIVE = re.compile(r"\bdeploy(?:s|ed|ment)?\b|/health\b", re.I)
-CAME_UP = re.compile(r"\bsuccess\b|\bsucceeded\b|\bdeployed\b|\bhealthy\b|\bis live\b", re.I)
+CAME_UP = re.compile(r"\bdeploy(?:ment)? OK\b|\bsuccess\b|\bsucceeded\b|\bdeployed\b|\bhealthy\b|\bis live\b", re.I)
+OTHER = re.compile(r"\b(?:push|deploy)\w*\s+(?:of|for|at)\b|\b\d\d:\d\d\s+(?:IST\s+)?(?:push|deploy)", re.I)      # a sentence that tells of a push of its own
 NOT_YET = re.compile(r"\bnot\b|\bfail(?:s|ed|ure)?\b|\bwaiting\b|\bred\b|\bcrash", re.I)
 
 
 class Places:
     """Where the logs lie. Everything is read, nothing is written."""
 
-    def __init__(self, harness: Path, box: Path | None = None, owner_log: Path | None = None, cgroup: Path = Path("/sys/fs/cgroup"), disk: Path | None = None):
+    def __init__(self, harness: Path, box: Path | None = None, owner_log: Path | None = None, cgroup: Path = Path("/sys/fs/cgroup"), disk: Path | None = None,
+                 product: Path | None = None):
         self.box = box or Path(os.path.expanduser("~/devbox"))
         self.memory, self.events, self.monitor = self.box / "mem.log", self.box / "events.log", self.box / "memlog.sh"
         self.guard = harness / "taskguard" / "guard.log"
@@ -63,6 +67,7 @@ class Places:
         self.db = harness / "logs" / "harness.db"
         self.owner_log = owner_log or harness.parent / "SESSION_LOG.md"
         self.cgroup, self.disk = cgroup, disk or self.box
+        self.product = product or harness.parent / "StockAgent"          # the repository that is pushed
 
 
 def ist(day: str, clock: str) -> int:
@@ -101,6 +106,8 @@ def name_of(command: str) -> str:
         return "A test browser"
     words = command.split()
     script = next((w for w in words[1:] if not w.startswith("-")), "")
+    if script and re.match(r"(?:python[\d.]*|node|bash|sh)$", os.path.basename(words[0])):
+        return "The script " + os.path.basename(script)[:50]
     return " ".join(os.path.basename(w) for w in (words[:1] + [script])).strip()[:60]
 
 
@@ -140,12 +147,17 @@ def read_memory(path: Path, size: int, changed: int) -> list[tuple]:
 
 @functools.lru_cache(maxsize=4)          # the older of the two files never changes
 def read_guard(path: Path, size: int, changed: int) -> list[tuple]:
-    """[(when, tasks, processes MB, who held them)], a sample a minute, closer while the count is high."""
+    """[(when, tasks, processes MB, who held them, starts refused since the box began)], a sample a minute, closer while the count is high."""
     found = []
     for line in path.read_bytes().decode("utf-8", "replace").split("\n"):
         if m := GUARD.match(line):
-            found.append((ist(m[1], m[2]) + int(m[3]), int(m[4]), int(m[5]), m[6] or ""))
+            found.append((ist(m[1], m[2]) + int(m[3]), int(m[4]), int(m[5]), m[7] or "", m[6] and int(m[6])))
     return found
+
+
+def first_line(path: Path) -> str:
+    with path.open(errors="replace") as f:
+        return f.readline()
 
 
 def whole(reader, path: Path) -> list[tuple]:
@@ -164,6 +176,23 @@ def memory_by(lines: list[str]) -> list[dict]:
 
 def tasks_by(top: str) -> list[dict]:
     return sums((holder(m[1].strip()), int(m[2])) for m in re.finditer(r"(.+?)=(\d+)(?:, |$)", top))
+
+
+def refusals(guard: list[tuple], begun: bool) -> list[dict]:
+    """When the process limit itself was reached: the box counts the starts it refused, from 0 at every restart. `begun`: the log is whole from
+    the day the guard was first switched on, so that what was counted by then is told on that day, as before it."""
+    found, was = [], None
+    for when, _, _, _, count in guard:
+        if count is None:
+            continue
+        more = count - was if was is not None and count >= was else count
+        if more and (was is not None or begun):
+            if found and when - found[-1]["last"] <= RUN_ON_S:
+                found[-1] |= {"refused": found[-1]["refused"] + more, "last": when}
+            else:
+                found.append({"at": at(when), "kind": "limit", "seen": True, "refused": more, "before": was is None, "last": when})
+        was = count
+    return [{k: v for k, v in one.items() if k != "last"} for one in found]
 
 
 def by_day(samples: list[tuple], value: int) -> dict[str, dict]:
@@ -239,6 +268,24 @@ def runner_of(path: Path) -> list[tuple[datetime, str]]:
     return rows
 
 
+@functools.lru_cache(maxsize=512)
+def commits_between(repo: Path, old: str, new: str) -> int:
+    return int(receipts.git(repo, "rev-list", "--count", f"{old}..{new}"))
+
+
+def by_sessions(repo: Path, tries: list[dict]) -> list[dict]:
+    """The pushes from this machine that the runner's log does not have: a session sent them. git keeps where origin/main was, and who moved it."""
+    if not (repo / ".git").exists():
+        raise FileNotFoundError("the repository that is pushed")
+    ours = {t["sha"][:7] for t in tries if t["how"] == "out" and t["sha"]}
+    been, found = receipts.pushes_of(repo), []
+    for n, (sha, when, here) in enumerate(been):
+        if here and sha[:7] not in ours:
+            t = night.parse(when)
+            found.append({"began": t, "at": t, "sha": sha, "commits": commits_between(repo, been[n - 1][0], sha) if n else None, "behind": None, "how": "out", "by": "session"})
+    return found
+
+
 def waiting_of(rows: list[tuple[datetime, str]]) -> dict | None:
     """What waits for its hour since the last push, by the runner's newest word on it."""
     for when, text in reversed(rows):
@@ -250,7 +297,8 @@ def waiting_of(rows: list[tuple[datetime, str]]) -> dict | None:
 
 
 def deploys(places: Places, tries: list[dict]) -> None:
-    """What a session wrote on the deploy of a push. Only a sentence that names the push counts: its commit, or its time to the minute."""
+    """What a session wrote on the deploy of a push. Only a sentence that names the push counts, by its commit or its time to
+    the minute, or the one right after a sentence that told of that push."""
     out = [t for t in tries if t["how"] == "out"]
     if not out:
         return
@@ -261,16 +309,22 @@ def deploys(places: Places, tries: list[dict]) -> None:
         db.close()
     for ts, body in notes:
         when = night.parse(ts)
-        for line in (body or "").split("\n"):
-            for said in re.split(r"(?<=[.;])\s+(?=[A-Z`*])", line.strip().lstrip("-* ")):
-                if not LIVE.search(said) or not (CAME_UP.search(said) or NOT_YET.search(said)):
-                    continue
-                near = [t for t in out if timedelta(0) <= when - t["at"] <= timedelta(hours=DEPLOY_H)]
+        near = [t for t in out if timedelta(0) <= when - t["at"] <= timedelta(hours=DEPLOY_H)]
+        for line in (body or "").split("\n") if near else ():
+            if not LIVE.search(line):
+                continue
+            before: list[dict] = []                 # the push that the sentence just before told of
+            for said in re.split(r"(?<=\.)\s+(?=[A-Z`*])", line.strip().lstrip("-* ")):
                 named = [t for t in near if t["sha"] and t["sha"][:7] in said]
                 if not named and not any(t["sha"] and t["sha"][:7] in said for t in out):
                     clocks = set(re.findall(r"\b\d\d:\d\d\b", said))
                     for off in (0, 1, -1):          # to the minute, else one beside it; the newest such push
                         named = named or [t for t in near if (t["at"] + timedelta(minutes=off)).astimezone(IST).strftime("%H:%M") in clocks][-1:]
+                    if not named and not OTHER.search(said):
+                        named = before
+                before = named if re.search(r"\bpush", said, re.I) else []
+                if not LIVE.search(said) or not (CAME_UP.search(said) or NOT_YET.search(said)):
+                    continue
                 for t in named:
                     good = bool(CAME_UP.search(said)) and not NOT_YET.search(said)
                     # a later word that it came up goes before an earlier one that it had not yet
@@ -312,12 +366,22 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
 
     memory = reading("memory", lambda: whole(read_memory, places.memory), [])
     old = places.guard.with_name(places.guard.name + ".1")
-    guard = reading("guard", lambda: (whole(read_guard, old) if old.exists() else []) + whole(read_guard, places.guard), [])
+    logs = [p for p in (old, places.guard) if p.exists() or p != old]
+    guard = reading("guard", lambda: [x for p in logs for x in whole(read_guard, p)], [])
     events, unseen = reading("events", lambda: events_of(places), ([], set()))
     rows = reading("runner", lambda: runner_of(places.runner), [])
     daily = reading("daily", lambda: {m[1]: m for m in map(DAILY.match, places.owner_log.read_bytes().decode("utf-8", "replace").split("\n")) if m}, {})
     tries, pauses = night.runs_of(rows)
+    waiting = waiting_of(rows)
+    own = reading("sent", lambda: by_sessions(places.product, tries), [])
+    if waiting and any(night.stamp(t["at"]) >= waiting["at"] for t in own):
+        waiting = None                       # it went out with a session's push
+    tries = sorted(tries + own, key=lambda t: t["began"])
     reading("deploys", lambda: deploys(places, tries), None)
+
+    begun = bool(guard) and " START " in first_line(logs[0])
+    happened = [told(ev, unseen) for ev in once(events)] + refusals(guard, begun)
+    happened.sort(key=lambda e: e["at"], reverse=True)
 
     mem, tasks = by_day(memory, 1), by_day(guard, 1)
     # the guard reads the memory too, and went on on days that the monitor's own log no longer holds
@@ -372,11 +436,11 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
                             "high_24h": high([(x[0], x[1]) for x in memory], [(x[0], x[2]) for x in guard])},
         "tasks": held and {"at": at(held[0]), "used": held[1], "limit": number(places.cgroup / "pids.max"), "high": taskguard.HIGH_AT, "act": taskguard.KILL_AT, "high_24h": high([(x[0], x[1]) for x in guard])},
         "disk": disk_of(places.disk),
-        "events": [told(ev, unseen) for ev in reversed(once(events))], "events_from": at(first_event) if events else None,
+        "events": happened, "events_from": at(first_event) if events else None, "tasks_from": at(guard[0][0]) if guard else None,
         "days": days, "quarters": quarters, "slot": SLOT_MIN,
         "pauses": [{"start": night.stamp(p["start"]), "end": night.stamp(p["end"]), "account": p["account"], "going": p["end"] > now} for p in reversed(pauses)],
         "pushes": [{**{k: v for k, v in t.items() if k not in ("began", "at")}, "began": night.stamp(t["began"]), "at": t["at"] and night.stamp(t["at"])} for t in reversed(tries)],
-        "waiting": waiting_of(rows), "runner_from": night.stamp(rows[0][0]) if rows else None, "runner_at": night.stamp(rows[-1][0]) if rows else None,
+        "waiting": waiting, "runner_from": night.stamp(rows[0][0]) if rows else None, "runner_at": night.stamp(rows[-1][0]) if rows else None,
     }
 
 

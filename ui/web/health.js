@@ -9,7 +9,8 @@ const { amount, dur, num, some } = L;
 const FEW = 6, EVENTS = 4, MORE = 20;                  // of a list, shown before "more"
 const MEASURE = { memory: 'Memory', tasks: 'Processes' }, SPAN = { hours: '24 hours', days: 'Every day' };
 const WHAT = { memory: 'What the running processes hold. The file cache is not in it.', tasks: 'Processes and their threads, counted together.' };
-const MARK = { restart: '↻', killed: '✕', memory: '!', stopped: '✕', full: '!' };
+const MARK = { restart: '↻', killed: '✕', limit: '✕', memory: '!', stopped: '✕', full: '!' };
+const KEY = { '↻': 'Restarted', '!': 'Passed a warning', '✕': 'Out of memory or processes' };
 
 const fresh = { measure: 'memory', span: 'days', events: EVENTS, pushes: FEW, pauses: 5 };
 const chosen = { ...fresh };               // Back brings it again
@@ -62,8 +63,9 @@ function edge(v) {
     track.setAttribute('aria-hidden', 'true');
     const said = el('p', 'lsaid'), note = (cls, text) => { const s = el('span', cls, text); s.prepend(el('i')); said.append(s); };
     if (e.high) note('khigh', e.high.said);
-    if (e.line) note('kline', e.key === 'memory' ? `Warning at ${num(e.line.v)}` : `At ${num(e.line.v)} a runaway command is stopped`);
+    if (e.line) note('kline', e.key === 'memory' ? `Warning at ${num(e.line.v)}` : `At ${num(e.line.v)} the guard steps in`);
     if (e.all) note('kall', `With file cache ${num(e.all.v)}, which gives way`);
+    if (e.key === 'tasks') said.append(el('span', '', 'Threads count too'));
     if (e.old) said.append(el('span', '', e.old));
     row.append(head, track);
     if (said.children.length) row.append(said);
@@ -78,9 +80,10 @@ function since(v) {
   if (r) p.append(el('p', 'big', r.days ? some(r.days, 'day') : some(r.hours, 'hour')), el('p', 'mut', `Since ${r.when}`));
   else p.append(el('p', 'much', 'None on record'));
   const from = log.events_from && L.short(SessionLogic.dayOf(log.events_from)), dl = el('dl');
-  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'passed the memory warning'], [['full', 'stopped'], 'reached the process limit’s guard'], [['restart'], 'restarted']]) {
+  const later = log.tasks_from && SessionLogic.dayOf(log.tasks_from) !== SessionLogic.dayOf(log.events_from || log.tasks_from) ? `, on record since ${L.short(SessionLogic.dayOf(log.tasks_from))}` : '';
+  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'passed the memory warning'], [['limit'], 'reached the process limit'], [['full', 'stopped'], 'came close to it' + later], [['restart'], 'restarted']]) {
     const n = kinds.reduce((a, k) => a + v.counts[k], 0), d = el('div');
-    d.append(el('dt', '', what), el('dd', '', n ? L.times(n) : 'never'));
+    d.append(el('dt', '', what), el('dd', '', n ? L.times(n) : kinds.includes('limit') && v.unread.includes('guard') ? 'not known' : 'never'));
     dl.append(d);
   }
   p.append(el('p', 'foot', `Since ${from}, when the log begins, it`), dl);
@@ -99,7 +102,7 @@ function bars(p, { id, list, line, axis, told, hint, label, open, under, tall = 
     const one = el('span', 'hbar'), bar = el('i');
     bar.style.height = x.v ? Math.max(.6, x.v / top * 100) + '%' : 0;
     if (x.v == null) one.classList.add('nil');
-    if (x.marks && x.marks.length) { const m = el('b', '', MARK[x.marks[0]]); m.style.bottom = bar.style.height; one.append(m); }
+    if (x.marks && x.marks.length) { const m = el('b', '', MARK[x.marks[0]]); if (x.marks.length > 1) m.append(el('small', '', String(x.marks.length))); m.style.bottom = bar.style.height; one.append(m); }
     one.append(bar);
     box.append(one);
   }
@@ -132,7 +135,8 @@ function bars(p, { id, list, line, axis, told, hint, label, open, under, tall = 
   return p;
 }
 
-const lineOf = key => { const now = log[key]; return key === 'memory' ? now && now.warn && { v: now.warn, name: `Warning at ${num(now.warn)} MB` } : now && { v: now.act, name: `The guard steps in at ${num(now.act)}` }; };
+/* the warning line was moved more than once: a day's own chart has the one its event tells of, and a chart of many days says that it is today's */
+const lineOf = (key, warned, many) => { const now = log[key]; if (key === 'memory' && warned) return { v: warned, name: `Warning at ${num(warned)} MB` }; return key === 'memory' ? now && now.warn && { v: now.warn, name: many ? `Warning today: ${num(now.warn)} MB` : `Warning at ${num(now.warn)} MB` } : now && { v: now.act, name: `The guard steps in at ${num(now.act)}` }; };
 const steps = top => CostLogic.axis(top).map(({ at: a }) => ({ at: a, text: num(a) }));
 const largest = (key, by) => by && by.length ? ` Largest then: ${L.and(by.map(b => `${b.name.replace(/^(A|The) /, w => w.toLowerCase())} (${num(b.n)}${key === 'memory' ? ' MB' : ''})`))}.` : '';
 
@@ -145,10 +149,13 @@ function peaks(v) {
   const list = v.series[key][span], known = list.filter(x => x.v != null);
   if (!known.length) { p.append(nil('No reading of it is on record.')); return p; }
   const high = known.reduce((a, x) => x.v > a.v ? x : a);
-  const said = x => x.v == null ? `${x.name}: no reading on record.` : span === 'days' ? `${x.name}: ${amount(key, x.v)} at ${L.clock(x.at)}.${largest(key, x.by)}${x.marks.length ? ` ${L.and([...new Set(x.marks)].map(m => L.TITLE[m]))}.` : ''}`
-    : `${x.name}: ${amount(key, x.v)} at most.`;
-  return bars(p, { id: 'peaks', list, line: lineOf(key), axis: steps, told: said, hint: `Highest: ${said(high)}`, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
-    label: `${p.querySelector('h2').textContent}. Highest: ${said(high)}`, open: span === 'days' ? x => Shell.visit(addressOf(x.day)) : null,
+  const most = x => `${largest(key, x.by)}${x.also ? ` ${x.also}` : ''}`;
+  const said = x => x.v == null ? `${x.name}: no reading on record.${x.also ? ` ${x.also}` : ''}` : span === 'days' ? `${x.name}: ${amount(key, x.v)} at ${L.clock(x.at)}.${most(x)}` : `${x.name}: ${amount(key, x.v)} at most.`;
+  const hint = span === 'days' ? `Highest: ${amount(key, high.v)} ${high.on} at ${L.clock(high.at)}.${most(high)}` : `Highest: ${amount(key, high.v)}, between ${high.name.replace(' to ', ' and ')}.`;
+  const marks = span === 'days' ? [...new Set(list.flatMap(x => x.marks.map(m => MARK[m])))] : [];
+  if (marks.length) { const k = el('p', 'marks'); k.append(...Object.keys(KEY).filter(m => marks.includes(m)).map(m => { const one = el('span', '', KEY[m]); one.prepend(el('b', '', m)); return one; })); p.append(k); }
+  return bars(p, { id: 'peaks', list, line: lineOf(key, null, span === 'days'), axis: steps, told: said, hint, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
+    label: `${p.querySelector('h2').textContent}. ${hint}`, open: span === 'days' ? x => Shell.visit(addressOf(x.day)) : null,
     under: span === 'days' ? ends(list) : [0, 48, 95].map(i => L.when(list[i].from, v.now)) });
 }
 const ends = list => list.length < 3 ? list.map(x => x.name) : [list[0].name, list[list.length >> 1].name, 'Today'];
@@ -162,7 +169,7 @@ function dayPeaks(v, key) {
     if (top) p.append(nil('The readings of the day are gone; its highest was kept.'));
     return p;
   }
-  return bars(p, { id: 'day-' + key, list, line: lineOf(key), axis: steps, told: x => x.v == null ? `${x.name}: no reading.` : `${x.name}: ${amount(key, x.v)} at most.`,
+  return bars(p, { id: 'day-' + key, list, line: lineOf(key, v.warned), axis: steps, told: x => x.v == null ? `${x.name}: no reading.` : `${x.name}: ${amount(key, x.v)} at most.`,
     hint: `Highest: ${amount(key, top.peak)} at ${L.clock(top.at)}.${largest(key, top.by)}`, label: `${MEASURE[key]} on this day. Highest: ${amount(key, top.peak)}`, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
     under: ['00:00', '12:00', '24:00'] });
 }
@@ -182,7 +189,7 @@ function events(v) {
   if (!v.events.length) { p.append(nil(v.day ? 'Nothing is on record for this day.' : 'Nothing is on record.')); return p; }
   return some1(p, v.events, 'events', e => {
     const row = el('div', 'ev' + (e.fault ? '' : ' calm')), name = el('strong', '', e.title);
-    row.append(el('span', 'emark', MARK[e.kind] || '·'), el('span', 'ewhen', v.day ? L.clock(e.at) : e.when), name, el('span', 'etext', e.text));
+    row.append(el('span', 'emark', MARK[e.kind] || '·'), el('span', 'ewhen', v.day ? (e.before ? 'before ' : '') + L.clock(e.at) : e.when), name, el('span', 'etext', e.text));
     row.firstChild.setAttribute('aria-hidden', 'true');
     if (!e.seen) row.append(el('span', 'bd you', 'Not seen yet'));
     return row;
@@ -196,12 +203,12 @@ function pauses(v) {
     const all = v.paused.reduce((a, x) => a + x.v, 0), days = v.paused.filter(x => x.v).length;
     p.append(el('p', 'mut', all ? `${dur(all)} in all since ${v.paused[0].name}, on ${some(days, 'day')}.` : `None since ${v.paused[0].name}.`));
     if (all) bars(p, { id: 'pauses', list: v.paused, axis: top => CostLogic.axis(top / 60).map(({ at: a }) => ({ at: a * 60, text: a + 'h' })), told: x => `${x.name}: ${x.v ? dur(x.v) : 'none'}.`,
-      hint: 'How long the autopilot stood still each day.', label: `Time lost to the usage limit, by day. ${dur(all)} in all`, open: x => Shell.visit(addressOf(x.day)), under: ends(v.paused) });
+      hint: 'How long the usage limit held the autopilot each day.', label: `Time lost to the usage limit, by day. ${dur(all)} in all`, open: x => Shell.visit(addressOf(x.day)), under: ends(v.paused) });
   }
   if (!v.pauses.length) { if (v.day) p.append(nil('None on this day.')); return p; }
   return some1(p, v.pauses, 'pauses', x => {
     const row = el('div', 'pz');
-    row.append(el('strong', '', `${x.when} to ${x.going ? 'now' : x.until}`), el('b', '', dur(x.minutes)), el('span', '', [x.account && `Account ${x.account}`, x.going && `tries again at ${x.until}`].filter(Boolean).join(', ') || 'Account not recorded'));
+    row.append(el('strong', '', `${x.when} to ${x.going ? 'now' : x.until}`), el('b', '', dur(x.minutes)), el('span', '', [x.account && `Account ${x.account}`, x.going && `tries again at ${x.again}`].filter(Boolean).join(', ') || 'Account not recorded'));
     return row;
   });
 }
@@ -214,6 +221,7 @@ function pushes(v) {
     p.append(el('p', 'mut', v.unread.includes('deploys') ? 'What sessions wrote on the deploys cannot be read now.'
       : d.of ? `The deploy itself is not in the machine’s logs. For ${d.known} of ${some(d.of, 'push', 'pushes')} a session wrote down how it went${d.known ? `: ${d.up === d.known ? (d.up === 1 ? 'it came up' : 'all came up') : `${d.up} came up, ${d.known - d.up} had not when it was read`}` : ''}.` : 'No push has gone out yet.'));
   }
+  if (v.unread.includes('sent')) p.append(nil('Pushes that a session sent by itself cannot be read now.'));
   if (!v.pushes.length) { if (v.day) p.append(nil('None on this day.')); return p; }
   return some1(p, v.pushes, 'pushes', x => {
     const row = el('div', 'pu'), [tone, mark] = x.mark, dep = x.deploy;
@@ -221,7 +229,7 @@ function pushes(v) {
       el('span', 'etext', [x.text, x.took != null && `Tests ran ${dur(x.took)}.`, x.left ? `${some(x.left, 'unfinished file')} stayed here.` : '', x.sha].filter(Boolean).join(' ')));
     if (x.how === 'out' && !v.unread.includes('deploys')) {
       const said = el('span', 'dep' + (dep ? '' : ' no'));
-      said.append(dep ? el('strong', '', dep.good ? 'Deploy came up: ' : 'Deploy, as a session read it: ') : '', dep ? `“${dep.said}”` : 'No word on its deploy.');
+      said.append(dep ? el('strong', '', dep.good ? 'Deploy came up: ' : 'Deploy, as a session read it: ') : '', dep ? `“${dep.said}”` : 'No word found on its deploy.');
       row.append(said);
     }
     return row;
