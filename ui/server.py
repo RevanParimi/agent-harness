@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; and the shell the others move into.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; and the shell the others move into.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py), and writes nothing. The
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py), and writes nothing. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import alerts  # noqa: E402
 import cost  # noqa: E402
 import decisions  # noqa: E402
 import health  # noqa: E402
@@ -59,6 +60,8 @@ FILES = {
     "/proof.js": ("proof.js", "text/javascript; charset=utf-8"),
     "/healthlogic.js": ("healthlogic.js", "text/javascript; charset=utf-8"),
     "/health.js": ("health.js", "text/javascript; charset=utf-8"),
+    "/alertlogic.js": ("alertlogic.js", "text/javascript; charset=utf-8"),
+    "/alerts.js": ("alerts.js", "text/javascript; charset=utf-8"),
     # for a phone's home screen
     "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -141,6 +144,9 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.answer(lambda: receipts.receipt_data(db, plan_file, ident), "The receipt cannot be worked out.")
             elif url.path == "/health.json":
                 self.answer(lambda: health.health_data(places), "The machine's logs cannot be read.")
+            elif url.path == "/alerts.json":
+                seen = parse_qs(url.query).get("seen", [None])[0]
+                self.answer(lambda: alerts.alerts_data(alerts.Places(db.parent.parent, plan_file, db), seen=seen), "The daily reading of production cannot be read.")
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")

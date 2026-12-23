@@ -348,6 +348,11 @@ async () => {
       { name: 'what was set aside', open: () => press('[data-k="List:aside"]'), shut: () => press('[data-k="List:plan"]') },
       { name: 'what is done', open: () => press('[data-k="List:done"]'), shut: () => press('[data-k="List:plan"]') },
     ] },
+    alerts: { full: () => shown($('#problems .tk')), must: [...(phone() ? ['the filter'] : ['Fixed? menu', 'Seen lately? menu']), 'a filter on', 'one problem', ...(/[?&]day=/.test(location.search) ? [] : ['a bar of the chart'])], open: [
+      { name: 'a bar of the chart', open: () => $('#found .bars') ? tapBar('#found .bars') : false, shut: () => tapBar('#found .bars') },
+      { name: 'one problem', within: '#detail', sheet: true, open: async () => { const b = $('#problems .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'what is no fault', open: () => press('[data-k="more:noise"]'), shut: () => {} },
+    ] },
     health: /[?&]day=/.test(location.search) ? { full: () => shown($('#day-memory .bars')), must: ['a bar of the chart'], open: [
       { name: 'a bar of the chart', open: () => tapBar('#day-memory .bars'), shut: () => {} },
     ] } : { full: () => shown($('#edge .track')), must: ['a bar of the chart', 'the processes', 'the last 24 hours'], open: [
