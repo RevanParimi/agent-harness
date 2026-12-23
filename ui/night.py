@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import json
 import re
 import sqlite3
@@ -152,11 +153,18 @@ def stands(items: list[str]) -> bool:
     return is_nothing(items) and bool(STILL.search(" ".join(items)))
 
 
+@functools.lru_cache(maxsize=4096)
+def settling(body: str) -> tuple[frozenset[str], str]:
+    """A summary's "Settles" line: the ids on it, and its words. Every open question asks it of every later summary, so it is read once."""
+    line = (section(body, "Settles") or "").split("\n")[0]
+    return frozenset(SETTLED_ID.findall(line)), line.lower()
+
+
 def settles(body: str, key: str) -> bool:
     """Whether a summary's "Settles" line names this task: all its ids, or, when it has none, its whole title in quotes."""
-    line = (section(body, "Settles") or "").split("\n")[0]
+    named, line = settling(body or "")
     ids = set(SETTLED_ID.findall(key))
-    return ids <= set(SETTLED_ID.findall(line)) if ids else f'"{key.lower()}"' in line.lower()
+    return ids <= named if ids else f'"{key.lower()}"' in line
 
 
 def work_of(kind: str | None, title: str | None) -> str | None:

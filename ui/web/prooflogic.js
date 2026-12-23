@@ -1,0 +1,147 @@
+/* The Proof page's sums: the JSON of receipts.py in, what the page says out. No DOM here, so the tests run it in node.
+   The rules are in ../RULES.md; change both together. */
+(function (root) {
+  'use strict';
+  const T = typeof module !== 'undefined' && module.exports ? require('./tasklogic.js') : root.TaskLogic;
+  const { plain, dayName, dayOf, some, and } = T;
+  const DAY = 86400000, IST = 330 * 60000;
+  const WHEN = { d7: 7 * DAY, d30: 30 * DAY };
+  const GROUPS = ['proof', 'prio', 'lane', 'when'];
+  const STATES = ['gap', 'open', 'thin', 'whole', 'doing'];
+  const LEVELS = ['good', 'na', 'open', 'thin', 'gap'];
+  const CHECKS = { tests: 'Tests', review: 'Review', push: 'Pushed', live: 'Seen live' };
+  const ITS = { tests: 'its tests', review: 'its review', push: 'its push', live: 'its live check' };
+
+  const clock = text => new Date(Date.parse(text) + IST).toISOString().slice(11, 16);
+  const date = (at, now) => { const name = dayName(dayOf(at), now && dayOf(now)); return name.slice(name.indexOf(' ') + 1); };       // "10 Mar"
+
+  /* what each state of a check is called: in a cell, and in a sentence */
+  const SAYS = {
+    tests: {
+      proven: ['Proven', 'With the change taken back its tests fail, and with it they pass.'],
+      earlier: ['Proven in part', 'Its tests fail with the change taken back, but that was tried on an earlier copy, or on a part of it.'],
+      run: ['All passed', 'It brought tests, and every test passed on exactly what was pushed.'],
+      nocode: ['No code', 'It changed no code, so there was nothing to test.'],
+      next: ['Before the push', 'It brought tests. Every test runs again before the push.'],
+      said: ['Not on record', 'It brought tests, but no run of them is on record here: there is only what the session wrote.'],
+      nothing: ['No commit', 'No commit names this task, so what it changed is not known.'],
+      missing: ['No test', 'It changed code, and no test came with it.'],
+    },
+    review: {
+      accepted: ['Accepted', 'A fresh session that did not build it accepted it.'],
+      light: ['Not needed', 'A light task: your rules ask for no separate review.'],
+      waived: ['Not needed', 'The planning file says that no separate review is needed.'],
+      waits: ['To come', 'It is on the decision path, and its fresh review is still to come.'],
+      unknown: ['Not on record', 'No review is on record, nor whether it needed one.'],
+      missing: ['Missing', 'It is on the decision path and done, but no review is on record.'],
+      back: ['Sent back', 'The last review on record sent it back, and none after it accepted it.'],
+      changed: ['Changed since', 'Its code was changed after the review had accepted it.'],
+    },
+    push: {
+      pushed: ['Pushed', 'It is out.'],
+      part: ['In part', 'A part of it is out, the rest waits for the next push.'],
+      waits: ['Waits', 'It waits for the next push.'],
+      branch: ['On a branch', 'It is still on a branch of its own.'],
+      nothing: ['No commit', 'No commit names this task, so there is nothing to follow.'],
+    },
+    live: {
+      seen: ['Seen working', 'It was seen working in the live app.'],
+      unneeded: ['Not needed', 'Nothing of it runs in the live app.'],
+      closed: ['Closed', 'It was closed without a look at the live app.'],
+      waits: ['To come', 'It has not been looked at in the live app yet.'],
+      unknown: ['Not on record', 'Whether it works in the live app is not on record.'],
+      failed: ['Failed', 'Its check in the live app failed.'],
+    },
+  };
+  const GAP = { missing: { tests: 'no test came with its code', review: 'it is on the decision path and no review is on record' }, back: { review: 'its last review sent it back' },
+    changed: { review: 'its code changed after the review' }, failed: { live: 'its live check failed' } };
+
+  function cell(name, got, now) {
+    let [short, long] = SAYS[name][got.state];
+    if (name === 'push' && got.state === 'pushed') {
+      if (got.at) { short = date(got.at, now); long = `It went out on ${dayName(dayOf(got.at), now && dayOf(now))} at ${clock(got.at)}.`; }
+      else if (got.by) long = `It was out by ${dayName(dayOf(got.by), now && dayOf(now))}. The day is not on record.`;
+    }
+    if (name === 'review' && got.state === 'accepted' && got.before) long = 'A fresh session that did not build it accepted it, after an earlier review had sent it back.';
+    return { level: got.level, short, long };
+  }
+
+  const at = (r, level) => Object.keys(CHECKS).filter(k => r.checks[k].level === level);
+  const gapsOf = r => at(r, 'gap').map(k => GAP[r.checks[k].state][k]);
+
+  /* the whole receipt in a sentence */
+  function says(r) {
+    const gaps = gapsOf(r), open = at(r, 'open').map(k => ITS[k]), thin = at(r, 'thin').map(k => ITS[k]);
+    if (r.state === 'doing') return 'It is not finished yet.';
+    if (gaps.length) return `It has ${gaps.length === 1 ? 'a gap' : `${['two', 'three', 'four'][gaps.length - 2]} gaps`}: ${gaps.length === 2 ? gaps.join(', and ') : and(gaps)}.`;
+    if (open.length) return `Nothing is wrong so far. Still to come: ${and(open)}.`;
+    if (thin.length) return `Nothing is wrong, but the record is thin: ${and(thin)}.`;
+    return 'All its proof is on record.';
+  }
+
+  /* what was done about a live check that failed */
+  function followed(r) {
+    const how = t => !t.done ? 'not done' : t.live === 'seen' ? 'done and seen working' : 'done', led = r.led_to;
+    if (!led.length) return 'No task that followed is named.';
+    return led.length === 1 ? `It names ${led[0].id}, which is ${how(led[0])}.` : `It names ${and(led.map(t => `${t.id} (${how(t)})`))}.`;
+  }
+
+  function headline(v, f) {
+    if (!v.all.length) return 'No task has a receipt yet.';
+    if (f.story && !f.words.length && !GROUPS.some(g => f[g].length)) {
+      const r = v.all.find(r => r.id === f.story);
+      if (!r) return `“${f.story}” has no receipt: it is not begun, or not in the planning file.`;
+      return r.id + (r.state === 'gap' ? ` has a gap: ${gapsOf(r).join(', and ')}.` : { whole: ' has all its proof on record.', doing: ' is not finished yet.' }[r.state] || `: ${says(r)[0].toLowerCase()}${says(r).slice(1)}`);
+    }
+    const n = v.seen.length, gaps = v.seen.filter(r => r.state === 'gap').length;
+    if (f.on) return !n ? 'Nothing matches. Change the search or the filter to see the receipts again.'
+      : `${some(n, 'receipt')} ${n > 1 ? 'match' : 'matches'}, ${gaps ? n === 1 ? 'with a gap' : `${gaps} of them with a gap` : 'with no gap'}.`;
+    const done = n - v.doing, open = v.seen.filter(r => r.state === 'open').length;
+    if (!done) return 'No task is finished yet.';
+    const wait = !open ? '' : ` ${open}${gaps ? ' more' : ''} ${open > 1 ? 'are' : 'is'} still to go out or to be seen live.`;
+    return (gaps ? `${gaps} of ${some(done, 'finished task')} ${gaps > 1 ? 'have' : 'has'} a gap in ${gaps > 1 ? 'their' : 'its'} proof.` : `No gap in the proof of ${done > 1 ? `${done} finished tasks` : 'the one finished task'}.`) + wait;
+  }
+
+  function view(data, chosen) {
+    const c = chosen || {}, f = { story: c.story || null, words: (c.q || '').trim().toLowerCase().split(/\s+/).filter(Boolean) }, now = Date.parse(data.now);
+    for (const g of GROUPS) f[g] = c[g] || [];
+    f.on = !!(f.story || f.words.length || GROUPS.some(g => f[g].length));
+    const all = data.receipts.map(r => ({ ...r, title: plain(r.title), proof: r.state, prio: r.priority || 'unknown', lane: r.lane || 'unknown' }));
+    const is = (r, g, key) => g === 'when' ? !!r.at && now - Date.parse(r.at) <= WHEN[key] : r[g] === key;
+    const fits = (r, skip) => GROUPS.every(g => g === skip || !f[g].length || f[g].some(k => is(r, g, k))) && (!f.story || r.id === f.story)
+      && f.words.every(w => `${r.id} ${r.title}`.toLowerCase().includes(w));
+    // the choices this page does not know (a time of another page's) hold nothing back
+    f.when = f.when.filter(k => WHEN[k]);
+    const seen = all.filter(r => fits(r)).sort((a, b) => (b.at || '') < (a.at || '') ? -1 : (b.at || '') > (a.at || '') ? 1 : 0);
+
+    const facets = {}, FIXED = { proof: STATES, lane: ['decision', 'light', 'unknown'], when: Object.keys(WHEN) };
+    for (const g of GROUPS) {
+      const there = new Set([...all.map(r => r[g]), ...f[g]]);
+      const keys = g === 'when' ? FIXED.when : FIXED[g] ? FIXED[g].filter(k => there.has(k)) : [...there].sort((a, b) => (a === 'unknown') - (b === 'unknown') || (a < b ? -1 : 1));
+      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), count: all.filter(r => is(r, g, key) && fits(r, g)).length }));
+    }
+
+    // how each check came out, over what is finished; one line for each word of the cells
+    const done = seen.filter(r => r.state !== 'doing');
+    const sums = Object.entries(CHECKS).map(([key, name]) => {
+      const parts = new Map();
+      for (const r of done) {
+        const got = r.checks[key], short = key === 'push' && got.state === 'pushed' ? 'Pushed' : SAYS[key][got.state][0], id = `${got.level}:${short}`;
+        if (!parts.has(id)) parts.set(id, { level: got.level, short, count: 0 });
+        parts.get(id).count++;
+      }
+      return { key, name, parts: [...parts.values()].sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || b.count - a.count) };
+    });
+
+    const v = { now: data.now, all, seen, facets, filtered: f.on, narrowed: false, sums, done: done.length, doing: seen.length - done.length, gaps: seen.filter(r => r.state === 'gap'),
+      sessions: seen, find: 'Task or word', to: '#receipts', show: seen.length ? `Show ${some(seen.length, 'receipt')}` : 'No receipt matches' };
+    v.headline = headline(v, f);
+    const whole = done.filter(r => r.state === 'whole').length, thin = done.filter(r => r.state === 'thin').length, day = dayName(dayOf(data.now));
+    v.subLine = [done.length && (f.on ? '' : `${whole} ${whole === 1 ? 'has' : 'have'} all of it on record${thin ? `, and ${thin} a thin record` : ''}.`), `Read ${day.slice(0, 3)} ${clock(data.now)}.`].filter(Boolean).join(' ');
+    return v;
+  }
+
+  const api = { view, cell, says, followed, gapsOf, date, CHECKS };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ProofLogic = api;
+})(this);

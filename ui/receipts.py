@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""One receipt per task: what was asked, its tests, its review, whether it went out and was seen working: the Proof page. Read-only.
+
+    python3 ui/receipts.py                # every task that is done or in hand
+    python3 ui/receipts.py --id WEB-41    # one receipt, with its evidence
+
+It puts side by side what five records say: the planning file, the two git repositories, the proofs the push gate keeps, the reviewers' own
+files and the harness log. The rules are in RULES.md; change both together.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import night
+import plan
+import sessions
+from night import parse, stamp
+
+GIT_S = 60
+AFTER_MIN = 5              # a commit this soon after a review's end is still the review's own
+CRITERIA = 12              # of the card, at most
+COMMITS = 40               # shown on one receipt
+WORDS = 600                # of the reviewer's verdict, and of each criterion
+
+LEAD = re.compile(rf"^(?:wip:? )?(?:[a-z]+(?:\([^)]*\))?!?: )?({night.STORY_ID.pattern})", re.I)
+BRACKETS = re.compile(rf"\(({night.STORY_ID.pattern}(?:(?:, | and ){night.STORY_ID.pattern})*)")
+TEST = re.compile(r"^tests/")
+# documents, and the registers and maps that the harness's own proof.py leaves out too
+DOC = re.compile(r"\.(?:md|pdf)$|^(?:docs|analysis)/|^tools/architecture_map/|^config/(?:milestones|expiries|decision_changes)\.yaml$|^scripts/ci/\w+\.txt$")
+SAID = r"(not accepted|accepted|changes[ _]requested|rejected)\b"
+VERDICT = re.compile(rf"\bverdict\b\W{{0,40}}{SAID}|^#[^\n]*\breview\W{{1,12}}{SAID}", re.I | re.M)
+WAIVED = re.compile(r"\bno fresh-session review\b|\breview waived by the owner\b", re.I)
+SUITE = re.compile(r"push: full suite on ([0-9a-f]{7,40})\b")
+CARD = re.compile(r"^(#+) *(?:acceptance|done when)\b[^\n]*\n(.*?)(?=^#|\Z)", re.I | re.M | re.S)
+LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+LEVEL = {
+    "tests": {"proven": "good", "earlier": "good", "run": "good", "nocode": "na", "next": "open", "said": "thin", "nothing": "thin", "missing": "gap"},
+    "review": {"accepted": "good", "light": "na", "waived": "na", "waits": "open", "unknown": "thin", "missing": "gap", "back": "gap", "changed": "gap"},
+    "push": {"pushed": "good", "part": "open", "waits": "open", "branch": "open", "nothing": "thin"},
+    "live": {"seen": "good", "unneeded": "na", "closed": "na", "waits": "open", "unknown": "thin", "failed": "gap"},
+}
+LIVE = {"verified": "seen", "passed": "seen", "failed": "failed", "not_applicable": "unneeded", "closed": "closed", "not_started": "waits"}
+
+
+# ---------- git ----------
+
+def git(repo: Path, *args: str) -> str:
+    run = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, errors="replace", timeout=GIT_S,
+                         env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+    if run.returncode:
+        raise OSError(f"git {args[0]}: {run.stderr.strip()[:200]}")
+    return run.stdout
+
+
+def root_of(path: Path) -> Path | None:
+    """The repository a file lies in."""
+    return next((p for p in path.resolve().parents if (p / ".git").exists()), None)
+
+
+def named_in(subject: str) -> set[str]:
+    """The tasks a commit belongs to: the one that leads its subject, or else those a bracket begins with. Any other is only mentioned."""
+    lead = LEAD.match(subject)
+    return set(night.STORY_ID.findall(lead[1])) if lead else {i for text in BRACKETS.findall(subject) for i in night.STORY_ID.findall(text)}
+
+
+def kind_of(path: str) -> str:
+    return "test" if TEST.match(path) else "doc" if DOC.search(path) else "code"
+
+
+def pushes_of(repo: Path) -> list[tuple[str, str]]:
+    """Each place origin/main has been, oldest first, and since when. The record is this copy's own."""
+    try:
+        lines = git(repo, "log", "-g", "--date=unix", "--format=%H %gd", "refs/remotes/origin/main").splitlines()
+    except OSError:                                             # it was never pushed
+        return []
+    return [(line.split()[0], stamp(datetime.fromtimestamp(int(re.search(r"\{(\d+)\}", line)[1]), timezone.utc))) for line in reversed(lines)]
+
+
+def reach(commits: dict[str, dict], sha: str, seen: dict, mark) -> None:
+    todo = [sha]
+    while todo:
+        one = todo.pop()
+        if one in commits and one not in seen:
+            seen[one] = mark
+            todo += commits[one]["parents"]
+
+
+def commits_of(repo: Path, suites: list[str]) -> list[dict]:
+    """Every commit that names a task, newest first, merges left out: where it is, what kinds of file it changed, when it went out (None with
+    `first`: by then, no one knows when) and whether every test had passed on what was pushed (`suite`)."""
+    found: dict[str, dict] = {}
+    text = git(repo, "log", "--branches", "--remotes=origin/main", "--no-renames", "--name-only", "--format=%x01%H%x09%P%x09%at%x09%s")
+    for part in text.split("\x01")[1:]:
+        head, *files = part.split("\n")
+        sha, parents, at, subject = head.split("\t", 3)
+        found[sha] = {"sha": sha, "parents": parents.split(), "time": int(at), "subject": subject, "files": [f for f in files if f]}
+    pushes = pushes_of(repo)
+    out: dict[str, dict] = {}
+    for i, (sha, at) in enumerate(pushes):
+        reach(found, sha, out, {"out": at if i else None, "suite": any(sha.startswith(s) for s in suites)})
+    first = pushes[0][1] if pushes else None
+    main: dict[str, bool] = {}
+    with contextlib.suppress(OSError):
+        reach(found, git(repo, "rev-parse", "--verify", "refs/heads/main").strip(), main, True)
+    rows = []
+    for c in found.values():
+        tasks = named_in(c["subject"]) if len(c["parents"]) < 2 else set()
+        if not tasks:
+            continue
+        files = defaultdict(int)
+        for f in c["files"]:
+            files[kind_of(f)] += 1
+        rows.append({"sha": c["sha"], "subject": c["subject"], "tasks": tasks, "at": stamp(datetime.fromtimestamp(c["time"], timezone.utc)), "files": dict(files),
+                     "tests": [f for f in c["files"] if kind_of(f) == "test"], "where": "pushed" if c["sha"] in out else "main" if c["sha"] in main else "branch",
+                     **out.get(c["sha"], {"out": None, "suite": False}), "first": first, "repo": repo.name})
+    return rows
+
+
+# ---------- the other records ----------
+
+def suites_of(db: sqlite3.Connection) -> list[str]:
+    """The commits on which every test passed just before they were pushed, from the runner's own lines."""
+    passed, on = [], None
+    for (text,) in db.execute("SELECT text FROM events WHERE source = 'runner' AND text LIKE 'push%' ORDER BY ts, rowid"):
+        begun = SUITE.match(text)
+        if begun:
+            on = begun[1]
+        elif text.startswith("pushed "):
+            passed += [on] if on else []
+            on = None
+        elif "wait for a job-free window" not in text:            # it failed, or the window closed
+            on = None
+    return passed
+
+
+def proofs_of(folder: Path | None) -> dict[str, list[dict]]:
+    """What the push gate kept: with these commits taken back the tests fail, with them they pass."""
+    out = defaultdict(list)
+    for path in sorted(folder.glob("*.json"), key=lambda p: p.stat().st_mtime) if folder and folder.is_dir() else []:
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+            if kept["ok"] and kept["commits"]:
+                out[kept["fix"]].append({"commits": [str(c) for c in kept["commits"]], "tests": kept.get("tests") or [], "why": kept.get("why") or ""})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue                                            # one being written, or of another kind: it proves nothing
+    return out
+
+
+def text_of(repo: Path | None, name: str | None) -> str:
+    """A document the planning file names, only from inside its repository."""
+    if not repo or not isinstance(name, str) or not name.strip():
+        return ""
+    path = (repo / name.split("#")[0].split()[0]).resolve()
+    if not path.is_relative_to(repo.resolve()) or not path.is_file():
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def plain(text: str) -> str:
+    return re.sub(r"\s+", " ", LINK.sub(r"\1", text).replace("*", "").replace("`", "")).strip(" -|#")
+
+
+def verdict_of(text: str) -> dict:
+    """The verdict in a reviewer's file, which can hold several reviews in either order: accepted once is accepted, as a task is done only after it."""
+    found = [(m, (m[1] or m[2]).lower()) for m in VERDICT.finditer(text or "")]
+    yes, no = [m for m, w in found if w == "accepted"], [m for m, w in found if w != "accepted"]
+    words, chosen = None, (yes or no or [None])[0]
+    if chosen:
+        start = chosen.start()
+        end = text.find("\n\n", chosen.end())
+        words = sessions.short(plain(text[start:end if end >= 0 else len(text)]), WORDS)
+    return {"state": "accepted" if yes else "back" if no else None, "before": bool(yes and no), "words": words}
+
+
+def criteria_of(text: str) -> list[str]:
+    m = CARD.search(text)
+    return [sessions.short(plain(b), WORDS) for b in night.bullets(m[2])] if m else []
+
+
+# ---------- the four checks ----------
+
+def tests_of(code: list[dict], every: list[dict], proofs: list[dict]) -> dict:
+    files = {f for c in every for f in c["tests"]}
+    kept = [c for p in proofs for c in p["commits"]]
+    covered = [any(c["sha"].startswith(k) for k in kept) for c in code]
+    # the suite ran on the commit that was pushed, which carried this one
+    suite = bool(code) and all(c["suite"] for c in code)
+    if not every:
+        state = "nothing"
+    elif not code:
+        state = "nocode"
+    elif proofs:
+        state = "proven" if all(covered) else "earlier"
+    elif not files:
+        state = "missing"
+    elif suite:
+        state = "run"
+    else:
+        state = "said" if all(c["where"] == "pushed" for c in code) else "next"
+    return {"state": state, "suite": suite, "files": len(files)}
+
+
+def review_of(task: dict, finished: bool, lane: str | None, verdict: dict, runs: list[dict], code: list[dict]) -> dict:
+    ended = sorted((r for r in runs if r["work"] == "review" and r["result"] in ("done", "back") and r["end"]), key=lambda r: r["end"])
+    last = ended[-1] if ended else None
+    state = verdict["state"] or (last and {"done": "accepted", "back": "back"}[last["result"]])
+    got = {"before": verdict["before"] or (state == "accepted" and any(r["result"] == "back" for r in ended)), "at": last["end"] if last else None, "session": last["id"] if last else None}
+    # a file can hold a later review than the log: one that sent the work back is not the one that accepted it
+    if state == "accepted" and last and last["result"] == "done":
+        limit = stamp(parse(last["end"]) + timedelta(minutes=AFTER_MIN))
+        if any(c["at"] > limit for c in code):
+            state = "changed"
+    if not state:
+        said = " ".join(str(task.get(k) or "") for k in ("lane", "review_lane", "origin"))
+        state = "waived" if WAIVED.search(said) else "light" if lane == "light" else "unknown" if lane is None else "missing" if finished else "waits"
+    return {"state": state, **got}
+
+
+def push_of(code: list[dict], every: list[dict]) -> dict:
+    # its records can follow later: what counts is its code, or for a task of documents all of it
+    rows = code or every
+    where = {c["where"] for c in rows}
+    state = "nothing" if not rows else where.pop() if len(where) == 1 else "part"
+    state = {"main": "waits"}.get(state, state)
+    times = [c["out"] for c in rows if c["where"] == "pushed"]
+    at = max((t for t in times if t), default=None)
+    return {"state": state, "at": at if state == "pushed" else None, "by": rows[0]["first"] if state == "pushed" and not at else None,
+            "left": sum(c["where"] != "pushed" for c in rows)}
+
+
+def live_of(task: dict) -> dict:
+    status = (task.get("production_verification") or {}).get("status") or ""
+    return {"state": "waits" if status.startswith("pending") else LIVE.get(status, "unknown")}
+
+
+def stands(finished: bool, checks: list[dict]) -> str:
+    """The worst of its checks: a gap, something still to come, a record too thin to tell, or whole."""
+    levels = {c["level"] for c in checks}
+    return "doing" if not finished else next((x for x in ("gap", "open", "thin") if x in levels), "whole")
+
+
+# ---------- the book ----------
+
+class Book:
+    """Everything read once; the page's list and one receipt come from the same reading."""
+
+    def __init__(self, db_path: Path, plan_path: Path, now: datetime):
+        self.product, self.harness = root_of(plan_path), root_of(db_path)
+        self.state, _ = plan.read(plan_path)
+        with contextlib.closing(night.connect(db_path)) as db:
+            db.execute("BEGIN")
+            self.collected = sessions.last_reading(db)
+            self.runs = sessions.rows_of(db, now, self.collected)
+            suites = suites_of(db)
+            self.summaries = night.summaries_of(db)
+        self.proofs = proofs_of(self.harness and self.harness / "runs" / "proofs")
+        self.commits: dict[str, list[dict]] = defaultdict(list)
+        repos = {r: None for r in (self.product, self.harness) if r}
+        for repo in repos:
+            for c in commits_of(repo, suites):
+                for ident in c["tasks"]:
+                    self.commits[ident].append(c)
+        self.by: dict[str, list[dict]] = defaultdict(list)
+        self.shared: set[str] = set()
+        for r in self.runs:
+            if r["story"]:
+                self.by[r["story"]].append(r)
+            self.shared |= set(r["shared"] or ())
+        self.tasks = {t["id"]: t for t in self.state["tasks"] if t.get("status") == "done" or t.get("status") in plan.IN_HAND}
+        self.rows = {i: self.row(t) for i, t in self.tasks.items()}
+
+    def own(self, ident: str) -> tuple[list[dict], list[dict]]:
+        """Its commits, and those of them with code; one left on a branch counts only when nothing of the task is on main."""
+        every = self.commits.get(ident, [])
+        real = [c for c in every if c["where"] != "branch"]
+        code = [c for c in real if c["files"].get("code")]
+        left = [c for c in every if c["files"].get("code")]
+        if not code and left:
+            return every, left
+        return real or every, code
+
+    def verdict(self, task: dict) -> dict:
+        """From the reviewer's file; one that is the builder's own receipt is no review."""
+        name = task.get("review_receipt")
+        return verdict_of(text_of(self.product, name) if name != task.get("implementation_receipt") else "")
+
+    def row(self, task: dict) -> dict:
+        ident, finished = task["id"], task["status"] == "done"
+        every, code = self.own(ident)
+        runs, lane = self.by.get(ident, []), plan.lane_of(task)
+        checks = {"tests": tests_of(code, every, self.proofs.get(ident, [])),
+                  "review": review_of(task, finished, lane, self.verdict(task), runs, code), "push": push_of(code, every), "live": live_of(task)}
+        for name, got in checks.items():
+            got["level"] = LEVEL[name][got["state"]]
+        ends = [r["end"] for r in runs if r["finished"] and r["end"]]
+        known = [r["tokens"] for r in runs if r["tokens"] is not None]
+        return {"id": ident, "title": task.get("title") or ident, "priority": task.get("priority"), "lane": lane, "state": stands(finished, list(checks.values())),
+                "status": task["status"], "at": max(ends) if ends else max((c["at"] for c in code or every), default=None), "checks": checks,
+                "led_to": self.led_to(task) if checks["live"]["state"] == "failed" else [],
+                "tokens": sum(known) if known and ident not in self.shared else None, "shared": ident in self.shared, "sessions": len(runs), "missing": len(runs) - len(known)}
+
+    def led_to(self, task: dict) -> list[dict]:
+        """The tasks that a failed live check names in its evidence, each with how it stands: what was done about it."""
+        text, of = str((task.get("production_verification") or {}).get("evidence") or ""), {t["id"]: t for t in self.state["tasks"]}
+        found = dict.fromkeys(i for i in night.STORY_ID.findall(text) if i in of and i != task["id"])
+        return [{"id": i, "done": of[i].get("status") == "done", "live": live_of(of[i])["state"]} for i in found]
+
+    def told(self, ident: str) -> dict | None:
+        """What a session itself said of its tests: the newest that built, else the newest that says anything."""
+        rows = [(s, night.bullets(night.section(s["body"], "Tests") or "")) for s in reversed(self.summaries) if night.task_of(s) == ident]
+        rows = [(s, items) for s, items in rows if items]
+        built = [r for r in rows if night.work_of(None, r[0]["title"]) == "build"]
+        if not rows:
+            return None
+        row, items = (built or rows)[0]
+        there = {r["id"] for r in self.runs if r["kind"] == "phase"}
+        return {"at": row["ts"], "session": row["run_id"] if row["run_id"] in there else None, "items": [sessions.short(i, WORDS) for i in items]}
+
+    def one(self, ident: str) -> dict:
+        if ident not in self.tasks:
+            raise NotFound(ident)
+        task, (every, code) = self.tasks[ident], self.own(ident)
+        decided = task.get("owner_decisions") or []
+        criteria = criteria_of(text_of(self.product, task.get("story")))
+        return {**self.rows[ident], "origin": task.get("origin") or task.get("routed_from"), "criteria": criteria[:CRITERIA], "more_criteria": max(0, len(criteria) - CRITERIA),
+                "decided": [plan.said(d) for d in (decided if isinstance(decided, list) else [decided])],
+                "proofs": [{"said": self.passed(p["why"]), "tests": p["tests"]} for p in reversed(self.proofs.get(ident, []))], "told": self.told(ident),
+                "verdict": self.verdict(task)["words"], "live_said": (task.get("production_verification") or {}).get("evidence"),
+                "commits": [{"id": c["sha"][:8], **{k: c[k] for k in ("subject", "where", "at", "files", "repo")}} for c in every[:COMMITS]], "more_commits": max(0, len(every) - COMMITS),
+                "runs": [{k: r[k] for k in ("id", "kind", "start", "end", "model", "step", "work", "result", "tokens")} for r in self.by.get(ident, [])]}
+
+    @staticmethod
+    def passed(why: str) -> str | None:
+        m = re.search(r"passes with it \((\d+ passed)", why)
+        return m[1] if m else None
+
+
+class NotFound(Exception):
+    pass
+
+
+_kept: dict[str, Book] = {}
+
+
+def mark_of(db_path: Path, plan_path: Path) -> str:
+    """What a reading was made from: the log's last reading, the planning file, where the branches stand, and the kept proofs."""
+    with contextlib.closing(night.connect(db_path)) as db:
+        parts = [str(sessions.last_reading(db))]
+    harness = root_of(db_path)
+    kept = harness and harness / "runs" / "proofs"
+    parts += [str(p.stat().st_mtime_ns) for p in (plan_path, kept) if p and p.exists()]
+    for repo in (root_of(plan_path), harness):
+        parts.append(git(repo, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/remotes/origin/main") if repo else "")
+    return hashlib.sha256("\n".join([str(db_path), str(plan_path), *parts]).encode()).hexdigest()[:16]
+
+
+def book_of(db_path: Path, plan_path: Path, now: datetime) -> tuple[str, Book]:
+    """Reading it all takes seconds, so the last one is kept while nothing it was made from has changed."""
+    mark = mark_of(db_path, plan_path)
+    if mark not in _kept:
+        book = Book(db_path, plan_path, now)
+        _kept.clear()
+        _kept[mark] = book
+    return mark, _kept[mark]
+
+
+def receipts_data(db_path: Path = night.DB, plan_path: Path = plan.STATE, seen: str | None = None, now: datetime | None = None) -> dict:
+    """`seen` is what the page already has: when nothing changed since, only that is said."""
+    now = now or datetime.now(timezone.utc)
+    mark, book = (seen, None) if seen and seen == mark_of(db_path, plan_path) else book_of(db_path, plan_path, now)
+    head = {"now": stamp(now), "seen": mark}
+    if book is None:
+        return {**head, "same": True}
+    return {**head, "collected_at": book.collected, "receipts": sorted(book.rows.values(), key=lambda r: (r["at"] or "", r["id"]), reverse=True)}
+
+
+def receipt_data(db_path: Path, plan_path: Path, ident: str, now: datetime | None = None) -> dict:
+    return book_of(db_path, plan_path, now or datetime.now(timezone.utc))[1].one(ident)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="The receipts of all tasks, or one of them, as JSON (read-only).")
+    ap.add_argument("--db", type=Path, default=night.DB)
+    ap.add_argument("--plan", type=Path, default=plan.STATE)
+    ap.add_argument("--id")
+    args = ap.parse_args(argv)
+    try:
+        data = receipt_data(args.db, args.plan, args.id) if args.id else receipts_data(args.db, args.plan)
+    except NotFound:
+        print(f"receipts: {args.id} has no receipt", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        print(f"receipts: {exc}", file=sys.stderr)
+        return 1
+    json.dump(data, sys.stdout, ensure_ascii=False, indent=1)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

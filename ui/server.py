@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; and the shell the others move into.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; and the shell the others move into.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py), and writes nothing. The
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories), and writes nothing. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
@@ -29,6 +29,7 @@ import cost  # noqa: E402
 import decisions  # noqa: E402
 import night  # noqa: E402
 import plan  # noqa: E402
+import receipts  # noqa: E402
 import sessions  # noqa: E402
 
 PORT = 8768
@@ -53,6 +54,8 @@ FILES = {
     "/trends.js": ("trends.js", "text/javascript; charset=utf-8"),
     "/tasklogic.js": ("tasklogic.js", "text/javascript; charset=utf-8"),
     "/tasks.js": ("tasks.js", "text/javascript; charset=utf-8"),
+    "/prooflogic.js": ("prooflogic.js", "text/javascript; charset=utf-8"),
+    "/proof.js": ("proof.js", "text/javascript; charset=utf-8"),
     # for a phone's home screen
     "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -125,6 +128,12 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
             elif url.path == "/task.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: plan.task_data(plan_file, ident), NO_PLAN)
+            elif url.path == "/receipts.json":
+                seen = parse_qs(url.query).get("seen", [None])[0]
+                self.answer(lambda: receipts.receipts_data(db, plan_file, seen), "The receipts cannot be worked out.")
+            elif url.path == "/receipt.json":
+                ident = parse_qs(url.query).get("id", [""])[0]
+                self.answer(lambda: receipts.receipt_data(db, plan_file, ident), "The receipt cannot be worked out.")
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")
@@ -160,6 +169,9 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 return
             except plan.NotFound:
                 self.send_json(404, {"error": "This task is not in the planning file."})
+                return
+            except receipts.NotFound:
+                self.send_json(404, {"error": "This task has no receipt: it is not in the planning file, or not begun."})
                 return
             except Exception as exc:  # the page must say it could not read, never look like a quiet night
                 print(f"{urlsplit(self.path).path}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)

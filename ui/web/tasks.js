@@ -262,9 +262,10 @@ function sheet() {
     root.append(el('h3', '', 'What the planning file recorded'), ul);
     if (t.history.length > 8) root.append(el('p', 'mut', `The newest 8 of ${t.history.length}.`));
   }
-  if (t.state === 'doing' || t.state === 'done' || t.history.length) {
-    const a = keyed('d:cost', el('a', 'go', 'Its tokens and sessions'));
-    a.href = 'cost?task=' + encodeURIComponent(t.id);
+  for (const [key, name, page, on] of [['proof', 'Its proof', 'proof', t.state === 'doing' || t.state === 'done'], ['cost', 'Its tokens and sessions', 'cost', t.state === 'doing' || t.state === 'done' || t.history.length]]) {
+    if (!on) continue;
+    const a = keyed('d:' + key, el('a', 'go', name));
+    a.href = page + '?task=' + encodeURIComponent(t.id);
     a.addEventListener('click', e => {
       if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;            // a new tab is the browser's
       e.preventDefault();

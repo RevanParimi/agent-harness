@@ -336,6 +336,11 @@ async () => {
       { name: 'a bar of the chart', open: () => { const e = $('#when1 .bars'), all = [...e.children], i = all.findIndex(b => b.offsetHeight), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
       { name: 'one task', open: () => press('#by .part'), shut: () => $('.clear').click() },
     ] },
+    proof: { full: () => shown($('#receipts .tk')), must: [...(phone() ? ['the filter'] : ['Proof menu', 'Priority menu', 'Lane menu', 'Time menu']), 'a filter on', 'one receipt'], open: [
+      { name: 'one receipt', within: '#detail', sheet: true, open: async () => { const b = $('#receipts .tk'); if (!b) return false; b.click(); await wait(600); return true; }, shut: () => press('#detail .dx') },
+      { name: 'every gap', open: () => press('[data-k=gaps]'), shut: () => press('[data-k=gaps]') },
+      { name: 'more receipts', open: () => press('[data-k=more]'), shut: () => {} },
+    ] },
     tasks: { full: () => shown($('#now .tk')), must: [...(phone() ? ['the filter'] : ['Priority menu', 'Lane menu']), 'a filter on', 'one task', 'what was set aside', 'what is done'], open: [
       { name: 'one task', within: '#detail', sheet: true, open: async () => { const b = $('#now .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'the whole note', open: () => press('[data-k=note]'), shut: () => press('[data-k=note]') },

@@ -7,7 +7,7 @@
 'use strict';
 const APP = ['./', 'page.css', 'logic.js', 'pages.js', 'parts.js', 'shell.js', 'tonight.js',
   'sessionlogic.js', 'sessions.js', 'costlogic.js', 'cost.js', 'decisionlogic.js', 'decisions.js', 'trendlogic.js', 'trends.js',
-  'tasklogic.js', 'tasks.js', 'app.webmanifest',
+  'tasklogic.js', 'tasks.js', 'prooflogic.js', 'proof.js', 'app.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-full.png', 'outfit.woff2'];
 const KEPT = 'harness-app';
 const address = name => new URL(name, registration.scope).href;

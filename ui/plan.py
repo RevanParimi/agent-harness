@@ -240,6 +240,11 @@ def plan_data(path: Path = STATE, seen: str | None = None, now: datetime | None 
     return {**head, "same": True} if seen == mark else {**head, **got}
 
 
+def said(decision) -> str:
+    """One of the owner's decisions, with their own words when the file has them apart."""
+    return f"{decision.get('decision') or ''} (“{decision['words']}”)".strip() if isinstance(decision, dict) and decision.get("words") else str(decision)
+
+
 def task_data(path: Path, ident: str, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     state, _ = read(path)
@@ -249,10 +254,9 @@ def task_data(path: Path, ident: str, now: datetime | None = None) -> dict:
     row, task = rows[ident], next(t for t in state["tasks"] if t["id"] == ident)
     short = lambda i: {k: rows[i][k] for k in ("id", "title", "state", "scope")} if i in rows else {"id": i, "title": None, "state": None, "scope": None}  # noqa: E731
     decided = task.get("owner_decisions") or []
-    say = lambda d: f"{d.get('decision') or ''} (“{d['words']}”)".strip() if isinstance(d, dict) and d.get("words") else str(d)  # noqa: E731
     return {**row, "reason": task.get("blocked_reason"), "note": task.get("sequencing_note"), "points": task.get("points"), "origin": task.get("origin"),
             "live_said": (task.get("production_verification") or {}).get("evidence"),
-            "decided": [say(d) for d in (decided if isinstance(decided, list) else [decided])],
+            "decided": [said(d) for d in (decided if isinstance(decided, list) else [decided])],
             "waits_for": [short(i) for i in [*row["needs"], *row["after"]]],
             "holds": [short(i) for i, t in rows.items() if t["state"] == "waits" and ident in [*t["needs"], *t["after"]]],
             "checks": [c for c in checks_of(state, now) if c["task"] == ident], "history": told(state, ident)}
