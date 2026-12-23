@@ -35,7 +35,7 @@ const base = process.argv[1], out = {};
   // without a graphics chip the glass takes seconds a page: it is drawn, and checked, on the last page only
   let browser = await chromium.launch({ args: ['--disable-3d-apis'] });
   const open = async (width, query) => {
-    const p = await browser.newPage({ viewport: { width, height: 900 } });
+    const p = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
     p.errors = [];
     p.on('pageerror', e => p.errors.push(String(e)));
     await p.goto(base + (query || ''));
@@ -100,11 +100,9 @@ const base = process.argv[1], out = {};
   p = await open(390, '?night=2025-03-09');
   await p.locator('.pf').click();
   for (const [menu, value] of [[0, 'Build'], [2, 'Sonnet']]) {
-    await p.locator('#bar .fbtn').nth(menu).click();
-    await p.locator('.pop:visible .opt', { hasText: value }).click();
-    await p.keyboard.press('Escape');
+    await p.locator('.facet').nth(menu).locator('.opt', { hasText: value }).click();
   }
-  await p.locator('.pf').click(); await settle(p);
+  await p.locator('.fshow').click(); await settle(p);
   const all = p.locator('.chip', { hasText: 'Clear all' });
   out.hasClearAll = await all.count();
   if (out.hasClearAll) { await all.focus(); await p.keyboard.press('Enter'); await settle(p); }
@@ -129,7 +127,7 @@ const base = process.argv[1], out = {};
 
   // 7. a night with trouble: two failed, one question open, one settled
   const trouble = async width => {
-    const p = await browser.newPage({ viewport: { width, height: 900 } });
+    const p = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
     p.errors = [];
     p.on('pageerror', e => p.errors.push(String(e)));
     await p.route('**/night.json*', async r => {
@@ -205,6 +203,7 @@ def invented_log(folder: Path) -> Path:
         add("phases", run_id=run, started=at, ended=at, status="DONE", model="sonnet", kind="story")
         add("summaries", id=run, ts=at, title=f"{task} · implement · light · done", story=task, run_id=run,
             body="**Needs you**\n- Choose one.\n")
+    add("meta", key="last_collect", value=night.stamp(datetime.now(timezone.utc)))
     db.commit()
     db.close()
     return path

@@ -106,7 +106,7 @@ const base = process.argv[1], out = {}, errors = [];
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
   const settle = p => p.waitForTimeout(350);
   const open = async (width, path) => {
-    const p = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 700 });
+    const p = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 700, serviceWorkers: 'block' });
     p.on('pageerror', e => errors.push(String(e)));
     p.on('console', m => m.type() === 'error' && !m.location().url.endsWith('outfit.woff2') && errors.push(m.text()));
     await p.goto(base + path);

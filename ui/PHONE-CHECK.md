@@ -32,7 +32,7 @@ address bar takes some of that; sideways it matters most, so the last row takes 
 6. `close_page`. Write one row per page under "Runs", with no word from the log.
 
 ## What `phone_check.js` looks for
-It opens what a thumb would open (each filter menu, a filter on, the menu of all pages, and the page's own list
+It opens what a thumb would open (the filter's sheet, or its menus on a tablet, a filter on, the menu of all pages, and the page's own list
 and detail), looks at each, and shuts it again. A page with something of its own to open adds it to `OWN` there,
 and names in `must` what has to open when the page is full.
 
@@ -43,6 +43,7 @@ and names in `must` what has to open when the page is full.
 | sideways | anything past the left or right edge, unless it sits in a part that scrolls or cuts by itself |
 | target | a control, or a part with the hand's pointer, under 40 px in width or height; a card that opens as a whole counts as the card |
 | covered | a control whose middle, or a point towards one of its sides, is under something else or cannot be brought onto the screen |
+| reach | held upright, what is used most (the tabs, the night's arrows, Filter, Clear, the way out of a sheet) begins in the upper half; a page marks its own with `data-thumb` |
 | behind | on a phone, a control of the page that still takes a tap while a sheet is open over it |
 | unseen | a menu, a sheet or a panel that opens where the screen does not show its beginning |
 | text | words under 13 px, as drawn: also in a picture that shrinks, and words from the style sheet |
@@ -71,8 +72,9 @@ A row per page. Fixed faults are named, so the next page does not repeat them.
 | Date | Page | Nights | Faults found, then fixed | Now | Lighthouse (phone): access, practice |
 |---|---|---|---|---|---|
 | 23 Dec 2026 | Tonight | full, with a question; empty | Small switches 36 px high from 761 px up; search field 15 px there; marks on the chart 12 px; the last choice of a long menu under the tabs at 800x360; sideways, the menus opened below the screen and the open filter with the tabs took more than half of it; the cost chart cut off at 768; the page still live behind an open session | no fault at all ten sizes | 100 (was 98: a heading level was skipped), 100 |
+| 23 Dec 2026 | Tonight in the phone shell (MOB-2) | full, with a question; one session | The filter's Clear and the way out of a session at the top, out of a thumb's reach; the questions opened above their own button; held sideways the hours shared a line with a menu and shrank | no fault at all ten sizes | 100, 100 |
 
 Seen by eye in that run and fixed: a phone held sideways got the computer's layout; at 768 px the cost touched its
 chart; the rings filled the sideways screen; a comma could start a line; at 360 the hour
 21:00 was dropped, so the steps looked even and were not. Each has a test now. Left for MOB-5: the page moves while it loads
-(Lighthouse, layout shift 0.174).
+(Lighthouse, layout shift 0.174; after MOB-2 0.133).

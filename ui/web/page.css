@@ -28,7 +28,7 @@ body{font-family:'F',system-ui,sans-serif;color:var(--ink);background:#B9B4E6;-w
 .soon.on{background:#E7E0F8;color:var(--ink)}
 .soon-page{padding:26px 28px;max-width:560px}
 .soon-page .all{margin-top:18px;padding:0 20px}
-#tabs,#scrim{display:none}
+#tabs,#dock,#scrim,#home{display:none}
 #more svg{stroke-width:3.4}
 #run{margin-top:auto;padding:14px 12px 0;font-size:14px;color:var(--ink2);line-height:1.45}
 #run strong{display:block;color:var(--ink);font-weight:500;font-size:15px}
@@ -46,14 +46,22 @@ h1:focus{outline:none}
 @media(min-width:1121px){h1:not(.bare){min-height:2.28em}}      /* the filters below stay put when the headline shortens */
 #night{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;font-size:15px;white-space:nowrap}
 #night span{padding:0 4px}
+#night small{font-size:inherit}
 #night button{width:40px;height:40px;text-align:center;font-size:19px;line-height:1;border-radius:9px}
 #night button:disabled{opacity:.3;cursor:default}
 #night button:not(:disabled):hover{background:#F3F0FB}
-#stale{margin:-8px 0 18px;padding:12px 16px;border-radius:10px;background:#FBDDE1;color:#8E1128;font-size:15px}
+/* red only when the harness's own log failed; offline, signed out, an old log or an old app are no failure of the harness */
+#stale{display:flex;align-items:center;gap:6px 16px;margin:-8px 0 18px;padding:6px 8px 6px 16px;min-height:52px;border-radius:10px;background:#ECE9F4;font-size:15px;line-height:1.35}
+#stale[data-kind=unread]:not(.away){background:#FBDDE1;color:#8E1128}
+#stale p{flex:1;min-width:0}
+#stale button{flex:none;min-height:40px;padding:0 14px;border-radius:9px;background:#fff;color:var(--ink);font-weight:500}
+#stale button:disabled{opacity:.6}
 
 /* filters and hours */
 #bar{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;margin:-4px 0 20px}
-.pf,.chips{display:none}
+.chips,.ffoot,.fname{display:none}
+/* on a computer the choices lie in the bar itself */
+.fsheet,.froll{display:contents}
 .facets{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .facet{position:relative}
 .fbtn,.find,.clear{min-height:40px;padding:0 16px;font-size:15px;border:1px solid var(--line);border-radius:10px;background:#fff}
@@ -161,7 +169,7 @@ h2,h3{font-size:16px;font-weight:500}
 .tap:hover{background:#FAF8FE}
 .s.sel{border-color:var(--violet);box-shadow:0 0 0 1px var(--violet)}
 .open{font:inherit;text-align:left;overflow-wrap:anywhere}
-.all{min-height:44px;border-radius:10px;background:#F1EEF8;text-align:center;font-size:15px;font-weight:500}
+.all,.add{min-height:44px;border-radius:10px;background:#F1EEF8;text-align:center;font-size:15px;font-weight:500}
 .all:hover{background:#E7E0F8}
 .none{grid-column:1/-1;padding:40px 20px;text-align:center;color:var(--ink2);font-size:16px}
 
@@ -201,45 +209,95 @@ h2,h3{font-size:16px;font-weight:500}
 }
 /* beside the menu there is no room for a figure and its chart, two in a row */
 @media(max-width:920px){.tile{grid-column:1/-1}}
+/* a tablet held upright: the menu is a narrow rail, and the page has the width */
+@media (min-width:761px) and (max-width:920px) and (min-height:501px){
+  #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
+  #rail{padding:24px 8px;height:calc(100vh - 24px)}
+  #logo{justify-content:center;padding:0 0 20px}
+  #logo span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap}
+  #menu .pl{position:relative;flex-direction:column;justify-content:center;gap:5px;min-height:60px;padding:0 4px;font-size:14px}
+  #menu .pl b{position:absolute;top:4px;left:calc(50% + 6px);margin:0}
+  #later-pages{display:none}
+  #run{padding:14px 4px 0;text-align:center}
+  #run strong{font-size:14px}
+  #main{padding:26px 28px 40px}
+}
 /* a phone, upright or held sideways (shell.js asks the same) */
 @media (max-width:760px),(max-height:500px) and (max-width:1000px){
+  :root{--under:env(safe-area-inset-bottom,0px);--beside:max(env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))}
+  html:has(#scrim:not([hidden])){overflow:hidden}
   #app{display:block;width:auto;margin:0;border-radius:0;background:none;box-shadow:none}
-  /* the pages sit below, under the thumb; "All pages" lifts the whole menu */
+  #scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(29,23,56,.42)}
+  #main{padding:0}
+
+  /* the foot, in reach of a thumb: what went wrong, the night and the filter, the pages */
+  #foot{position:fixed;z-index:36;left:0;right:0;bottom:0;padding:0 var(--beside) var(--under);background:#fff;border-top:1px solid var(--line)}
+  #dock,#tabs{display:flex;gap:8px;align-items:center}
+  #dock{padding:8px 12px 2px;justify-content:space-between}
+  #dock:not(:has(>:not([hidden]))){display:none}
+  #night{border:0;border-radius:10px;background:#F1EEF8}
+  #night span{min-width:92px;text-align:center;line-height:1.2;font-weight:500}
+  #night small{display:block;font-size:13px;font-weight:400;color:var(--ink2)}
+  #night button{width:46px;height:46px}
+  .pf{display:flex;align-items:center;gap:8px;margin-left:auto;min-height:46px;padding:0 18px;border-radius:10px;background:var(--ink);color:#fff;font-size:15px;font-weight:500}
+  .pf b{min-width:22px;height:22px;margin-right:-6px;border-radius:11px;background:#fff;color:var(--ink);font-size:13px;font-weight:600;display:grid;place-items:center}
+  #tabs{padding:4px 6px 6px;gap:4px}
+  #tabs>*{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0;min-height:52px;border-radius:10px;font-size:13px;font-weight:500;text-align:center;color:var(--ink2)}
+  #tabs>.on{background:#E7E0F8;color:var(--ink)}
+  #tabs>.on.away,#side .pl.on.away{background:none;box-shadow:inset 0 0 0 1.5px #B9AEE0}
+  #tabs b{position:absolute;top:2px;left:calc(50% + 6px);margin:0;color:var(--ink)}
+  #stale{margin:0;border-radius:0;font-size:14px;padding:6px 12px 6px 16px}
+
+  /* "All pages" lifts the whole menu, just above the tabs */
   #side{display:none}
-  #side.open{display:block;position:fixed;z-index:36;left:0;right:0;bottom:65px;max-height:calc(100vh - 130px);overflow:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;background:#fff}
+  #side.open{display:block;position:fixed;z-index:37;left:0;right:0;bottom:calc(63px + var(--under));max-height:calc(100vh - 130px);max-height:calc(100dvh - 90px - var(--under));padding:0 var(--beside);overflow:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;background:#fff;border-bottom:1px solid var(--line)}
   #rail{position:static;height:auto;padding:18px 16px 14px}
   #logo{display:none}
   #side.open #later-pages ul{display:grid;grid-template-columns:1fr 1fr}
   .pl{min-height:44px}
-  #scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(29,23,56,.42)}
-  #tabs{display:flex;position:fixed;z-index:36;left:0;right:0;bottom:0;height:65px;padding:6px;gap:4px;background:#fff;border-top:1px solid var(--line)}
-  #tabs>*{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0;min-height:52px;border-radius:10px;font-size:13px;font-weight:500;text-align:center;color:var(--ink2)}
-  #tabs>.on{background:#E7E0F8;color:var(--ink)}
-  #tabs b{position:absolute;top:2px;left:calc(50% + 6px);margin:0;color:var(--ink)}
-  #main{padding:0}
-  header{grid-template-columns:1fr;background:linear-gradient(180deg,rgba(226,232,252,.12),rgba(226,232,252,.58) 45%);padding:20px 18px 46px;margin-bottom:-22px;min-height:206px;align-content:space-between}
-  #when{order:-1;justify-self:start}
-  #night,#today{background:rgba(255,255,255,.72);border-color:transparent}
+  #home{display:block;margin-top:14px;padding:0 12px 4px}
+  .add{width:100%}
+  #home .mut{margin-top:8px}
+
+  header{grid-template-columns:1fr;background:linear-gradient(180deg,rgba(226,232,252,.12),rgba(226,232,252,.58) 45%);padding:20px calc(18px + var(--beside)) 40px;margin-bottom:-22px;min-height:180px;align-content:end}
+  #when{display:none}                     /* the arrows are at the foot, and the Tonight tab leads to tonight */
   #names{margin:0}
   h1{font-size:30px;font-weight:560}
   #sub{color:#2E2557;margin-top:5px}
-  #stale{position:relative;margin:22px 0 0;border-radius:0}
-  /* one sticky Filter button; the choices stay shut until asked for */
-  #bar{position:sticky;top:0;z-index:22;background:#fff;border-radius:22px 22px 0 0;gap:8px 10px;margin:0;padding:12px 16px}
-  #bar .facets,#bar .range{display:none;width:100%}
-  #bar.open .facets,#bar.open .range{display:flex}
-  #bar.open .chips{display:none}
-  .pf{display:block;min-height:44px;padding:0 18px;border-radius:10px;background:var(--ink);color:#fff;font-size:15px;font-weight:500}
+
+  /* what is chosen, at the head of the page */
+  #bar{position:relative;background:#fff;border-radius:22px 22px 0 0;margin:0;padding:12px calc(16px + var(--beside)) 8px}
   .chips{display:flex;flex:1;gap:8px;align-items:center;overflow-x:auto;white-space:nowrap;min-width:0}
   .chip{min-height:40px;padding:0 13px;border-radius:10px;background:#E7E0F8;font-size:15px;flex:none}
-  .facet:nth-child(3) .pop{left:auto;right:0}
-  /* the menu hangs from a bar that stays: what the screen cannot hold rolls inside it, above the tabs */
-  .pop{max-height:calc(100vh - 190px);overflow-y:auto;overscroll-behavior:contain}
-  .find{flex:1;min-width:130px}
-  #page{position:relative;background:#fff;border-radius:22px 22px 0 0;padding:16px 16px 105px;min-height:calc(100vh - 150px)}
+  .chips .mut{line-height:24px}
+  #page{position:relative;background:#fff;border-radius:22px 22px 0 0;padding:16px calc(16px + var(--beside)) calc(var(--foot,130px) + 24px);min-height:calc(100vh - 150px)}
   #bar:not([hidden])+#page{border-radius:0;padding-top:4px}
-  #detail{top:auto;left:0;width:auto;max-height:86vh;border-radius:22px 22px 0 0;padding:18px 20px 28px}
-  .dtop{margin-bottom:14px}
+
+  /* the filter: every choice in one sheet, its way out under the thumb */
+  .fsheet{display:none}
+  .fsheet.open{display:flex;flex-direction:column;position:fixed;z-index:40;left:0;right:0;bottom:0;max-height:calc(100vh - 60px);max-height:calc(100dvh - 40px);padding:0 var(--beside) var(--under);background:#fff;border-radius:22px 22px 0 0;outline:none}
+  .froll{display:flex;flex-wrap:wrap;align-items:center;gap:14px 10px;padding:16px;overflow-y:auto;overscroll-behavior:contain}
+  .facets{display:contents}
+  .find{flex:1;min-width:0;width:0;min-height:46px}
+  .facet{width:100%}
+  .fbtn{display:none}
+  .fname{display:block;margin-bottom:8px;font-size:15px}
+  .pop,.pop[hidden]{display:flex!important;flex-wrap:wrap;gap:8px;position:static;min-width:0;padding:0;border:0;border-radius:0;box-shadow:none}
+  .opt{width:auto;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px}
+  .opt[aria-pressed=true]{border-color:var(--ink)}
+  .opt i{width:12px}
+  .range{width:100%;max-width:none;margin:0;flex:none}
+  .ffoot{display:flex;gap:8px;padding:10px 16px 12px;border-top:1px solid var(--line)}
+  .ffoot .clear{min-height:50px;max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fshow{flex:1;min-height:50px;border-radius:10px;background:var(--ink);color:#fff;text-align:center;font-size:16px;font-weight:500}
+
+  /* one session: its way back and the arrows stay at the foot of the sheet */
+  #detail:not([hidden]){display:flex;flex-direction:column;top:auto;left:0;width:auto;max-height:86vh;max-height:calc(100dvh - 60px);border-radius:22px 22px 0 0;padding:20px calc(20px + var(--beside)) 0}
+  .dtop{order:9;position:sticky;bottom:0;margin:20px -20px 0;padding:8px 16px calc(8px + var(--under)) 20px;background:#fff;border-top:1px solid var(--line)}
+  .dx{min-height:46px}
+  .dn{width:46px;height:46px}
+  .dall{align-self:flex-start}
+
   .grid{gap:12px}
   #rings,.tile,#you,#bad,#line,#late{grid-column:1/-1;grid-row:auto}
   #asks{margin-bottom:12px}
@@ -252,32 +310,32 @@ h2,h3{font-size:16px;font-weight:500}
   #you.calm,#bad.calm{min-height:0;padding-top:14px;padding-bottom:14px}
   #line canvas{height:246px}
 }
-/* held sideways there is width for two in a row */
+/* held sideways there is width for two in a row, and little height: the foot is one line */
 @media (max-height:500px) and (min-width:600px) and (max-width:1000px){
   .tile,#you,#bad{grid-column:span 6}
   #rings{grid-template-columns:132px 1fr}
   header{min-height:0;padding-bottom:36px}
-  /* the open filter is two lines, the hours beside "Done"; the tabs are low. The page keeps more than half */
-  .pf{padding:0 14px;flex:none}
-  #bar.open .range{order:1;flex:1;width:auto;min-width:0}
-  #bar.open .facets{order:2;flex-wrap:nowrap}
-  .fbtn{padding:0 11px}
-  .fbtn::after{margin-left:7px}
-  .fbtn,.clear{white-space:nowrap;flex:none}
-  .clear span{display:none}
-  .find{min-width:84px;width:84px;padding:0 10px}
-  .pop{max-height:calc(100vh - 181px)}
-  #tabs{height:53px;padding:4px 6px}
-  #tabs>*{flex-direction:row;gap:9px;min-height:44px}
-  #tabs b{position:static}
-  #side.open{bottom:53px;max-height:calc(100vh - 70px)}
-  #page{padding-bottom:75px}
-}
-/* and one line where a browser's bars leave less than that */
-@media (max-height:340px) and (min-width:780px) and (max-width:1000px){
-  #bar.open{flex-wrap:nowrap}
-  #bar.open .facets{order:1;flex:0 1 auto;width:auto}
-  #bar.open .range{order:2;gap:6px;min-width:196px}
-  .find{flex:0 1 120px}
-  .pop{max-height:calc(100vh - 134px)}
+  #foot{display:flex;flex-wrap:wrap;align-items:center}
+  #stale{width:100%;padding-top:3px;padding-bottom:3px;min-height:46px}
+  #tabs{flex:1;order:1;padding:4px 6px}
+  #dock{order:2;padding:4px 12px 4px 4px}
+  #dock[inert]{opacity:.35}
+  #side.open #later-pages{margin-top:8px}
+  #side.open #later-pages ul{grid-template-columns:repeat(5,1fr)}
+  #home{margin-top:8px}
+  #tabs>*{min-height:44px;gap:2px;line-height:1.1}
+  #night button,.pf{height:44px;min-height:44px}
+  #side.open{bottom:calc(53px + var(--under));max-height:calc(100vh - 70px);max-height:calc(100dvh - 70px - var(--under))}
+  #detail:not([hidden]),.fsheet.open{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px)}
+  .froll{padding:12px 16px;gap:12px 14px;align-items:flex-start}
+  .find{flex:0 1 200px;min-height:44px}
+  .range{order:1;flex:1 0 50%;width:auto;min-width:0;min-height:44px}
+  .facet{order:2;flex:1 1 26%;width:0}
+  .facet:nth-of-type(2){flex-grow:3}      /* the results, two in a row */
+  .fname{margin-bottom:6px}
+  .pop,.pop[hidden]{gap:6px}
+  .ffoot{padding:6px 16px}
+  .fshow,.ffoot .clear{min-height:44px}
+  .dnum{grid-template-columns:repeat(4,auto);margin:14px 0 4px}
+  .dtop{padding-top:4px;padding-bottom:calc(4px + var(--under))}
 }

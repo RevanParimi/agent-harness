@@ -108,13 +108,15 @@ function stepFor(top) {
 /* ---------- the filter bar: built once, so a slider being dragged or a word being typed stays ----------
    One bar and one filter for the whole app: what is chosen on a page is still chosen on the next.
    `changed` is called after every choice. `draw` takes a page's view: `facets` (its choices with their
-   counts), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no span has no hours. */
+   counts), `sessions` (those in view), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no
+   span has no hours.
+   On a phone the same choices are a sheet: `phone` gives the place of its button and the shell's `lift` and `lower`. */
 const GROUPS = { work: 'Work', result: 'Result', model: 'Model' };
 
-function filterBar(root, changed) {
+function filterBar(root, changed, phone) {
   const filter = { work: [], result: [], model: [], story: null, q: '', a: 0, b: null };
   const bar = { facets: {} };
-  let view = null;
+  let view = null, small = false;          // small: a phone's screen
 
   function clear() {
     Object.assign(filter, { work: [], result: [], model: [], story: null, q: '', a: 0, b: null });
@@ -138,17 +140,43 @@ function filterBar(root, changed) {
     return was;
   }
 
+  /* a phone's sheet of choices */
+  function sheet(open) {
+    if (bar.sheet.classList.contains('open') === open) return;
+    bar.sheet.classList.toggle('open', open);
+    bar.button.setAttribute('aria-expanded', open);
+    if (open) phone.lift('filter', () => sheet(false)); else phone.lower('filter');
+    // to the sheet, not to its search field, which would bring up the keyboard
+    (open ? bar.sheet : bar.button).focus({ preventScroll: true });
+  }
+
+  /* the same choices lie in the bar on a computer and in the sheet on a phone: moved, so nothing chosen is lost */
+  function place(isSmall) {
+    small = isSmall;
+    closeMenus();
+    if (small) {
+      bar.box.prepend(bar.find);
+      bar.foot.prepend(bar.clear);           // under the thumb
+      bar.sheet.setAttribute('role', 'dialog');
+      document.body.append(bar.sheet);
+    } else {
+      bar.box.append(bar.find, bar.clear);
+      bar.sheet.removeAttribute('role');
+      root.append(bar.sheet);
+    }
+  }
+
   function build() {
-    const phone = button('pf', 'Filter', () => {
-      const open = root.classList.toggle('open');
-      phone.setAttribute('aria-expanded', open);
-      phone.textContent = open ? 'Done' : 'Filter';
-      if (!open) closeMenus();
-      else root.scrollIntoView();           // to the top, where it stays: its menus open below it, in sight
-    });
-    phone.setAttribute('aria-expanded', false);
+    bar.button = button('pf', null, () => sheet(true));
+    bar.button.setAttribute('aria-expanded', false);
+    bar.button.setAttribute('aria-haspopup', 'dialog');
+    bar.button.hidden = true;
+    phone.dock.append(bar.button);
     bar.chips = el('div', 'chips');
-    const facets = el('div', 'facets');
+    bar.sheet = el('div', 'fsheet');
+    bar.sheet.tabIndex = -1;
+    bar.sheet.setAttribute('aria-label', 'Filter');
+    const facets = bar.box = el('div', 'facets');
     for (const g in GROUPS) {
       const wrap = el('div', 'facet'), pop = el('div', 'pop');
       const b = button('fbtn', GROUPS[g], () => {
@@ -158,10 +186,10 @@ function filterBar(root, changed) {
         b.setAttribute('aria-expanded', open);
       });
       b.setAttribute('aria-expanded', false);
-      pop.hidden = true;
+      pop.hidden = true;                     // a phone's sheet shows them all (page.css)
       pop.setAttribute('role', 'group');
       pop.setAttribute('aria-label', GROUPS[g]);
-      wrap.append(b, pop);
+      wrap.append(b, el('h3', 'fname', GROUPS[g]), pop);
       facets.append(wrap);
       bar.facets[g] = { button: b, pop, options: {} };
     }
@@ -171,9 +199,8 @@ function filterBar(root, changed) {
     bar.find.placeholder = 'Find a task';
     bar.find.setAttribute('aria-label', 'Find a task');
     bar.find.oninput = () => { filter.q = bar.find.value; changed(); };
-    // the button hides itself, so the focus goes to the search box beside it
-    bar.clear = button('clear', 'Clear', () => { clear(); changed(); bar.find.focus({ preventScroll: true }); });
-    bar.phone = phone;
+    // the button hides itself, so the focus goes to the search box beside it, or on a phone to the sheet
+    bar.clear = button('clear', 'Clear', () => { clear(); changed(); (small ? bar.sheet : bar.find).focus({ preventScroll: true }); });
     facets.append(bar.find, bar.clear);
 
     const hours = el('div', 'range'), track = el('div', 'rt');
@@ -193,13 +220,18 @@ function filterBar(root, changed) {
     });
     hours.append(ends[0].label, track, ends[1].label);
     bar.hours = { root: hours, track, ends };
-    root.append(phone, bar.chips, facets, hours);
+    const rolls = el('div', 'froll'), foot = bar.foot = el('div', 'ffoot');
+    bar.show = button('fshow', '', () => sheet(false));
+    foot.append(bar.show);
+    rolls.append(facets, hours);
+    bar.sheet.append(rolls, foot);
+    root.append(bar.chips, bar.sheet);
   }
 
   /* `whole` says what is in view when nothing is chosen */
   function draw(v, whole) {
     view = v;
-    root.hidden = false;
+    root.hidden = bar.button.hidden = false;
     for (const g in GROUPS) {
       const f = bar.facets[g], picked = filter[g].map(k => nameOf(g, k));
       f.button.textContent = !picked.length ? GROUPS[g] : picked.length === 1 ? picked[0] : `${picked.length} of ${GROUPS[g].toLowerCase()}`;
@@ -237,10 +269,10 @@ function filterBar(root, changed) {
       bar.hours.track.style.setProperty('--b', view.b / view.span);
     }
 
-    /* on a phone the bar is shut: say what is chosen, each removable with one tap */
+    /* on a phone the choices are out of sight: say on the page what is chosen, each removable with one tap */
     bar.chips.textContent = '';
     const chip = (text, remove) => {
-      const c = button('chip', text + ' ×', () => { remove(); changed(); bar.phone.focus({ preventScroll: true }); });
+      const c = button('chip', text + ' ×', () => { remove(); changed(); bar.button.focus({ preventScroll: true }); });
       c.setAttribute('aria-label', 'Remove ' + text);
       bar.chips.append(c);
     };
@@ -248,19 +280,24 @@ function filterBar(root, changed) {
     if (filter.story) chip(filter.story, () => filter.story = null);
     if (filter.q.trim()) chip(`“${filter.q.trim()}”`, () => { filter.q = ''; bar.find.value = ''; });
     if (view.narrowed) chip(`${hm(view.a)} to ${hm(view.b)}`, () => { filter.a = 0; filter.b = null; });
-    if (bar.chips.children.length > 1) {
-      bar.chips.prepend(button('chip', 'Clear all', () => { clear(); changed(); bar.phone.focus({ preventScroll: true }); }));
+    const chosen = bar.chips.children.length;
+    bar.button.replaceChildren('Filter', ...(chosen ? [el('b', '', chosen)] : []));
+    bar.button.setAttribute('aria-label', chosen ? `Filter, ${chosen} chosen` : 'Filter');
+    bar.show.textContent = view.sessions.length ? `Show ${count(view.sessions.length, 'session')}` : 'No session matches';
+    if (chosen > 1) {
+      bar.chips.prepend(button('chip', 'Clear all', () => { clear(); changed(); bar.button.focus({ preventScroll: true }); }));
     }
     if (!view.filtered) bar.chips.append(el('span', 'mut', whole));
   }
 
   function hide() {
     closeMenus();
-    root.hidden = true;
+    if (bar.sheet.classList.contains('open')) sheet(false);
+    root.hidden = bar.button.hidden = true;
   }
 
   build();
-  return { filter, clear, closeMenus, draw, hide };
+  return { filter, clear, closeMenus, draw, hide, place };
 }
 
 root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist,

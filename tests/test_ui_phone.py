@@ -76,7 +76,9 @@ SUBTLE = [
      '<div style="position:fixed;left:0;right:0;bottom:0;height:60px;background:#eee"></div>'),
     ("behind", "a page still live behind its sheet", OTHER + '<div id="main"><button style="width:60px;height:44px">Go</button></div>'
      '<div id="side" hidden style="position:fixed;left:0;right:0;bottom:0;height:300px;background:#fff"><p>Every page</p></div>'
-     '<nav id="tabs"><button id="more" style="width:60px;height:44px" onclick="side.hidden=!side.hidden">All</button></nav>'),
+     '<nav id="tabs" style="position:fixed;bottom:300px"><button id="more" style="width:60px;height:44px" onclick="side.hidden=!side.hidden">All</button></nav>'),
+    ("reach", "a way out at the top of the screen", OTHER + '<button class="dx" style="width:60px;height:44px">Back</button>'
+     '<nav id="tabs" style="position:fixed;left:0;right:0;bottom:0"><button style="width:60px;height:44px">All</button></nav>'),
     ("not ready", "a page still reading", OTHER + '<script>var phoneCheckWait=200</script><div id="page" aria-busy="true"></div>'),
     ("not ready", "a page that could not read", OTHER + '<p id="stale" role="alert">Could not read.</p>'),
     ("not opened", "a full page whose parts did not open", '<script>var Pages={at:()=>({id:"tonight"})}</script><section id="late"><p>Sessions</p></section>'),
@@ -102,7 +104,7 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
 (async () => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
   const phone = ([width, height, deviceScaleFactor]) =>
-    browser.newContext({ viewport: { width, height }, deviceScaleFactor, isMobile: true, hasTouch: true });
+    browser.newContext({ serviceWorkers: 'block', viewport: { width, height }, deviceScaleFactor, isMobile: true, hasTouch: true });
   const out = { planted: {}, pages: [], errors: [] };
   let c = await phone([390, 844, 2]);
   for (const [name, html] of planted) {
@@ -129,7 +131,7 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
       await p.waitForFunction(() => document.querySelector('h1').textContent !== 'Reading the night…');
       const busy = await p.locator('#page').getAttribute('aria-busy');
       const got = await p.evaluate(run);
-      const after = await p.evaluate(() => [scrollY, document.querySelectorAll('.pop:not([hidden]),#side.open,#bar.open,#detail:not([hidden])').length]);
+      const after = await p.evaluate(() => [scrollY, document.querySelectorAll('.pop:not([hidden]),#side.open,.fsheet.open,#detail:not([hidden])').length]);
       // the figure and its small chart never touch, whatever the figure
       const gaps = await p.evaluate(() => [...document.querySelectorAll('.tile')].map(t => {
         const b = t.querySelector('.big'); b.textContent = '$148.77';
@@ -160,10 +162,8 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
       if (layout && !at) {
         await p.locator('#names button').first().click();
         await p.locator('.pf').click();
-        await p.locator('#bar .fbtn').nth(1).click();
-        await p.locator('.pop:visible .opt:enabled').first().click();
-        await p.keyboard.press('Escape');
-        bar = await p.evaluate(() => ({ tall: Math.max(...[...document.querySelectorAll('#bar button')].filter(b => b.checkVisibility()).map(b => b.offsetHeight)),
+        await p.locator('.facet .opt:enabled').first().click();
+        bar = await p.evaluate(() => ({ tall: Math.max(...[...document.querySelectorAll('.froll button')].filter(b => b.checkVisibility()).map(b => b.offsetHeight)),
           track: document.querySelector('.rt').offsetWidth, over: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
       }
       // a session's sheet holds a phone's screen: a tap outside shuts it, and nothing behind it takes a tap
@@ -266,14 +266,14 @@ class Browser(unittest.TestCase):
             if one["bar"]:
                 self.assertLessEqual(one["bar"]["tall"], 46, one["size"])
                 self.assertLessEqual(one["bar"]["over"], 0, one["size"])
-                self.assertGreaterEqual(one["bar"]["track"], 200 if one["size"][1] > 340 else 100, one["size"])
+                self.assertGreaterEqual(one["bar"]["track"], 180, one["size"])
 
     def test_the_check_opened_what_a_thumb_would_open(self):
         for one in self.got["pages"]:
             if one["at"].startswith("?night"):
                 states = one["got"]["states"]
-                for name in ("as it opens", "Work menu", "Result menu", "Model menu", "a filter on", "every session",
-                             "one session"):
+                filters = ("the filter", "the filter with a choice") if one["layout"] else ("Work menu", "Result menu", "Model menu")
+                for name in ("as it opens", *filters, "a filter on", "every session", "one session"):
                     self.assertIn(name, states, one["size"])
                 self.assertEqual("all pages" in states, one["layout"], one["size"])
             elif not one["at"]:

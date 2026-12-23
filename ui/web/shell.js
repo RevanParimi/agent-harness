@@ -8,17 +8,18 @@
    tick()     a minute passed, or the window came back into view
    key(event) a key no menu took
    resize()   the window changed its size
+   stays()    its own tab was tapped on another of its addresses: true, and said why, when that cannot be read now
    Only open() is needed. Moving between pages never loads the app again. */
 (function (root) {
 'use strict';
-const { $, el, svg, button, tip, filterBar } = Parts;
+const { $, el, svg, button, tip, ist, filterBar } = Parts;
 const RELOAD_MS = 60000;
 const PHONE = matchMedia('(max-width:760px),(max-height:500px) and (max-width:1000px)');     // also held sideways; the same words as in page.css
 const pages = {};                          // what each page's script gave
 let current = null;                        // the page on screen, from Pages.list
 const own = () => (current && pages[current.id]) || {};
 
-const filters = filterBar($('#bar'), () => own().changed && own().changed());
+const filters = filterBar($('#bar'), () => own().changed && own().changed(), { dock: $('#dock'), lift, lower });
 
 /* ---------- the menu, and the phone's bar ---------- */
 
@@ -52,7 +53,7 @@ function buildMenu() {
   later.append(el('p', 'mut', 'Not built yet'), list);
 
   for (const id of Pages.tabs()) $('#tabs').append(linkTo(Pages.find(id)));
-  const more = button('', null, () => sheet(!$('#side').classList.contains('open')));
+  const more = button('', null, () => menu(!$('#side').classList.contains('open')));
   more.id = 'more';
   more.append(icon('M5 6h.01M12 6h.01M19 6h.01M5 12h.01M12 12h.01M19 12h.01M5 18h.01M12 18h.01M19 18h.01'), 'All pages');
   more.setAttribute('aria-expanded', false);
@@ -60,30 +61,62 @@ function buildMenu() {
   $('#tabs').append(more);
 }
 
-/* On a phone "All pages" lifts the menu up as a sheet; the page behind it waits. */
-function sheet(open) {
-  const side = $('#side'), was = side.classList.contains('open');
-  if (open === was) return false;
+/* On a phone "All pages" lifts the menu up as a sheet. */
+function menu(open) {
+  const side = $('#side');
+  if (side.classList.contains('open') === open) return;
   side.classList.toggle('open', open);
-  hold();
   $('#more').setAttribute('aria-expanded', open);
-  if (open) side.querySelector('a').focus({ preventScroll: true });
-  else $('#more').focus({ preventScroll: true });
-  return true;
+  if (open) lift('menu', () => menu(false)); else lower('menu');
+  (open ? side.querySelector('a') : $('#more')).focus({ preventScroll: true });
 }
 
-/* A sheet over a phone's page: the page behind it waits, and a tap outside shuts it. `shut` is a page's own way to
-   shut what it opened; without it the page is free again. On a computer it opens beside the page, which stays live. */
-let shut = null;
-function over(way) {
-  shut = way || null;
+/* ---------- what lies over the page ----------
+   One thing at a time: the menu, the filter, or what a page opened ("own", through `over`). On a phone the page behind
+   it waits, a tap outside or Escape shuts it, and so does the phone's own Back: opening adds a step to the history,
+   which goes again when it is shut another way. On a computer a page's own part opens beside it, and Back is Back. */
+let layer = null;                          // { name, shut, step }: step is true while the history holds its step
+let leaving = false, waiting = null;       // a step is being taken back (the browser does it a moment later), and what waits for that
+
+function step() {
+  history.replaceState({ ...history.state, y: scrollY }, '');
+  history.pushState({ layer: true }, '');
+  layer.step = true;
+}
+
+function lift(name, shut) {
+  const was = layer;
+  layer = { name, shut, step: !!was && was.step };
+  if (!layer.step && PHONE.matches && !leaving) step();
   hold();
 }
+
+function lower(name) {
+  if (!layer || layer.name !== name) return;
+  const was = layer;
+  layer = null;
+  hold();
+  if (was.step) { leaving = true; history.back(); }
+}
+
+/* `shut` is a page's own way to shut what it opened; without it the page is free again */
+const over = shut => shut ? lift('own', shut) : lower('own');
+
 function hold() {
-  const held = !!shut && PHONE.matches, waits = held || $('#side').classList.contains('open');
-  $('#main').inert = waits;
-  $('#tabs').inert = held;                 // the sheet lies over them
+  const waits = !!layer && PHONE.matches;
+  $('#main').inert = $('#dock').inert = $('#stale').inert = waits;
+  $('#tabs').inert = waits && layer.name !== 'menu';       // the menu opens above them, and "All pages" shuts it
   $('#scrim').hidden = !waits;
+}
+
+/* What the thumb needs lies at the foot of a phone's screen: the night, the filter, what went wrong, the pages. */
+function place() {
+  const phone = PHONE.matches;
+  if (layer && layer.name !== 'own') layer.shut();
+  if (phone) { $('#dock').prepend($('#night')); $('#foot').prepend($('#stale')); }
+  else { $('#when').append($('#night')); $('#bar').before($('#stale')); }
+  filters.place(phone);
+  hold();
 }
 
 function drawMenu() {
@@ -95,6 +128,9 @@ function drawMenu() {
   $('#more').classList.toggle('on', !Pages.tabs().includes(current.id));
 }
 
+/* on the page, but not at its beginning (Tonight on an earlier night): the phone's tab is then a way there, not where you are */
+const away = is => { for (const a of document.querySelectorAll('a.pl[data-page=tonight]')) a.classList.toggle('away', is); };
+
 /* the count beside a page's name: what waits there. 0 or nothing known hides it */
 function badge(id, n) {
   for (const b of document.querySelectorAll(`a[data-page=${id}] b`)) {
@@ -105,11 +141,67 @@ function badge(id, n) {
 
 const status = text => $('#run').replaceChildren(el('strong', '', text));
 
-/* never let an old or empty page pass for a good one: say what failed. No text takes it away */
-function stale(text) {
-  $('#stale').textContent = text || '';
-  $('#stale').hidden = !text;
+/* ---------- when what you see may not be so ----------
+   One line at a time, the most pressing: it could not be read (offline, signed out, an error), the log itself is old,
+   the app has changed since it was opened. */
+const notes = { unread: null, behind: null, newer: null };
+function note(kind, text, label, act) {
+  notes[kind] = text ? { kind, text, label, act } : null;
+  const say = Object.values(notes).find(Boolean), box = $('#stale');
+  box.hidden = !say;
+  if (!say) { box.replaceChildren(); return; }
+  if (box.dataset.kind === say.kind && box.firstChild && box.firstChild.textContent === say.text) return;     // said once
+  box.dataset.kind = say.kind;
+  box.replaceChildren(el('p', '', say.text));
+  if (say.label) box.append(button('', say.label, say.act));
 }
+
+const VERSION = $('meta[name=version]').content;
+const PATIENCE_MS = 20000;
+const failure = (message, away) => Object.assign(new Error(message), { away });
+const reload = () => location.reload();
+
+/* Every page reads through this. It gives the answer, or fails with words for the owner. `away`: nothing is wrong
+   with the log, the phone just does not reach it. */
+async function read(address) {
+  let reply;
+  try {
+    reply = await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE_MS) });
+  } catch (error) {
+    throw failure(!navigator.onLine ? 'You are offline.' : error.name === 'TimeoutError' ? 'The harness does not answer.' : 'The harness cannot be reached.', 'reach');
+  }
+  const got = await reply.json().catch(() => null);
+  // code-server's login page answers in place of the harness
+  if (reply.status === 401 || reply.status === 403 || (reply.ok && !got)) throw failure('You are signed out.', 'login');
+  if (!got) throw failure('The harness does not answer.', 'reach');
+  if (!reply.ok) throw failure(got.error || `The harness answered ${reply.status}.`);
+  const version = reply.headers.get('X-Harness-App');
+  note('newer', version && version !== VERSION ? 'The app has been updated.' : null, 'Load it', reload);
+  return got;
+}
+
+/* "12:22", or on another day "Sun 9 Mar, 19:30" */
+const when = text => {
+  const day = t => ist(t, { weekday: 'short', day: 'numeric', month: 'short' });
+  return (day(text) === day(Date.now()) ? '' : `${day(text)}, `) + ist(text, { hour: '2-digit', minute: '2-digit' });
+};
+
+/* a page's reading failed; `seen` is the log's own time in the figures still on screen. No error: all is well again */
+function unread(error, seen) {
+  if (!error) { note('unread'); return; }
+  const again = async e => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    await tick();
+    b.disabled = false;
+  };
+  note('unread', error.message + (seen ? ` This is the log as of ${when(seen)}.` : ''),
+    ...(error.away === 'login' ? ['Sign in', reload] : ['Try again', again]));
+  $('#stale').classList.toggle('away', !!error.away);
+}
+
+/* the harness's log has not been read for a while; `at` is its last reading */
+const behind = at => note('behind', at ? `The log was last read: ${when(at)}. What ran after that is missing.` : null);
 
 /* The headline: one true sentence. Said again only when it changed, or a screen reader repeats it every minute. */
 function headline(text, sub) {
@@ -119,24 +211,48 @@ function headline(text, sub) {
 
 /* ---------- where am I ---------- */
 
-/* a new address; the place on the page that is left is kept with it, for Back */
-function push(address) {
-  history.replaceState({ y: scrollY }, '');
-  history.pushState(null, '', address);
+let at = null;                             // the address on screen
+history.scrollRestoration = 'manual';      // the page is drawn after it is read, so the app puts it back itself
+
+/* A new address, then what draws it. The place on the page that is left is kept with it, for Back. What lay over the
+   page goes, and its step in the history becomes the new address. */
+function move(address, then) {
+  if (leaving) { waiting = () => move(address, then); return; }
+  if (layer && layer.step) {
+    layer.step = false;
+    layer.shut();
+    history.replaceState(null, '', address);
+  } else {
+    history.replaceState({ y: scrollY }, '');
+    history.pushState(null, '', address);
+  }
+  at = location.href;
+  then();
 }
 
 function go(id) {
-  const to = new URL(Pages.href(id), location.href);
-  if (to.href !== location.href) push(to);
-  arrivals++;
-  arrive();
-  scrollTo(0, 0);
-  $('h1').focus({ preventScroll: true });
+  const to = new URL(Pages.href(id), location.href).href;
+  const top = () => { scrollTo(0, 0); $('h1').focus({ preventScroll: true }); };
+  if (to === location.href) { menu(false); top(); tick(); return; }       // here already: to its top, read again
+  if (current && current.id === id && own().stays && own().stays()) { menu(false); return; }       // it said why
+  move(to, () => { arrivals++; arrive(); top(); });
 }
 
 const title = text => { document.title = 'Harness · ' + text; };
 
 let arrivals = 0;
+function popped(e) {
+  if (leaving) {                           // the step of what was shut is gone
+    leaving = false;
+    const then = waiting;
+    waiting = null;
+    if (then) then();
+    else if (layer && !layer.step && PHONE.matches) step();                 // something else opened meanwhile
+    return;
+  }
+  if (layer && layer.step) { layer.step = false; layer.shut(); }
+  if (location.href !== at) back(e);
+}
 async function back(e) {
   const mine = ++arrivals;
   await arrive();
@@ -155,15 +271,17 @@ const arrive = () => reading(enter());
 
 function enter() {
   const next = Pages.at(location.pathname) || Pages.list[0];
-  sheet(false);
+  at = location.href;
+  menu(false);
   if (current && current !== next) {
     if (own().close) own().close();
     tip(null);
-    stale();
+    unread(null);
+    behind(null);
     filters.hide();
     $('#page').textContent = '';
     over();
-    for (const e of document.querySelectorAll('header [data-own],#detail')) e.hidden = true;
+    for (const e of document.querySelectorAll('header [data-own],#dock [data-own],#detail')) e.hidden = true;
   }
   current = next;
   title(current.name);
@@ -185,20 +303,44 @@ function notBuilt() {
 /* Away from Tonight, what waits for the owner and what runs still show in the menu. */
 async function pulse() {
   const from = current;
-  let got = null;
-  try {
-    const reply = await fetch('night.json', { cache: 'no-store' });
-    if (reply.ok) got = await reply.json();
-  } catch (error) { /* said below */ }
+  let got = null, why = '';
+  try { got = await read('night.json'); } catch (error) { why = error.message; }
   if (current !== from) return;            // the page since opened says it itself
   badge('tonight', got && got.tonight_asks);
-  status(got ? Logic.view(got).runLine : 'The log could not be read.');
+  status(got ? Logic.view(got).runLine : why);
 }
 
-const tick = () => {
-  if (own().tick) own().tick();
-  if (current && current !== Pages.list[0]) pulse();
-};
+const tick = () => Promise.all([own().tick && own().tick(), current && current !== Pages.list[0] && pulse()]);
+
+/* ---------- on the phone's home screen ---------- */
+
+/* Android's browser offers it (`beforeinstallprompt`); an iPhone's never does, so there the way is said in words. */
+let offer = null;
+const OFFER_MS = 1500;                     // a browser that shows nothing never answers
+function homeScreen() {
+  const box = $('#home');
+  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;       // it was opened from there
+  const way = el('p', 'mut', navigator.standalone === false ? 'In Safari tap Share, then “Add to Home Screen”.'
+    : 'Open the browser’s own menu, then “Add to Home screen”.');
+  way.hidden = true;
+  const add = button('add', 'Add to home screen', () => {
+    if (offer) {                             // refused, or never shown: the words are still there
+      const asked = offer.prompt();
+      offer = null;
+      const say = () => { way.hidden = false; add.setAttribute('aria-expanded', true); };
+      const late = setTimeout(say, OFFER_MS);
+      Promise.resolve(asked).then(got => { clearTimeout(late); if (!got || got.outcome !== 'accepted') say(); }, say);
+      return;
+    }
+    way.hidden = !way.hidden;
+    add.setAttribute('aria-expanded', !way.hidden);
+    if (!way.hidden) way.scrollIntoView({ block: 'nearest' });
+  });
+  box.append(add, way);
+  box.hidden = false;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; });
+  addEventListener('appinstalled', () => { box.hidden = true; });
+}
 
 /* The glass behind the window, from the locked design word for word: drawn once, then a still image. */
 function glass(){const out=$('#glass'),c=document.createElement('canvas'),q=Math.min(1.5,devicePixelRatio||1),gl=c.getContext('webgl',{preserveDrawingBuffer:true});if(!gl)return;c.width=innerWidth*q;c.height=innerHeight*q;
@@ -213,16 +355,21 @@ function glass(){const out=$('#glass'),c=document.createElement('canvas'),q=Math
 
 function start() {
   buildMenu();
-  $('#scrim').onclick = () => { if (!sheet(false) && shut) shut(); };
-  PHONE.addEventListener('change', () => { sheet(false); hold(); });
-  addEventListener('popstate', back);
+  homeScreen();
+  place();
+  $('#scrim').onclick = () => layer && layer.shut();
+  PHONE.addEventListener('change', place);
+  addEventListener('popstate', popped);
+  if (history.state && history.state.layer) { leaving = true; history.back(); }      // loaded again with something open
+  // the end of the page stays clear of what lies at the foot, however tall that is
+  new ResizeObserver(() => document.documentElement.style.setProperty('--foot', $('#foot').offsetHeight + 'px')).observe($('#foot'));
   // a click anywhere else shuts an open menu
   document.addEventListener('click', e => { if (!e.target.closest('.facet')) filters.closeMenus(); });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       const menu = filters.closeMenus();
       if (menu) { menu.focus(); return; }
-      if (sheet(false)) return;
+      if (layer) { layer.shut(); return; }
     }
     if (own().key) own().key(e);
   });
@@ -235,11 +382,14 @@ function start() {
   addEventListener('scroll', () => tip(null), { passive: true });
   setInterval(() => { if (!document.hidden) tick(); }, RELOAD_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+  for (const change of ['online', 'offline']) addEventListener(change, tick);
   const ready = document.fonts.load('500 14px F').catch(() => {});
   // the page first, then the glass behind it: drawing the glass can take a second without a graphics chip
   ready.then(arrive).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
+  // so that it opens with no connection too (sw.js: the app's files, never the log)
+  if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-root.Shell = { page: (id, does) => { pages[id] = does; }, go, push, over, reading, filters, title, headline, badge, status, stale };
+root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, over, read, unread, behind, reading, filters, title, headline, badge, status };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

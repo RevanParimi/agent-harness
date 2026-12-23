@@ -51,6 +51,7 @@ function openSession(id, from) {
 
 function closeSession() {
   chosen.open = null;
+  if (Shell.phone()) chosen.allQuestions = false;        // there the questions lie in the same sheet
   render();
   const again = opener && document.querySelector(`[data-k="${CSS.escape(opener)}"]`);
   if (again) again.focus({ preventScroll: true });
@@ -64,14 +65,24 @@ function stepSession(k) {
 
 function detail() {
   const root = $('#detail'), s = view.all.find(x => x.id === chosen.open);
-  const same = root.dataset.id === chosen.open, scrolled = root.scrollTop;
+  const asks = !s && chosen.allQuestions && view.questions.length && Shell.phone(), id = s ? s.id : asks ? 'asks' : '';
+  const same = root.dataset.id === id, scrolled = root.scrollTop;
   root.textContent = '';
-  root.hidden = !s;
-  Shell.over(s && closeSession);
-  if (!s) { chosen.open = null; root.dataset.id = ''; return; }
-  root.dataset.id = s.id;
+  root.hidden = !id;
+  Shell.over(id && closeSession);
+  root.dataset.id = id;
+  root.setAttribute('aria-label', asks ? 'Questions' : 'Session');
+  if (!s) chosen.open = null;
+  if (!id) return;
   const top = el('div', 'dtop');
   const back = button('dx', 'Back to the night', closeSession);
+  if (asks) {
+    back.dataset.k = 'd:back';
+    top.append(back);
+    root.append(top, el('h2', '', 'Needs you'), ...questionsInFull().children);
+    root.scrollTop = same ? scrolled : 0;
+    return;
+  }
   const before = button('dn', '‹', () => stepSession(-1)), after = button('dn', '›', () => stepSession(1));
   before.setAttribute('aria-label', 'Earlier session');
   after.setAttribute('aria-label', 'Later session');
@@ -131,10 +142,15 @@ function needsYou() {
     p.append(el('p', 't', 'Nothing new needs you'), el('p', 'mut', 'No question from this night is open. Earlier nights are not counted.'));
     return p;
   }
-  const open = chosen.allQuestions;
+  const open = chosen.allQuestions && !Shell.phone();
   p.append(el('p', 't', count(q.length, 'new question') + (q.length === 1 ? ' waits for you' : ' wait for you')));
   p.append(el('p', 'mut clamp', `${q[0].story}: ${q[0].items[0]}`), el('p', 'mut', askedWhen(q[0])));
-  const b = button('', open ? 'Show less' : q.length === 1 ? 'Read it' : 'Read them', () => { chosen.allQuestions = !open; render(); });
+  const b = button('', open ? 'Show less' : q.length === 1 ? 'Read it' : 'Read them', () => {
+    chosen.allQuestions = !open;
+    if (Shell.phone()) opener = 'questions';
+    render();
+    if (Shell.phone()) $('#detail .dx').focus({ preventScroll: true });
+  });
   b.dataset.k = 'questions';
   b.setAttribute('aria-expanded', open);
   p.append(b);
@@ -152,7 +168,7 @@ function questionsInFull() {
     for (const item of one.items) ul.append(el('li', '', item));
     d.append(head, ul);
     if (view.all.some(s => s.id === one.id)) {
-      const go = button('go', 'Open the session', () => openSession(one.id, `open:ask:${one.id}`));
+      const go = button('go', 'Open the session', () => openSession(one.id, Shell.phone() ? 'questions' : `open:ask:${one.id}`));
       go.dataset.k = `open:ask:${one.id}`;
       d.append(go);
     }
@@ -547,6 +563,7 @@ function render() {
   Shell.badge('tonight', data.tonight_asks);            // the badge is Tonight's, whichever night is shown
   Shell.headline(view.headline, view.subLine);
   Shell.status(view.runLine);
+  Shell.behind(view.behind && data.collected_at);
   names();
   shown = { night: view.night, tonight: view.tonight };
   drawNight(view.night, view);
@@ -554,7 +571,7 @@ function render() {
 
   const page = $('#page'), grid = el('div', 'grid');
   page.textContent = '';
-  if (chosen.allQuestions && q) page.append(questionsInFull());
+  if (chosen.allQuestions && q && !Shell.phone()) page.append(questionsInFull());
   page.append(grid);
   if (!view.all.length) {
     grid.append(needsYou(), el('p', 'none', view.going ? 'The night has begun. Nothing has run yet.' : 'No session ran this night.'));
@@ -572,7 +589,8 @@ function render() {
 /* ---------- which night ---------- */
 
 const asked = () => new URLSearchParams(location.search).get('night');
-const nightName = night => 'Night of ' + ist(night + 'T12:00:00+05:30', { day: 'numeric', month: 'long' });
+const dateOf = night => ist(night + 'T12:00:00+05:30', { day: 'numeric', month: 'long' });
+const nightName = night => 'Night of ' + dateOf(night);
 let shown = { night: null, tonight: null };     // the last night that was read
 let ways = {};                                  // where the arrows lead now
 
@@ -581,8 +599,10 @@ function drawNight(night, to) {
   const box = $('#night'), real = /^\d{4}-\d\d-\d\d$/.test(night || '') && !Number.isNaN(Date.parse(night));
   ways = to || {};
   box.hidden = !real;
-  if (real) box.querySelector('span').textContent = nightName(night);
-  $('#today').hidden = !(real && shown.tonight && night !== shown.tonight);
+  if (real) box.querySelector('span').replaceChildren(el('small', '', 'Night of'), ' ' + dateOf(night));   // two lines on a phone
+  const elsewhere = real && !!shown.tonight && night !== shown.tonight;
+  $('#today').hidden = !elsewhere;
+  Shell.away(elsewhere);
   Shell.title(real && night !== shown.tonight ? nightName(night) : 'Tonight');
   $('#earlier').disabled = !ways.earlier;
   $('#later').disabled = !ways.later;
@@ -601,10 +621,24 @@ function forgetNight() {
   filter.story = null;                    // a task of one night is seldom in the next
 }
 
+/* The nights read since the app was opened, in the page's memory only and never on the phone's disk: with no
+   connection they are still there. The one read longest ago goes first. */
+const kept = new Map(), KEEP = 12;
+const keep = (key, got) => { kept.delete(key); kept.set(key, got); if (kept.size > KEEP) kept.delete(kept.keys().next().value); };
+let lost = null;                          // the last reading did not reach the harness: how it failed
+
+/* no use leaving a night you can read for one that cannot be read now: it stays, and says why */
+function stays(night) {
+  if (!lost || !view || kept.has(night)) return false;
+  const what = night === shown.tonight ? 'Tonight' : `The night of ${dateOf(night)}`;
+  Shell.unread(Object.assign(new Error(`${lost.message} ${what} cannot be read now.`), { away: lost.away }), data.collected_at);
+  return true;
+}
+
 /* Tonight has no date in the address, so a page left open moves on to the next night by itself. */
 function go(night) {
-  Shell.push(night === shown.tonight ? location.pathname : '?night=' + night);
-  Shell.reading(openNight());
+  if (stays(night)) return;
+  Shell.move(night === shown.tonight ? location.pathname : '?night=' + night, () => Shell.reading(openNight()));
 }
 
 /* leave the night on screen; an answer still on its way is no longer wanted */
@@ -628,15 +662,15 @@ function openNight() {
   return load();
 }
 
-let lastRead = '', reads = 0;
+let lastRead = '', reads = 0, onPhone = Shell.phone();
 async function load() {
   const mine = ++reads;
   try {
-    const reply = await fetch('night.json' + location.search, { cache: 'no-store' });
-    const got = await reply.json().catch(() => ({}));
+    const got = await Shell.read('night.json' + location.search);
     if (mine !== reads) return;          // an answer about a night since left
-    if (!reply.ok) throw new Error(got.error || `The server answered ${reply.status}.`);
-    Shell.stale();
+    lost = null;
+    keep(got.night, got);
+    Shell.unread(null);
     // redraw only when something changed, so an open page does not jump while it is read
     const seen = JSON.stringify({ ...got, now: null });
     if (view && seen === lastRead && !view.going) return;
@@ -646,8 +680,10 @@ async function load() {
     render();
   } catch (error) {
     if (mine !== reads) return;
-    // never let an old or empty page pass for the night: say what failed
-    Shell.stale(`Could not read the night: ${error.message}` + (view ? ' What you see is the last good reading.' : ''));
+    lost = error.away ? error : null;
+    const before = !view && kept.get(asked() || shown.tonight);
+    if (before) { lastRead = ''; data = before; render(); }
+    Shell.unread(error, view && data.collected_at);     // an old or empty page never passes for the night
     if (!view) {
       Shell.headline('The night cannot be shown.');
       drawLostNight();
@@ -664,11 +700,14 @@ Shell.page('tonight', {
   close: leave,
   changed: render,
   tick: load,
-  resize() { if (drawChart) drawChart(); },
+  stays: () => stays(shown.tonight),
+  resize() {
+    if (onPhone !== Shell.phone()) { onPhone = Shell.phone(); render(); }        // the questions change their place
+    else if (drawChart) drawChart();
+  },
   key(e) {
     if (!chosen.open) return;
-    if (e.key === 'Escape') closeSession();
-    else if (!(e.altKey || e.ctrlKey || e.metaKey) && !e.target.closest('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (!(e.altKey || e.ctrlKey || e.metaKey) && !e.target.closest('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault();
       stepSession(e.key === 'ArrowLeft' ? -1 : 1);
     }

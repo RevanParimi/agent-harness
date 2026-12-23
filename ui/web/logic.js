@@ -13,6 +13,7 @@
   // always offered; others ("running", "not recorded") only when the night has one
   const ALWAYS = { work: ['build', 'review', 'care'], result: ['done', 'you', 'failed', 'back', 'handed'], model: ['opus', 'sonnet'] };
 
+  const OLD = 60;              // minutes without a reading before the page says so: it is read every 30
   const HOUR_LEAST = 60;       // the chosen hours span at least this many minutes
   const dollars = v => '$' + v.toFixed(2);
 
@@ -243,6 +244,10 @@
       },
       pushes: data.pushes, limits: data.limits,
     };
+    // minutes of this night that no reading has covered: up to now, or, once it is over, counted from the reading too
+    const unread = data.collected_at ? Math.round((Date.parse(data.now) - Date.parse(data.collected_at)) / 60000) : 0;
+    const whole = data.collected_at && Date.parse(data.collected_at) >= Date.parse(data.from) + span * 60000;
+    v.behind = read >= 0 && !whole && unread > OLD ? unread : null;
     v.headline = headline(v);
     // the log is read every half hour, so "running" is said as of that reading
     const read_at = data.collected_at ? clock(data.collected_at) : null;

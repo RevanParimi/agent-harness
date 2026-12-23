@@ -12,6 +12,8 @@ async () => {
   // what the keyboard and the browser's own bars leave to see while typing (an allowance, not a measurement)
   const TYPING = H - (upright ? 380 : H < 320 ? 150 : H < 500 ? 210 : 430);
   const CONTROLS = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=tab],[role=link],[onclick],[tabindex="0"]';
+  // the pages, the night, the filter, and the way out of whatever lies over the page
+  const THUMB = '#tabs a,#tabs button,#night button,.pf,.fshow,.ffoot .clear,.dx,.dn,[data-thumb]';
   const FIELDS = 'textarea,select,[contenteditable=true],input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])';
 
   const $ = s => document.querySelector(s);
@@ -234,6 +236,15 @@ async () => {
     if (bars && top + bottom > H / 2) fault('room', 'the page', `bars that stay take ${px(top + bottom)} of ${H} px`);
   }
 
+  /* what is used most lies where the thumb of the hand that holds the phone comes: the lower half, held upright */
+  function reach(root) {
+    if (!upright || !shown($('#tabs'))) return;
+    for (const e of root.querySelectorAll(THUMB)) {
+      const r = e.getBoundingClientRect();
+      if (shown(e) && !e.closest('[inert]') && r.top < H / 2) fault('reach', e, `at ${px(r.top)} on a screen ${H} high`);
+    }
+  }
+
   /* what a tap opens must show itself without a search: its beginning, on the screen and on top */
   function unseen(e) {
     const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(TARGET, r.height / 2));
@@ -247,6 +258,7 @@ async () => {
     await wait(16);
     if (within) unseen(root);
     if (sheet) behind(root);
+    reach(root);
     cut(root);
     sideways(root);
     text(root);
@@ -266,16 +278,21 @@ async () => {
      the part to look at. A page with something of its own to open adds it under its id. */
 
   const press = s => { const e = $(s); if (!shown(e) || e.disabled) return false; e.click(); return true; };
-  const filter = open => { const b = $('.pf'); if (shown(b) && (b.getAttribute('aria-expanded') === 'true') !== open) b.click(); };
+  const phone = () => shown($('.pf'));      // there the filter is a sheet; elsewhere a bar with three menus
+  const filter = open => { const b = $('.pf'); if (phone() && (b.getAttribute('aria-expanded') === 'true') !== open) $(open ? '.pf' : '.fshow').click(); };
   const menu = n => ['Work', 'Result', 'Model'].map((label, i) => ({
-    name: label + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')),
-    open: () => { filter(true); document.querySelectorAll('.fbtn')[i].click(); },
-    shut: () => { document.querySelectorAll('.fbtn')[i].click(); filter(false); },
+    name: label + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')) && !phone(),
+    open: () => { document.querySelectorAll('.fbtn')[i].click(); },
+    shut: () => { document.querySelectorAll('.fbtn')[i].click(); },
   }))[n];
   const SHELL = [
     menu(0), menu(1), menu(2),
+    { name: 'the filter', within: '.fsheet', sheet: true, here: phone, open: () => filter(true), shut: () => filter(false) },
     { name: 'a filter on', here: () => shown($('#bar')),
-      open: () => { filter(true); const b = $('.pop .opt:not([hidden]):not(:disabled)'); if (!b) return false; b.click(); return true; },
+      open: () => { const b = $('.pop .opt:not([hidden]):not(:disabled)'); if (!b) return false; b.click(); return true; },
+      shut: () => $('.clear').click() },
+    { name: 'the filter with a choice', within: '.fsheet', sheet: true, here: phone,
+      open: () => { const b = $('.pop .opt:not([hidden]):not(:disabled)'); if (!b) return false; filter(true); b.click(); return true; },
       shut: () => { $('.clear').click(); filter(false); } },
     { name: 'what is chosen', here: () => shown($('.pf')),
       open: () => { const all = document.querySelectorAll('.pop .opt:not([hidden]):not(:disabled)'); if (!all.length) return false; all[0].click(); all[all.length - 1].click(); return true; },
@@ -284,8 +301,8 @@ async () => {
   ];
   // `full`: the page has something to show. Then every state in `must` has to open, or the check saw too little
   const OWN = {
-    tonight: { full: () => shown($('#late')), must: ['Work menu', 'Result menu', 'Model menu', 'a filter on', 'one session'], open: [
-      { name: 'the questions', open: () => press('[data-k=questions]'), shut: () => press('[data-k=questions]') },
+    tonight: { full: () => shown($('#late')), must: [...(phone() ? ['the filter', 'the filter with a choice'] : ['Work menu', 'Result menu', 'Model menu']), 'a filter on', 'one session'], open: [
+      { name: 'the questions', ...(phone() ? { within: '#detail', sheet: true } : {}), open: () => press('[data-k=questions]'), shut: () => press(phone() ? '#detail .dx' : '[data-k=questions]') },
       { name: 'every session', open: () => press('[data-k=sessions]'), shut: () => press('[data-k=sessions]') },
       { name: 'one session', within: '#detail', sheet: true, open: () => press('#late .open'), shut: () => press('#detail .dx') },
     ] },
@@ -295,7 +312,7 @@ async () => {
   const reading = () => !!$('#page[aria-busy=true]');
   for (let left = typeof phoneCheckWait === 'number' ? phoneCheckWait : 10000; here && reading() && left > 0; left -= 100) await wait(100);
   if (here && reading()) fault('not ready', 'the page', 'it is still reading');
-  else if (here && shown($('#stale'))) fault('not ready', 'the page', 'it says that it could not read');
+  else if (here && shown($('#stale')) && !/behind|newer/.test($('#stale').dataset.kind)) fault('not ready', 'the page', 'it says that it could not read');
   const own = here && OWN[here.id], full = own ? own.full() : null;
   await look('as it opens');
   for (const one of here ? [...SHELL, ...(own ? own.open : [])] : []) {

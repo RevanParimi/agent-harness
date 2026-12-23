@@ -12,6 +12,7 @@ the device's own.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sqlite3
 import sys
@@ -37,6 +38,13 @@ FILES = {
     "/parts.js": ("parts.js", "text/javascript; charset=utf-8"),
     "/shell.js": ("shell.js", "text/javascript; charset=utf-8"),
     "/tonight.js": ("tonight.js", "text/javascript; charset=utf-8"),
+    # for a phone's home screen
+    "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/icon-180.png": ("icon-180.png", "image/png"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+    "/icon-512-full.png": ("icon-512-full.png", "image/png"),
 }
 # every page's address brings the same shell, which then shows the page (web/pages.js holds the list)
 PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules")
@@ -50,6 +58,14 @@ HEADERS = {
 }
 
 
+def version() -> str:
+    """Of the app's files as they are now: an app left open on a phone sees by it that it is out of date."""
+    found = hashlib.sha256()
+    for name in sorted({name for name, _ in FILES.values()}):
+        found.update(name.encode() + b"\0" + (HERE / "web" / name).read_bytes())
+    return found.hexdigest()[:12]
+
+
 def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTTPServer:
     class Handler(BaseHTTPRequestHandler):
         timeout = CLIENT_LIMIT_S
@@ -60,6 +76,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
             self.send_header("Content-Length", str(len(body)))
             for name, value in HEADERS.items():
                 self.send_header(name, value)
+            self.send_header("X-Harness-App", version())
             self.end_headers()
             self.wfile.write(body)
 
@@ -72,7 +89,10 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
                 self.night_json(parse_qs(url.query).get("night", [None])[0])
             elif url.path in FILES:
                 name, kind = FILES[url.path]
-                self.send(200, kind, (HERE / "web" / name).read_bytes())
+                body = (HERE / "web" / name).read_bytes()
+                if name == "index.html":
+                    body = body.replace(b"{{version}}", version().encode())
+                self.send(200, kind, body)
             elif url.path == "/outfit.woff2" and font.is_file():
                 self.send(200, "font/woff2", font.read_bytes())
             else:
