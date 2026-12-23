@@ -233,7 +233,7 @@ class Driven(unittest.TestCase):
         self.assertEqual(self.got["hop"][2], "proof?task=WEB-2")
         self.assertEqual(self.got["hopBack"], ["Keep the menu from <b>jumping</b>", "proof?task=WEB-1"])
         self.assertEqual((self.got["toCost"], self.got["costBack"], self.got["reload"]), ("cost?task=WEB-2", ["The menu stands still", "proof?task=WEB-2"], ["The menu stands still", "proof?task=WEB-2"]))
-        self.assertEqual(self.got["made"], [["What was done", "What it had to do"], "Did the thing."])
+        self.assertEqual(self.got["made"], [["What was done last", "What it had to do"], "Did the thing."])
         self.assertEqual((self.got["shut"], self.got["focus"]), ([True, "proof"], "receipt:WEB-1"))
 
     def test_the_filter(self):
