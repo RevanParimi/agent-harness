@@ -80,6 +80,7 @@ A row per page. Fixed faults are named, so the next page does not repeat them.
 | 23 Dec 2026 | Tasks (SCR-6) | the open plan; one task; set aside; done; the filter | By eye only: the bar at the foot lay over the name of what comes next, which the first test missed as it measured against the window; a long reason pushed the rows out over the violet panel; two class names met older ones and coloured a list red | no fault at all ten sizes | 100, 100 |
 | 23 Dec 2026 | Proof (SCR-7) | every receipt; one receipt with a gap | None by the check. By eye only: a mark did not say which check it was (no column heads on a phone); held sideways the four checks took two lines each; a task's name broke at its hyphen. The check itself named the menus by their place, so a new menu shifted them all: now each by its own words. After its reviews: a button under the line below it, a session's name 33 px wide | no fault at all ten sizes | 100, 100 (before the reviews' fixes) |
 | 24 Dec 2026 | Health (SCR-8) | now; one day | The count beside a mark 12 px; a day's mark ran into the name of the line when its bar reached it (found on invented logs only: the name now stands in the key). By eye only: a day's lists were squeezed into one narrow column; a mark stood far above its bar. The check first ran on logs of another year, so the page was empty and it said so | no fault at all ten sizes | 100, 100 (before the last four small fixes) |
+| 24 Dec 2026 | Alerts (SCR-9) | every day; one day; one problem | None by the check. By eye only: the zero rows of the sum pushed the problems off a phone's first screen (left out there now); words ran together in a problem's sheet | no fault at all ten sizes | 100, 100 (also with a problem open) |
 
 Seen by eye in that run and fixed: a phone held sideways got the computer's layout; at 768 px the cost touched its
 chart; the rings filled the sideways screen; a comma could start a line; at 360 the hour
@@ -89,3 +90,5 @@ chart; the rings filled the sideways screen; a comma could start a line; at 360 
 In the SCR-2 run the ten sizes were measured in the installed Chromium by a script (`phone_check.js`, the same file, 50 checks, no console error), and 360, 768,
 844 and 1440 looked at with the DevTools tool. The check itself was wrong once: begun before the page had read, it took a phone for a
 computer. It waits first now. A figure that is drawn (a bar's height) is not checked by it: each page tests that itself.
+
+Run the check on an address that opens with nothing over the page. With a sheet open already (`alerts?problem=…`, `proof?task=…`) it measures the page behind the sheet and calls it covered; it opens the sheet itself in its own turn.
