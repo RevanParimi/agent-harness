@@ -81,9 +81,9 @@
 
   /* what was done about a live check that failed */
   function followed(r) {
-    const how = t => !t.done ? 'not done' : t.live === 'seen' ? 'done and seen working' : 'done', led = r.led_to;
-    if (!led.length) return 'No task that followed is named.';
-    return led.length === 1 ? `It names ${led[0].id}, which is ${how(led[0])}.` : `It names ${and(led.map(t => `${t.id} (${how(t)})`))}.`;
+    const how = t => t.listed ? 'in the backlog' : !t.done ? 'not done yet' : t.live === 'seen' ? 'done and seen working' : 'done', led = r.led_to;
+    if (!led.length) return 'What was done about it is not on record.';
+    return led.length === 1 ? `It went to ${led[0].id}, which is ${how(led[0])}.` : `It went to ${and(led.map(t => `${t.id} (${how(t)})`))}.`;
   }
 
   function headline(v, f) {

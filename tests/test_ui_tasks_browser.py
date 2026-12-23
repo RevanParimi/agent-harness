@@ -110,7 +110,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.waitForSelector('#detail h2');
   // a mouse that opens a task gets no ring on the first button of what it opened
   out.ring = await p.evaluate(() => [document.activeElement.className, document.activeElement.matches(':focus-visible')]);
-  out.task = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await p.locator('#detail .record li').count(), await p.locator('#detail .go').getAttribute('href')];
+  out.task = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await p.locator('#detail .record li').count(), await p.locator('#detail .go').evaluateAll(all => all.map(a => a.getAttribute('href')))];
   out.taskHtml = await p.locator('#detail li i, #detail h2 b').count();
   await click(p, '#detail [data-k="near:WEB-15"]');
   await p.waitForSelector('#detail h2');
@@ -119,7 +119,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.shut = [await p.locator('#detail').isHidden(), await focus(p)];
   await click(p, '[data-k="now:WEB-1"]');
   await p.waitForSelector('#detail .go');
-  await click(p, '#detail .go');
+  await click(p, '#detail .go[href^="cost"]');
   out.cost = at(p);
   await p.goBack(); await ready(p);
   out.costBack = [at(p), await text(p, 'h1') === out.head[0]];
@@ -299,8 +299,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["gone"], [True, True, True])        # cut at three lines, whole after a press, and no task opens
 
     def test_one_task_is_read_beside_the_page_and_leads_to_the_next(self):
-        name, parts, record, cost = self.got["task"]
-        self.assertEqual((name, record, cost), ("Keep the menu from <b>jumping</b>", 8, "cost?task=WEB-1"))
+        name, parts, record, ways = self.got["task"]
+        self.assertEqual((name, record, ways), ("Keep the menu from <b>jumping</b>", 8, ["proof?task=WEB-1", "cost?task=WEB-1"]))
         self.assertEqual(self.got["ring"], ["dx", False])
         self.assertEqual(parts, ["These wait for it", "Where it came from", "What you decided", "What the planning file recorded"])
         self.assertEqual(self.got["hop"], ["Title of WEB-15", "Comes after WEB-1 and API-3, while one of them can run.", ["Keep the menu from <b>jumping</b>", "Title of API-3"]])

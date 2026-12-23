@@ -329,9 +329,10 @@ class Whole(Proven):
                          [("seen", "good"), ("seen", "good"), ("failed", "gap"), ("waits", "open"), ("waits", "open"), ("unneeded", "na"), ("closed", "na"), ("unknown", "thin")])
 
     def test_a_failed_live_check_names_what_was_done_about_it(self):
-        failed = {"status": "failed", "evidence": "WEB-41-W1 read: it still jumps, as WEB-41 did: card WEB-42, later API-9 and NOT-1."}
-        self.plan_is(task("WEB-41", "done", production_verification=failed), task("WEB-42", "done", production_verification={"status": "verified"}), task("API-9"))
-        self.assertEqual(self.one()["led_to"], [{"id": "WEB-42", "done": True, "live": "seen"}, {"id": "API-9", "done": False, "live": "unknown"}])
+        failed = {"status": "failed", "evidence": "WEB-41-W1 read: it still jumps, as WEB-7 found. Card WEB-42 and API-9; NOT-1. Low: BACKLOG B-67 (docs)."}
+        self.plan_is(task("WEB-41", "done", production_verification=failed), task("WEB-42", "done", production_verification={"status": "verified"}), task("API-9"), task("WEB-7", "done"))
+        self.assertEqual([(t["id"], t["done"], t["live"], t["listed"]) for t in self.one()["led_to"]],
+                         [("WEB-42", True, "seen", False), ("API-9", False, "unknown", False), ("B-67", False, "unknown", True)])
         self.plan_is(task("WEB-41", "done", production_verification={**failed, "status": "verified"}), task("WEB-42", "done"))
         self.assertEqual(self.one()["led_to"], [])
 
@@ -365,10 +366,18 @@ class Whole(Proven):
         got = self.one()
         self.assertEqual((got["tokens"], got["sessions"], got["at"]), (None, 0, "2027-03-02T10:00:00Z"))        # finished with its last code
 
+    def test_a_session_that_left_no_figure_is_counted_as_that(self):
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:30:00Z")
+        self.summary("p1", "2027-03-10T14:29:00Z", "WEB-41 · implement · light · done", "WEB-41")
+        got = self.one()
+        self.assertEqual((got["tokens"], got["sessions"], got["missing"]), (None, 1, 1))
+
     def test_a_session_of_several_tasks_leaves_none_of_them_a_figure(self):
         self.plan_is(task("WEB-9", "done"), task("WEB-10", "done"), task("WEB-11", "done"))
         self.add("sessions", session_id="m", kind="manual", started="2027-03-10T14:00:00Z", ended="2027-03-10T15:00:00Z", input=100, cost_usd=1)
         self.add("qa", session_id="m", n=1, asked_at="2027-03-10T14:00:00Z", asked_by="owner", question="Do the next step of the WEB-9, 10 tasks", answer="Done.")
+        self.add("sessions", session_id="own", kind="manual", started="2027-03-11T14:00:00Z", ended="2027-03-11T15:00:00Z", input=7, cost_usd=1)
+        self.add("qa", session_id="own", n=1, asked_at="2027-03-11T14:00:00Z", asked_by="owner", question="Do the next step of the WEB-9 research, then stop.", answer="Done.")      # its own part alone would pass for the whole
         self.assertEqual({k: (v["tokens"], v["shared"]) for k, v in self.all().items()}, {"WEB-9": (None, True), "WEB-10": (None, True), "WEB-11": (None, False)})
 
 

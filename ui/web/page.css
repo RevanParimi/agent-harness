@@ -609,10 +609,11 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .proof h4{font-size:14px;font-weight:500;color:var(--ink2);margin:12px 0 4px}
 .proof .words+.mut,.proof .mut+.record,.proof h4+ul{margin-top:4px}
 .proof .rest{display:block;margin:4px 0 0}
-.proof .go{margin-top:6px}
+#detail .proof .go{margin-top:6px}
 #detail .proof .record li{margin-top:9px}
 .proof .record .sub{display:block;font-size:14px;color:var(--ink2)}
-.proof .record .go{margin:0}
+#detail .proof .record .go{margin:0}
+#detail .proof .record li:has(.go){margin-top:2px}
 .proof.total{border-top:2px solid var(--ink)}
 #detail .total h3 b{font-size:24px;letter-spacing:-.01em}
 
@@ -663,8 +664,9 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   .tk.rc{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 14px}
   .rc .what{grid-column:1/-1}
   .rc.head{display:none}
-  .ck{flex-wrap:wrap}
-  .ck small{position:static;width:auto;height:auto;clip-path:none;flex-basis:100%;font-size:14px;color:var(--ink2);order:-1}
+  .tk>.ck{display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 9px}
+  .ck .mk{grid-row:1/span 2}
+  .ck small{position:static;width:auto;height:auto;clip-path:none;font-size:13px;font-weight:400;color:var(--ink2)}
   #kinds,#made,#for,.sides{grid-column:span 6}
   .range{margin-left:0;max-width:none}
   /* the night above the headline, which keeps the whole width */
@@ -814,8 +816,6 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   #gaps{padding:16px 16px 12px 26px}
   #gaps::before{left:12px;top:16px;bottom:16px}
   .four,.nogap .four,.tk.rc{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .ck{flex-wrap:nowrap}
-  .ck small{display:none}
   #checks4{order:1}
   .two{grid-template-columns:minmax(0,1fr)}
   .holds{columns:1}

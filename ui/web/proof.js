@@ -9,7 +9,7 @@ const { filters } = Shell, { filter } = filters;
 const SHOWN = 20;                           // receipts before "more"
 const FEW = () => Shell.phone() ? 2 : 5;   // gaps before all are asked for
 const ASKED = 3;                            // lines of what was asked, before all of them
-const COMMITS = 5;
+const COMMITS = 3;
 
 const chosen = { shown: SHOWN, gaps: false };      // Back brings it again
 let reading = null;                        // the receipt being read: { id, from, data or error, open: { part: true } }
@@ -171,9 +171,9 @@ const EVIDENCE = {
     for (const c of r.commits) for (const k in c.files) files[k] = (files[k] || 0) + c.files[k];
     const changed = Object.keys(FILES).filter(k => files[k]).map(k => `${files[k]} ${FILES[k][files[k] === 1 ? 0 : 1]}`);
     const out = [el('p', 'mut', `${count(r.commits.length + r.more_commits, 'commit')}` + (changed.length && !r.more_commits ? `, with ${TaskLogic.and(changed)}. A file counts once for each commit.` : '.'))];
-    return [...out, ...some('commits', r.commits, COMMITS, c => {
+    return [...out, ...some('commits', [...r.commits].sort((a, b) => !!b.files.code - !!a.files.code), COMMITS, c => {
       const li = el('li');
-      li.append(words('', begun(plain(c.subject))), words('sub', `${c.id} · ${L.date(c.at, got.now)} · ${WHERE[c.where]}`));
+      li.append(words('clamp', begun(plain(c.subject))), words('sub', `${c.id} · ${L.date(c.at, got.now)} · ${WHERE[c.where]}`));
       return li;
     }, 'record')];
   },
@@ -181,7 +181,6 @@ const EVIDENCE = {
     const out = [];
     if (r.live_said) out.push(el('p', 'words', begun(plain(r.live_said))));
     if (r.checks.live.state === 'failed') {
-      out.push(el('p', 'words', L.followed(r)));
       for (const t of r.led_to) if (view.all.some(x => x.id === t.id)) out.push(keyed('led:' + t.id, button('rest led', `Open ${t.id}`, () => read(t.id))));
     }
     return out;
@@ -204,12 +203,13 @@ function sheet() {
   root.append(top);
   if (!r) { root.append(el('p', 'mut', error || 'Reading the receipt…')); return; }
   root.append(el('span', 'bd ' + ({ gap: 'failed', whole: 'done', doing: 'running' }[r.state] || ''), nameOf('proof', r.state)), el('h2', '', plain(r.title)),
-    el('p', 'mut', meta({ ...r, lane: r.lane || 'unknown' }, finished(r))), el('p', 'trust', L.says(r)));
+    el('p', 'mut', meta({ ...r, lane: r.lane || 'unknown' }, finished(r))), el('p', 'trust', L.says(r) + (r.checks.live.state === 'failed' ? ' ' + L.followed(r) : '')));
   if (r.criteria.length) {
     root.append(el('h3', '', 'What it had to do'), ...some('asked', r.criteria, ASKED, line));
     if (r.more_criteria && reading.open.asked) root.append(el('p', 'mut', `Its card has ${r.more_criteria} more.`));
   } else if (r.origin) root.append(el('h3', '', 'What was asked'), el('p', 'words', begun(plain(r.origin))));
-  for (const k in L.CHECKS) {
+  // what is wrong stands first, the others in the order of the list
+  for (const k of Object.keys(L.CHECKS).sort((a, b) => (r.checks[b].level === 'gap') - (r.checks[a].level === 'gap'))) {
     const c = L.cell(k, r.checks[k], got.now), box = el('section', 'proof ' + c.level), head = el('h3');
     head.append(mark(c.level), words('', L.CHECKS[k]), el('b', '', c.short));
     box.append(head, el('p', 'words', c.long), ...EVIDENCE[k](r));

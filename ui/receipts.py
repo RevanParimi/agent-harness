@@ -41,6 +41,7 @@ DOC = re.compile(r"\.(?:md|pdf)$|^(?:docs|analysis)/|^tools/architecture_map/|^c
 SAID = r"(not accepted|accepted|changes[ _]requested|rejected)\b"
 VERDICT = re.compile(rf"\bverdict\b\W{{0,40}}{SAID}|^#[^\n]*\breview\W{{1,12}}{SAID}", re.I | re.M)
 WAIVED = re.compile(r"\bno fresh-session review\b|\breview waived by the owner\b", re.I)
+FOLLOWS = re.compile(rf"\b(?:cards?|follow-ups?|backlog|routed to)\b:? ((?:B-\d+|{night.STORY_ID.pattern})(?:(?:, | and )(?:B-\d+|{night.STORY_ID.pattern}))*)", re.I)
 SUITE = re.compile(r"push: full suite on ([0-9a-f]{7,40})\b")
 CARD = re.compile(r"^(#+) *(?:acceptance|done when)\b[^\n]*\n(.*?)(?=^#|\Z)", re.I | re.M | re.S)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
@@ -305,17 +306,18 @@ class Book:
         for name, got in checks.items():
             got["level"] = LEVEL[name][got["state"]]
         ends = [r["end"] for r in runs if r["finished"] and r["end"]]
-        known = [r["tokens"] for r in runs if r["tokens"] is not None]
+        known = [r["tokens"] for r in runs if r["tokens"]]
         return {"id": ident, "title": task.get("title") or ident, "priority": task.get("priority"), "lane": lane, "state": stands(finished, list(checks.values())),
                 "status": task["status"], "at": max(ends) if ends else max((c["at"] for c in code or every), default=None), "checks": checks,
                 "led_to": self.led_to(task) if checks["live"]["state"] == "failed" else [],
                 "tokens": sum(known) if known and ident not in self.shared else None, "shared": ident in self.shared, "sessions": len(runs), "missing": len(runs) - len(known)}
 
     def led_to(self, task: dict) -> list[dict]:
-        """The tasks that a failed live check names in its evidence, each with how it stands: what was done about it."""
+        """Where a failed live check says its fault went ("card WEB-42", "backlog B-7"), and how each stands. A task it only mentions is none."""
         text, of = str((task.get("production_verification") or {}).get("evidence") or ""), {t["id"]: t for t in self.state["tasks"]}
-        found = dict.fromkeys(i for i in night.STORY_ID.findall(text) if i in of and i != task["id"])
-        return [{"id": i, "done": of[i].get("status") == "done", "live": live_of(of[i])["state"]} for i in found]
+        found = dict.fromkeys(i for words in FOLLOWS.findall(text) for i in re.split(", | and ", words))
+        return [{"id": i, "done": of[i].get("status") == "done", "live": live_of(of[i])["state"], "listed": False} if i in of else {"id": i, "done": False, "live": "unknown", "listed": True}
+                for i in found if i in of or i.startswith("B-")]
 
     def told(self, ident: str) -> dict | None:
         """What a session itself said of its tests: the newest that built, else the newest that says anything."""

@@ -97,11 +97,12 @@ class Says(Page):
     def test_what_followed_a_failed_check(self):
         def followed(*led):
             return self.calls(["followed", {"led_to": list(led)}])[0]
-        self.assertEqual(followed({"id": "WEB-2", "done": True, "live": "seen"}), "It names WEB-2, which is done and seen working.")
-        self.assertEqual(followed({"id": "WEB-2", "done": True, "live": "waits"}), "It names WEB-2, which is done.")
-        self.assertEqual(followed({"id": "WEB-2", "done": False, "live": "unknown"}), "It names WEB-2, which is not done.")
-        self.assertEqual(followed({"id": "WEB-2", "done": False, "live": "unknown"}, {"id": "API-9", "done": True, "live": "seen"}), "It names WEB-2 (not done) and API-9 (done and seen working).")
-        self.assertEqual(followed(), "No task that followed is named.")
+        self.assertEqual(followed({"id": "WEB-2", "done": True, "live": "seen"}), "It went to WEB-2, which is done and seen working.")
+        self.assertEqual(followed({"id": "WEB-2", "done": True, "live": "waits"}), "It went to WEB-2, which is done.")
+        self.assertEqual(followed({"id": "WEB-2", "done": False, "live": "unknown"}), "It went to WEB-2, which is not done yet.")
+        self.assertEqual(followed({"id": "WEB-2", "done": False, "live": "unknown"}, {"id": "API-9", "done": True, "live": "seen"}), "It went to WEB-2 (not done yet) and API-9 (done and seen working).")
+        self.assertEqual(followed({"id": "B-7", "done": False, "live": "unknown", "listed": True}), "It went to B-7, which is in the backlog.")
+        self.assertEqual(followed(), "What was done about it is not on record.")
 
 
 class Lists(Page):

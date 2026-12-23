@@ -373,3 +373,33 @@ cannot be read is said, never shown as an empty plan. It is the file of the prod
 - **The page's own reading goes before the menu's** (`shell.js`, every page): the server answers one at a time, and the night took 7 seconds where the plan took half of one.
 - **Left:** this track's own list (`harness-ui/TASKS.md`) is not in the file, so not here. The texts are the autopilot's: only its backticks are left out and its state words
   ("in_progress") said as words.
+
+# The Proof page's data (`receipts.py`; tests `tests/test_ui_receipts.py`)
+    python3 ui/receipts.py                # every task that is done or in hand
+    python3 ui/receipts.py --id WEB-41    # one receipt with its evidence
+
+It puts five records side by side, all read-only: the planning file, the two git repositories (the one the planning file lies in, the one the log lies in), the
+proofs the push gate keeps (`runs/proofs`), the reviewers' own files, and the log. It runs nothing and judges no code: it says what is on record.
+- **Whose a commit is**: the task that leads its subject, or, when none does, those a bracket begins with ("a blue menu (WEB-41)"). Any other mention counts for nothing: on 23 Dec one
+  records commit that named three tasks in a bracket had made it look as if their code had changed after the review. Merges are left out.
+- **Code** is what is neither a test nor a document (`.md`, `docs/`, `analysis/`, the map, the dated registers: as the harness's `proof.py` has it).
+- **Tests**, the first that fits: no commit names it; **no code** changed; **proven** (a kept proof covers every commit with code: with the change taken back the tests fail), **proven in part** (a proof
+  of the task, but of an earlier copy or of a part); **no test** in any of its commits (a gap); **all passed** (the runner's full suite passed on exactly the commit that was pushed); else
+  **before the push**, or, once it is out, **not on record**: there is only the session's word. The runner's lines begin on 17 Nov, the proofs on 10 Dec, and the harness's own repository has no suite on record.
+- **Review**: the verdict in the reviewer's file (accepted once is accepted, whatever stands beside it), else the last review in the log. A receipt that is the builder's own is no review. With none: **not needed** (the light
+  lane, or the file says it was waived), **missing** (the decision path and done: a gap), **not on record** (no lane either). **Changed since** (a gap): a commit with code more than 5 minutes after the end of the log's last review, if that one accepted.
+- **Pushed**: where its commits with code are, or, for a task of documents, all of them; records that follow later do not count. The time is when this machine's `origin/main` moved; what was out before that record begins has no day.
+  A copy left on a branch counts only when nothing with code is on main.
+- **Seen live** is the planning file's own word (`production_verification`). Where a failed one went is read only after "card", "follow-up", "backlog" or "routed to".
+- **How a receipt stands** is its worst check: a gap, still to come, a thin record, all on record. A task in progress is "not finished" and in no sum.
+- **Finished on** the end of the last session that finished it, else its last commit with code. **Its tokens** are the Sessions page's (helpers, and work started beside the autopilot, too).
+- The reading is kept until the log, the planning file, a branch or a proof changes (`seen`). One "Settles" line is now read once for all pages: a list of all sessions fell from 8 seconds to under 1.
+
+## What the page says (`web/prooflogic.js`, `web/proof.js`; tests `tests/test_ui_proof_page.py`, `tests/test_ui_proof_browser.py`)
+- **"A gap in its proof" is not "it is broken"**: the page never says a change is right or wrong, only what is on record of it.
+- **What has a gap stands first**, with where its fault went; under a filter the list alone says it. In one receipt the check with the gap stands first too, the others in the order of the list.
+- **The four checks** over what is finished: a bar each and its parts in words, adding up to all of them. Colour is by how it came out (green, grey for "not needed", striped for "to come", red); each also has a mark and a word.
+- **On a phone and a tablet** each mark carries its check's name, as there are no column heads.
+- **A receipt has an address** (`proof?task=WEB-41`; Tasks leads to it). Shut, the address is the page's own again. It opens beside the page, in a phone's sheet.
+- **A file counts once for each commit** that changed it, so the sums are of changes, not of files.
+- **Left:** GitHub's own test run and the deploy are not in any of the five records. This track's own tasks are not in the planning file, so have no receipt.
