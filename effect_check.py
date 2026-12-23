@@ -364,6 +364,33 @@ def running(script: str) -> bool:
     return False
 
 
+def own_run(rows: list[str], start: dict, ended: bool, later: tuple) -> tuple[list, int | None]:
+    """The log's (time, text) rows, and the one where this start's own run began, if any."""
+    said = []
+    for row in rows:
+        found = re.match(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) IST  (.*)", row)
+        if found:
+            at = datetime.strptime(found[1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST).timestamp()
+            said.append((at, found[2]))
+    until = float("inf") if ended else start["started"] + (QUEUE_S if start.get("queued") else LATE_S)
+    return said, next((i for i, (at, text) in enumerate(said)
+                       if text.startswith("run started") and int(start["started"]) - 1 <= at <= until
+                       and not any(start["started"] < other and int(other) - 1 <= at for other in later)), None)
+
+
+def refused_outright(start: dict, later: tuple) -> bool:
+    """Its own output says it was refused, and nothing says it ran after all. The log first: a second
+    try of the same command writes over the first one's file, and a loop tries again."""
+    files = [*start.get("sent", []), *filter(None, [start.get("output")])]
+    if start.get("loop") or not REFUSED.search(written(files, start["started"])):
+        return False
+    try:
+        rows = Path(start["log"]).read_text(errors="replace").splitlines()
+    except (OSError, TypeError):
+        return True
+    return own_run(rows, start, False, later)[1] is None
+
+
 def suite_answer(start: dict, ended: bool, later: tuple = ()) -> Answer | None:
     """The verdict the log holds for this run. None: not ended yet, nothing to say. `later`: when other
     runs were started; a run in the log answers the latest start before it."""
@@ -380,17 +407,8 @@ def suite_answer(start: dict, ended: bool, later: tuple = ()) -> Answer | None:
         missing = True
     except OSError:
         return Answer(UNKNOWN, f"the suite's log for {name} cannot be read", key)
-    said = []
-    for row in rows:
-        found = re.match(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) IST  (.*)", row)
-        if found:
-            at = datetime.strptime(found[1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST).timestamp()
-            said.append((at, found[2]))
     queued = start.get("queued")
-    until = float("inf") if ended else start["started"] + (QUEUE_S if queued else LATE_S)
-    first = next((i for i, (at, text) in enumerate(said)
-                  if text.startswith("run started") and int(start["started"]) - 1 <= at <= until
-                  and not any(start["started"] < other and int(other) - 1 <= at for other in later)), None)
+    said, first = own_run(rows, start, ended, later)
     if first is not None:
         for _, text in said[first + 1:]:
             if text.startswith("verdict:"):
@@ -695,7 +713,8 @@ def before(command: str, cwd: str | None, repo: str) -> dict:
                     after = step.args[step.args.index(found[1]) + 1:] if found[1] in step.args else step.args
                     part = any(a == "--" or a.startswith("--only") for a in after)
                     queued = step.maybe or bool(WAITS_FIRST.search(command))
-                    note["suite"] = {**start, "moved": moved, "part": part, "queued": queued}
+                    loop = bool(re.search(r"\b(?:while|until)\b", command))
+                    note["suite"] = {**start, "moved": moved, "part": part, "queued": queued, "loop": loop}
         if deploy_step(step.head, step.args):
             note["started"] = time.time()
     return note
@@ -784,11 +803,11 @@ def follow(held: dict) -> list[Answer]:
     """The suite runs left in the background: the answers of those that have one now."""
     answers, still = [], []
     for start in held.get("waiting", []):
-        files = [*start.get("sent", []), *filter(None, [start.get("output")])]
-        if REFUSED.search(written(files, start["started"])):
-            answer = refusal()                  # its own words: no other run's verdict is its own
+        later = tuple(held.get("starts", ()))
+        if refused_outright(start, later):
+            answer = refusal()                  # no other run's verdict is its own
         else:
-            answer = suite_answer(start, False, tuple(held.get("starts", ())))
+            answer = suite_answer(start, False, later)
         if answer is None:
             still.append(start)
         elif answer.kind == WAIT:
@@ -834,6 +853,8 @@ def hook(data: dict, env: dict) -> str | None:
     said: list[tuple[Answer, str, int | None]] = []
     late_now = False
     note = locked(state, lambda held: held.get("calls", {}).pop(call, {})) if command and state.exists() else {}
+    if "suite" in note and git(note["suite"]["root"], "status", "--porcelain") != "":
+        note["suite"]["dirty"] = True           # an edit made by the same line shows now
     if command and MAYBE.search(command) and not data.get("is_interrupt"):
         code = None
         if event == "PostToolUseFailure":
@@ -847,10 +868,7 @@ def hook(data: dict, env: dict) -> str | None:
             ran = not got.get("interrupted")
             handed = bool(got.get("backgroundTaskId"))     # the call has not ended
             if "suite" in note:
-                start = note["suite"]           # an edit made by the same line shows now
-                if git(start["root"], "status", "--porcelain") != "":
-                    start["dirty"] = True
-                start["output"] = got.get("backgroundOutputPath")
+                note["suite"]["output"] = got.get("backgroundOutputPath")
             if "suite" in note and (handed or left_running(command)):
                 locked(state, lambda held: leave(held, note.pop("suite")))
                 ran = False

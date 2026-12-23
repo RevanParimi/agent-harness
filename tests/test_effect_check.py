@@ -938,6 +938,46 @@ class SecondSuite(Suite):
         self.assert_line(self.after(command), "confirmed", "uncommitted")
 
 
+class LastSuite(Suite):
+    def test_a_refused_second_try_does_not_take_the_first_runs_verdict_away(self):
+        command = f"python3 scripts/ci/guarded_suite.py > {self.top}/suite.log 2>&1"
+        running = subprocess.Popen(["python3", str(self.repo / "scripts/ci/guarded_suite.py"), "30"])
+        self.addCleanup(running.wait)
+        self.addCleanup(running.kill)
+        self.before(command)
+        self.after(command, background=True)
+        state = self.ap / "runs" / f"{RUN}.effects.json"
+        held = json.loads(state.read_text())
+        held["waiting"][0]["started"] -= 100
+        held["starts"][0] -= 100
+        state.write_text(json.dumps(held))
+        self.write_log(FULL, ago=99)                                      # the first one runs
+        self.before(command)
+        (self.top / "suite.log").write_text(REFUSAL)                      # the second writes over its file
+        said = self.after(command, background=True)
+        self.assertEqual(said.count("did not start"), 1, said)
+        self.write_log(PASS)
+        running.kill()
+        running.wait()
+        self.assert_line(self.run_call("ls"), "confirmed", "PASS")
+
+    def test_a_loop_that_tries_until_the_box_is_free_is_waited_for(self):
+        command = f"until python3 scripts/ci/guarded_suite.py > {self.top}/suite.log 2>&1; do sleep 60; done"
+        self.before(command)
+        (self.top / "suite.log").write_text(REFUSAL)
+        said = self.after(command, background=True)
+        self.assertNotIn("no change", said)
+        self.write_log(FULL, "verdict: FAIL (exit 1)")
+        self.assert_line(self.run_call("ls"), "confirmed", "FAIL")
+
+    def test_an_edit_before_a_red_run_is_named_too(self):
+        command = "sed -i s/0/1/ basket.py && python3 scripts/ci/guarded_suite.py"
+        self.before(command)
+        (self.repo / "basket.py").write_text("total = 1\n")
+        self.write_log(FULL, "verdict: FAIL (exit 1)")
+        self.assert_line(self.broke(command, "", code=1), "confirmed", "uncommitted")
+
+
 class SecondPush(Push):
     def test_a_push_that_may_never_have_run_is_not_known(self):
         self.commit()
@@ -1002,7 +1042,7 @@ class SecondDeploy(Deploy):
         self.assert_line(said, UNKNOWN, "does not have")
 
 
-for _name, _base in (("SecondSuite", Suite), ("SecondPush", Push), ("SecondRuns", TestRuns), ("SecondDeploy", Deploy)):
+for _name, _base in (("LastSuite", Suite), ("SecondSuite", Suite), ("SecondPush", Push), ("SecondRuns", TestRuns), ("SecondDeploy", Deploy)):
     for _test in [n for n in vars(_base) if n.startswith("test_")]:
         setattr(globals()[_name], _test, None)
 
