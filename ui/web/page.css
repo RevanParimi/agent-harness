@@ -851,6 +851,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 }
 /* held sideways there is width for two in a row, and little height: the foot is one line */
 @media (max-height:500px) and (min-width:600px) and (max-width:1000px){
+  .four,.nogap .four,.tk.rc{grid-template-columns:repeat(4,minmax(0,1fr))}      /* room for all four checks beside each other */
   .tile,#you,#bad{grid-column:span 6}
   #word .tk{flex-basis:260px}
   #rings{grid-template-columns:132px 1fr}

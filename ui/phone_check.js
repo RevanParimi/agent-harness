@@ -280,15 +280,14 @@ async () => {
      the part to look at. A page with something of its own to open adds it under its id. */
 
   const press = s => { const e = $(s); if (!shown(e) || e.disabled) return false; e.click(); return true; };
-  const phone = () => shown($('.pf'));      // there the filter is a sheet; elsewhere a bar with three menus
+  const phone = () => shown($('.pf'));      // there the filter is a sheet; elsewhere a bar with menus
   const filter = open => { const b = $('.pf'); if (phone() && (b.getAttribute('aria-expanded') === 'true') !== open) $(open ? '.pf' : '.fshow').click(); };
-  const menu = n => ['Work', 'Result', 'Model', 'Started by', 'Context', 'Time', 'Account', 'Priority', 'Lane'].map((label, i) => ({
-    name: label + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')) && !phone() && shown(document.querySelectorAll('.fbtn')[i]),
-    open: () => { document.querySelectorAll('.fbtn')[i].click(); },
-    shut: () => { document.querySelectorAll('.fbtn')[i].click(); },
-  }))[n];
+  const MENUS = [...document.querySelectorAll('.facet')].map(f => ({          // each by its own name, whatever its place
+    name: f.querySelector('.fname').textContent + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')) && !phone() && shown(f.querySelector('.fbtn')),
+    open: () => { f.querySelector('.fbtn').click(); }, shut: () => { f.querySelector('.fbtn').click(); },
+  }));
   const SHELL = [
-    menu(0), menu(1), menu(2), menu(3), menu(4), menu(5), menu(6), menu(7), menu(8),
+    ...MENUS,
     { name: 'the filter', within: '.fsheet', sheet: true, here: phone, open: () => filter(true), shut: () => filter(false) },
     { name: 'a filter on', here: () => shown($('#bar')),
       open: () => { const b = $('.pop .opt:not([hidden]):not(:disabled)'); if (!b) return false; b.click(); return true; },

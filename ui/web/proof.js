@@ -23,6 +23,8 @@ function mark(level) {
   if (MARKS[level]) svg('path', { d: MARKS[level] }, s);
   return s;
 }
+/* a task's name stays on one line */
+const whole = text => text.replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060');
 const words = (cls, text) => el('span', cls, text);
 const meta = (r, ...more) => [r.id, r.priority, r.lane !== 'unknown' && nameOf('lane', r.lane), ...more].filter(Boolean).join(' · ');
 const finished = r => r.state === 'doing' ? 'Not finished' : r.at ? `Finished ${L.date(r.at, got.now)}` : 'No day on record';
@@ -46,7 +48,7 @@ function gaps() {
   p.append(head);
   for (const r of list) {
     const live = r.checks.live.state === 'failed';
-    p.append(row(r, 'gap', 'flat', words('name', r.title), words('why', begun(L.gapsOf(r).join(', and ')) + '.' + (live ? ' ' + L.followed(r) : '')), words('sub', meta(r, finished(r)))));
+    p.append(row(r, 'gap', 'flat', words('name', r.title), words('why', whole(begun(L.gapsOf(r).join(', and ')) + '.' + (live ? ' ' + L.followed(r) : ''))), words('sub', meta(r, finished(r)))));
   }
   if (view.gaps.length > FEW()) {
     const b = keyed('gaps', button('rest', chosen.gaps ? 'Show fewer' : `Show all ${view.gaps.length}`, () => { chosen.gaps = !chosen.gaps; render(); }));
@@ -203,11 +205,11 @@ function sheet() {
   root.append(top);
   if (!r) { root.append(el('p', 'mut', error || 'Reading the receipt…')); return; }
   root.append(el('span', 'bd ' + ({ gap: 'failed', whole: 'done', doing: 'running' }[r.state] || ''), nameOf('proof', r.state)), el('h2', '', plain(r.title)),
-    el('p', 'mut', meta({ ...r, lane: r.lane || 'unknown' }, finished(r))), el('p', 'trust', L.says(r) + (r.checks.live.state === 'failed' ? ' ' + L.followed(r) : '')));
+    el('p', 'mut', meta({ ...r, lane: r.lane || 'unknown' }, finished(r))), el('p', 'trust', whole(L.says(r) + (r.checks.live.state === 'failed' ? ' ' + L.followed(r) : ''))));
   if (r.criteria.length) {
     root.append(el('h3', '', 'What it had to do'), ...some('asked', r.criteria, ASKED, line));
     if (r.more_criteria && reading.open.asked) root.append(el('p', 'mut', `Its card has ${r.more_criteria} more.`));
-  } else if (r.origin) root.append(el('h3', '', 'What was asked'), el('p', 'words', begun(plain(r.origin))));
+  } else if (r.origin) root.append(el('h3', '', 'What was asked'), el('p', 'words', whole(begun(plain(r.origin)))));
   // what is wrong stands first, the others in the order of the list
   for (const k of Object.keys(L.CHECKS).sort((a, b) => (r.checks[b].level === 'gap') - (r.checks[a].level === 'gap'))) {
     const c = L.cell(k, r.checks[k], got.now), box = el('section', 'proof ' + c.level), head = el('h3');
@@ -237,7 +239,7 @@ function draw() {
   view = L.view(got, filter);
   const v = view;
   // a number stays with its word, and a task's name on one line
-  Shell.headline(v.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0').replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060'), v.subLine);
+  Shell.headline(whole(v.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0')), v.subLine);
   if (v.all.length) filters.draw(v, 'Every receipt'); else filters.hide();
   const grid = el('div', 'grid');
   if (!v.seen.length) grid.append(el('p', 'none', v.all.length ? 'No receipt here.' : 'The first one comes with the first task that is begun.'));
