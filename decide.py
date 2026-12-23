@@ -94,6 +94,8 @@ def turn(memory: Memory, f: Turn) -> tuple[Action, Memory]:
       it waits RETRY_S[why], then asks after_retry_wait. A second flag is left, and counts next turn;
     - interrupt: removes that flag too, reads the status again and asks confirm_interrupt;
     - at the start of a phase removes all three flags.
+    The runner looks at the box again before it acts on any answer but close and stop_auth: if it has
+    turned since, ask again, with the memory first given and box_clear=False.
     The turn in which memory.waiting first becomes true is the one the runner logs "waits for you"."""
     memory = memory._replace(held=memory.held or not f.box_clear)
     if f.status in FINAL:
@@ -178,7 +180,8 @@ def closed(memory: Memory, word: str, box_clear: bool) -> Action:
 
 def between(stop: bool, n: int, most: int, kind: str, p0_left: bool) -> Action:
     """go_on or end, asked once before each phase. Then, in this order: gate (the box), the push,
-    gate again, and the phase starts. Stop, count and P0 are not looked at again after the push."""
+    gate again, and the phase starts. Stop, count and P0 are not looked at again after the push.
+    On "stop requested" the caller removes the stop flag."""
     if stop:
         return Action("end", "stop requested")
     if n >= most:
@@ -218,14 +221,17 @@ def at_end(held_end: bool, box_clear: bool) -> Action:
 
 
 def after_push_wait(takeover: bool) -> Action:
-    """take_over (a `start` came while the runner only waited: it becomes that run) or end."""
+    """take_over (a `start` came while the runner only waited: it becomes that run) or end. On
+    take_over the caller removes the takeover and waiting marks."""
     return Action("take_over" if takeover else "end")
 
 
 def start(running: bool, push_waiting: bool, box_clear: bool, config_ok: bool, logged_in: bool,
           budget_ok: bool = True) -> Action:
-    """already_running, refuse, takeover or start. On takeover the caller asks the waiting runner,
-    looks for 30 rounds of 2 s, or until that runner has ended, and then asks takeover_result."""
+    """already_running, refuse, takeover or start. `push_waiting`: the runner's waiting mark (see
+    waiter). On takeover and start the caller first removes the stop flag, so that an old one does not
+    end the new run. On takeover it then asks the waiting runner, looks for 30 rounds of 2 s, or until
+    that runner has ended, and asks takeover_result."""
     if running and not push_waiting:
         return Action("already_running")
     for ok, why in ((box_clear, "box"), (config_ok, "config"), (logged_in, "login"), (budget_ok, "budget")):
@@ -235,7 +241,9 @@ def start(running: bool, push_waiting: bool, box_clear: bool, config_ok: bool, l
 
 
 def takeover_result(picked_up: bool, running: bool) -> Action:
-    """taken_over, already_running (it began a push just now) or start (it ended meanwhile)."""
+    """taken_over, already_running (it began a push just now) or start (it ended meanwhile). Where
+    the takeover flag was not picked up, the caller removes it first, or the old runner would still
+    become the new run after its push."""
     if picked_up:
         return Action("taken_over")
     return Action("already_running" if running else "start")
@@ -311,9 +319,10 @@ def after_suite(rc: int, box_clear: bool, window_open: bool) -> Action:
 
 
 def waiter(ahead: int | None, box_clear: bool, story_done: bool, window_open: bool,
-           round_no: int = 1) -> Action:
+           round_no: int) -> Action:
     """One round of push_wait, at the end of a run: end, push_now or sleep. On push_now the caller
-    pushes and asks waiter_after_push; after each sleep, asleep, and then the next round."""
+    pushes and asks waiter_after_push; after each sleep, asleep, and then the next round (from 1).
+    While it sleeps, and only then, the caller keeps the waiting mark that `start` reads."""
     if round_no > WAITER_ROUNDS or ahead is None or ahead <= 0 or not box_clear or not story_done:
         return Action("end")
     return Action("push_now" if window_open else "sleep")
