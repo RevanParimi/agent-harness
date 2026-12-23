@@ -5,9 +5,11 @@ holds the sizes). Here: a planted fault for every rule, then every built page on
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -235,7 +237,13 @@ class Browser(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
-        httpd = server.make_server(0, db=full_log(Path(tmp.name)), font=server.FONT)
+        path = full_log(Path(tmp.name))
+        with contextlib.closing(sqlite3.connect(path)) as db:            # a second and a third task that used tokens, for the Cost page's lists
+            for sid, n in (("s9-1", 400_000), ("s9-2", 90_000)):
+                db.execute("INSERT INTO calls(session_id, call_id, n, ts, model, input, cache_read, output) VALUES(?, 'c1', 1, '2025-03-09T14:00:00Z',"
+                           " 'claude-sonnet-5-6', 2, ?, 900)", (sid, n))
+            db.commit()
+        httpd = server.make_server(0, db=path, font=server.FONT)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(),
                  "pages": ["?night=2025-03-09", "", "rules", "cost", "sessions", "sessions?session=big"],

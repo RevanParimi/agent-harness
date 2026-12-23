@@ -92,7 +92,8 @@
     if (!all.any) return 'The log holds no call to a model yet.';
     if (!all.total) return `No token was used${when}.`;
     if (!v.total) return 'Nothing matches. Loosen a filter to see the tokens again.';
-    if (f.picks) return `${tokens(v.total)} tokens match${when}, ${percent(v.total / all.total)} of all${when ? ' in that time' : ''}.`;
+    const task = f.story && !f.q && !GROUPS.some(g => g !== 'when' && f[g].length);      // a task alone is named
+    if (f.picks) return `${task ? `${f.story} used ${tokens(v.total)} tokens` : `${tokens(v.total)} tokens match`}${when}, ${percent(v.total / all.total)} of all${when ? ' in that time' : ''}.`;
     const top = v.purposes.filter(p => p.leaf).reduce((a, p) => p.tokens > a.tokens ? p : a), share = top.tokens / v.total;
     const part = percent(share), went = `went to ${WENT[top.key] || top.key}`;
     return `${tokens(v.total)} tokens${when || ` since ${date(all.first)}`}. ` + (part === '50%' ? `Half ${went}.` : share > .5 ? `${part} ${went}.` : `The largest part, ${part}, ${went}.`);

@@ -165,7 +165,7 @@ const NIGHT = '?night=2025-03-09';
     await settle(p);
     out.five.push(await p.evaluate(([edge, low]) => {
       const more = document.querySelector('#more');
-      for (const page of Pages.list.slice(2, 4)) { const a = document.querySelector('#tabs a').cloneNode(true); a.lastElementChild.remove(); a.lastChild.textContent = page.name; more.before(a); }
+      for (const page of Pages.list.slice(document.querySelectorAll('#tabs a').length, 4)) { const a = document.querySelector('#tabs a').cloneNode(true); a.lastElementChild.remove(); a.lastChild.textContent = page.name; more.before(a); }
       const all = [...document.querySelectorAll('#tabs>*,#dock button')].filter(e => e.checkVisibility()).map(e => ({ e, r: e.getBoundingClientRect() }));
       return { n: document.querySelectorAll('#tabs>*').length, cut: all.filter(({ e }) => e.scrollWidth > e.clientWidth + 1).length,
         low: Math.max(...all.map(({ r }) => r.bottom)) <= innerHeight - low, beside: Math.min(...all.map(({ r }) => r.left)) >= edge && Math.max(...all.map(({ r }) => r.right)) <= innerWidth - edge,
@@ -212,6 +212,7 @@ const NIGHT = '?night=2025-03-09';
     await r.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(got) });
   });
   await changed((got, h) => ({ ...h, 'x-harness-app': '0123456789ab' })); await again();
+  await p.waitForSelector('#stale:not([hidden])');           // on a busy box it takes longer than a moment
   out.newer = await said();
   await p.unroute('**/night.json*');
   await changed((got, h) => { got.now = '2025-03-09T20:00:00Z'; got.collected_at = '2025-03-09T14:00:00Z'; return h; }); await again();

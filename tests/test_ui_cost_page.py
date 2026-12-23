@@ -71,6 +71,10 @@ class Head(Page):
         self.assertEqual(self.view(chosen={"kind": ["phase"]}, day="2027-03-10")["headline"], "5.3M tokens match on 10 March, 100% of all in that time.")
         self.assertEqual(self.view(chosen={"q": "zzz"})["headline"], "Nothing matches. Loosen a filter to see the tokens again.")
 
+    def test_a_task_alone_is_named(self):
+        self.assertEqual(self.view(chosen={"story": "WEB-41"})["headline"], "WEB-41 used 5.0M tokens, 50% of all.")
+        self.assertEqual(self.view(chosen={"story": "WEB-41", "model": ["opus"]})["headline"], "5.0M tokens match, 50% of all.")
+
     def test_nothing_is_said_as_nothing(self):
         self.assertEqual(self.view(log([], []))["headline"], "The log holds no call to a model yet.")
         self.assertEqual(self.view(day="2027-03-08")["headline"], "No token was used on 8 March.")

@@ -269,7 +269,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["account"], ["8.0M tokens match, 16% of all.", "Account b"])
 
     def test_a_task_narrows_the_page_and_leads_to_its_sessions(self):
-        self.assertEqual(self.got["task"], ["10.0M tokens match, 20% of all.", "The sessions that took the most", 2, 0])
+        self.assertEqual(self.got["task"], ["WEB-9 used 10.0M tokens, 20% of all.", "The sessions that took the most", 2, 0])
         self.assertEqual(self.got["sessions"], ["sessions", 2])
 
     def test_a_session_opens_and_back_brings_the_page_as_it_was(self):
