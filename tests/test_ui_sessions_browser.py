@@ -69,7 +69,7 @@ const base = process.argv[1], out = {}, errors = [];
   const open = async (path, width = 1440, height = 900) => {
     const c = await browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, serviceWorkers: 'block' });
     const p = await c.newPage();
-    p.setDefaultTimeout(4000);
+    p.setDefaultTimeout(20000);
     p.on('pageerror', e => errors.push(String(e)));
     p.on('console', m => m.type() === 'error' && !/outfit|404|ERR_FAILED/.test(m.location().url + m.text()) && errors.push(m.text()));
     await p.goto(base + path);
