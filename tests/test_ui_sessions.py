@@ -96,8 +96,8 @@ class List(Log):
         for n, (ident, question) in enumerate(asked.items()):
             self.session(ident)
             self.add("qa", session_id=ident, n=1, asked_by="owner", question=question)
-        got = {s["id"]: (s["story"], s["shared"], s["result"]) for s in sessions.list_data(self.path, now=when(NOW))["sessions"]}
-        self.assertEqual(got, {"one": ("WEB-41", None, None), "three": (None, ["WEB-9", "WEB-10", "WEB-11"], None), "none": (None, None, None), "talk": (None, None, None)})
+        got = {s["id"]: (s["story"], s["shared"], s["work"]) for s in sessions.list_data(self.path, now=when(NOW))["sessions"]}
+        self.assertEqual(got, {"one": ("WEB-41", None, "outside"), "three": (None, ["WEB-9", "WEB-10", "WEB-11"], None), "none": (None, None, None), "talk": (None, None, None)})
 
     def test_a_phase_with_no_session_record_has_no_figure_and_is_still_listed(self):
         self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:30:00Z", session=False)

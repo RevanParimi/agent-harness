@@ -91,7 +91,7 @@ class Tasks(Page):
 
     def test_what_is_in_no_figure_is_counted(self):
         got = self.view(log([*tasks(3, [4]), ses("n", 3, None), ses("t", 0, "WEB-2", tokens=None)]))
-        self.assertEqual(got["missing"], {"task": 1, "tokens": 1, "of": 3})
+        self.assertEqual(got["missing"], {"n": 2, "of": 3})
 
     def test_chats_and_trials_are_not_here(self):
         got = self.week([ses("a", 3), ses("c", 3, None, kind="manual", work=None, result=None, finished=False), ses("t", 3, None, kind="bench", work=None, result=None, finished=False)])
@@ -172,6 +172,12 @@ class Head(Page):
     def test_a_change_that_stays_without_them_is_said_so(self):
         got = self.view(log(tasks(0, [60, 61, 62, 63, 64], "MAP") + tasks(1, [40, 41, 42, 43, 44, 45]) + tasks(3, [10, 11, 12, 13, 14, 15])))
         self.assertEqual(got["headline"], "A finished task takes 12.5M tokens, 72% less than in the two weeks before, also with 5 MAP tasks left out.")
+
+    def test_a_largest_kind_that_does_not_show_it_comes_before_the_figure(self):
+        # API has two in the last weeks, so it is no kind of one side only; WEB, the largest in both, stays as it was
+        got = self.view(log(tasks(0, [60, 61, 62, 63, 64, 65] * 2, "API") + tasks(1, [18, 22, 26, 20, 24]) + tasks(2, [19, 23, 25, 21]) + tasks(3, [20, 24]) + tasks(3, [21, 22], "API", 50)))
+        self.assertEqual(got["headline"], "Not clearly better. A finished task takes 21.5M tokens, against 61.0M before, but WEB tasks alone show no clear change.")
+        self.assertEqual((got["doubt"], self.view()["doubt"]), (True, False))
 
     def test_a_dearer_one_is_not_clearly_worse_either(self):
         got = self.view(log(tasks(1, [18, 22, 26, 20, 24]) + tasks(3, [19, 23, 25, 21, 20]) + tasks(2, [60, 61, 62, 63, 64, 65] * 2, "MAP")))
@@ -266,6 +272,10 @@ class OneWeek(Page):
         self.assertEqual(self.view(self.DATA, week="2027-03-29")["headline"], "One task finished this week so far, with 10.0M tokens.")
         self.assertEqual(self.view(self.DATA, week="2027-03-22")["headline"], "No session ran in the week of 22 March.")
         self.assertEqual(self.view(self.DATA, week="2027-03-15", chosen={"q": "zzz"})["headline"], "Nothing matches. Loosen a filter to see the week again.")
+
+    def test_a_filter_is_named_in_the_weeks_headline(self):
+        self.assertTrue(self.view(self.DATA, {"q": "WEB-"}, "2027-03-15")["headline"].startswith("3 WEB tasks finished in the week"))
+        self.assertTrue(self.view(self.DATA, {"work": ["build"]}, "2027-03-15")["headline"].startswith("3 matching tasks finished in the week"))
 
     def test_any_day_leads_to_its_week(self):
         self.assertEqual(self.view(self.DATA, week="2027-03-18")["week"]["key"], "2027-03-15")

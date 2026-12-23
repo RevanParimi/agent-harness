@@ -9,7 +9,7 @@ const HOUR_STEP = 10;                      // the hours move in tens of minutes
 const RESULT = { done: 'Completed', you: 'Stopped for you', failed: 'Failed', back: 'Sent back', handed: 'Handed over', running: 'Running', none: 'No result' };
 const MARK = { you: '?', failed: '✕' };
 const NAMES = {
-  work: { build: 'Build', review: 'Review', care: 'Upkeep', unknown: 'Not recorded' },
+  work: { build: 'Build', review: 'Review', care: 'Upkeep', outside: 'Beside the autopilot', unknown: 'Not recorded' },
   result: RESULT,
   model: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', unknown: 'Not recorded' },
   kind: { phase: 'Autopilot', manual: 'Chat', bench: 'Bench trial', subagent: 'Helper' },

@@ -164,7 +164,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
         out.append({
             "id": ident, "kind": row["kind"], "start": row["started"], "end": row["ended"], "model": model_of(row["model"])[0],
             "story": tasks[0] if len(tasks) == 1 else None, "shared": tasks if len(tasks) > 1 else None,       # of several, whose is not known
-            "step": None, "work": None, "finished": False, "to_opus": False, "asks": None,
+            "step": "beside the autopilot" if len(tasks) == 1 else None, "work": "outside" if len(tasks) == 1 else None, "finished": False, "to_opus": False, "asks": None,
             "result": "running" if still_open(row["cost_usd"], row["ended"], collected) else None,
             "text": trial_name(*(bench[k] if bench else None for k in ("run", "step", "folder")), row["project"]) if row["kind"] == "bench"
             else opening(first.get(ident)), **figures(ident)})

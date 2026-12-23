@@ -117,8 +117,8 @@
   /* does the largest kind of task that has enough on both sides show the same change? Another mix of work can make one by itself */
   function alike(v, change) {
     const kind = v.kinds.filter(k => k.change === 'less' || k.change === 'more' || k.change === 'same').sort((a, b) => Math.min(...b.counts) - Math.min(...a.counts))[0];
-    return !kind ? 'No kind of task has enough in both to check it like for like.'
-      : kind.change === change ? `${kind.key} tasks alone show it too.` : kind.change === 'same' ? `${kind.key} tasks alone show no clear change.` : `${kind.key} tasks alone show the opposite.`;
+    return { kind, said: !kind ? 'No kind of task has enough in both to check it like for like'
+      : `${kind.key} tasks alone show ${kind.change === change ? 'it too' : kind.change === 'same' ? 'no clear change' : 'the opposite'}` };
   }
 
   /* the search for one kind of task, as the page's own rows fill it in: "FIX-" */
@@ -144,16 +144,20 @@ const head = `${subject(f)} ${tokens(c.now)} tokens`;
     if (c.change === 'few') return `${head}. ` + (n < LEAST ? `${some(n, 'finished task')} ${n === 1 ? 'is' : 'are'} too few to compare.` : 'Too few finished in the two weeks before to compare.');
     if (c.change === 'same') return `${head}. That is no clear change from the two weeks before.`;
     const change = `${head}, ${howFar(c.by)} ${c.change} than in the two weeks before`;
-    if (!fair) return `${change}.${kind ? '' : ' ' + alike(v, c.change)}`;
+    const like = !fair && !kind && alike(v, c.change);
+    // the largest kind of task says otherwise: that comes before the figure
+    if (like && like.kind && like.kind.change !== c.change) return `Not clearly ${c.change === 'less' ? 'better' : 'worse'}. ${head}, against ${tokens(c.before)} before, but ${like.said}.`;
+    if (!fair) return `${change}.${like ? ` ${like.said}.` : ''}`;
     if (fair.tokens.change === c.change) return `${change}, also with ${fair.said} left out.`;
     return `Not clearly ${c.change === 'less' ? 'better' : 'worse'}. ${head}, against ${tokens(c.before)} before, but without ${fair.said} ${fair.tokens.change === 'few' ? 'too few are left to compare' : 'there is no clear change'}.`;
   }
 
   function weekHeadline(w, f) {
     const when = w.going ? 'this week so far' : `in the week of ${date(w.key)}`, n = w.tasks.length;
+    const which = onlyKind(f) ? onlyKind(f) + ' task' : f.on ? 'matching task' : 'task';
     if (!w.sessions && !n) return f.on && w.ran ? 'Nothing matches. Loosen a filter to see the week again.' : `No session ran ${when}.`;
-    const first = !n ? `No task finished ${when}.`
-      : `${some(n, 'task')} finished ${when}${w.typical == null ? '' : n === 1 ? `, with ${tokens(w.typical)} tokens` : `, a typical one with ${tokens(w.typical)} tokens`}.`;
+    const first = !n ? `No ${which} finished ${when}.`
+      : `${some(n, which)} finished ${when}${w.typical == null ? '' : n === 1 ? `, with ${tokens(w.typical)} tokens` : `, a typical one with ${tokens(w.typical)} tokens`}.`;
     return [first, w.failed.n ? `${some(w.failed.n, 'session')} failed.` : '', w.back.n ? `${some(w.back.n, 'review')} sent work back.` : ''].filter(Boolean).join(' ');
   }
 
@@ -189,12 +193,13 @@ const head = `${subject(f)} ${tokens(c.now)} tokens`;
       ...(key === 'unknown' ? { name: 'Not recorded' } : {}), count: all.filter(s => s[group] === key && fits(s, f, group)).length }));
     const ran = [...new Set(all.map(s => s.week))];
     const v = {
-      weeks, older, total: seen.length, kinds, fair, missing: { task: drawn.filter(s => !s.story).length, tokens: drawn.filter(s => s.tokens == null).length, of: drawn.length }, otherKinds: mine.length - sum(kinds, k => k.n), now, before,
+      weeks, older, total: seen.length, kinds, fair, missing: { n: drawn.filter(s => !s.story || s.tokens == null).length, of: drawn.length }, otherKinds: mine.length - sum(kinds, k => k.n), now, before,
       spans: [`${span(start, plus(half, -1))}`, `${date(half)} to today`],
       compare: compare(before, now, all.some(s => s.week < half)),
       facets: { work: facet('work', WORK), model: facet('model', MODEL) }, filtered: f.on, narrowed: false, sessions: seen,
       earlier: ran.filter(w => !open || w < open).pop() || null, later: open ? ran.find(w => w > open) || null : null,
     };
+    v.doubt = !fair && !onlyKind(f) && ['less', 'more'].includes(v.compare[0].change) && (k => !!k && k.change !== v.compare[0].change)(alike(v, v.compare[0].change).kind);
     if (open) {
       const w = weekly(open), of = key => seen.filter(s => s.week === open && s.result === key).reverse();
       v.week = { ...w, tasks: [...w.tasks].sort((a, b) => (b.tokens || 0) - (a.tokens || 0)), lists: { back: of('back'), failed: of('failed'), handed: of('handed') } };

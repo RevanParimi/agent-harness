@@ -19,9 +19,6 @@ const addressOf = w => 'trends' + (w ? '?week=' + w : '');
 const short = d => ist(d + 'T12:00:00+05:30', { day: 'numeric', month: 'short' });
 const million = n => n == null ? '' : n >= 1e7 ? Math.round(n / 1e6) + 'M' : tokens(n);         // over a bar: "28M", "8.4M"
 
-/* the kinds of work, and what was done on a task outside the autopilot, which has none */
-const workName = key => key === 'outside' ? 'Beside the autopilot' : nameOf('work', key);
-
 const panel = (id, title, ...more) => {
   const p = el('section', 'p');
   p.id = id;
@@ -114,21 +111,21 @@ function perTask(v) {
       : 'Average: all tokens of a week’s finished tasks, by number of tasks. A few large ones lift it.',
     told: w => `${weekName(w)}: ${w.tasks.length ? count(w.tasks.length, 'finished task') : 'no finished task'}`
       + (w[chosen.how] == null ? '.' : typical ? `, a typical one with ${tokens(w.typical)}.`
-        : `, ${tokens(w.average)} each. ${w.parts.map(x => `${workName(x.key)} ${tokens(x.tokens)}`).join(', ')}.`)
-      + (w.unmeasured ? ` Of ${w.unmeasured} more not every token is on record.` : ''),
+        : `, ${tokens(w.average)} each. ${w.parts.map(x => `${nameOf('work', x.key)} ${tokens(x.tokens)}`).join(', ')}.`)
+      + (w.unmeasured ? ` For ${w.unmeasured} of them the tokens are not all known.` : ''),
   });
   if (!typical) {
     const key = el('p', 'key');
     for (const k of ['build', 'review', 'care', 'unknown', 'outside'].filter(k => v.weeks.some(w => w.parts.some(x => x.key === k)))) {
       const one = el('span'), mark = el('i');
       mark.style.background = colour('work', k);
-      one.append(mark, workName(k));
+      one.append(mark, nameOf('work', k));
       key.append(one);
     }
     p.querySelector('.tell').before(key);
   }
-  const m = v.missing, no = [m.task && `${m.task} name no task`, m.tokens && `${m.tokens} have no tokens on record`].filter(Boolean);
-  p.append(el('p', 'mut', (no.length ? `Of ${count(m.of, 'session')} ${no.join(' and ')}: they are in no task’s figure. ` : '') + 'Bench trials and most chats belong to no task.'));
+  const m = v.missing;
+  p.append(el('p', 'mut', (m.n ? `${m.n} of ${count(m.of, 'session')} ${m.n === 1 ? 'is' : 'are'} in no task’s figure: no task or no tokens on record. ` : '') + 'Bench trials and most chats belong to no task.'));
   return p;
 }
 
@@ -145,7 +142,7 @@ function against(v) {
   table.append(head);
   for (const c of v.compare) {
     const row = el('tr'), name = el('th', '', MEASURE[c.key]), moved = c.change === 'less' || c.change === 'more';
-    const alike = v.fair && moved && v.fair[c.key], sure = moved && (!alike || alike.change === c.change);     // moved by another mix of work: said, not stressed
+    const alike = v.fair && moved && v.fair[c.key], sure = moved && (!alike || alike.change === c.change) && !(c.key === 'tokens' && v.doubt);     // moved by another mix of work: said, not stressed
     name.scope = 'row';
     const word = c.key === 'tokens' && moved ? `${L.howFar(c.by)} ${c.change}` : c.key === 'finished' ? 'This week is not over' : c.key === 'handed' && moved ? `${CHANGE[c.change]}, no fault by itself` : CHANGE[c.change];
     if (word) name.append(el('small', sure ? 'sure' : '', word));
@@ -258,12 +255,12 @@ function finished(w) {
   const top = w.tasks.length ? w.tasks[0].tokens : 0;
   some(p, w.tasks, 'tasks', t => {
     const e = keyed('task:' + t.story, link(el('a', 'part'), 'cost?task=' + encodeURIComponent(t.story))), name = el('span', 'name', t.story), meter = el('span', 'meter');
-    name.append(el('small', '', [count(t.sessions, 'session'), ...t.works.map(x => `${workName(x.key)}${t.works.length > 1 ? ' ' + tokens(x.tokens) : ''}`)].join(' · ')));
+    name.append(el('small', '', [count(t.sessions, 'session'), ...t.works.map(x => `${nameOf('work', x.key)}${t.works.length > 1 ? ' ' + tokens(x.tokens) : ''}`)].join(' · ')));
     for (const x of t.works) { const i = el('i'); i.style.width = x.tokens / top * 100 + '%'; i.style.background = colour('work', x.key); meter.append(i); }
     e.append(name, el('b', '', t.tokens == null ? 'Not recorded' : tokens(t.tokens)), meter);
     return e;
   });
-  if (w.unmeasured) p.append(el('p', 'mut foot', `Of ${count(w.unmeasured, 'task')} not every token is on record; ${w.unmeasured === 1 ? 'it is' : 'they are'} not in the typical figure.`));
+  if (w.unmeasured) p.append(el('p', 'mut foot', `${count(w.unmeasured, 'task')} not in the typical figure: a session has no tokens on record, or worked on several tasks at once.`));
   if (w.upkeep) p.append(el('p', 'mut foot', `${count(w.upkeep, 'task')} of upkeep alone (watches, triage) ${w.upkeep === 1 ? 'is' : 'are'} not counted here.`));
   return p;
 }

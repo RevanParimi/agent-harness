@@ -9,9 +9,9 @@
   const DAYS = { d7: 7, d30: 30 };         // whole days of the owner's clock, today the last of them; d1 is 24 hours
   const WEEKS_FROM = 62;                   // more days than this are drawn by the week
   const SMALL = .01;
-  const KEYS = { result: ['done', 'you', 'failed', 'back', 'handed', 'running', 'none'], work: ['build', 'review', 'care', 'unknown'],
+  const KEYS = { result: ['done', 'you', 'failed', 'back', 'handed', 'running', 'none'], work: ['build', 'review', 'care', 'outside', 'unknown'],
     model: ['opus', 'sonnet', 'haiku'], kind: ['phase', 'manual', 'bench', 'subagent'], account: [], when: ['d1', 'd7', 'd30'] };
-  const NAME = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', build: 'Build', review: 'Review', care: 'Upkeep', unknown: S.NO_TASK };
+  const NAME = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', build: 'Build', review: 'Review', care: 'Upkeep', outside: 'Beside the autopilot', unknown: S.NO_TASK };
   const WENT = { 'phase/build': 'building', 'phase/review': 'reviews', 'phase/care': 'upkeep', 'phase/unknown': 'phases with no task recorded',
     manual: 'chats', bench: 'bench trials', subagent: 'helpers whose session is gone' };
   const MADE = {

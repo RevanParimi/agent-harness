@@ -313,10 +313,10 @@ It reads the Sessions page's list (`sessions.json`) and has no reading of its ow
   only looked at again). Of the 138 tasks left on 23 Dec, 137 are done in the planning file and one is not in it. It counts once, at its last finish, with **all**
   its sessions of any week, helpers too.
 - **Work beside the autopilot** counts with its task when the session was started for that one task by the fixed words "Do the next … of the WEB-41 …"
-  (`sessions.started_for`; it then belongs to that task on Sessions and Cost too). Else work moved out of the autopilot would look like a saving: on 23 Dec one
+  (`sessions.started_for`; its work is "Beside the autopilot", and it belongs to that task on Sessions and Cost too). Else work moved out of the autopilot would look like a saving: on 23 Dec one
   task read 3.8M in place of 53.9M. Such a session is none of the autopilot's in the shares. When the words name several tasks ("WEB-9, 10, 11"), whose tokens
   they were is not known: those tasks have no figure, and the page says so. A chat that only speaks of a task is not counted with it.
-- **Not in any task's figure**, and said under the first chart: sessions that name no task (48 of 440), sessions with no tokens on record (25), bench trials, chats.
+- **Not in any task's figure**, and said under the first chart: sessions that name no task or have no tokens on record (51 of 440), bench trials, chats.
 - **Upkeep alone** (watches, triage) is not a task to compare: such small jobs would make the typical one look cheaper. They are counted under a week.
 - **Typical** is the middle one: half took more, half less. **The average** is lifted by a few large ones; it is split by work. The headline speaks of the typical.
 - **The comparison** is this week and the last against the two before them. A change is called one only when chance would make it less than once in twenty
@@ -325,7 +325,7 @@ It reads the Sessions page's list (`sessions.json`) and has no reading of its ow
 - **Another mix of work is no improvement.** A kind of task (the first word of its name: `FIX`) with 5 or more finished on one side and none on the other moves the
   typical one by itself. The comparison is then made again without those kinds, shown under the row, and **the headline claims a change only if it stays**: else it begins
   "Not clearly better". On 23 Dec: 25% less, but none without 19 large tasks of documenting the app. With no such kind, the largest kind that has
-  enough on both sides is named instead. Kinds with fewer than 5 finished tasks are one line.
+  enough on both sides decides in the same way: if its tasks alone do not show the change, the headline begins "Not clearly better" too. Kinds with fewer than 5 finished tasks are one line.
 - **Choosing a kind** fills the search in (`FIX-`); the other kinds stay beside it. On a phone the page goes to its top, where the answer is.
 - **Sent back** is a share of the reviews that gave a verdict, **failed** and **handed over** of the sessions that ended; what is drawn shares one scale. One with
   two weeks or fewer to show is a line, not a chart. A fault that a review had fixed by itself leaves no mark in the log, so "sent back" is rare (1 of 56 on 23 Dec) and
