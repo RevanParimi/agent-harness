@@ -94,8 +94,8 @@ def turn(memory: Memory, f: Turn) -> tuple[Action, Memory]:
       it waits RETRY_S[why], then asks after_retry_wait. A second flag is left, and counts next turn;
     - interrupt: removes that flag too, reads the status again and asks confirm_interrupt;
     - at the start of a phase removes all three flags.
-    The runner looks at the box again before it acts on any answer but close and stop_auth: if it has
-    turned since, ask again, with the memory first given and box_clear=False.
+    The runner looks at the box again before it acts on any answer but close, stop_auth and wait
+    "rescued": if it has turned since, ask again, with the memory first given and box_clear=False.
     The turn in which memory.waiting first becomes true is the one the runner logs "waits for you"."""
     memory = memory._replace(held=memory.held or not f.box_clear)
     if f.status in FINAL:

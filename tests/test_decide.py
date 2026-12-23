@@ -316,7 +316,7 @@ def decided(turns: list[dict], grace: int) -> list[str]:
         def ask(before, facts):
             """The runner looks at the box again before it acts; turned: asked afresh."""
             action, after = d.turn(before, facts)
-            if not t["box_late"] and action.name not in ("close", "stop_auth"):
+            if not t["box_late"] and action.name not in ("close", "stop_auth") and action.why != "rescued":
                 action, after = d.turn(before, facts._replace(box_clear=False))
             return action, after
 
