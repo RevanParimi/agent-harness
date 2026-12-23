@@ -15,7 +15,7 @@ address bar takes some of that; sideways it matters most, so the last row takes 
 
 ## The steps
 1. No StockAgent suite may be running (the track's rules say how to see it). Start the app on a free port:
-   `python3 ui/server.py --port 8771 --db /home/coder/project/autopilot/logs/harness.db --font /home/coder/project/harness-ui/fonts/outfit.woff2`
+   `python3 ui/server.py --port 8771 --db /home/coder/project/autopilot/logs/harness.db --plan /home/coder/project/StockAgent/docs/planning/PI-2026-09/STATE.json --font /home/coder/project/harness-ui/fonts/outfit.woff2`
    (the defaults are for the folder the app is served from, not for a worktree).
 2. `new_page` with the page's address. Tonight takes a night: `?night=2027-03-10`. Choose a full one, then repeat step 3 on an
    empty one and one with a question open (`python3 ui/night.py --db <the log> --night <the date>` tells: `sessions`, `needs_you`).

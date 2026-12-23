@@ -23,7 +23,7 @@ def fix(ident="WEB-3", stands="done", out="2027-03-05", live="waits", after=4, a
 
 def problem(ident, state="open", seen=("2027-03-02",), lately="no", quiet=5, **more):
     return {"id": ident, "task": None if state == "new" else ident, "title": f"Title of {ident}", "state": state, "lately": lately, "quiet": quiet, "first": seen[0], "last": seen[-1],
-            "seen": list(seen), "causes": [{"name": "Errors in the log of “menu”", "kind": "log", "count": 1, "days": len(seen), "last": seen[-1]}],
+            "seen": list(seen), "noted": [], "causes": [{"name": "Errors in the log of “menu”", "kind": "log", "count": 1, "days": len(seen), "last": seen[-1]}],
             "entry": {"title": None, "what": "What is known.", "notes": [], "trigger": None, "closed": False, "via": None}, "fix": None, "before": [], **more}
 
 
@@ -50,13 +50,29 @@ class Headline(Page):
         return self.view(rows=[problem(f"B-{i}", s, fix=fix() if s in ("out", "fixed", "made", "back") else None) for i, s in enumerate(states)], **more)["headline"]
 
     def test_it_says_what_broke_and_whether_it_is_fixed(self):
-        self.assertEqual(self.head("open", "open", "out"), "3 problems since 1 March: 2 are not fixed, and 1 has a fix that is not proven yet.")
-        self.assertEqual(self.head("new", "back", "open", "fixed", "fixed"), "5 problems since 1 March: 1 nobody has looked at yet, 1 came back, 1 is not fixed, and 2 are fixed.")
-        self.assertEqual(self.head("open", "open"), "2 problems since 1 March, and none is fixed.")
-        self.assertEqual(self.head("open"), "1 problem since 1 March, and it is not fixed.")
+        self.assertEqual(self.head("open", "open", "out"), "3 problems since 1 March: 2 are not fixed and have no task, and 1 has a fix not proven yet.")
+        self.assertEqual(self.head("new", "back", "open", "fixed", "fixed"), "5 problems since 1 March: 1 nobody has looked at yet, 1 came back, 1 is not fixed and has no task, and 2 are fixed.")
+        self.assertEqual(self.head("open", "open"), "2 problems since 1 March: none is fixed, and none has a task.")
+        self.assertEqual(self.head("open"), "1 problem since 1 March: it is not fixed, and has no task.")
         self.assertEqual(self.head("fixed", "fixed"), "2 problems since 1 March, and all are fixed.")
         self.assertEqual(self.head("made", "doing"), "2 problems since 1 March: 2 are being fixed.")
-        self.assertEqual(self.head("closed", "unknown", "open"), "3 problems since 1 March: 1 is not fixed, 1 was closed, and of 1 it cannot be told.")
+        self.assertEqual(self.head("closed", "unknown", "open"), "3 problems since 1 March: 1 is not fixed and has no task, 1 was closed, and of 1 it cannot be told.")
+
+    def test_it_says_how_many_nobody_is_to_fix(self):
+        todo = problem("B-8", fix=fix(stands="waits", out=None))
+        self.assertEqual(self.view(rows=[todo])["headline"], "1 problem since 1 March, and it is not fixed.")
+        self.assertEqual(self.view(rows=[todo, problem("B-9")])["headline"], "2 problems since 1 March, and none is fixed: 1 has no task.")
+        self.assertEqual(self.view(rows=[todo, problem("B-9"), problem("WEB-3", "out", fix=fix())])["headline"], "3 problems since 1 March: 2 are not fixed, 1 of them with no task, and 1 has a fix not proven yet.")
+        part = lambda rows: next(p["sub"] for p in self.view(rows=rows)["parts"] if p["key"] == "open")  # noqa: E731
+        self.assertEqual(part(ROWS), "none has a task, 2 seen in the last 3 readings")
+        self.assertEqual(part([todo, problem("B-9")]), "1 has no task, none seen in the last 3 readings")
+        self.assertEqual(part([problem("B-9", lately="yes", quiet=0)]), "it has no task, seen in the last 3 readings")
+        self.assertEqual(part([todo]), "not seen in the last 3 readings")
+        self.assertIsNone(part([problem("WEB-3", "out", fix=fix())]))
+
+    def test_when_no_record_can_be_read_it_says_so_of_all(self):
+        self.assertEqual(self.head("unknown", "unknown"), "2 problems since 1 March. Whether they are fixed cannot be told.")
+        self.assertEqual(self.head("unknown"), "1 problem since 1 March. Whether it is fixed cannot be told.")
 
     def test_nothing_broke(self):
         self.assertEqual(self.head(), "Nothing has broken since 1 March.")
@@ -87,6 +103,11 @@ class Lists(Page):
     def test_what_is_not_fixed_stands_first_and_what_still_comes_before_what_is_quiet(self):
         got = self.view()
         self.assertEqual([(g["key"], [p["id"] for p in g["list"]]) for g in got["groups"]], [("new", ["a1"]), ("coming", ["B-1", "B-2"]), ("quiet", ["B-3"]), ("out", ["WEB-3"]), ("fixed", ["WEB-4"])])
+
+    def test_silence_that_proves_nothing_is_not_called_not_seen(self):
+        got = self.view(rows=[problem("B-1", lately="unknown", quiet=None), problem("B-2")])
+        self.assertEqual([(g["key"], g["name"], [p["id"] for p in g["list"]]) for g in got["groups"]],
+                         [("quiet", "Not fixed, but not seen lately", ["B-2"]), ("dark", "Not fixed, and whether it still comes cannot be told", ["B-1"])])
 
     def test_the_parts_of_the_sum_are_all_problems(self):
         parts = self.view()["parts"]
@@ -120,6 +141,12 @@ class Drawn(Page):
         one = next(p for g in got["groups"] for p in g["list"] if p["id"] == "WEB-3")
         self.assertEqual([c["is"] for c in one["strip"]], ["not", "seen", "not", "not", "not", "none", "not", "not", "not", "not"])
         self.assertEqual([i for i, c in enumerate(one["strip"]) if c["out"]], [4])
+
+    def test_a_day_that_only_a_session_noted_is_marked_apart_and_every_fix_has_its_line(self):
+        one = problem("B-1", seen=("2027-03-02",), noted=["2027-03-04", "2027-03-06"], before=[{"id": "WEB-1", "title": "x", "out": "2027-03-03"}, {"id": "WEB-2", "title": "y", "out": None}])
+        strip = self.view(rows=[one])["groups"][0]["list"][0]["strip"]
+        self.assertEqual([c["is"] for c in strip][:6], ["not", "seen", "not", "noted", "not", "noted"])
+        self.assertEqual([i for i, c in enumerate(strip) if c["out"]], [2])
 
     def test_a_long_time_keeps_the_newest_four_weeks(self):
         days = [f"2027-02-{d:02}" for d in range(1, 29)] + DAYS
@@ -160,12 +187,22 @@ class Words(Page):
         self.assertEqual(self.says("B-4", "unknown"), "What became of it cannot be told: the record of it cannot be read.")
 
     def test_one_that_a_failed_fix_led_to_says_so(self):
-        got = self.says("B-5", before=[{"id": "WEB-3", "title": "x"}], lately="yes", quiet=0, seen=("2027-03-10",))
+        got = self.says("B-5", before=[{"id": "WEB-3", "title": "x", "out": None}], lately="yes", quiet=0, seen=("2027-03-10",))
         self.assertTrue(got.startswith("It is not fixed. An earlier fix (WEB-3) did not hold. It stands on the list"), got)
 
+    def test_two_fixes_that_did_not_hold_are_both_named(self):
+        got = self.says("B-5", before=[{"id": i, "title": "x", "out": None} for i in ("WEB-3", "WEB-9")])
+        self.assertTrue(got.startswith("It is not fixed. Two fixes (WEB-3 and WEB-9) did not hold. It stands on the list"), got)
+
+    def test_silence_of_the_readings_is_not_the_whole_word_when_a_session_noted_it(self):
+        self.assertTrue(self.says("B-1", noted=["2027-03-01", "2027-03-04"]).endswith("The last 5 readings did not see it, but a session noted it on Thu 4 Mar."))
+        self.assertTrue(self.says("WEB-3", "out", fix=fix(live="seen"), noted=["2027-03-08"]).endswith("None of the 4 readings since saw it again. But a session noted it on Mon 8 Mar."))
+
     def test_when_it_was_seen(self):
-        for args, words in ((("B-1",), "Seen on 1 day: Tue 2 Mar"), (("B-1", "open", ("2027-03-02", "2027-03-10")), "Seen on 2 days, the last Wed 10 Mar")):
+        for args, words in ((("B-1",), "Seen in 1 reading: Tue 2 Mar"), (("B-1", "open", ("2027-03-02", "2027-03-10")), "Seen in 2 readings, the last Wed 10 Mar")):
             self.assertEqual(self.calls(["when", problem(*args), NOW])[0], words)
+        self.assertEqual(self.calls(["when", problem("B-1", noted=["2027-03-04"]), NOW])[0], "Seen in 1 reading: Tue 2 Mar. A session noted it on 1 more day")
+        self.assertEqual(self.calls(["when", problem("B-1", noted=["2027-03-04", "2027-03-05"]), NOW])[0], "Seen in 1 reading: Tue 2 Mar. Sessions noted it on 2 more days")
 
 
 if __name__ == "__main__":

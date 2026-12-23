@@ -114,13 +114,16 @@ const base = process.argv[1], out = {}, errors = [];
   await p.locator('[data-k="problem:B-5"]').focus();
   await p.keyboard.press('Enter'); await ready(p);
   out.one = [at(p), await text(p, '#detail .bd'), await text(p, '#detail h2'), await text(p, '#detail .trust'), await texts(p, '#detail h3')];
-  out.notes = [await p.locator('#detail>ul:not(.record) li').count(), await text(p, '[data-k="d:notes"]')];
-  await click(p, '[data-k="d:notes"]');
-  out.notes.push(await p.locator('#detail>ul:not(.record) li').count(), await p.evaluate(() => document.activeElement.dataset.k));
+  const ps = await texts(p, '#detail>p');
+  out.untaken = [ps[ps.length - 1], ...ps.slice(-4, -1)];
+  out.notes = [await p.locator('#detail>.notes li').count(), await text(p, '[data-k="d:words"]')];
+  await click(p, '[data-k="d:words"]');
+  out.notes.push(await p.locator('#detail>.notes li').count(), await p.evaluate(() => document.activeElement.dataset.k));
   await p.keyboard.press('Escape'); await ready(p);
   out.shut = [at(p), await p.evaluate(() => document.activeElement.dataset.k)];
   await click(p, '[data-k="problem:WEB-3"]');
   out.fix = [await text(p, '#detail .trust'), await text(p, '#detail .go'), await p.locator('#detail .strip .out').count()];
+  out.named = [await text(p, '#detail h2'), await text(p, '#detail .trust+.words'), (await texts(p, '[data-k="problem:WEB-3"] .sub'))[0]];
   await click(p, '#detail .go');
   out.proof = at(p);
   await p.goBack(); await ready(p);
@@ -168,6 +171,9 @@ const base = process.argv[1], out = {}, errors = [];
   out.fits.push(await fits(p));
   await click(p, '[data-k="problem:B-27"]');
   out.fits.push(await p.locator('#detail').evaluate(d => [d.scrollWidth <= d.clientWidth]));
+  // the way back stays over what runs under it, held sideways too
+  p = await open('alerts?problem=B-1', 800, 290);
+  out.over = await p.evaluate(() => { const d = document.querySelector('#detail'), bar = d.querySelector('.dtop'), s = d.querySelector('.strip'); d.scrollTop += s.getBoundingClientRect().top - bar.getBoundingClientRect().top - 4; const r = bar.getBoundingClientRect(), c = s.children[1].getBoundingClientRect(); return [c.bottom > r.top && c.top < r.bottom, bar.contains(document.elementFromPoint((c.left + c.right) / 2, Math.max(c.top, r.top) + 3))]; });
   for (const [w, h] of [[360, 800], [768, 1024], [844, 390]]) out.fits.push(await fits(await open('alerts', w, h)));
 
   // 6. the reading that is missing, and records that cannot be read
@@ -207,12 +213,12 @@ class Browser(unittest.TestCase):
 
     def test_the_head_says_what_broke_and_whether_it_is_fixed(self):
         head, sub, title, menus, hours = self.got["head"]
-        self.assertEqual(head, "14 problems since 1 March: 1 nobody has looked at yet, 10 are not fixed, 1 is being fixed, 1 has a fix that is not proven yet, and 1 is fixed.")
+        self.assertEqual(head, "14 problems since 1 March: 1 nobody has looked at yet, 10 are not fixed and have no task, 1 is being fixed, 1 has a fix not proven yet, and 1 is fixed.")
         self.assertEqual(sub, "Production was last read Wed 10 Mar 18:30, and next today at 18:30.")
         self.assertEqual((title, menus, hours), ("Harness · Alerts", ["Fixed?", "Seen lately?"], 0))
 
     def test_the_sum_and_the_days_are_drawn_as_they_are_counted(self):
-        self.assertEqual(self.got["stand"], ["Not looked at yet 1", "Not fixed 10", "Being fixed 1", "Fix out, not proven 1", "Fixed 1"])
+        self.assertEqual(self.got["stand"], ["Not looked at yet 1", "Not fixed none has a task, 9 seen in the last 3 readings 10", "Being fixed 1", "Fix out, not proven 1", "Fixed 1"])
         for (level, wide), (want, n) in zip(self.got["meter"], (("gap", 1), ("gap", 10), ("open", 1), ("open", 1), ("good", 1)), strict=True):
             self.assertEqual(level, want)
             self.assertAlmostEqual(wide, n / 14, delta=.02)
@@ -228,7 +234,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["groups"], ["Nobody has looked at these yet 1", "Not fixed, and seen in the last 3 readings 9", "Not fixed, but not seen lately 1", "Being fixed 1", "The fix is out, but not proven yet 1", "Fixed 1"])
         self.assertEqual(self.got["rows"], [1, 6, 1, 1, 1, 1])
         self.assertEqual(self.got["more"], 9)
-        self.assertEqual(self.got["strips"], ["not seen not seen not none not not seen seen", "not seen seen not not out none not not not not"])
+        self.assertEqual(self.got["strips"], ["not seen not seen noted none noted not seen seen", "not seen seen not not out none not not not not"])
         self.assertEqual(self.got["row"], 'A cut answer reads as "all well" B-1 · Errors in the log of “menu”, and 1 more Last seen 10 Mar on 4 days')
 
     def test_what_is_no_fault_stands_apart(self):
@@ -242,14 +248,16 @@ class Browser(unittest.TestCase):
         address, state, title, says, parts = self.got["one"]
         self.assertEqual((address, state, title), ("alerts?problem=B-5", "Not fixed", "The page opens slowly after a deploy"))
         self.assertEqual(says, "It is not fixed. It stands on the list of findings, with no task of its own. The last 6 readings did not see it, which does not make it fixed.")
-        self.assertEqual(parts, ["When it was seen", "What raised it", "What a session found", "Written since, the newest first", "When it gets a task"])
-        self.assertEqual(self.got["notes"], [1, "Show all 2", 2, "d:notes"])
+        self.assertEqual(parts, ["When it was seen", "It has no task yet", "What raised it", "What a session wrote last, on 8 Mar"])
+        self.assertEqual(self.got["notes"], [0, "Read the sessions’ own words", 2, "d:words"])
+        self.assertEqual(self.got["untaken"], ["Still slow once.", "It starts when it gets one. To have it done, ask for it by its name, B-5.", "The list’s own condition for a task, as written:", "WEB-5 is built"])
         self.assertEqual(self.got["shut"], ["alerts", "problem:B-5"])
         self.assertEqual(self.got["direct"], ['A cut answer reads as "all well"', ["Errors in the log of “menu” on 4 days · last 10 Mar", "The job “menu” crashed on 1 day · last 9 Mar"]])
         self.assertEqual(self.got["gone"], "This problem is not on record. It may have been given to a task since.")
 
     def test_a_fix_leads_to_its_proof_and_back(self):
         self.assertEqual(self.got["fix"], ["Its fix (WEB-3) went out on Fri 5 Mar. None of the 4 readings since saw it again. Its check in production is still to come.", "See the proof of WEB-3", 1])
+        self.assertEqual(self.got["named"], ["Errors in the log of “menu”", "Its task: Title of WEB-3.", "WEB-3 · its task: Title of WEB-3"])
         self.assertEqual((self.got["proof"], self.got["back"]), ("proof?task=WEB-3", ["alerts?problem=WEB-3", True]))
 
     def test_the_filter(self):
@@ -269,6 +277,9 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["order"], ["stand", "problems", "found", "nofault"])
         self.assertEqual((self.got["zero"], self.got["phoneRow"]), ([5, 1], "Last seen 10 Mar on 4 days"))
         self.assertEqual(self.got["tap"], ["alerts", "See this day"])
+
+    def test_the_way_back_is_never_painted_over(self):
+        self.assertEqual(self.got["over"], [True, True])
 
     def test_nothing_runs_out_of_its_panel_or_the_window(self):
         self.assertEqual(self.got["fits"], [[True]] * 6)

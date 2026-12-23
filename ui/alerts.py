@@ -32,6 +32,7 @@ READ_AT = (18, 30)         # the evening scheduler's own time
 LATE_H = 1
 LATELY = 3                 # the triage's own measure: three good readings without it, and it calls a cause resolved
 WORDS = 1500
+TOLD = 300
 BACKLOG = "app backlog"    # the app's own list of errors: one that is marked there is not listed again, so its silence says nothing
 SLOW = "HTTP metrics"
 
@@ -52,6 +53,14 @@ STATE_NOTE = re.compile(r"^\s*(?:\*\*(?:Done|Closed|Promoted|Fixed)\b.*?\*\*(?:\
 LATER = re.compile(r"(?=(?:\*\*)?Seen again \d)|(?=\*\*(?:Fixed )?\d{1,2} [A-Z][a-z]{2}\b)")
 LATER_TOO = re.compile(LATER.pattern + r"|(?=\bSeen \d{1,2} [A-Z])")
 DATED = re.compile(plan.DAY + r"\b(?: (\d{4}))?", re.I)
+# a note that says a session saw it: "Seen again 11 and 12 Dec 2026"; the head of any note; and what only a programmer reads in it
+NOTED = re.compile(r"^Seen(?: again)? ((?:\d{1,2}(?:, | and | to )?)+) ([A-Z][a-z]{2})[a-z]*\b(?: (\d{4}))?")
+HEAD = re.compile(r"^(?:Seen(?: again)? |Fixed )?(?:\d{1,2}(?:, | and | to )?)+ [A-Z][a-z]{2}[a-z]*\b(?: \d{4})?(?:, read)?\s*[:.]?\s*")
+INNER = re.compile(r"^\(([^()]*)\)\s*[:.]?\s*(.*)$", re.S)
+CODES = re.compile(r"\s*\((?=[^()]*(?:\b(?=\w*\d)[0-9a-f]{8,16}\b|\w\.py\b))[^()]*\)")
+BARE = re.compile(r"\s*\b(?=\w*\d)(?=\w*[a-f])[0-9a-f]{8,16}\b")
+FIXED_IN = re.compile(rf"^Fixed \d[^.:]{{0,24}}? (?:in|by) ({TASK})")
+MET = re.compile(r"\b(?:trigger|condition) (?:is |was |has been )?met\b")
 
 
 @dataclass
@@ -140,6 +149,39 @@ def entries_of(text: str) -> dict[str, dict]:
     return out
 
 
+def day_in(day: int, month: str, year: int) -> str | None:
+    with contextlib.suppress(ValueError, KeyError):
+        return datetime(year, plan.MONTHS[month.lower()], day).date().isoformat()
+    return None
+
+
+def noted_in(note: str, year: int) -> list[str]:
+    """The days on which a session saw it, by the words a note begins with. `year` is meant where none is named."""
+    m = NOTED.match(note)
+    return sorted({d for n in re.findall(r"\d+", m[1]) if (d := day_in(int(n), m[2], int(m[3] or year)))}) if m else []
+
+
+def day_of_note(note: str, year: int) -> str | None:
+    y, month, day = note_day(note)
+    names = {v: k for k, v in plan.MONTHS.items()}
+    return day_in(day, names[month], y or year) if day else None
+
+
+def newest_of(notes: list[str], year: int) -> dict | None:
+    """The newest note, for one who reads no code: without its head, the codes of causes and the places in the code."""
+    if not notes:
+        return None
+    text = BARE.sub("", CODES.sub("", HEAD.sub("", notes[0]))).lstrip(" :.,")
+    if m := INNER.match(text):                             # "(triage): what it says", or all of it inside: "(triage: what it says)."
+        text = m[2] or re.sub(r"^[^:,]*[:,]\s*", "", m[1]) + "."
+    return {"day": day_of_note(notes[0], year), "text": sessions.short(begun(text.strip()), TOLD) or "Seen again."}
+
+
+def met_in(notes: list[str], year: int) -> str | None:
+    """The day of the newest note that says the list's own condition for a task is met."""
+    return next((day_of_note(n, year) for n in notes if MET.search(n)), None)
+
+
 # ---------- the triage's files ----------
 
 def lines_of(path: Path) -> list[dict]:
@@ -218,7 +260,7 @@ def fix_of(ident: str, tasks: dict[str, dict], book, seen: list[str], days: list
             "after": len(later), "again": [d for d in seen if out and d > out]}
 
 
-def stands(entry: dict | None, fix: dict | None, lately: str, quiet: int | None) -> str:
+def stands(entry: dict | None, fix: dict | None, lately: str, quiet: int | None, noted: list[str] = ()) -> str:
     if not fix or fix["stands"] != "done":
         if fix:
             return "doing" if fix["stands"] == "doing" else "open"
@@ -229,6 +271,8 @@ def stands(entry: dict | None, fix: dict | None, lately: str, quiet: int | None)
     if fix["live"] == "failed" or fix["again"] and lately == "yes":
         return "back"
     looked = fix["live"] == "seen"
+    if any(fix["out"] and d > fix["out"] for d in noted):
+        return "out"
     if fix["out"] and fix["after"] >= LATELY and (looked or fix["live"] in ("unneeded", "closed")) and (quiet is not None and quiet >= LATELY or looked and quiet is None):
         return "fixed"
     return "out"
@@ -255,7 +299,7 @@ def problems_of(causes: dict[str, dict], seen: dict[str, set[str]], days: list[d
         if led and led[0] != ident:
             held[led[0]] += held.pop(ident)
             before[led[0]].append(ident)
-    out = []
+    out, year = [], int(days[-1]["day"][:4]) if days else 0
     for ident, own in held.items():
         on = sorted(set().union(*(seen[c["fp"]] for c in own)))
         lately, quiet = lately_of(own, on, days)
@@ -265,19 +309,27 @@ def problems_of(causes: dict[str, dict], seen: dict[str, set[str]], days: list[d
         target = entry["via"] if entry else None if listed else task
         fix = fix_of(target, tasks or {}, book, on, days) if target else None
         names = called(own, seen)
+        notes = entry["notes"] if entry else []
+        noted = sorted({d for n in notes for d in noted_in(n, year) if days and days[0]["day"] <= d} - set(on))
+        # what the list calls fixed and stands on it still: it did not hold when the fault was seen after it went out
+        named = [m[1] for n in reversed(notes) if (m := FIXED_IN.match(n)) and m[1] not in (target, *before[ident])]
+        tried = [f for i in [*before[ident], *named] if (f := fix_of(i, tasks or {}, book, on, days) or {"id": i, "title": i, "out": None}) and (i in before[ident] or f["out"] and max(on + noted) > f["out"])]
         lost = task and (listed and entries is None or not (listed and entry and not target) and (tasks is None or book is None))
-        out.append({"id": ident, "task": task, "title": (entry and entry["title"]) or (not listed and fix and fix["title"]) or names[0]["name"],
-                    "state": "new" if not task else "unknown" if lost else stands(entry, fix, lately, quiet), "lately": lately, "quiet": quiet, "first": on[0], "last": on[-1], "seen": on,
-                    "causes": names, "entry": entry, "fix": fix, "before": [{"id": b, "title": receipts.plain((tasks or {}).get(b, {}).get("title") or b)} for b in before[ident]]})
+        out.append({"id": ident, "task": task, "title": (entry and entry["title"]) or names[0]["name"],
+                    "state": "new" if not task else "unknown" if lost else stands(entry, fix, lately, quiet, noted), "lately": lately, "quiet": quiet, "first": on[0], "last": on[-1], "seen": on, "noted": noted,
+                    "causes": names, "fix": fix, "before": [{k: f[k] for k in ("id", "title", "out")} for f in tried],
+                    "entry": entry and {**entry, "newest": newest_of(notes, year), "met": met_in(notes, year), "done": [i for i in dict.fromkeys(re.findall(TASK, entry["trigger"] or "")) if (tasks or {}).get(i, {}).get("state") == "done"]}})
     return sorted(out, key=lambda p: (p["last"], len(p["seen"]), p["id"]), reverse=True)
 
 
-def noise_of(causes: dict[str, dict], seen: dict[str, set[str]]) -> list[dict]:
+def noise_of(causes: dict[str, dict], seen: dict[str, set[str]], days: list[dict]) -> list[dict]:
+    """`failing`: a check that one of the last readings still found not passed. No fault was found, but what it asks for is still not so."""
     by: dict[tuple[str, str], list[str]] = defaultdict(list)
     for fp, c in causes.items():
         if c.get("handled") == "noise":
             by[name_of(c.get("source"), c.get("label"), c.get("text"))].append(fp)
-    rows = [{"name": name, "kind": kind, "count": len(fps), "seen": (on := sorted(set().union(*(seen[f] for f in fps)))), "last": on[-1]} for (kind, name), fps in by.items()]
+    rows = [{"name": name, "kind": kind, "count": len(fps), "seen": (on := sorted(set().union(*(seen[f] for f in fps)))), "last": on[-1],
+             "failing": kind == "check" and name.endswith("did not pass") and on[-1] in [d["day"] for d in days[-LATELY:]]} for (kind, name), fps in by.items()]
     return sorted(rows, key=lambda r: (len(r["seen"]), r["last"], r["name"]), reverse=True)
 
 
@@ -300,7 +352,7 @@ def alerts_data(places: Places, now: datetime | None = None, seen: str | None = 
     except (OSError, ValueError, KeyError, sqlite3.Error):
         unread.append("fixes")
     on = seen_on(folder, causes, days)
-    got = {"read": reading_of(places, now), "days": [{"day": d["day"]} for d in days], "problems": problems_of(causes, on, days, entries, tasks, book), "noise": noise_of(causes, on), "unread": unread}
+    got = {"read": reading_of(places, now), "days": [{"day": d["day"]} for d in days], "problems": problems_of(causes, on, days, entries, tasks, book), "noise": noise_of(causes, on, days), "unread": unread}
     mark = hashlib.sha256(json.dumps(got, sort_keys=True).encode()).hexdigest()[:16]
     head = {"now": stamp(now), "seen": mark}
     return {**head, "same": True} if seen == mark else {**head, **got}

@@ -145,6 +145,74 @@ class Triage(Proven):
     tasks = ()
 
 
+class Noted(Triage):
+    """What sessions wrote in an entry, beside what the readings saw."""
+
+    def test_a_day_a_session_noted_is_told_apart_from_one_a_reading_saw(self):
+        self.cause("a1", "B-1", "2027-03-02", "2027-03-09")
+        got = self.one("B-1")
+        self.assertEqual((got["seen"], got["noted"]), (["2027-03-02", "2027-03-09"], ["2027-03-05", "2027-03-07"]))          # 9 March is both
+
+    def test_the_days_of_a_note_are_those_it_begins_with(self):
+        for note, days in (("Seen again 11 and 12 Mar 2027 (triage): text on 14 Mar.", ["2027-03-11", "2027-03-12"]), ("Seen 7 Mar: a new kind.", ["2027-03-07"]), ("Seen again 30 Feb 2027.", []),
+                           ("8 Mar, read: still slow once.", []), ("Fixed 7 Mar in WEB-9.", []), ("22 Mar 2027: seen first on Sat 12 Mar.", [])):
+            self.assertEqual(alerts.noted_in(note, 2027), days, note)
+
+    def test_the_newest_note_is_told_in_words_without_codes_and_places_in_the_code(self):
+        for note, told in (
+            ("Seen again 9 Mar 2027 (evening triage): 3 of 22 calls failed (causes 397e48895f8906d8, 16:33 IST, and 12661e11dc4a5eb3); a warning was lost.", ("2027-03-09", "3 of 22 calls failed; a warning was lost.")),
+            ("Seen again 9 Mar 2027 (triage: the weekly reminder, two shops named first).", ("2027-03-09", "The weekly reminder, two shops named first.")),
+            ("Seen again 9 Mar 2027 (triage, the weekly reminder of 8 Mar): one is left.", ("2027-03-09", "One is left.")),
+            ("8 Mar, read: still slow once. The rest (menu.py:12-14) holds.", ("2027-03-08", "Still slow once. The rest holds.")),
+            ("Seen again 9 Mar 2027 (triage, cause 27baf19099): named by the notice 3e81572b67 and by 11 people.", ("2027-03-09", "Named by the notice and by 11 people.")),
+            ("Seen again 9 Mar 2027 (triage): regressed (3d8ea88fbcea376d).", ("2027-03-09", "Regressed.")),
+        ):
+            got = alerts.newest_of([note], 2027)
+            self.assertEqual((got["day"], got["text"]), told)
+        self.assertIsNone(alerts.newest_of([], 2027))
+
+    def test_a_note_that_the_lists_condition_is_met_is_found_and_one_that_it_is_not_is_none(self):
+        self.assertEqual(alerts.met_in(["9 Mar 2027: nothing.", "Seen again 8 Mar 2027 (triage): text. The promote condition is met (twice)."], 2027), "2027-03-08")
+        self.assertIsNone(alerts.met_in(["Seen again 8 Mar 2027: the trigger is not met."], 2027))
+
+    def test_the_lists_condition_names_a_task_that_is_done(self):
+        self.plan_is(task("WEB-5", "done"))
+        self.cause("c1", "B-5", "2027-03-02")
+        self.assertEqual(self.one("B-5")["entry"]["done"], ["WEB-5"])
+        self.plan_is(task("WEB-5", "todo"))
+        self.assertEqual(self.one("B-5")["entry"]["done"], [])
+
+    def test_a_fix_the_list_names_did_not_hold_when_the_fault_came_after_it(self):
+        self.fixed("WEB-9", out="2027-03-04T19:00:00Z")
+        self.cause("c1", "B-5", "2027-03-02", "2027-03-07")
+        self.assertEqual([(b["id"], b["out"]) for b in self.one("B-5")["before"]], [("WEB-9", "2027-03-05")])
+
+    def test_and_with_no_word_of_the_fault_since_nothing_is_said_of_it(self):
+        self.fixed("WEB-9", out="2027-03-04T19:00:00Z")
+        self.cause("c1", "B-5", "2027-03-02")
+        self.assertEqual(self.one("B-5")["before"], [])
+
+    def test_a_fix_is_not_proven_while_a_session_noted_the_fault_after_it(self):
+        fix = {"stands": "done", "push": "pushed", "live": "seen", "again": [], "out": "2027-03-05", "after": 4}
+        self.assertEqual(alerts.stands(None, fix, "no", 4), "fixed")
+        self.assertEqual(alerts.stands(None, fix, "no", 4, ["2027-03-08"]), "out")
+        self.assertEqual(alerts.stands(None, fix, "no", 4, ["2027-03-05"]), "fixed")
+
+    def test_a_task_is_no_name_for_a_fault(self):
+        self.fixed("WEB-3", out=None)
+        self.cause("c3", "WEB-3", "2027-03-02")
+        got = self.one("WEB-3")
+        self.assertEqual(got["title"], got["causes"][0]["name"])
+        self.assertNotEqual(got["title"], got["fix"]["title"])
+
+    def test_a_check_judged_no_fault_that_still_does_not_pass_says_so(self):
+        text = "[watchdog] The copy is safe\n\nDue now."
+        self.cause("n1", "noise", "2027-03-02", "2027-03-10", source="ops alert", label="watchdog_copy_warning (warning)", text=text)
+        self.cause("n2", "noise", "2027-03-02", source="ops alert", label="watchdog_till_warning (warning)", text=text.replace("copy", "till"))
+        self.cause("n3", "noise", "2027-03-10", source="ERROR log", label="ERROR core.menu")
+        self.assertEqual({n["name"]: n["failing"] for n in self.data()["noise"]}, {"The check “The copy is safe” did not pass": True, "The check “The till is safe” did not pass": False, "Errors in the log of “menu”": False})
+
+
 class Problems(Triage):
     def test_the_causes_that_one_task_holds_are_one_problem(self):
         self.cause("a1", "B-1", "2027-03-02", "2027-03-04")
@@ -176,7 +244,7 @@ class Problems(Triage):
         self.cause("a2", "noise", "2027-03-02", "2027-03-05")
         got = self.data()
         self.assertEqual(got["problems"], [])
-        self.assertEqual(got["noise"], [{"name": "Errors in the log of “menu”", "kind": "log", "count": 2, "seen": ["2027-03-02", "2027-03-05"], "last": "2027-03-05"}])
+        self.assertEqual(got["noise"], [{"name": "Errors in the log of “menu”", "kind": "log", "count": 2, "seen": ["2027-03-02", "2027-03-05"], "last": "2027-03-05", "failing": False}])
 
     def test_an_entry_with_no_sentence_of_its_own_is_called_by_what_was_seen_most(self):
         self.cause("a1", "B-2", "2027-03-02")
@@ -256,7 +324,7 @@ class Fixes(Triage):
         self.fixed("WEB-3", None)
         self.cause("a1", "WEB-3", "2027-03-02")
         got = self.one("WEB-3")
-        self.assertEqual((got["state"], got["title"], got["fix"]["out"]), ("made", "Title of WEB-3", None))
+        self.assertEqual((got["state"], got["fix"]["title"], got["fix"]["out"]), ("made", "Title of WEB-3", None))
 
     def test_a_fix_is_proven_by_its_live_check_and_by_three_readings_without_the_fault(self):
         for live, last, state in (("verified", "2027-03-02", "fixed"), ("pending_deployment", "2027-03-02", "out"), ("not_applicable", "2027-03-02", "fixed")):
