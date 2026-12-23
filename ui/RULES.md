@@ -49,7 +49,7 @@
 - **"Needs you" is an open question** (the panel). A session that ended because it could not go on without the owner reads
   **"Stopped for you"** (the Result menu, the badge): the two are counted apart and named apart.
 - **The chosen night is carried**: a page that shows one night calls `Shell.carry(night)`, and the links to the other pages with
-  `nights` in `pages.js` lead to that night. `Shell.drawNight` draws the arrows; the page answers `night(way)`.
+  `nights` in `pages.js` lead to that night. `Shell.drawNight` draws the arrows; the page answers `night(way)`. With `unit: 'day'` they go by days.
 - **Back brings a page as it was left**: `kept()` gives what to keep (a list's order, how much of it is shown) and `open(kept)` gets it.
   `Shell.visit(address, { state: { from } })` opens one thing from a list; `{ instead: true }` puts it in the place of this one, so
   stepping through ten sessions is still one Back.
@@ -191,7 +191,8 @@ plain words are not in the log either; the page has the task id, the step and th
     python3 ui/sessions.py --id 0310-2100-p1  # one: a phase by its run, any other by its session id
 
 ## Which sessions
-Every phase (also one with no session record), every chat (`manual`) and every bench trial, newest first. A helper (`subagent`)
+Every phase (also one with no session record), every chat (`manual`) and every bench trial, newest first. A helper (it has a
+`parent_id`; the log calls a trial's helper `bench` too: 41 of them on 23 Dec)
 is not in the list: it is counted in the session that started it, and opens from there. `tokens` is all that was read and written
 (new, cache written, cache read, output), **with** the helpers'; `peak`, `tools` and `cost_usd` are the session's own row (its cost
 already includes them). Task, step, work, result and question come from the same rules as Tonight's (`night.phases_of`). A chat and a
@@ -230,4 +231,35 @@ A question's growth is given only when the calls of all questions add up to the 
   1% are one line. A tool shows its own calls; the notes of the system are left out until asked for.
 - **The arrows** beside "All sessions" go through the list as it is filtered, in time, and stop at its ends.
 - `haiku` has the colour `#B5762A`, checked beside Opus and Sonnet with the validator (worst pair 22.9 for colour-blind eyes, 8 needed).
-- **For SCR-3:** what filled *all* sessions is not summed anywhere yet; `growth` gives it per session in under 0.1 s.
+
+# The Cost page's data (`cost.py`; tests `tests/test_ui_cost.py`)
+    python3 ui/cost.py
+
+One row per session, hour, model and helper-or-not (about 1,500 on 23 Dec, 110 KB sent), so the page does the sums and a filter needs no new
+reading. An hour, a day and a week are the owner's clock's (IST); a day runs from midnight, **not** from 18:00 like a night. A token counts in the
+hour its call was made, so a session over midnight is on both days, each with its part. A helper's tokens belong to the session that started it.
+- **Three kinds of token**, which add up to all: read again (from the cache), read for the first time (new, or written to the cache: also old text
+  once the cache had run out, which the log does not tell apart), and written by the model.
+- **Dollars** are each call's tokens at the log's own `prices`, as its view `call_cost` does. A model with no price (Haiku) is left out of them, and the page
+  says so. Claude Code's own total of a session (the Sessions page) can differ: over the finished sessions of 23 Dec ours is 1.3% lower.
+- **What the context was made of** is worked out: what came in before each call is split as on the Sessions page (`sessions.came_in`), and every
+  part then counts again at every later call that read it, until a cut. After a cut, what was left is one part. A small loss goes against the model's own
+  writing, and past that against all parts evenly. The parts of a row add up to its context exactly.
+
+## What the page says (`web/costlogic.js`, `web/cost.js`; tests `tests/test_ui_cost_page.py`, `tests/test_ui_cost_browser.py`)
+- **The headline**: how many tokens, since when, and what took the most of them. With a filter on: how many match, and their share of all in that time.
+  "The last 7 days" is a time, not a filter: it says where the tokens of that time went.
+- **Tokens first, dollars after**, in every line. A share is never rounded to nothing or to all ("under 1%", "over 99%").
+- **The last 7 and 30 days** are whole days, today the last; the last 24 hours are clock hours. So on the Sessions page, which counts back from this minute
+  by when a session began, the same choice can hold a few sessions more or less.
+- **The bars**: by the hour for one day or 24 hours, by the day up to 62 days, then by the week from Monday. A day with nothing keeps its place, and the
+  bars do not move under a filter. They are split by model or by work, in colours that mean the same everywhere; chats, trials and phases with no task are grey.
+- **One day** has an address (`cost?day=2027-03-10`). The arrows go by days that have a call; right of the newest comes every day. With a mouse a click
+  on a bar opens its day; a finger's tap says what the bar is and offers the day under it.
+- **"What for"** is who started it and, for the autopilot, which work; its last lines add up to all. In this list, the models and the accounts, choosing
+  a line is the shared filter; the other lines stay, with what they would give. A second tap takes it off.
+- **A task** in the last list narrows the page to it, and then its sessions are listed. Chats, trials and phases with no task are said as one line under it.
+- **A phase with no session on record** (25 on 23 Dec, all before 5 Dec) has no tokens; the page says how many are missing, except under a model or an
+  account, which are not known of it.
+- **For SCR-5:** tokens per finished task and week against week are not here. **For the harness itself:** output of commands is the largest part of
+  what is read again.

@@ -289,6 +289,64 @@ h2,h3{font-size:16px;font-weight:500}
 .talk[open] .ask,.ans{display:block;white-space:pre-wrap}
 .ans{padding:4px 0 16px;font-size:15px;line-height:1.5}
 
+/* ---------- Cost ---------- */
+#days{grid-column:span 8}
+#kinds,#made,#for,.sides{grid-column:span 4}
+#most{grid-column:1/-1}
+#days,#kinds,#made,#for,#models,#accounts,#most{padding:18px 20px 16px}
+.sides{display:flex;flex-direction:column;gap:18px;min-width:0}
+#accounts{flex:1}
+#days{display:flex;flex-direction:column}
+#days .plot{flex:1;min-height:250px;margin-left:50px}
+#days .axis span{text-indent:-50px}
+#days .ends,#days .each{margin-left:50px}
+.each{display:flex;margin-top:6px;font-size:13px;color:var(--ink2)}
+.each span{flex:1;text-align:center;white-space:nowrap}
+.stack i{display:flex;flex-direction:column-reverse;background:none}
+.stack u{flex:none;border:0}
+.stack u:not(:last-child){border-top:1px solid #fff}
+.stack.close{gap:1px}
+.stack.close i{border-radius:2px 2px 0 0}
+.stack.opens{cursor:pointer}
+#days .key{margin-top:14px}
+#days .key i{width:10px;height:10px;border-radius:3px}
+.tell{display:flex;gap:0 18px;align-items:flex-start;margin-top:4px}
+.tell .told{flex:1;margin-top:8px}
+.tell .rest{flex:none;margin:0}
+.foot{margin-top:12px;line-height:1.4}
+.kind{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;padding:12px 0;border-bottom:1px solid #EEEBF5}
+.kind b{font-size:22px;font-weight:500;letter-spacing:-.01em;line-height:1.1;font-variant-numeric:tabular-nums}
+.kind .mut,.kind dl{grid-column:1/-1;line-height:1.35}
+.kind dl{display:grid;gap:3px;margin-top:6px}
+.kind dl div{display:grid;grid-template-columns:minmax(40px,1fr) 66px 126px;gap:8px;align-items:center;font-size:14px}
+.kind dd{margin:0;text-align:right;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kind dt{color:var(--ink2);white-space:nowrap}
+.meter{display:block;height:9px;border-radius:5px;background:#F1EEF8;overflow:hidden}
+.meter i{display:block;height:100%;min-width:2px;border-radius:5px;background:var(--violet)}
+.meter.pale i{background:#B7A3E6}
+.part{display:grid;grid-template-columns:minmax(0,1fr) auto 62px 62px;gap:4px 6px;align-items:baseline;width:calc(100% + 16px);margin:0 -8px;padding:7px 8px 9px;min-height:44px;border-radius:9px;color:inherit;text-decoration:none;font-size:15px;font-variant-numeric:tabular-nums}
+.part.bare{grid-template-columns:minmax(0,1fr) auto 66px}
+.mut+.part{margin-top:8px}
+.part b{font-weight:500}
+.part .share,.part .usd{text-align:right;font-size:14px;color:var(--ink2);white-space:nowrap}
+.part .meter{grid-column:1/-1}
+.part .name{overflow-wrap:anywhere;line-height:1.3}
+.part small{display:block;font-size:14px;color:var(--ink2)}
+.part.leaf{width:calc(100% - 8px);margin-left:16px}
+.part.leaf .meter i{background:#9C83DA}
+button.part:hover,a.part:hover{background:#F3F0FB}
+.part.on{background:#E7E0F8}
+.part.on .meter,.part:hover .meter{background:#fff}
+#models .part small{display:inline;margin-left:7px}
+#most .rows{margin-top:8px}
+#most .part{grid-template-columns:minmax(0,5fr) minmax(0,4fr) 62px 66px 66px;gap:4px 16px;align-items:center;border-top:1px solid #EEEBF5;border-radius:0;padding:9px 8px}
+#most .part:first-child{border-top-color:transparent}
+#most .part .meter{grid-column:2;grid-row:1}
+#most .part b{text-align:right}
+#most a .name{overflow:hidden}
+.feet{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.feet .all{padding:0 20px}
+
 /* one session, beside the night */
 #detail{position:fixed;z-index:40;top:0;right:0;bottom:0;width:460px;max-width:100vw;background:#fff;padding:30px 32px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;box-shadow:-24px 0 70px rgba(36,18,96,.28)}
 .dtop{display:flex;gap:6px;align-items:center;margin-bottom:26px}
@@ -319,6 +377,8 @@ h2,h3{font-size:16px;font-weight:500}
   #line,#late{grid-column:1/-1}
   #sizes{grid-column:1/-1;grid-row:auto;position:relative;top:0}
   #list{grid-column:1/-1}
+  #days,#most{grid-column:1/-1}
+  #kinds,#made,#for,.sides{grid-column:span 6}
   .range{margin-left:0;max-width:none}
   /* the night above the headline, which keeps the whole width */
   header{grid-template-columns:minmax(0,1fr)}
@@ -431,6 +491,14 @@ h2,h3{font-size:16px;font-weight:500}
   .ses h3,.ses .who,.ses .note,.ses .size{grid-column:1/-1;grid-row:auto}
   .ses .size{margin-top:3px}
   .plot{height:190px}
+  #days .plot{flex:none;min-height:0}
+  #days,#kinds,#made,#for,#models,#accounts,#most,.sides{grid-column:1/-1}
+  #days,#kinds,#made,#for,#models,#accounts,#most{padding:16px 16px 14px}
+  .sides{gap:12px;order:1}
+  .tell{flex-direction:column}
+  #most .part{grid-template-columns:minmax(0,1fr) auto 58px 60px;gap:4px 6px}
+  #most .part .meter{grid-column:1/-1;grid-row:auto}
+  .feet .all{width:100%}
   .grid{gap:12px}
   #rings,.tile,#you,#bad,#line,#late{grid-column:1/-1;grid-row:auto}
   #asks{margin-bottom:12px}

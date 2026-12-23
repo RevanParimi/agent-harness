@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const L = SessionLogic;
-const { $, el, button, badge, tip, money, count, ist, RESULT, colour, nameOf, paint } = Parts;
+const { $, el, button, badge, tip, money, count, ist, RESULT, colour, nameOf, paint, nameFor, keyed } = Parts;
 const { filters } = Shell, { filter } = filters;
 const PAGE = 30, FEW = 3, ROWS = 6, STEPS = 6, TALK = 6;       // shown before "more": sessions, points, tools, calls, questions
 const WIDE = matchMedia('(min-width:1121px)');
@@ -30,19 +30,8 @@ const figure = (v, write = String) => v == null ? 'Not recorded' : write(v);
 const STATE = { settled: 'settled', again: 'asked again' };
 const badgeOf = s => s.result === 'you' && STATE[s.asks] ? el('span', 'bd', `${RESULT.you} · ${STATE[s.asks]}`) : badge(s.result);
 
-/* what a session is called: its task, or the words it began with */
-function nameFor(s) {
-  if (s.story) return s.step ? `${s.story}, ${s.step}` : s.story;
-  if (s.kind === 'manual') return s.text || 'A chat with no words recorded';
-  if (s.kind === 'bench') return s.text || 'A trial with no name in the log';
-  if (s.kind === 'subagent') return s.text || 'A helper';
-  return s.result === 'running' ? 'Running, named when it ends' : 'Task not recorded';
-}
 const byWhom = s => [nameOf('kind', s.kind), s.work && s.work !== 'unknown' ? nameOf('work', s.work) : '',
   s.model && s.model !== 'unknown' ? nameOf('model', s.model) : ''].filter(Boolean).join(' · ');
-
-/* a control that keeps the focus when the page is drawn again */
-const keyed = (key, e) => { e.dataset.k = key; return e; };
 
 /* how high the context went, as a bar with the budget marked: inside it violet, past it red */
 function level(peak, scale) {

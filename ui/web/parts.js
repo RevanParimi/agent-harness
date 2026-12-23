@@ -14,6 +14,7 @@ const NAMES = {
   model: { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', unknown: 'Not recorded' },
   kind: { phase: 'Autopilot', manual: 'Chat', bench: 'Bench trial', subagent: 'Helper' },
   size: { s: 'Under 100K', m: '100 to 200K', l: '200 to 300K', x: 'Over 300K', unknown: 'Not recorded' },
+  account: { a: 'Account a', b: 'Account b', unknown: 'Not recorded' },
   when: { d1: 'Last 24 hours', d7: 'Last 7 days', d30: 'Last 30 days' },
 };
 const GREY = '#C9C5D8';
@@ -51,6 +52,17 @@ const button = (cls, text, click) => {
   return b;
 };
 const badge = result => el('span', 'bd ' + result, RESULT[result] || result);
+
+/* what a session is called: its task, or the words it began with */
+function nameFor(s) {
+  if (s.story) return s.step ? `${s.story}, ${s.step}` : s.story;
+  if (s.kind === 'manual') return s.text || 'A chat with no words recorded';
+  if (s.kind === 'bench') return s.text || 'A trial with no name in the log';
+  if (s.kind === 'subagent') return s.text || 'A helper';
+  return s.result === 'running' ? 'Running, named when it ends' : 'Task not recorded';
+}
+/* a control that keeps the focus when the page is drawn again */
+const keyed = (key, e) => { e.dataset.k = key; return e; };
 
 /* a small choice of which exactly one is on; `pick` gets its key */
 function segmented(options, current, pick, label) {
@@ -115,7 +127,7 @@ function stepFor(top) {
    span has no hours. A page is offered only the groups that its `facets` hold; the others wait, unseen, for the page they
    were chosen on.
    On a phone the same choices are a sheet: `phone` gives the place of its button and the shell's `lift` and `lower`. */
-const GROUPS = { work: 'Work', result: 'Result', model: 'Model', kind: 'Started by', size: 'Context', when: 'Time' };
+const GROUPS = { work: 'Work', result: 'Result', model: 'Model', kind: 'Started by', size: 'Context', when: 'Time', account: 'Account' };
 const SINGLE = ['when'];                   // of these only one can be chosen
 const nothing = () => ({ ...Object.fromEntries(Object.keys(GROUPS).map(g => [g, []])), story: null, q: '', a: 0, b: null });
 
@@ -311,6 +323,6 @@ function filterBar(root, changed, phone) {
   return { filter, clear, closeMenus, draw, hide, place };
 }
 
-root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist,
+root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, keyed,
   RESULT, MARK, NAMES, colour, nameOf, paint };
 })(this);

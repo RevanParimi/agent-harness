@@ -43,7 +43,7 @@ const NIGHT = '?night=2025-03-09';
   const at = p => new URL(p.url()).pathname.slice(1) + new URL(p.url()).search;
 
   // 1. the phone's Back shuts what is open, each kind, and only then leaves the page
-  let p = await open('cost');
+  let p = await open('rules');
   await p.evaluate(() => Shell.go('tonight')); await settle(p);
   await p.locator('#earlier').click(); await settle(p); await ready(p);
   const here = await at(p);
@@ -76,7 +76,7 @@ const NIGHT = '?night=2025-03-09';
   await p.evaluate(() => { document.querySelector('.pf').click(); document.querySelector('.fshow').click(); document.querySelector('#more').click(); });
   await settle(p);
   out.quick = [await see(p, '#side'), await p.evaluate(() => history.state.layer === true)];
-  await p.evaluate(() => Shell.go('cost')); await settle(p);
+  await p.evaluate(() => Shell.go('rules')); await settle(p);
   out.fromMenu = [await at(p), await see(p, '#side')];
   await back(p); await ready(p);
   out.fromMenuBack = [await at(p), await see(p, '#side')];
@@ -218,7 +218,7 @@ const NIGHT = '?night=2025-03-09';
   out.behind = await said();
   await p.unroute('**/night.json*');
   await p.locator('#stale').evaluate(e => { window.kept = e; });
-  await p.evaluate(() => Shell.go('cost')); await settle(p);
+  await p.evaluate(() => Shell.go('rules')); await settle(p);
   out.elsewhere = await said();
   await p.context().close();
 
@@ -234,7 +234,7 @@ const NIGHT = '?night=2025-03-09';
   await c.setOffline(true);
   await p.goto(base + NIGHT); await ready(p);
   out.cold = [await text(p, 'h1'), ...await said(), await see(p, '#page .grid')];
-  await p.goto(base + 'cost'); await settle(p);
+  await p.goto(base + 'rules'); await settle(p);
   out.coldOther = await text(p, 'h1');
   await c.setOffline(false);
   await p.goto(base + NIGHT); await ready(p);
@@ -294,7 +294,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["shutOther"], [False, False, False])
         self.assertEqual(self.got["outside"], [False, "pf"])
         self.assertEqual(self.got["leaves"], [True, False])
-        self.assertEqual(self.got["leavesAgain"], "The Cost page is not built yet.")
+        self.assertEqual(self.got["leavesAgain"], "The Rules page is not built yet.")
 
     def test_one_thing_after_another_faster_than_the_browser_steps_back(self):
         self.assertEqual(self.got["quick"], [True, True])
@@ -302,7 +302,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["quickNightBack"], "?night=2025-03-09")
 
     def test_a_page_chosen_in_the_menu_takes_the_menus_step(self):
-        self.assertEqual(self.got["fromMenu"], ["cost", False])
+        self.assertEqual(self.got["fromMenu"], ["rules", False])
         self.assertEqual(self.got["fromMenuBack"], ["?night=2025-03-09", False])
 
     def test_loaded_again_with_a_sheet_open_back_is_not_spent_on_it(self):
@@ -391,7 +391,7 @@ class Browser(unittest.TestCase):
         # the browser under test does not always say that it is offline
         self.assertIn(text, ("You are offline.", "The harness cannot be reached."))
         self.assertFalse(grid)
-        self.assertEqual(self.got["coldOther"], "The Cost page is not built yet.")
+        self.assertEqual(self.got["coldOther"], "The Rules page is not built yet.")
         self.assertEqual(self.got["warm"], [["", ""], True])
 
     def test_no_reading_of_the_log_is_kept_on_the_phone(self):

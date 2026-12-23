@@ -131,7 +131,7 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 2. an address of a page that is not built yet: it says so, and leads back without a new load
   await p.close();
-  p = await open(1440, 'cost?night=2025-03-09');
+  p = await open(1440, 'rules?night=2025-03-09');
   out.unbuilt = await text(p, 'h1');
   out.unbuiltTitle = await p.title();
   out.unbuiltSub = await text(p, '#sub');
@@ -163,7 +163,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.filtered = await text(p, '#sub');
   await p.locator('#late .s').first().click(); await settle(p);
   out.sheetOpen = await see(p, '#detail');
-  await p.evaluate(() => Shell.go('cost')); await settle(p);
+  await p.evaluate(() => Shell.go('rules')); await settle(p);
   out.sheetLeft = await see(p, '#detail');
   await back(p);
   out.stillFiltered = [await text(p, '#sub'), await p.locator('.find').inputValue()];
@@ -233,13 +233,13 @@ const base = process.argv[1], out = {}, errors = [];
   const y = await p.evaluate(() => scrollY);
   out.sight.push(y > 100, await inSight('#side a'), await inSight('#run'));
   out.nightTitle = await p.title();
-  await p.evaluate(() => Shell.go('cost')); await settle(p);
+  await p.evaluate(() => Shell.go('rules')); await settle(p);
   out.top = await p.evaluate(() => scrollY);
   await back(p);
   out.place = [y, await p.evaluate(() => scrollY)];
   out.soonIcons = await p.locator('.soon svg').count();
   await p.close();
-  p = await open(390, 'cost');
+  p = await open(390, 'rules');
   out.shortPageFills = await p.evaluate(() => document.querySelector('#page').getBoundingClientRect().bottom >= document.querySelector('#tabs').getBoundingClientRect().top);
   await p.close();
   out.errors = errors;
@@ -274,28 +274,28 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["home"], ["/", "Harness · Tonight", "Tonight"])
 
     def test_the_menu_links_only_to_pages_that_work_and_names_the_rest(self):
-        self.assertEqual(self.got["links"], ["Tonight", "Sessions"])
+        self.assertEqual(self.got["links"], ["Tonight", "Sessions", "Cost"])
         self.assertIn("Not built yet", self.got["later"])
-        self.assertIn("Cost", self.got["later"])
+        self.assertIn("Rules", self.got["later"])
         self.assertEqual(self.got["laterLinks"], 0)
 
     def test_an_unbuilt_page_says_so_and_shows_no_figure(self):
-        self.assertEqual(self.got["unbuilt"], "The Cost page is not built yet.")
-        self.assertEqual(self.got["unbuiltTitle"], "Harness · Cost")
-        self.assertIn("Where do the tokens go", self.got["unbuiltSub"])
+        self.assertEqual(self.got["unbuilt"], "The Rules page is not built yet.")
+        self.assertEqual(self.got["unbuiltTitle"], "Harness · Rules")
+        self.assertIn("What is it allowed to do", self.got["unbuiltSub"])
         self.assertEqual((self.got["unbuiltBar"], self.got["unbuiltNight"]), (0, 0))
-        self.assertIn("Cost", self.got["unbuiltHere"])
+        self.assertIn("Rules", self.got["unbuiltHere"])
 
     def test_going_to_a_page_and_back_does_not_load_the_app_again(self):
         self.assertTrue(self.got["sameLoad"])
         self.assertTrue(self.got["backSame"])
-        self.assertEqual(self.got["backTo"], "The Cost page is not built yet.")
+        self.assertEqual(self.got["backTo"], "The Rules page is not built yet.")
 
     def test_the_focus_goes_to_the_new_pages_headline(self):
         self.assertEqual(self.got["homeFocus"], "H1")
 
     def test_a_late_answer_does_not_draw_over_the_next_page(self):
-        self.assertEqual(self.got["late"], ["The Cost page is not built yet.", 0, 0])
+        self.assertEqual(self.got["late"], ["The Rules page is not built yet.", 0, 0])
 
     def test_the_filter_stays_from_page_to_page(self):
         self.assertIn("filtered", self.got["filtered"])
@@ -310,7 +310,7 @@ class Browser(unittest.TestCase):
 
     def test_a_phone_has_its_pages_below_and_a_computer_beside(self):
         self.assertEqual((self.got["tabsOnPc"], self.got["sideOnPhone"]), (0, 0))
-        self.assertEqual(self.got["tabs"], ["Tonight", "Sessions", "All pages"])
+        self.assertEqual(self.got["tabs"], ["Tonight", "Sessions", "Cost", "All pages"])
         self.assertEqual(self.got["tabHere"], 1)
         for width, height in self.got["tabSizes"]:
             self.assertGreaterEqual(min(width, height), 44)

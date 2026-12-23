@@ -280,13 +280,13 @@ async () => {
   const press = s => { const e = $(s); if (!shown(e) || e.disabled) return false; e.click(); return true; };
   const phone = () => shown($('.pf'));      // there the filter is a sheet; elsewhere a bar with three menus
   const filter = open => { const b = $('.pf'); if (phone() && (b.getAttribute('aria-expanded') === 'true') !== open) $(open ? '.pf' : '.fshow').click(); };
-  const menu = n => ['Work', 'Result', 'Model', 'Started by', 'Context', 'Time'].map((label, i) => ({
+  const menu = n => ['Work', 'Result', 'Model', 'Started by', 'Context', 'Time', 'Account'].map((label, i) => ({
     name: label + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')) && !phone() && shown(document.querySelectorAll('.fbtn')[i]),
     open: () => { document.querySelectorAll('.fbtn')[i].click(); },
     shut: () => { document.querySelectorAll('.fbtn')[i].click(); },
   }))[n];
   const SHELL = [
-    menu(0), menu(1), menu(2), menu(3), menu(4), menu(5),
+    menu(0), menu(1), menu(2), menu(3), menu(4), menu(5), menu(6),
     { name: 'the filter', within: '.fsheet', sheet: true, here: phone, open: () => filter(true), shut: () => filter(false) },
     { name: 'a filter on', here: () => shown($('#bar')),
       open: () => { const b = $('.pop .opt:not([hidden]):not(:disabled)'); if (!b) return false; b.click(); return true; },
@@ -320,6 +320,12 @@ async () => {
       { name: 'one session', within: '#detail', sheet: true, open: () => press('#late .open'), shut: () => press('#detail .dx') },
     ] },
     // a list, and one session at an address of its own: opened from the list here, or asked for directly
+    cost: { full: () => shown($('#days')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Account menu']), 'a filter on', 'a bar of the chart', 'the bars by work', 'the sessions that took the most'], open: [
+      { name: 'a bar of the chart', open: () => { const e = $('#days .bars'), all = [...e.children], i = all.findIndex(b => b.children.length), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
+      { name: 'the bars by work', open: () => press('[data-k="Split by:work"]'), shut: () => press('[data-k="Split by:model"]') },
+      { name: 'the sessions that took the most', open: () => press('[data-k="List:sessions"]'), shut: () => press('[data-k="List:tasks"]') },
+      { name: 'one task', open: () => press('#most .part'), shut: () => $('.clear').click() },
+    ] },
     sessions: /[?&]session=/.test(location.search)
       ? { full: () => shown($('#grow')), must: ['a bar of the chart', 'the calls of one tool'], open: ONE() }
       : { full: () => shown($('#list .ses')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the highest first', 'one session'], open: [

@@ -292,7 +292,7 @@ def running_now(db: sqlite3.Connection, collected: str | None) -> int:
     """What ran at the last reading, whichever night or day it began: the last phase, chats and trials."""
     last = db.execute("SELECT p.status, p.ended, s.cost_usd FROM phases p LEFT JOIN sessions s USING(session_id)"
                       " ORDER BY p.started DESC, p.run_id DESC LIMIT 1").fetchone()
-    others = db.execute("SELECT cost_usd, ended FROM sessions WHERE kind IN ('manual', 'bench') AND cost_usd IS NULL")
+    others = db.execute("SELECT cost_usd, ended FROM sessions WHERE kind IN ('manual', 'bench') AND parent_id IS NULL AND cost_usd IS NULL")
     return (bool(last and not last["status"] and not last["ended"] and last["cost_usd"] is None)
             + sum(still_open(row["cost_usd"], row["ended"], collected) for row in others))
 

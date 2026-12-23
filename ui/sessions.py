@@ -31,6 +31,8 @@ QUESTION, ANSWER = 1200, 3000
 
 TOKENS = ("coalesce(input,0) + coalesce(cache_write_5m,0) + coalesce(cache_write_1h,0) + coalesce(cache_read,0)"
           " + coalesce(output,0)")
+# a helper is what another session started; the log calls the helper of a trial a trial too
+KIND = "CASE WHEN parent_id IS NULL THEN kind ELSE 'subagent' END"
 FAMILY = re.compile(r"claude-([a-z]+)-?([\d-]*)")
 MARKS = re.compile(r"\*\*|`|^#+ +", re.M)      # how a text is laid out, not what it says
 # in one line: the date a last answer was filed under, and its first heading (the task and step stay: it is the only place they are)
@@ -114,12 +116,12 @@ def last_reading(db: sqlite3.Connection) -> str | None:
 def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> list[dict]:
     """Every phase, chat and bench trial, newest first. A helper is inside the session that started it."""
     helpers: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for parent, tokens in db.execute(f"SELECT parent_id, {TOKENS} FROM sessions WHERE kind = 'subagent'"):
+    for parent, tokens in db.execute(f"SELECT parent_id, {TOKENS} FROM sessions WHERE {KIND} = 'subagent'"):
         helpers[parent][0] += 1
         helpers[parent][1] += tokens
     own = {row["session_id"]: row for row in db.execute(
         f"SELECT session_id, kind, project, started, ended, model, context_peak, tool_calls, cost_usd, {TOKENS} AS tokens"
-        " FROM sessions WHERE kind != 'subagent'")}
+        f" FROM sessions WHERE {KIND} != 'subagent'")}
     began = db.execute("SELECT min(started) FROM phases").fetchone()[0]
     became = night.needs_you(db, parse(began))[1] if began else {}
 
@@ -171,15 +173,14 @@ def list_data(path: Path = night.DB, seen: str | None = None, now: datetime | No
 
 # ---------- one session ----------
 
-def growth(calls: list[tuple], tools: dict[int, list[sqlite3.Row]]) -> dict:
-    """How the context grew, call by call, and what filled it up to its highest point.
+def came_in(calls: list[tuple], tools: dict[int, list[sqlite3.Row]]) -> tuple[list[dict[str, float]], list[dict], dict[str, float], list]:
+    """What came into the context before each call, by group; where it was cut back; what each tool call brought; and
+    the biggest of these before each call.
 
     The size before each call is measured. What came between two calls is split by a rule: first the
     model's own writing (its measured output), and the rest to the answers of the tools it called there,
-    by their length; with no tool there, it is a message. `calls` are (n, ts, context, output).
+    by their length; with no tool there, it is a message. `calls` are (n, ts, context, output), and may hold more.
     """
-    if not calls:
-        return {"bars": [], "filled": [], "cuts": [], "brought": {}}
     brought: dict[str, float] = {}         # per tool call, the tokens its answer added
     adds: list[dict[str, float]] = [{} for _ in calls]
     cuts, best = [], [None] * len(calls)
@@ -204,7 +205,14 @@ def growth(calls: list[tuple], tools: dict[int, list[sqlite3.Row]]) -> dict:
             adds[i][key] = adds[i].get(key, 0) + part
             if best[i] is None or part > best[i][1]:
                 best[i] = (t, part)
+    return adds, cuts, brought, best
 
+
+def growth(calls: list[tuple], tools: dict[int, list[sqlite3.Row]]) -> dict:
+    """How the context grew, call by call, and what filled it up to its highest point."""
+    if not calls:
+        return {"bars": [], "filled": [], "cuts": [], "brought": {}}
+    adds, cuts, brought, best = came_in(calls, tools)
     peak = max(range(len(calls)), key=lambda i: calls[i][2])
     start = max((c["i"] for c in cuts if c["i"] <= peak), default=0)
     filled: dict[str, float] = {"kept" if start else "start": calls[start][2]}
@@ -295,14 +303,14 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
         db.execute("BEGIN")
         collected = last_reading(db)
         phase = db.execute("SELECT * FROM phases WHERE run_id = ? OR session_id = ?", (ident, ident)).fetchone()
-        row = db.execute("SELECT * FROM sessions WHERE session_id = ?",
+        row = db.execute(f"SELECT *, {KIND} AS is_a FROM sessions WHERE session_id = ?",
                          (phase["session_id"] if phase else ident,)).fetchone()
         if not phase and not row:
             raise NotFound(ident)
         model, version = model_of(row["model"] if row else None)
         out = {
             "now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "budget": BUDGET,
-            "id": phase["run_id"] if phase else ident, "kind": "phase" if phase else row["kind"],
+            "id": phase["run_id"] if phase else ident, "kind": "phase" if phase else row["is_a"],
             "start": phase["started"] if phase else row["started"],
             "end": (phase["ended"] if phase else None) or (row["ended"] if row else None),
             "model": model or (phase["model"] if phase else None), "version": version,
@@ -320,7 +328,7 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
             out["needs_items"] = asked_by_it(db, phase["run_id"]) if out["asks"] or out["result"] == "you" else []
             if row and not out["done_items"]:
                 out["last_answer"], out["last_answer_cut"] = capped(last_answers(db, row["session_id"]).get(row["session_id"]), ANSWER)
-        elif still_open(row["cost_usd"], row["ended"], collected) and row["kind"] != "subagent":
+        elif still_open(row["cost_usd"], row["ended"], collected) and row["is_a"] != "subagent":
             out["result"] = "running"
         if not row:
             return out
@@ -343,14 +351,14 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
             "tokens": sum(mine.values()) + sum(h["tokens"] for h in helpers),
             **grew, "by_tool": tools, "steps": steps, "questions": questions_of(asked, calls), "helpers": helpers,
         })
-        if row["kind"] == "bench":
+        if row["is_a"] == "bench":
             trial = db.execute("SELECT run, step, folder FROM bench WHERE session_id = ?", (row["session_id"],)).fetchone()
             out["text"] = trial_name(*(trial or (None, None, None)), row["project"])
-        elif row["kind"] == "subagent" and row["parent_id"]:
+        elif row["is_a"] == "subagent" and row["parent_id"]:
             run = db.execute("SELECT run_id FROM phases WHERE session_id = ?", (row["parent_id"],)).fetchone()
             out["parent"] = run["run_id"] if run else row["parent_id"]
             out["text"] = next((h["what"] for h in helpers_of(db, row["parent_id"]) if h["id"] == ident), None)
-        elif row["kind"] == "manual":
+        elif row["is_a"] == "manual":
             out["text"] = opening(next((q["question"] for q in asked if q["asked_by"] == "owner"), None))
         return out
 

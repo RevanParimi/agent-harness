@@ -62,6 +62,15 @@ class List(Log):
         self.assertEqual([(s["id"], s["kind"]) for s in got], [("chat", "manual"), ("trial", "bench"), ("p1", "phase")])
         self.assertEqual([s["helpers"] for s in got], [1, 0, 0])
 
+    def test_a_helper_of_a_trial_is_a_helper_though_the_log_calls_it_a_trial(self):
+        self.session("trial", kind="bench")
+        self.session("trial.h", kind="bench", parent_id="trial", input=1000, cost_usd=None, end="2027-03-11T03:49:00Z")
+        got = self.all()
+        self.assertEqual([(s["id"], s["helpers"], s["tokens"]) for s in got], [("trial", 1, 105 + 1095)])
+        one = self.one("trial.h")
+        self.assertEqual((one["kind"], one["parent"], one["result"]), ("subagent", "trial", None))
+        self.assertEqual(self.read()["running_now"], 0, "it is inside the trial")
+
     def test_the_tokens_are_all_that_was_read_and_written_with_the_helpers(self):
         self.session("chat")
         self.session("help", kind="subagent", parent_id="chat", input=1000)

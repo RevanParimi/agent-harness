@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, and the shell the others move into.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, and the shell the others move into.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py) and writes nothing. The
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py) and writes nothing. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import cost  # noqa: E402
 import night  # noqa: E402
 import sessions  # noqa: E402
 
@@ -42,6 +43,8 @@ FILES = {
     "/tonight.js": ("tonight.js", "text/javascript; charset=utf-8"),
     "/sessionlogic.js": ("sessionlogic.js", "text/javascript; charset=utf-8"),
     "/sessions.js": ("sessions.js", "text/javascript; charset=utf-8"),
+    "/costlogic.js": ("costlogic.js", "text/javascript; charset=utf-8"),
+    "/cost.js": ("cost.js", "text/javascript; charset=utf-8"),
     # for a phone's home screen
     "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -98,6 +101,9 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
             elif url.path == "/sessions.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
                 self.answer(lambda: sessions.list_data(db, seen), "The sessions cannot be worked out.")
+            elif url.path == "/cost.json":
+                seen = parse_qs(url.query).get("seen", [None])[0]
+                self.answer(lambda: cost.cost_data(db, seen), "The cost cannot be worked out.")
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")
