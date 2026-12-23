@@ -14,7 +14,7 @@
     { id: 'cost', name: 'Cost', ready: true, question: 'Where do the tokens go?', icon: 'M5 20V11M12 20V4M19 20V8' },
     { id: 'decisions', name: 'Decisions', ready: true, nights: true, question: 'What was decided for me, and what waits?',
       icon: 'M4 5h16v11h-8l-4 4v-4H4z' },
-    { id: 'trends', name: 'Trends', question: 'Is it getting better?', icon: 'M3 17l6-6 4 4 8-9' },
+    { id: 'trends', name: 'Trends', ready: true, question: 'Is it getting better?', icon: 'M3 17l6-6 4 4 8-9' },
     { id: 'tasks', name: 'Tasks', question: 'What comes next?', icon: 'M4 7l2 2 3-4M4 17l2 2 3-4M13 7h7M13 17h7' },
     { id: 'proof', name: 'Proof', question: 'Can I trust this change?',
       icon: 'M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5' },

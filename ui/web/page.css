@@ -416,6 +416,60 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .then a{display:inline-flex;align-items:center;min-height:40px;margin:-6px 0;color:var(--ink);text-underline-offset:4px}
 mark{background:#FFE9A8;color:inherit;border-radius:3px}
 
+/* ---------- Trends ---------- */
+#per{grid-column:span 8;display:flex;flex-direction:column}
+#against,.rate{grid-column:span 4}
+#alike{grid-column:1/-1}
+#per,#against,#alike,.rate,#ended,.side2>.p{padding:18px 20px 16px}
+.weeks{margin-left:50px}
+.weeks .axis span{text-indent:-50px}
+.weeks~.ends{margin-left:50px}
+.weeks.named,.weeks.named~.each,.weeks.named~.ends{margin-left:0}
+.weeks .bars{gap:clamp(3px,1.4%,14px);border-bottom:1px solid #CFC9DF}
+.weeks .bars.opens{cursor:pointer}
+.wk{position:relative;flex:1;min-width:0;height:100%;display:flex;justify-content:center;align-items:flex-end}
+.wk b{position:absolute;line-height:24px;font-size:15px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wk b.nil{color:var(--ink2);font-weight:400;font-size:14px}
+.weeks .wk i{flex:0 1 84px;min-height:0;border-radius:7px 7px 0 0}
+.weeks.named .bars{padding-top:24px}
+.bars.picked .wk{opacity:.4}
+.bars.picked .wk.on{opacity:1}
+.bars.picked .wk i{opacity:1}
+#per .plot{flex:1;min-height:270px}
+#per .key{margin-top:14px}
+#per .key i{width:10px;height:10px;border-radius:3px}
+.rate .plot{height:132px}
+.rate .each span{white-space:normal;line-height:1.2}
+#against table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
+#against tr+tr{border-top:1px solid #EEEBF5}
+#against th{font-weight:400;text-align:left;font-size:15px;line-height:1.3;padding:9px 6px 9px 0;vertical-align:top}
+#against th[scope=col]{font-size:13px;color:var(--ink2);text-align:right;padding:4px 0 8px 10px;vertical-align:bottom;width:78px}
+#against td{text-align:right;vertical-align:top;padding:9px 0 9px 10px;font-size:15px;white-space:nowrap}
+#against td:last-child{font-weight:500}
+#against small{display:block;font-size:13px;font-weight:400;color:var(--ink2);line-height:1.35}
+#against small.sure,.word.sure{color:var(--ink);font-weight:600}
+.like{display:grid;grid-template-columns:112px minmax(0,1fr) 88px 104px 128px;gap:4px 20px;align-items:center;width:calc(100% + 16px);margin:0 -8px;padding:10px 8px;border-top:1px solid #EEEBF5;font-size:15px;font-variant-numeric:tabular-nums}
+.like.head{border:0;padding-bottom:4px;font-size:13px;color:var(--ink2);margin-top:6px}
+.like.head span:nth-child(3),.like.head span:nth-child(4),.fig{text-align:right}
+.like strong{font-weight:500;font-size:16px}
+.like small{display:block;font-size:13px;font-weight:400;color:var(--ink2)}
+.like .is{font-weight:500}
+.like .word{color:var(--ink2);font-size:14px}
+button.like:hover{background:#F3F0FB}
+button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
+.mini{display:flex;align-items:flex-end;gap:clamp(3px,1.4%,14px);height:46px;border-bottom:1px solid #CFC9DF}
+.mini span{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center}
+.mini i{width:100%;max-width:64px;border-radius:4px 4px 0 0;background:var(--violet)}
+.older{grid-column:1/-1}
+#ended{grid-column:span 8;align-self:start}
+#ended .part{grid-template-columns:minmax(0,1fr) auto}
+#ended .rows,.side2 .rows{margin-top:8px}
+#ended .all,.side2 .all{width:100%;margin-top:10px}
+.side2{grid-column:span 4;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-self:start;min-width:0}
+#sums dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;margin-top:14px}
+#sums dd{margin:0;font-size:22px;font-weight:500;letter-spacing:-.01em;line-height:1.2}
+#sums dt{font-size:14px;color:var(--ink2);line-height:1.35;margin-top:2px}
+
 /* one session, beside the night */
 #detail{position:fixed;z-index:40;top:0;right:0;bottom:0;width:460px;max-width:100vw;background:#fff;padding:30px 32px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;box-shadow:-24px 0 70px rgba(36,18,96,.28)}
 .dtop{display:flex;gap:6px;align-items:center;margin-bottom:26px}
@@ -448,6 +502,7 @@ mark{background:#FFE9A8;color:inherit;border-radius:3px}
   #list{grid-column:1/-1}
   #days,#most{grid-column:1/-1}
   #took,.side1{grid-column:1/-1;grid-row:auto}
+  #per,#against,#ended,.side2{grid-column:1/-1}
   .side1{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   #kinds,#made,#for,.sides{grid-column:span 6}
   .range{margin-left:0;max-width:none}
@@ -579,6 +634,18 @@ mark{background:#FFE9A8;color:inherit;border-radius:3px}
   .asks3{grid-template-columns:minmax(0,1fr);margin-top:12px}
   .asks3.few>:nth-child(n+2){display:none}
   .side1{grid-template-columns:minmax(0,1fr);gap:12px;order:1}
+  #per,#against,#alike,.rate,#ended,.side2>.p{padding:16px 16px 14px}
+  .rate{grid-column:1/-1}
+  .side2{gap:12px}
+  #per .plot{flex:none;height:210px;min-height:0}
+  .rate .plot{height:104px}
+  .wk b{font-size:14px}
+  .like{grid-template-columns:minmax(0,1fr) auto auto;gap:6px 18px}
+  .like.head{display:none}
+  .like .mini{grid-column:1/-1;grid-row:2}
+  .like .word{grid-column:1/-1;grid-row:3}
+  .like .was::before{content:'Before';display:block;font-size:13px;color:var(--ink2)}
+  .like .is::before{content:'Now';display:block;font-size:13px;font-weight:400;color:var(--ink2)}
   #when1,#by{padding:16px 16px 14px}
   #took .seg button{flex:1;text-align:center;padding:0 8px;white-space:nowrap}
   #took .seg{flex:1}

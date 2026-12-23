@@ -37,7 +37,7 @@ CARE = re.compile(r"\b(records?|watch(es)?|triage|read(s|-only)?|probe|status)\b
 BUILD = re.compile(r"\b(implement\w*|build|built|finish\w*|fix|tests|design|replay|bench|analysis)\b")
 REVIEW = re.compile(r"((second|another) )?(fresh )?review\b")      # at the start of the step
 SENT_BACK = re.compile(r"changes[ _]requested|sent back|not accepted|rejected")
-HANDED = re.compile(r"hand(ed)?[ -]?over|in progress|not yet (accepted|committed|finished)")
+HANDED = re.compile(r"hand(ed)?[ -]?over|in progress|goes on|not finished|not yet (accepted|committed|finished)")
 ASKED = re.compile(r"\b(blocked|waits?|waiting)\b.*\b(you|your|the owner)\b")
 PART = re.compile(r"\b(?:slice|stage|step|part|phase) (\d+|(?-i:[A-Z])\b)(?: of (\d+))?", re.I)   # one part of a task
 # the line most phases open with: it says nothing of the work
@@ -100,6 +100,8 @@ def title_parts(title: str) -> tuple[str, str, str]:
     parts = [p.strip() for p in title.split("·")]
     if len(parts) > 1 and RUN_NAME.fullmatch(parts[0]):
         del parts[0]
+    if len(parts) > 1 and RUN_NAME.fullmatch(parts[-1]):
+        del parts[-1]
     step = parts[1] if len(parts) > 1 and parts[1].lower() not in LANES else ""
     state = re.sub(r"\s*\(autopilot[^)]*\)", "", parts[-1]) if len(parts) > 2 else ""
     return parts[0], step, state
@@ -219,8 +221,13 @@ def thin(points: list[tuple[int, int]]) -> list[list[int]]:
 
 def summaries_of(db: sqlite3.Connection) -> list[dict]:
     """Every summary in time. One filed with no run id gets that of the phase that closed with the same heading,
-    to the minute and the letter (it is then `linked`); a phase that has a summary of its own, or shares the heading, gets none."""
+    to the minute and the letter (it is then `linked`); a phase that has a summary of its own, or shares the heading, gets none.
+    One filed under a phase that handed over to Opus is not that phase's: it wrote none, and the runner's token line went under another's."""
     rows = [dict(r) for r in db.execute("SELECT id, ts, title, story, run_id, body FROM summaries ORDER BY ts, rowid")]
+    wrote_none = {r[0] for r in db.execute("SELECT run_id FROM phases WHERE status = 'NEEDS_OPUS'")}
+    for row in rows:
+        if row["run_id"] in wrote_none:
+            row["run_id"] = None
     has = {r["run_id"] for r in rows if r["run_id"]}
     closed: dict[tuple[str, str], set[str]] = {}
     for run, answer in db.execute("SELECT p.run_id, substr(q.answer, 1, 1000) FROM phases p JOIN qa q ON q.session_id = p.session_id"

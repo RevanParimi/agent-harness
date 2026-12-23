@@ -138,14 +138,14 @@ function carry(night) {
 }
 
 /* The night in the header, with its two arrows; `today` is the button beside it, `label` the words in place of a date.
-   `unit` 'day': the page goes by whole days, not by nights */
+   `unit` 'day' or 'week': the page goes by those, not by nights */
 const dateOf = night => ist(night + 'T12:00:00+05:30', { day: 'numeric', month: 'long' });
 function drawNight(night, { earlier, later, today, label, unit = 'night' } = {}) {
   const box = $('#night'), real = /^\d{4}-\d\d-\d\d$/.test(night || '') && !Number.isNaN(Date.parse(night));
   box.hidden = !real && !label;
-  box.setAttribute('aria-label', unit === 'day' ? 'Day' : 'Night');
+  box.setAttribute('aria-label', unit[0].toUpperCase() + unit.slice(1));
   for (const way of ['earlier', 'later']) $('#' + way).setAttribute('aria-label', `${way === 'earlier' ? 'Earlier' : 'Later'} ${unit}`);
-  const before = unit === 'day' ? ist(night + 'T12:00:00+05:30', { weekday: 'short' }) : 'Night of';
+  const before = unit === 'day' ? ist(night + 'T12:00:00+05:30', { weekday: 'short' }) : unit === 'week' ? 'Week of' : 'Night of';
   if (real) box.querySelector('span').replaceChildren(el('small', '', before), ' ' + dateOf(night));   // two lines on a phone
   else if (label) box.querySelector('span').replaceChildren(label);
   $('#today').textContent = today || '';

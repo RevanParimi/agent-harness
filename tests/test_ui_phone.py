@@ -252,7 +252,7 @@ class Browser(unittest.TestCase):
         httpd = server.make_server(0, db=path, font=server.FONT)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(),
-                 "pages": ["?night=2025-03-09", "", "rules", "cost", "decisions", "decisions?night=2025-03-09", "sessions", "sessions?session=big"],
+                 "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "sessions", "sessions?session=big"],
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         try:
             run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,

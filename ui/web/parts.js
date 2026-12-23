@@ -283,6 +283,7 @@ function filterBar(root, changed, phone) {
         b.disabled = !o.count && !o.on;
       }
     }
+    if (bar.find.value.trim() !== filter.q.trim()) bar.find.value = filter.q;       // a page can fill it in too
     bar.clear.hidden = !view.filtered;
     // which task: left out of the button where a line has no room for it (page.css)
     bar.clear.replaceChildren('Clear', ...(filter.story ? [el('span', '', ' ' + filter.story)] : []));

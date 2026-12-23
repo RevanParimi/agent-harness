@@ -212,6 +212,24 @@ class Results(Base):
         self.check("triage + OPS-5 · implement · light · done", "build", "done", True)
         self.check("WEB-41 · finish · light · done (autopilot 0310-1930-p2)", "build", "done", True)
 
+    def test_the_runs_name_after_the_state_is_not_the_state(self):
+        self.check("WEB-41 · implement and accept · light · done · autopilot 0310-2100-p1", "build", "done", True)
+        self.check("WEB-41 · fresh review · decision path · changes requested · autopilot 0310-2100-p1", "review", "back", False)
+
+    def test_work_that_goes_on_or_was_not_finished_is_handed_over(self):
+        self.check("WEB-41 · research · light · goes on (autopilot 0310-2100-p1)", "build", "handed", False)
+        self.check("WEB-41 · fresh review · decision path · not finished (usage limit)", "review", "handed", False)
+
+    def test_a_handover_to_opus_wrote_no_summary_whatever_was_filed_under_it(self):
+        """The runner puts its token line under the newest summary, which can be another session's."""
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:01:00Z", status="NEEDS_OPUS")
+        self.phase("p2", "2027-03-10T14:02:00Z", "2027-03-10T15:00:00Z", model="opus")
+        self.summary("p1", "2027-03-10T14:03:00Z", "PAGE-4 (another track) · build · light · done", "PAGE-4", needs="- May I?")
+        self.summary("p2", "2027-03-10T15:00:00Z", "WEB-41 · implement · light · done", "WEB-41")
+        got = self.read()
+        self.assertEqual([(s["story"], s["result"], s["asks"]) for s in got["sessions"]], [("WEB-41", "handed", None), ("WEB-41", "done", None)])
+        self.assertEqual(got["needs_you"], [])
+
     def test_the_status_word_wins_over_the_title(self):
         title = "WEB-41 · implement · light · done"
         self.check(title, "build", "failed", False, status="BLOCKED")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, and the shell the others move into.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends, and the shell the others move into.
 
     python3 ui/server.py [--port 8768]
 
@@ -48,6 +48,8 @@ FILES = {
     "/cost.js": ("cost.js", "text/javascript; charset=utf-8"),
     "/decisionlogic.js": ("decisionlogic.js", "text/javascript; charset=utf-8"),
     "/decisions.js": ("decisions.js", "text/javascript; charset=utf-8"),
+    "/trendlogic.js": ("trendlogic.js", "text/javascript; charset=utf-8"),
+    "/trends.js": ("trends.js", "text/javascript; charset=utf-8"),
     # for a phone's home screen
     "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),

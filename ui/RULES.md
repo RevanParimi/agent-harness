@@ -49,7 +49,7 @@
 - **"Needs you" is an open question** (the panel). A session that ended because it could not go on without the owner reads
   **"Stopped for you"** (the Result menu, the badge): the two are counted apart and named apart.
 - **The chosen night is carried**: a page that shows one night calls `Shell.carry(night)`, and the links to the other pages with
-  `nights` in `pages.js` lead to that night. `Shell.drawNight` draws the arrows; the page answers `night(way)`. With `unit: 'day'` they go by days.
+  `nights` in `pages.js` lead to that night. `Shell.drawNight` draws the arrows; the page answers `night(way)`. With `unit: 'day'` or `'week'` they go by those.
 - **Back brings a page as it was left**: `kept()` gives what to keep (a list's order, how much of it is shown) and `open(kept)` gets it.
   `Shell.visit(address, { state: { from } })` opens one thing from a list; `{ instead: true }` puts it in the place of this one, so
   stepping through ten sessions is still one Back.
@@ -83,7 +83,8 @@ or just `autopilot`). A title reads `TASK · step · lane · state`. A phase tha
 that does not open with "Box check" or "Phase brief" (unless there is no other).
 Most summaries before 5 Dec 2026 were filed with no run id. Such a one belongs to the phase that closed with the same heading, to the
 minute and the letter (`night.summaries_of`; 117 phases on 23 Dec). Two phases with one heading, or a heading worded otherwise, get none:
-a link is read, never guessed. It tells the task, step, work, result and what was done, but **opens no question** on any night: so old a
+a link is read, never guessed. One filed under a phase that handed over to Opus is another session's (the runner's token line goes under the newest
+summary): that phase wrote none, so the summary is treated as written outside the autopilot. A run's name at the end of a title is not its state. It tells the task, step, work, result and what was done, but **opens no question** on any night: so old a
 question was mostly answered elsewhere. It settles an older one, as before.
 One that was stopped for the owner shows its question on its own page, under "It needed you"; one that finished and asked something besides does not.
 What became of these old questions is recorded nowhere here, so "Stopped for you" stands without a word on it; Decisions lists them as "older, no answer".
@@ -105,7 +106,7 @@ What became of these old questions is recorded nowhere here, so "Stopped for you
 | needs you ("Stopped for you") | `NEEDS_OWNER`, or `NOTHING_LEFT` (nothing can proceed without the owner) |
 | handed over | `NEEDS_OPUS` (a handover to Opus, not a failure) or `STOPPED` (the owner stopped it, or the sign-in failed) |
 | sent back | a review whose state says changes requested, sent back, not accepted or rejected |
-| handed over | the state says handed over, in progress, or not yet accepted/committed/finished; or the step says "handed over" |
+| handed over | the state says handed over, in progress, goes on, not finished, or not yet accepted/committed/finished; or the step says "handed over" |
 | needs you | the state says blocked or waiting, and then "you", "your" or "the owner" |
 | completed | otherwise |
 
@@ -265,7 +266,7 @@ hour its call was made, so a session over midnight is on both days, each with it
   each with every model in its tokens, its helpers' too. Chats, trials and phases with no task are said as one line under it.
 - **A phase with no session on record** (25 on 23 Dec, all before 5 Dec) has no tokens; the page says how many are missing, except under a model or an
   account, which are not known of it.
-- **For SCR-5:** tokens per finished task and week against week are not here. **For the harness itself:** output of commands is the largest part of
+- Tokens per finished task and week against week are on Trends. **For the harness itself:** output of commands is the largest part of
   what is read again.
 
 # The Decisions page's data (`decisions.py`; tests `tests/test_ui_decisions.py`)
@@ -302,3 +303,28 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
 - **On a phone** six summaries are shown before "more", as the bars and the tasks come after them. "Show 5 decisions" in the filter's sheet leads to the list (`to`).
 - A page gives the filter bar its own words with `show` (the sheet's button) and `find` (the search field).
 - **On a phone the filter's sheet has a least height**, so that its search field stays above the keyboard also with two groups of choices.
+
+# The Trends page (`web/trendlogic.js`, `web/trends.js`; tests `tests/test_ui_trends_page.py`, `tests/test_ui_trends_browser.py`)
+It reads the Sessions page's list (`sessions.json`) and has no reading of its own, so the two cannot disagree. Only the autopilot's phases count.
+- **A week** runs from Monday to Sunday by the owner's clock. A session counts in the week it began, a task in the week that finished it. 12 weeks
+  are drawn at most; the arrows reach the older ones. One week has an address (`trends?week=2027-03-08`; any day of it will do).
+- **A finished task** is one that a session finished and none after that sent back, failed, asked the owner about **or handed over**. On Tonight, which
+  judges one night, a later handover does not reopen it; over the whole log it means the work goes on (on 23 Dec: one task still running, one that was
+  only looked at again). Of the 138 tasks left on 23 Dec, 137 are done in the planning file and one is not in it. It counts once, at its last finish, with **all**
+  its sessions of any week, helpers too: the figure Cost gives for it.
+- **Upkeep alone** (watches, triage) is not a task to compare: such small jobs would make the typical one look cheaper. They are counted under a week.
+- **Typical** is the middle one: half took more, half less. **The average** is lifted by a few large ones; it is split by work. The headline speaks of the typical.
+- **The comparison** is this week and the last against the two before them. A change is called one only when chance would make it less than once in twenty
+  times: Mann and Whitney's rank test for the sizes and the sessions of a task, Fisher's exact test for the shares. Otherwise "No clear change"; with fewer than
+  5 on a side "Too few to tell".
+- **Like for like.** Another mix of work moves the typical task by itself: on 23 Dec it was 34% cheaper, but the two weeks before held 19 large tasks of
+  documenting the app, and fixes alone showed no clear change. So the headline of a change always says whether the largest kind of task with enough on both sides
+  shows it too. A kind is the first word of a task's name (`FIX`); those with fewer than 5 finished tasks are one line. Choosing a kind fills the search in (`FIX-`).
+- **Sent back** is a share of the reviews that gave a verdict, **failed** and **handed over** of the sessions that ended. The three charts share one scale. A fault
+  that a review had fixed by itself leaves no mark in the log, so "sent back" is rare (1 of 56 on 23 Dec) and does not say how good the work was. Handing over is
+  no failure, so its change is said and not judged.
+- **The filter**: Work and Model take their sessions' part of each finished task; the task is still judged on all of them. The search looks in the task's name only.
+  A session's model is its own, its helpers' tokens included, as on Sessions (Cost splits them by call).
+- **Pointing at a week** in one chart reads it out under all four; a click opens it, a finger's tap offers it. **Back** also takes off the task that Cost chose
+  when it was opened from here.
+- **For MOB-5:** `sessions.json` took 13 seconds on a busy box (load 36), and a page gives up after 20.

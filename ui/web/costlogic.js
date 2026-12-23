@@ -230,7 +230,7 @@
     return out;
   }
 
-  const api = { view, told, hour: hourOf, barName, axis, dollars, percent, tokens, WENT };
+  const api = { view, told, hour: hourOf, barName, axis, dollars, percent, tokens, monday, plus, WENT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CostLogic = api;
 })(this);

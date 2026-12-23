@@ -142,7 +142,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
             "end": row["ended"] or (real["ended"] if real else None),
             "model": model_of(real["model"])[0] if real and real["model"] else row["model"],
             "story": told["story"], "step": told["step"], "work": told["work"], "result": told["result"],
-            "finished": told["finished"], "asks": became.get(row["run_id"]), "text": short(told["note"] or FILED.sub("", answers.get(row["session_id"], "")), NOTE),
+            "finished": told["finished"], "to_opus": told["to_opus"], "asks": became.get(row["run_id"]), "text": short(told["note"] or FILED.sub("", answers.get(row["session_id"], "")), NOTE),
             **figures(row["session_id"])})
     first = dict(db.execute("SELECT session_id, question FROM qa WHERE asked_by = 'owner' ORDER BY n DESC").fetchall())
     trial = {row["session_id"]: row for row in db.execute("SELECT session_id, folder, run, step FROM bench")}
@@ -152,7 +152,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
         bench = trial.get(ident)
         out.append({
             "id": ident, "kind": row["kind"], "start": row["started"], "end": row["ended"], "model": model_of(row["model"])[0],
-            "story": None, "step": None, "work": None, "finished": False, "asks": None,
+            "story": None, "step": None, "work": None, "finished": False, "to_opus": False, "asks": None,
             "result": "running" if still_open(row["cost_usd"], row["ended"], collected) else None,
             "text": trial_name(*(bench[k] if bench else None for k in ("run", "step", "folder")), row["project"]) if row["kind"] == "bench"
             else opening(first.get(ident)), **figures(ident)})
