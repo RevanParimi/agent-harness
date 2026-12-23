@@ -1,0 +1,223 @@
+"""What the Tasks page says and counts (SCR-6): ui/web/tasklogic.js, run in node on what ui/plan.py makes of an invented plan."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ui"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import plan  # noqa: E402
+from test_ui_plan import state, task  # noqa: E402
+
+LOGIC = ROOT / "ui" / "web" / "tasklogic.js"
+RUN = ("const L = require(process.argv[1]);"
+       "const [name, ...args] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+       "const got = L[name](...args); process.stdout.write(JSON.stringify(got === undefined ? null : got))")
+NOW = datetime(2027, 3, 10, 6, 0, tzinfo=timezone.utc)          # Wed 11:30 IST
+
+PLAN = state(
+    task("WEB-1", "in_progress", priority="P1", lane="decision path"),
+    task("WEB-2", title="A blue button"), task("API-3", priority="P1", sequencing_note="When the browser is free."),
+    task("WEB-4", "blocked", blocked_reason="Not before 11 Mar 2027 06:30 IST (the owner)."),
+    task("WEB-5", needs=["WEB-4"]), task("WEB-6", needs=["WEB-5"]), task("WEB-7", needs=["WEB-6"]), task("WEB-8", needs=["WEB-4"]),
+    task("API-9", "blocked", blocked_reason="Waits for the owner's word on blue."),
+    task("API-10", needs=["API-3"]),
+    task("WEB-11", scope="paused"), task("WEB-12", scope="removed"), task("WEB-13", needs=["WEB-11", "WEB-12"]),
+    task("WEB-14", "blocked", blocked_reason="The test failed twice."),
+    task("WEB-15", comes_after=["WEB-1", "API-3"]),
+    task("WEB-20", "done", title="The blue menu", production_verification={"status": "verified"}), task("WEB-21", "done", priority=None),
+    next_task="WEB-1", next_phase="WEB-1 goes on, then API-3.",
+    pending_production_checks=[{"id": f"{t}-W1", "story": t, "status": "pending", "due_ist": d} for t, d in
+                               (("WEB-20", "deadline Mon 8 Mar 2027"), ("WEB-21", "deadline Wed 17 Mar 2027"), ("WEB-1", "deadline Thu 18 Mar 2027"), ("WEB-2", "any time"))])
+
+
+def data(of=PLAN):
+    return {"now": "2027-03-10T06:00:00Z", "changed_at": "2027-03-10T05:50:00Z", "seen": "x", **plan.plan_of(of, NOW)}
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Page(unittest.TestCase):
+    def call(self, name, *args):
+        run = subprocess.run(["node", "-e", RUN, str(LOGIC)], input=json.dumps([name, *args]), capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def view(self, of=PLAN, chosen=None, what="plan"):
+        return self.call("view", data(of), chosen, what)
+
+    def ids(self, tasks):
+        return [t["id"] for t in tasks]
+
+
+class Head(Page):
+    def test_what_is_in_progress_what_comes_next_and_what_waits(self):
+        got = self.view()
+        self.assertEqual(got["headline"], "WEB-1 is in progress. API-3 should come next. 10 tasks wait, 1 of them for your word.")
+        self.assertEqual(got["subLine"], "15 of 17 tasks are not done, 2 of them set aside. Planning file changed Wed 11:20.")
+
+    def test_every_other_state_of_the_plan_has_its_own_true_words(self):
+        for of, line in (
+            (state(task("A-1", "in_progress"), task("A-2", "review_required")), "A-1 and A-2 are in progress. Nothing else can start now."),
+            (state(*(task(f"A-{i}", "in_progress") for i in range(3))), "3 tasks are in progress. Nothing else can start now."),
+            (state(task("A-1")), "Nothing is in progress. A-1 should come next."),
+            (state(task("A-1", "blocked", blocked_reason="Waits for the owner's word.")), "Nothing is in progress and nothing can start now. 1 task waits for your word."),
+            (state(task("A-1", "blocked")), "Nothing is in progress and nothing can start now. 1 task waits."),
+            (state(task("A-1", "done")), "Every planned task is done."),
+            (state(task("A-1", "done"), task("A-2", scope="paused")), "Every planned task is done."),
+            (state(), "The planning file holds no task."),
+        ):
+            self.assertEqual(self.view(of)["headline"], line)
+
+    def test_with_a_filter_it_says_what_matches(self):
+        self.assertEqual(self.view(chosen={"q": "blue"})["headline"], "2 open tasks match, and 1 that is done.")
+        self.assertEqual(self.view(chosen={"q": "nothing like it"})["headline"], "Nothing matches. Change the search or the filter to see the tasks again.")
+        self.assertEqual(self.view(chosen={"q": "web-1"})["headline"], "4 open tasks match, and 2 that were set aside.")
+        self.assertEqual(self.view(chosen={"q": "menu"})["headline"], "No open task matches, but 1 that is done.")
+
+    def test_one_chosen_task_is_said_by_name(self):
+        for ident, line in (("WEB-1", "WEB-1 is in progress."), ("API-3", "API-3 should come next."), ("WEB-2", "WEB-2 can start now."),
+                            ("WEB-5", "WEB-5 waits."), ("API-9", "API-9 waits for your word."), ("WEB-11", "WEB-11 was set aside."), ("WEB-20", "WEB-20 is done."),
+                            ("evening triage", "“evening triage” is not in the planning file.")):
+            self.assertEqual(self.view(chosen={"story": ident})["headline"], line)
+
+
+class Lists(Page):
+    def test_the_one_that_should_come_next_is_first_and_the_rest_keep_the_files_order(self):
+        got = self.view()
+        self.assertEqual((self.ids(got["doing"]), self.ids(got["next"])), (["WEB-1"], ["API-3", "WEB-2"]))
+        self.assertEqual((got["expected"], got["named"]), ("API-3", True))
+        other = self.view(state(task("A-1"), task("A-2")))
+        self.assertEqual((other["expected"], other["named"]), ("A-1", False))
+
+    def test_the_counts_of_the_three_lists_add_up_to_all(self):
+        got = self.view()
+        self.assertEqual(got["counts"], {"plan": 13, "aside": 2, "done": 2})
+        self.assertEqual(len(got["doing"]) + len(got["next"]) + got["waiting"], 13)
+        self.assertEqual(sum(len(g["rows"]) for g in got["groups"]), got["waiting"])
+
+    def test_what_waits_is_grouped_by_what_it_waits_for_yours_first(self):
+        got = {g["kind"]: [(r["task"]["id"], r["level"]) for r in g["rows"]] for g in self.view()["groups"]}
+        self.assertEqual(list(got), ["you", "date", "turn", "task", "stuck", "said"])
+        # the longest way goes straight on, what else hangs there is set in beside it
+        self.assertEqual(got["date"], [("WEB-4", 0), ("WEB-8", 1), ("WEB-5", 0), ("WEB-6", 0), ("WEB-7", 0)])
+        self.assertEqual((got["you"], got["task"], got["stuck"], got["said"], got["turn"]),
+                         ([("API-9", 0)], [("API-10", 0)], [("WEB-13", 0)], [("WEB-14", 0)], [("WEB-15", 0)]))
+
+    def test_two_that_wait_alike_are_both_set_in(self):
+        got = self.view(state(task("A-1", "blocked"), task("A-2", needs=["A-1"]), task("A-3", needs=["A-1"])))["groups"][0]["rows"]
+        self.assertEqual([(r["task"]["id"], r["level"]) for r in got], [("A-1", 0), ("A-2", 1), ("A-3", 1)])
+
+    def test_the_line_beside_the_rows_joins_each_to_what_it_waits_for(self):
+        rows = next(g for g in self.view()["groups"] if g["kind"] == "date")["rows"]
+        self.assertEqual([(r["task"]["id"], r["up"], r["down"], r["set"], r["past"]) for r in rows], [
+            ("WEB-4", False, True, False, []), ("WEB-8", False, False, True, [0]), ("WEB-5", True, True, False, []),
+            ("WEB-6", True, True, False, []), ("WEB-7", True, False, False, [])])
+        rows = self.view(state(task("A-1", "blocked"), task("A-2", needs=["A-1"]), task("A-3", needs=["A-1"]), task("A-4", "blocked")))["groups"][0]["rows"]
+        self.assertEqual([(r["task"]["id"], r["up"], r["down"], r["set"], r["past"]) for r in rows], [
+            ("A-1", False, True, False, []), ("A-2", False, False, True, [0]), ("A-3", False, False, True, []), ("A-4", False, False, False, [])])
+
+    def test_a_second_need_that_the_line_does_not_show_is_said(self):
+        got = self.view(state(task("A-1", "blocked"), task("A-2", "blocked"), task("A-3", needs=["A-1"]), task("A-4", needs=["A-3", "A-2", "A-1"])))
+        rows = {r["task"]["id"]: r["also"] for g in got["groups"] for r in g["rows"]}
+        self.assertEqual(rows, {"A-1": [], "A-2": [], "A-3": [], "A-4": ["A-2"]})
+
+    def test_why_each_waits_in_a_sentence(self):
+        got = {r["task"]["id"]: r["why"] for g in self.view()["groups"] for r in g["rows"]}
+        self.assertEqual(got["WEB-4"], "Held until Thu 11 Mar 06:30.")
+        self.assertEqual(got["API-9"], "Waits for the owner's word on blue.")
+        self.assertEqual(got["API-10"], "Needs API-3, which can start now.")
+        self.assertEqual(got["WEB-13"], "Needs WEB-11 (paused) and WEB-12 (dropped).")
+        self.assertEqual(got["WEB-14"], "The test failed twice.")
+        self.assertEqual(got["WEB-15"], "Comes after WEB-1 and API-3, while one of them can run.")
+        self.assertEqual(got["WEB-5"], "Needs WEB-4.")
+        past = self.view(state(task("A-1", "blocked", blocked_reason="Not before 9 Mar 2027."), task("A-2", "blocked")))
+        self.assertEqual([r["why"] for g in past["groups"] for r in g["rows"]],
+                         ["Its day has come (Tue 9 Mar), but it is still marked as blocked.", "It is marked as blocked, with no reason recorded."])
+
+    def test_with_a_filter_only_what_matches_is_shown_each_by_its_own_reason(self):
+        got = self.view(chosen={"q": "web-7"})
+        self.assertEqual([(g["kind"], self.ids([r["task"] for r in g["rows"]]), g["rows"][0]["level"]) for g in got["groups"]], [("task", ["WEB-7"], 0)])
+        self.assertEqual((got["doing"], got["next"]), ([], []))
+        # what matches keeps its line as far as the line matches too
+        part = self.view(state(task("A-1", "blocked"), task("B-2", needs=["A-1"]), task("B-3", needs=["B-2"])), chosen={"q": "b-"})
+        self.assertEqual([(g["kind"], [(r["task"]["id"], r["first"]) for r in g["rows"]]) for g in part["groups"]], [("task", [("B-2", True), ("B-3", False)])])
+        self.assertTrue(got["filtered"])
+        self.assertEqual(self.ids(got["yours"]), ["API-9"])                     # what waits for the owner follows no filter
+
+    def test_the_search_wants_every_word_in_the_name_the_number_or_the_reason(self):
+        ids = lambda q: sorted(self.ids(self.view(chosen={"q": q})["open"]))  # noqa: E731
+        self.assertEqual(ids("BLUE button"), ["WEB-2"])
+        self.assertEqual(ids("failed twice"), ["WEB-14"])
+        self.assertEqual(ids("browser free"), ["API-3"])
+        self.assertEqual(ids("  "), sorted(ids("")))
+
+    def test_the_choices_count_what_the_list_on_screen_would_show(self):
+        got = self.view()["facets"]
+        self.assertEqual([(o["key"], o["count"]) for o in got["prio"]], [("P1", 2), ("P2", 11)])
+        self.assertEqual([(o["key"], o["count"]) for o in got["lane"]], [("decision", 1), ("unknown", 12)])
+        done = self.view(what="done")["facets"]["prio"]
+        self.assertEqual([(o["key"], o["count"]) for o in done], [("P2", 1), ("unknown", 1)])
+        self.assertEqual([(o["key"], o["count"], o["on"]) for o in self.view(chosen={"prio": ["P1"], "q": "api"})["facets"]["prio"]], [("P1", 1, True), ("P2", 2, False)])
+
+    def test_the_phones_button_names_the_list_and_where_else_there_is_a_match(self):
+        self.assertEqual(self.view(chosen={"q": "blue"})["show"], "Show 2 open tasks")
+        self.assertEqual(self.view(chosen={"q": "menu"})["show"], "No open task matches")
+        self.assertEqual(self.view(chosen={"q": "menu"})["elsewhere"], "done")
+        self.assertEqual(self.view(chosen={"q": "menu"}, what="done")["show"], "Show 1 done task")
+        self.assertIsNone(self.view(chosen={"q": "blue"})["elsewhere"])
+
+    def test_what_was_set_aside_is_by_how(self):
+        self.assertEqual([(g["name"], self.ids(g["tasks"])) for g in self.view(what="aside")["aside"]], [("Paused", ["WEB-11"]), ("Dropped", ["WEB-12"])])
+
+
+    def test_a_name_is_shown_without_the_marks_of_code(self):
+        got = self.view(state(task("A-1", title="`run.sh` reads `a.toml`")))
+        self.assertEqual(got["next"][0]["title"], "run.sh reads a.toml")
+
+
+class Checks(Page):
+    def test_the_live_checks_by_their_last_day(self):
+        got = self.view()["checks"]
+        self.assertEqual([(c["id"], c["when"], c["says"]) for c in got["list"]], [
+            ("WEB-20-W1", "past", "Last day was Mon 8 Mar"), ("WEB-21-W1", "soon", "Last day Wed 17 Mar"),
+            ("WEB-1-W1", "later", "Last day Thu 18 Mar"), ("WEB-2-W1", "none", "No last day recorded")])
+        self.assertEqual((got["past"], got["soon"]), (1, 1))
+        self.assertEqual(got["list"][0]["title"], "The blue menu")
+
+    def test_they_follow_the_filter(self):
+        self.assertEqual([c["id"] for c in self.view(chosen={"q": "menu"})["checks"]["list"]], ["WEB-20-W1"])
+
+    def test_a_year_that_is_not_this_one_is_said(self):
+        of = state(task("A-1", "done"), pending_production_checks=[{"id": "w", "story": "A-1", "status": "pending", "due_ist": "deadline Mon 3 Jan 2028"}])
+        self.assertEqual(self.view(of)["checks"]["list"][0]["says"], "Last day Mon 3 Jan 2028")
+
+
+class Words(Page):
+    def test_a_live_check_in_words(self):
+        for status, words in (("verified", "Seen working live"), ("passed", "Seen working live"), ("failed", "Live check failed"), ("pending_deployment", "Live check to come"),
+                              ("pending_observation", "Live check to come"), ("not_started", "Live check to come"), ("not_applicable", None), ("closed", None), (None, None)):
+            self.assertEqual(self.call("live", status), words)
+
+    def test_what_was_last_said_begins_with_what_was_done(self):
+        for text, gist in (("WEB-1 still in_progress (autopilot 0310-0900-p1, Opus 5.6): the map is built.", "The map is built."),
+                           ("WEB-1 phase 5 (autopilot 0310-0900-p1): it starts.", "It starts."),
+                           ("WEB-1 accepted by its review (autopilot 0310-0900-p1), merged.", "WEB-1 accepted by its review (autopilot 0310-0900-p1), merged."),
+                           ("WEB-1: by hand (a chat): done.", "WEB-1: by hand (a chat): done.")):
+            self.assertEqual(self.call("gist", text, "WEB-1"), gist)
+
+    def test_what_a_task_is_now(self):
+        for status, words in (("in_progress", "In progress"), ("changes_requested", "Sent back, being reworked"), ("review_required", "Waits for its fresh review")):
+            self.assertEqual(self.call("stateName", {"state": "doing", "status": status}), words)
+        self.assertEqual(self.call("stateName", {"state": "aside", "scope": "removed"}), "Dropped")
+        self.assertEqual(self.call("stateName", {"state": "waits", "why": {"kind": "you"}}), "Waits for your word")
+
+
+if __name__ == "__main__":
+    unittest.main()

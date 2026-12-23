@@ -1,0 +1,283 @@
+"""The Tasks page driven in a browser (SCR-6): the plan, what waits as a line, one task, the three lists, the filter, a phone's sheet, and Back.
+An invented plan and log, the real server, headless Chromium. Skipped where Playwright is not installed.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ui"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import server  # noqa: E402
+from test_ui_browser import MODULES, invented_log, playwright_here  # noqa: E402
+from test_ui_plan import state, task  # noqa: E402
+
+LONG = "Keeps `a/long/path/that/has/no/space/in/it/anywhere/at_all.py` as it is: "
+
+
+def invented_plan(folder: Path) -> Path:
+    """Every state and every reason to wait; 30 done tasks; 9 live checks; one line of five that branches."""
+    path = folder / "STATE.json"
+    done = [task(f"OLD-{i}", "done", title=f"Finished part {i}", production_verification={"status": ["verified", "pending_deployment", "not_applicable"][i % 3]}) for i in range(30)]
+    path.write_text(json.dumps(state(
+        task("WEB-1", "in_progress", title="Keep the menu from <b>jumping</b>", priority="P1", lane="decision path", origin="The owner, 9 Mar: 'it jumps'.",
+             owner_decisions=["Blue, not red."], points=3),
+        task("WEB-2", title="A blue button for the first page"),
+        task("API-3", priority="P1", sequencing_note="When the browser is free. " + LONG * 3),
+        task("WEB-4", "blocked", blocked_reason="Not before 11 Mar 2099 06:30 IST (the owner). " + LONG * 3),
+        task("WEB-5", needs=["WEB-4"]), task("WEB-6", needs=["WEB-5"]), task("WEB-7", needs=["WEB-6", "API-9"]), task("WEB-8", needs=["WEB-4"]),
+        task("API-9", "blocked", title="Which blue it is", blocked_reason="Waits for the owner's word on blue."),
+        task("WEB-11", scope="paused"), task("WEB-12", scope="removed"), task("WEB-13", needs=["WEB-11", "WEB-12"]),
+        task("WEB-14", "blocked", blocked_reason="The test failed twice."), task("WEB-15", comes_after=["WEB-1", "API-3"]), *done,
+        next_task="WEB-1", next_phase="WEB-1 goes on, then API-3. " + LONG * 6,
+        history=[{"date": f"2027-03-{9 - i // 2:02}", "event": f"WEB-1 part {12 - i}: <i>done</i>, handed over."} for i in range(12)],
+        pending_production_checks=[{"id": f"OLD-{i}-W1", "story": f"OLD-{i}", "status": "pending", "check": f"Read page {i}.",
+                                    "due_ist": f"after the deploy; deadline Mon {i + 1} Mar {2020 if i < 4 else 2099}"} for i in range(9)])))
+    return path
+
+
+SCRIPT = r"""
+const { chromium } = require('playwright');
+const base = process.argv[1], out = {}, errors = [];
+(async () => {
+  const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
+  const ready = async p => { await p.waitForTimeout(80); await p.waitForSelector('#page[aria-busy=false]', { state: 'attached' }); };
+  const open = async (path, width = 1440, height = 900, change) => {
+    const c = await browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, serviceWorkers: 'block' });
+    const p = await c.newPage();
+    p.setDefaultTimeout(5000);
+    p.on('pageerror', e => errors.push(String(e)));
+    p.on('console', m => m.type() === 'error' && !/outfit|503|ERR_FAILED/.test(m.location().url + m.text()) && errors.push(m.text()));
+    if (change) await p.route('**/plan.json*', change);
+    await p.goto(base + path);
+    await ready(p);
+    return p;
+  };
+  const text = async (p, s) => (await p.locator(s + ':visible').count()) ? (await p.locator(s + ':visible').first().innerText()).replace(/\u2060/g, '').replace(/\s+/g, ' ') : '';
+  const texts = (p, s) => p.locator(s).evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  const click = async (p, s) => { await p.locator(s).first().click(); await ready(p); };
+  const at = p => new URL(p.url()).pathname.slice(1) + new URL(p.url()).search;
+  const focus = p => p.evaluate(() => document.activeElement.dataset.k || document.activeElement.tagName);
+  const top = (p, s) => p.locator(s).first().evaluate(e => e.getBoundingClientRect().top + scrollY);
+
+  // 1. a computer: the plan
+  let p = await open('tasks');
+  out.head = [await text(p, 'h1'), await text(p, '#sub')];
+  out.lists = await texts(p, '#lists button');
+  out.yours = [await text(p, '#word h2'), await texts(p, '#word .tk')];
+  out.now = await texts(p, '#now .name');
+  out.html = await p.locator('#page b:text("jumping"), #page i:text("done")').count();
+  out.next = await texts(p, '#ready .name');
+  out.first = await text(p, '#ready .first .sub');
+  out.kinds = await texts(p, '.hold h3');
+  // each task of the line stands on it: the dot of one set in is further right, and the line meets the next row without a gap
+  out.line = await p.locator('.hold.date .link').evaluateAll(all => all.map(r => {
+    const dot = r.querySelector('.dot').getBoundingClientRect(), box = r.getBoundingClientRect(), d = r.querySelector('.down');
+    return [r.dataset.k, Math.round(dot.left), !d || Math.abs(d.getBoundingClientRect().bottom - box.bottom) < 1, Math.round(box.top), Math.round(box.bottom)];
+  }));
+  out.checks = [await text(p, '#live .mut'), await p.locator('#live .check').count()];
+  await click(p, '[data-k=checks]');
+  out.allChecks = [await p.locator('#live .check').count(), await focus(p)];
+
+  // 2. one task beside the page, from it to another, and shut with the focus back where it was
+  await click(p, '[data-k="now:WEB-1"]');
+  await p.waitForSelector('#detail h2');
+  out.task = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await p.locator('#detail .record li').count(), await p.locator('#detail .go').getAttribute('href')];
+  out.taskHtml = await p.locator('#detail li i, #detail h2 b').count();
+  await click(p, '#detail [data-k="near:WEB-15"]');
+  await p.waitForSelector('#detail h2');
+  out.hop = [await text(p, '#detail h2'), await text(p, '#detail .words'), await texts(p, '#detail .near .name')];
+  await p.keyboard.press('Escape');
+  out.shut = [await p.locator('#detail').isHidden(), await focus(p)];
+  await click(p, '[data-k="now:WEB-1"]');
+  await p.waitForSelector('#detail .go');
+  await click(p, '#detail .go');
+  out.cost = at(p);
+  await p.goBack(); await ready(p);
+  out.costBack = [at(p), await text(p, 'h1') === out.head[0]];
+
+  // 3. the other lists, more of them, and Back brings the list that was open
+  await click(p, '[data-k="List:done"]');
+  out.done = [await p.locator('.plain .tk').count(), await text(p, '.plain .tk')];
+  await click(p, '[data-k=more]');
+  out.more = [await p.locator('.plain .tk').count(), await p.locator('[data-k=more]').count()];
+  await click(p, '#menu a[data-page=trends]');
+  await p.goBack(); await ready(p);
+  out.back = [at(p), await p.locator('.plain .tk').count()];
+  await click(p, '[data-k="List:aside"]');
+  out.aside = await texts(p, '.plain h2');
+  await click(p, '[data-k="List:plan"]');
+
+  // 4. the filter: a word, then a priority; what matches elsewhere is one tap away; the owner's stays in sight
+  await p.fill('.find', 'finished old-7');
+  await ready(p);
+  out.elsewhere = [await text(p, 'h1'), await text(p, '.none'), await p.locator('#word').count()];
+  await click(p, '[data-k=elsewhere]');
+  out.there = await texts(p, '.plain .name');
+  await click(p, '.clear');
+  await click(p, '[data-k="List:plan"]');
+  await p.locator('.fbtn', { hasText: 'Priority' }).click();
+  await p.locator('.opt:visible', { hasText: 'P1' }).click(); await ready(p);
+  out.prio = [await text(p, 'h1'), await texts(p, '#now .name, #ready .name, #waiting .name'), await p.locator('#ready .num').count()];
+  await click(p, '.clear');
+  await p.context().close();
+
+  // 5. a task chosen on another page comes along, to the list it is in
+  p = await open('sessions');
+  await p.evaluate(() => { Shell.filters.filter.story = 'OLD-7'; Shell.go('tasks'); }); await ready(p); await ready(p);
+  out.carried = [await text(p, 'h1'), await texts(p, '.plain .name')];
+  await p.context().close();
+
+  // 6. a phone: the order of the page; one task is a sheet that Back shuts
+  p = await open('tasks', 390, 844);
+  out.order = [];
+  for (const s of ['#word', '#lists', '#now', '#ready', '#waiting', '#noted', '#live']) out.order.push(await top(p, s));
+  await click(p, '[data-k="next:API-3"]');
+  await p.waitForSelector('#detail h2');
+  out.sheet = [await text(p, '#detail h2'), await p.evaluate(() => document.querySelector('#main').inert)];
+  await p.goBack(); await p.waitForTimeout(200);
+  out.sheetShut = [await p.locator('#detail').isHidden(), at(p), await focus(p)];
+  await click(p, '.pf');
+  await p.fill('.find', 'blue');
+  out.show = await text(p, '.fshow');
+  await p.context().close();
+  // a task's name in the headline is never broken over two lines
+  p = await open('tasks', 390, 844);
+  out.broken = await p.evaluate(() => {
+    const words = document.querySelector('h1').firstChild, all = [...words.data.matchAll(/[A-Z]+\u2060-\u2060\d+/g)];
+    return [all.length, [390, 368, 345, 330, 312, 300, 290].flatMap(w => {
+      document.querySelector('h1').style.width = w - 36 + 'px';
+      return all.filter(m => { const r = document.createRange(); r.setStart(words, m.index); r.setEnd(words, m.index + m[0].length); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size > 1; }).map(m => [w, m[0]]);
+    })];
+  });
+  await p.context().close();
+
+  // 7. a minute later: nothing new is not drawn again; a new file is
+  let asked = 0;
+  p = await open('tasks', 1440, 900, async r => { asked++; await r.continue(); });
+  await p.evaluate(() => { document.querySelector('#now').dataset.same = 'yes'; dispatchEvent(new Event('online')); });
+  await p.waitForTimeout(400);
+  out.same = [asked, await p.locator('#now').getAttribute('data-same')];
+  // then it cannot be read: what was read stays, and the page says of when it is
+  await p.unroute('**/plan.json*');
+  await p.route('**/plan.json*', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The planning file cannot be read."}' }));
+  await p.evaluate(() => dispatchEvent(new Event('online')));
+  await p.waitForTimeout(400);
+  out.stale = [await text(p, '#stale p'), await p.locator('#now').count()];
+  await p.context().close();
+
+  // 8. an empty plan, nothing in progress, and a file that cannot be read
+  const given = body => r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ now: '2027-03-10T06:00:00Z', changed_at: '2027-03-10T05:50:00Z', seen: 'x', said: null, next: null, checks: [], ...body }) });
+  p = await open('tasks', 1440, 900, given({ tasks: [] }));
+  out.empty = [await text(p, 'h1'), await text(p, '#page .none')];
+  await p.context().close();
+  const one = { id: 'A-1', title: 'One', status: 'done', scope: 'planned', state: 'done', why: null, needs: [], after: [], under: null, behind: 0 };
+  p = await open('tasks', 1440, 900, given({ tasks: [one] }));
+  out.allDone = [await text(p, 'h1'), await text(p, '.none')];
+  await p.context().close();
+  p = await open('tasks', 1440, 900, r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The planning file cannot be read."}' }));
+  out.lost = [await text(p, 'h1'), await text(p, '#stale p')];
+  await browser.close();
+  out.errors = errors;
+  process.stdout.write(JSON.stringify(out));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+@unittest.skipUnless(playwright_here(), "node with Playwright is not installed")
+class Browser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        folder = Path(tmp.name)
+        httpd = server.make_server(0, db=invented_log(folder), font=server.FONT, plan_file=invented_plan(folder))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            run = subprocess.run(["node", "-e", SCRIPT, f"http://127.0.0.1:{httpd.server_address[1]}/"], capture_output=True, text=True,
+                                 timeout=150, env={**os.environ, "NODE_PATH": str(MODULES)})
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        if run.returncode:
+            raise AssertionError(run.stderr[-2000:])
+        cls.got = json.loads(run.stdout)
+
+    def test_the_headline_and_the_three_lists(self):
+        self.assertEqual(self.got["head"][0], "WEB-1 is in progress. API-3 should come next. 9 tasks wait, 1 of them for your word.")
+        self.assertTrue(self.got["head"][1].startswith("14 of 44 tasks are not done, 2 of them set aside. Planning file changed "))
+        self.assertEqual(self.got["lists"], ["12 open", "2 set aside", "30 done"])
+
+    def test_the_plan_in_its_order_and_its_words_as_text(self):
+        self.assertEqual(self.got["now"], ["Keep the menu from <b>jumping</b>"])
+        self.assertEqual(self.got["next"], ["Title of API-3", "A blue button for the first page"])
+        self.assertEqual(self.got["first"], "API-3 · P1 · should come next")
+        self.assertEqual((self.got["html"], self.got["taskHtml"]), (0, 0))
+
+    def test_what_waits_for_the_owner_is_said_first(self):
+        self.assertEqual(self.got["yours"], ["1 task waits for your word", ["Which blue it is API-9"]])
+        self.assertEqual(self.got["kinds"], ["Your word", "A set day5", "Its turn, in your order", "A task that was set aside", "Another reason"])
+
+    def test_the_line_joins_what_waits_and_sets_the_side_way_in(self):
+        rows = self.got["line"]
+        self.assertEqual([r[0] for r in rows], [f"waits:WEB-{i}" for i in (4, 8, 5, 6, 7)])
+        left = rows[0][1]
+        self.assertEqual([r[1] - left for r in rows], [0, 22, 0, 0, 0])
+        self.assertTrue(all(r[2] for r in rows))
+        for a, b in zip(rows, rows[1:]):
+            self.assertLessEqual(abs(a[4] - b[3]), 1)
+
+    def test_the_live_checks_are_few_until_asked_for(self):
+        self.assertEqual(self.got["checks"], ["9 still to make: 4 past their last day.", 6])
+        self.assertEqual(self.got["allChecks"], [9, "checks"])
+
+    def test_one_task_is_read_beside_the_page_and_leads_to_the_next(self):
+        name, parts, record, cost = self.got["task"]
+        self.assertEqual((name, record, cost), ("Keep the menu from <b>jumping</b>", 8, "cost?task=WEB-1"))
+        self.assertEqual(parts, ["These wait for it", "Where it came from", "What you decided", "What the planning file recorded"])
+        self.assertEqual(self.got["hop"], ["Title of WEB-15", "Comes after WEB-1 and API-3, while one of them can run.", ["Keep the menu from <b>jumping</b>", "Title of API-3"]])
+        self.assertEqual(self.got["shut"], [True, "now:WEB-1"])
+        self.assertEqual((self.got["cost"], self.got["costBack"]), ("cost?task=WEB-1", ["tasks", True]))
+
+    def test_the_other_lists_and_back(self):
+        self.assertEqual(self.got["done"], [20, "Finished part 0 OLD-0 · P2 · Seen working live"])
+        self.assertEqual((self.got["more"], self.got["back"]), ([30, 0], ["tasks", 30]))
+        self.assertEqual(self.got["aside"], ["Paused1", "Dropped1"])
+
+    def test_the_filter_and_where_else_it_matches(self):
+        self.assertEqual(self.got["elsewhere"], ["No open task matches, but 1 that is done.", "No open task here. See the 1 done", 1])
+        self.assertEqual(self.got["there"], ["Finished part 7"])
+        self.assertEqual(self.got["prio"], ["2 open tasks match.", ["Keep the menu from <b>jumping</b>", "Title of API-3"], 0])
+        self.assertEqual(self.got["carried"], ["OLD-7 is done.", ["Finished part 7"]])
+
+    def test_a_phone_has_the_plan_in_order_and_one_task_in_a_sheet(self):
+        self.assertEqual(self.got["order"], sorted(self.got["order"]))
+        self.assertEqual(self.got["sheet"], ["Title of API-3", True])
+        self.assertEqual(self.got["sheetShut"], [True, "tasks", "next:API-3"])
+        self.assertEqual(self.got["show"], "Show 2 open tasks")
+
+    def test_a_tasks_name_in_the_headline_stays_on_one_line(self):
+        self.assertEqual(self.got["broken"], [2, []])
+
+    def test_it_is_drawn_again_only_when_the_plan_changed_and_says_when_it_cannot_be_read(self):
+        self.assertEqual(self.got["same"], [2, "yes"])
+        self.assertRegex(self.got["stale"][0], r"^The planning file cannot be read\. This is the plan as of \d\d:\d\d\.$")
+        self.assertEqual(self.got["stale"][1], 1)
+
+    def test_nothing_planned_nothing_open_and_nothing_read_each_say_so(self):
+        self.assertEqual(self.got["empty"], ["The planning file holds no task.", "It fills with the first task that is planned."])
+        self.assertEqual(self.got["allDone"][0], "Every planned task is done.")
+        self.assertEqual(self.got["lost"], ["The plan cannot be shown.", "The planning file cannot be read."])
+        self.assertEqual(self.got["errors"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

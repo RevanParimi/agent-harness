@@ -213,8 +213,8 @@ const when = text => {
   return (day(text) === day(Date.now()) ? '' : `${day(text)}, `) + ist(text, { hour: '2-digit', minute: '2-digit' });
 };
 
-/* a page's reading failed; `seen` is the log's own time in the figures still on screen. No error: all is well again */
-function unread(error, seen) {
+/* a page's reading failed; `seen` is the time of the figures still on screen, `what` they are of. No error: all is well again */
+function unread(error, seen, what = 'log') {
   if (!error) { note('unread'); return; }
   const again = async e => {
     const b = e.currentTarget;
@@ -222,7 +222,7 @@ function unread(error, seen) {
     await tick();
     b.disabled = false;
   };
-  note('unread', error.message + (seen ? ` This is the log as of ${when(seen)}.` : ''),
+  note('unread', error.message + (seen ? ` This is the ${what} as of ${when(seen)}.` : ''),
     ...(error.away === 'login' ? ['Sign in', reload] : ['Try again', again]));
   $('#stale').classList.toggle('away', !!error.away);
 }
@@ -323,8 +323,9 @@ function enter(kept) {
   carry(carried);
   away(false);
   if (!current.ready) notBuilt();
-  if (current !== Pages.list[0]) pulse();
-  return own().open && own().open(kept);
+  const done = own().open && own().open(kept);
+  if (current !== Pages.list[0]) pulse();                // after the page's own reading: the server answers one at a time
+  return done;
 }
 
 function notBuilt() {

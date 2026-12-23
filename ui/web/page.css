@@ -480,6 +480,75 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #sums dd{margin:0;font-size:22px;font-weight:500;letter-spacing:-.01em;line-height:1.2}
 #sums dt{font-size:14px;color:var(--ink2);line-height:1.35;margin-top:2px}
 
+/* ---------- Tasks ---------- */
+#word{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:14px 22px;color:#fff;border:0;background:linear-gradient(112deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%)}
+#word .t{font-size:18px;font-weight:500;line-height:1.2}
+#word .wfeet{flex:1 1 420px;margin:0;gap:10px}
+#word .tk{flex:1 1 260px;width:auto;margin:0;padding:8px 14px;border-radius:9px;background:#fff;color:var(--ink);min-height:44px}
+#word .tk .name{font-size:15px}
+#word .ident{font-size:13px;font-weight:400;color:var(--ink2)}
+#lists{grid-column:1/-1;display:flex;scroll-margin-top:16px}
+#lists .seg button{padding:0 16px;font-size:15px}
+.plan8{grid-column:span 8;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
+.plan4{grid-column:span 4;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
+.lone .plan4{grid-column:1/-1}
+#now,#ready,#noted,#live,#waiting,.plain{padding:18px 20px 14px}
+.tk{position:relative;display:block;width:calc(100% + 16px);margin:0 -8px;padding:10px 8px;min-height:44px;border-radius:9px;overflow-wrap:anywhere;line-height:1.35}
+.tk>span{display:block}
+.tk .name{font-size:16px;font-weight:500}
+.tk .sub{font-size:14px;color:var(--ink2);margin-top:1px}
+.tk .sub.over{color:var(--ink)}
+.tk .why{font-size:15px;margin-top:4px}
+.tk .clamp,.tk .clamp3{display:-webkit-box}
+.tk:not(:disabled):hover{background:#F3F0FB}
+.tk:disabled{cursor:default}
+.tk.on{background:#E7E0F8}
+.big1 .name{font-size:24px;letter-spacing:-.015em;line-height:1.2}
+.big1 .bd{display:inline-block;margin-top:8px}
+.said2{margin-top:8px;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.big1 .said2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.said2 strong{font-weight:500}
+#now h2+.tk{margin-top:4px}
+.mut+.tk{margin-top:8px}
+.step1{padding-left:44px;border-top:1px solid #EEEBF5;border-radius:0}
+.mut+.step1{border-top:0}
+.step1 .num{position:absolute;left:8px;top:9px;width:24px;height:24px;border-radius:50%;background:#F1EEF8;font-size:14px;font-weight:500;line-height:24px;text-align:center;font-variant-numeric:tabular-nums}
+.step1.first .num{background:var(--violet);color:#fff}
+#ready .step1:not(:has(.num)){padding-left:8px}
+#waiting{grid-column:1/-1;padding-bottom:18px}
+.holds{columns:2;column-gap:36px;margin-top:4px}
+.hold{break-inside:avoid;padding-top:12px}
+.hold h3{padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.hold h3 b,.plain h2 b{margin-left:8px;font-weight:400;color:var(--ink2)}
+.hold.you h3{border-bottom:2px solid #EDB11E}
+/* the line that joins a task to the one it waits for: 22 px for each step to the side */
+.link{padding:7px 8px 7px calc(36px + var(--l)*22px)}
+.link .name{font-size:15px;font-weight:400}
+.link.root .name{font-size:16px;font-weight:500}
+.link i{position:absolute;left:calc(16px + var(--at)*22px);width:2px;margin-left:-1px;background:#B9AEE0}
+.link .by{top:0;bottom:0}
+.link .up{top:0;height:17px}
+.link .down{top:17px;bottom:0}
+.link .bend{top:0;height:18px;width:23px;background:none;border:solid #B9AEE0;border-width:0 0 2px 2px;border-radius:0 0 0 9px}
+.link .dot{top:12px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#fff;border:2px solid var(--violet)}
+.link.root .dot{background:var(--violet)}
+.plain{grid-column:span 6;align-self:start}
+.plain.wide{grid-column:1/-1}
+.plain .all{width:100%;margin-top:12px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:8px;align-items:start}
+.flat{border-top:1px solid #EEEBF5;border-radius:0}
+.flat .name{font-size:15px;font-weight:400}
+.none .rest{margin:0}
+#detail>.bd{align-self:flex-start}
+#detail .words{font-size:16px;line-height:1.5}
+#detail .words+.words{margin-top:8px}
+#detail .near h3+.tk{border-top-color:transparent}
+#detail .record{list-style:none;padding:0}
+#detail .record strong{display:block;font-weight:500;font-size:14px;color:var(--ink2)}
+#detail .near .tk{margin:0 -8px}
+#detail .near h3{margin-bottom:2px}
+#detail .go{margin-top:22px}
+
 /* one session, beside the night */
 #detail{position:fixed;z-index:40;top:0;right:0;bottom:0;width:460px;max-width:100vw;background:#fff;padding:30px 32px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;box-shadow:-24px 0 70px rgba(36,18,96,.28)}
 .dtop{display:flex;gap:6px;align-items:center;margin-bottom:26px}
@@ -521,6 +590,8 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   .like .was::before{content:'Before';display:block;font-size:13px;color:var(--ink2)}
   .like .is::before{content:'Now';display:block;font-size:13px;font-weight:400;color:var(--ink2)}
   .side1{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .plan8,.plan4{grid-column:1/-1}
+  .plan4{order:1}
   #kinds,#made,#for,.sides{grid-column:span 6}
   .range{margin-left:0;max-width:none}
   /* the night above the headline, which keeps the whole width */
@@ -658,6 +729,18 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   .rate .plot{height:104px}
   .wk b{font-size:14px}
   #when1,#by{padding:16px 16px 14px}
+  #now,#ready,#noted,#live,#waiting,.plain{padding:16px 16px 12px}
+  .plan8,.plan4{gap:12px}
+  .plain{grid-column:1/-1}
+  .two{grid-template-columns:minmax(0,1fr)}
+  .holds{columns:1}
+  #word{padding:14px 16px}
+  #word .wfeet{flex-basis:100%}
+  #word .tk{flex-basis:100%}
+  #word .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #lists .seg{flex:1}
+  #lists .seg button{flex:1;text-align:center;padding:0 6px;white-space:nowrap}
+  .big1 .name{font-size:21px}
   #took .seg button{flex:1;text-align:center;padding:0 8px;white-space:nowrap}
   #took .seg{flex:1}
   .dec{grid-template-columns:minmax(0,1fr);gap:3px;padding:14px 2px 14px 16px}
@@ -681,6 +764,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 /* held sideways there is width for two in a row, and little height: the foot is one line */
 @media (max-height:500px) and (min-width:600px) and (max-width:1000px){
   .tile,#you,#bad{grid-column:span 6}
+  #word .tk{flex-basis:260px}
   #rings{grid-template-columns:132px 1fr}
   header{min-height:0;padding-bottom:36px}
   #foot{display:flex;flex-wrap:wrap;align-items:center}

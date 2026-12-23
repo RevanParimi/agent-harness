@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends, and the shell the others move into.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; and the shell the others move into.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and writes nothing. The
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py), and writes nothing. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE))
 import cost  # noqa: E402
 import decisions  # noqa: E402
 import night  # noqa: E402
+import plan  # noqa: E402
 import sessions  # noqa: E402
 
 PORT = 8768
@@ -50,6 +51,8 @@ FILES = {
     "/decisions.js": ("decisions.js", "text/javascript; charset=utf-8"),
     "/trendlogic.js": ("trendlogic.js", "text/javascript; charset=utf-8"),
     "/trends.js": ("trends.js", "text/javascript; charset=utf-8"),
+    "/tasklogic.js": ("tasklogic.js", "text/javascript; charset=utf-8"),
+    "/tasks.js": ("tasks.js", "text/javascript; charset=utf-8"),
     # for a phone's home screen
     "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -61,6 +64,7 @@ FILES = {
 # every page's address brings the same shell, which then shows the page (web/pages.js holds the list)
 PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules")
 FILES.update({"/" + page: FILES["/"] for page in PAGES})
+NO_PLAN = "The planning file cannot be read."
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
@@ -78,7 +82,7 @@ def version() -> str:
     return found.hexdigest()[:12]
 
 
-def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTTPServer:
+def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE) -> HTTPServer:
     class Handler(BaseHTTPRequestHandler):
         timeout = CLIENT_LIMIT_S
 
@@ -115,6 +119,12 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
             elif url.path == "/summary.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: decisions.summary_data(db, ident), "The summary cannot be worked out.")
+            elif url.path == "/plan.json":
+                seen = parse_qs(url.query).get("seen", [None])[0]
+                self.answer(lambda: plan.plan_data(plan_file, seen), NO_PLAN)
+            elif url.path == "/task.json":
+                ident = parse_qs(url.query).get("id", [""])[0]
+                self.answer(lambda: plan.task_data(plan_file, ident), NO_PLAN)
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")
@@ -148,6 +158,9 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT) -> HTT
             except sessions.NotFound:
                 self.send_json(404, {"error": f"This {'summary' if self.path.startswith('/summary') else 'session'} is not in the log."})
                 return
+            except plan.NotFound:
+                self.send_json(404, {"error": "This task is not in the planning file."})
+                return
             except Exception as exc:  # the page must say it could not read, never look like a quiet night
                 print(f"{urlsplit(self.path).path}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
                 self.send_json(503, {"error": "The harness log cannot be read." if isinstance(exc, sqlite3.Error) else otherwise})
@@ -165,8 +178,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=PORT)
     ap.add_argument("--db", type=Path, default=night.DB)
     ap.add_argument("--font", type=Path, default=FONT)
+    ap.add_argument("--plan", type=Path, default=plan.STATE)
     args = ap.parse_args(argv)
-    httpd = make_server(args.port, db=args.db, font=args.font)
+    httpd = make_server(args.port, db=args.db, font=args.font, plan_file=args.plan)
     print(f"Tonight page on http://127.0.0.1:{httpd.server_address[1]}/", flush=True)
     try:
         httpd.serve_forever()

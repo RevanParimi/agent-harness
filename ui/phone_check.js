@@ -280,13 +280,13 @@ async () => {
   const press = s => { const e = $(s); if (!shown(e) || e.disabled) return false; e.click(); return true; };
   const phone = () => shown($('.pf'));      // there the filter is a sheet; elsewhere a bar with three menus
   const filter = open => { const b = $('.pf'); if (phone() && (b.getAttribute('aria-expanded') === 'true') !== open) $(open ? '.pf' : '.fshow').click(); };
-  const menu = n => ['Work', 'Result', 'Model', 'Started by', 'Context', 'Time', 'Account'].map((label, i) => ({
+  const menu = n => ['Work', 'Result', 'Model', 'Started by', 'Context', 'Time', 'Account', 'Priority', 'Lane'].map((label, i) => ({
     name: label + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')) && !phone() && shown(document.querySelectorAll('.fbtn')[i]),
     open: () => { document.querySelectorAll('.fbtn')[i].click(); },
     shut: () => { document.querySelectorAll('.fbtn')[i].click(); },
   }))[n];
   const SHELL = [
-    menu(0), menu(1), menu(2), menu(3), menu(4), menu(5), menu(6),
+    menu(0), menu(1), menu(2), menu(3), menu(4), menu(5), menu(6), menu(7), menu(8),
     { name: 'the filter', within: '.fsheet', sheet: true, here: phone, open: () => filter(true), shut: () => filter(false) },
     { name: 'a filter on', here: () => shown($('#bar')),
       open: () => { const b = $('.pop .opt:not([hidden]):not(:disabled)'); if (!b) return false; b.click(); return true; },
@@ -333,6 +333,13 @@ async () => {
       { name: 'the list of questions', open: () => press('[data-k="List:asks"]'), shut: () => press('[data-k="List:took"]') },
       { name: 'a bar of the chart', open: () => { const e = $('#when1 .bars'), all = [...e.children], i = all.findIndex(b => b.offsetHeight), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
       { name: 'one task', open: () => press('#by .part'), shut: () => $('.clear').click() },
+    ] },
+    tasks: { full: () => shown($('#now .tk')), must: [...(phone() ? ['the filter'] : ['Priority menu', 'Lane menu']), 'a filter on', 'one task', 'what was set aside', 'what is done'], open: [
+      { name: 'one task', within: '#detail', sheet: true, open: async () => { const b = $('#now .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'the whole note', open: () => press('[data-k=note]'), shut: () => press('[data-k=note]') },
+      { name: 'every live check', open: () => press('[data-k=checks]'), shut: () => press('[data-k=checks]') },
+      { name: 'what was set aside', open: () => press('[data-k="List:aside"]'), shut: () => press('[data-k="List:plan"]') },
+      { name: 'what is done', open: () => press('[data-k="List:done"]'), shut: () => press('[data-k="List:plan"]') },
     ] },
     sessions: /[?&]session=/.test(location.search)
       ? { full: () => shown($('#grow')), must: ['a bar of the chart', 'the calls of one tool'], open: ONE() }

@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import server  # noqa: E402
 from test_ui_browser import MODULES, playwright_here  # noqa: E402
 from test_ui_sessions_browser import full_log  # noqa: E402
+from test_ui_tasks_browser import invented_plan  # noqa: E402
 
 CHECK = ROOT / "ui" / "phone_check.js"
 SIZE = re.compile(r"`(\d+)x(\d+)x(\d),mobile,touch(,landscape)?`")
@@ -249,10 +250,10 @@ class Browser(unittest.TestCase):
                     "**Decisions I took**\n" + "- Kept `a/long/path/that/has/no/space/in/it/anywhere/at_all.py` as it is: nobody asked for more.\n" * (i + 1)
                     + "**Needs you**\n- Which one of the two should it be, and by when?\n- Optional: read a/long/path/that/has/no/space/in/it/anywhere.md\n"))
             db.commit()
-        httpd = server.make_server(0, db=path, font=server.FONT)
+        httpd = server.make_server(0, db=path, font=server.FONT, plan_file=invented_plan(Path(tmp.name)))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(),
-                 "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "sessions", "sessions?session=big"],
+                 "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "tasks", "sessions", "sessions?session=big"],
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         try:
             run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,
