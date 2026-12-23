@@ -48,7 +48,9 @@ IST = timezone(timedelta(hours=5, minutes=30))
 CALL_S = 15                 # one git or deployment-list call (EFFECT_TIMEOUT_S)
 ALL_S = 40                  # the whole hook (EFFECT_ALL_S); settings.json gives it 45
 START_S = 60                # a background suite writes "run started" within this
-QUEUE_S = 5700              # and one that waits first is followed this long
+LATE_S = 300                # a later run in the log than this is not its own, unless it waits first
+QUEUE_S = 5700              # one that waits first is followed this long
+NO_RUN_SEEN = "the suite was not seen to run"
 DEPLOY_WAIT_S = 900         # a deployment of a pushed commit appears within this
 LOOK_S = 600                # a deployment not settled is asked about again after this (EFFECT_LOOK_S)
 FOLLOW_S = 86400            # a push older than this is left alone
@@ -63,6 +65,10 @@ LEFT_RUNNING = re.compile(r"(?<![&>|<\\])&(?![&>])|\b(?:nohup|setsid)\b")
 TO_FILE = re.compile(r"(?<![\d&<>])(?:1?>|&>)(?![>&])\s*([^\s;&|<>()]+)")       # written anew, not added to
 ONLY_ERRORS = re.compile(r"^FAILED \(errors=(\d+)\)", re.M)
 REFUSED = re.compile(r"\[guard\] not started: .*(?:already running|holds)")
+WAITS_FIRST = re.compile(r"\b(?:sleep|wait|while|until)\b")
+# What git prints only when the push itself was tried.
+PUSH_TRIED = re.compile(r"\[(?:remote )?rejected\]|failed to push some refs|Could not read from remote repository"
+                        r"|does not appear to be a git repository|^Everything up-to-date", re.M)
 TEST_NAME = re.compile(r"^(?:tests?(?:[./][\w./:\[\]-]*)?|[\w./-]*test_\w+(?:\.py)?(?:::[\w:\[\]-]+)?|[\w./-]+_test\.py)$")
 UNREAD_RUNNERS = ("go", "cargo", "npm")     # their failures print nothing the check knows
 HARMLESS = {"cd", "pushd", "popd", "export", "set", "echo", "true", ":"}
@@ -143,7 +149,7 @@ class Step(NamedTuple):
     args: list
     here: str | None        # the folder it runs in, None when it cannot be told
     written: str            # the program as written
-    maybe: bool             # after && or |, behind a step that can fail: it may not have run
+    maybe: bool             # behind a step that can fail, by any operator: it may not have run
     git_dir: bool           # GIT_DIR or GIT_WORK_TREE names another repository
 
 
@@ -171,7 +177,7 @@ def steps(command: str, cwd: str | None):
             to = next((a for a in args if not a.startswith("-")), env["HOME"])
             here = None if re.search(r"[$`]", expand(to, env)) else resolve(to, here, env)
             continue
-        yield Step(head, args, here, words[0], found.chained and risk, bool({"GIT_DIR", "GIT_WORK_TREE"} & set(env)))
+        yield Step(head, args, here, words[0], risk, bool({"GIT_DIR", "GIT_WORK_TREE"} & set(env)))
         risk = risk or head not in HARMLESS
 
 
@@ -274,17 +280,25 @@ def test_result(out: str) -> Answer | None:
     return Answer(DONE, said + (f"; but in part of it {empty}" if empty else ""))
 
 
-def from_file(command: str, cwd: str | None, started: float | None) -> str:
-    """The end of the file the command sent its output to, when that was written during this call."""
-    if started is None:
-        return ""
+def sent_to(command: str, cwd: str | None) -> list[str]:
+    """The files the command writes its output to, the last one first."""
     env = {**{k: os.environ[k] for k in ("HOME", "TMPDIR") if k in os.environ},
            **dict(re.findall(r"(?:^|[\s;&])([A-Za-z_]\w*)=([^\s;&|'\"$`]+)", command))}
+    paths = []
     for target in reversed(TO_FILE.findall(command)):
         path = Path(re.sub(r"\$\{?(\w+)\}?", lambda m: env.get(m[1], m[0]), target.strip("'\"")))
         path = path if path.is_absolute() else Path(cwd or "/nowhere") / path
+        if not str(path).startswith("/dev/"):
+            paths.append(str(path))
+    return paths
+
+
+def written(paths: list[str], started: float | None) -> str:
+    """The end of the first of these files that was written since `started`."""
+    for name in paths if started is not None else []:
+        path = Path(name)
         try:
-            if str(path).startswith("/dev/") or not path.is_file() or path.stat().st_mtime < started - 2:
+            if not path.is_file() or path.stat().st_mtime < started - 2:
                 continue
             with path.open("rb") as sent:
                 sent.seek(max(0, path.stat().st_size - 8000))
@@ -294,11 +308,15 @@ def from_file(command: str, cwd: str | None, started: float | None) -> str:
     return ""
 
 
+def from_file(command: str, cwd: str | None, started: float | None) -> str:
+    return written(sent_to(command, cwd), started)
+
+
 def run_answer(what: str, command: str, out: str, code: int | None, cwd: str | None, started: float | None) -> Answer:
     """A test run that is not the suite. `code`: the exit status of a failed call, else None."""
     runner, *rest = what.split()
     named = [word for word in rest if TEST_NAME.match(word)][:3]     # test files only: never another argument
-    key = f"a test run wrote no result ({' '.join([runner, *named])} #{hashlib.sha1(what.encode()).hexdigest()[:8]})"
+    key = f"a test run wrote no result ({' '.join([runner, *named])} id_{hashlib.sha1(what.encode()).hexdigest()[:8]})"
     answer = test_result(out) or test_result(from_file(command, cwd, started))
     if not answer:
         hidden = re.search(r"[|;\n>]", re.sub(r"\d?>&\d", "", command))
@@ -325,7 +343,8 @@ def suite_start(command: str, script: str, cwd: str | None, repo: str) -> dict |
     usual = suite_names(repo)[1]
     log = resolve(named[1].strip("'\""), cwd, env) if named else os.path.join(root, usual) if usual else None
     dirty = git(root, "status", "--porcelain")          # new files are part of what is tested too
-    return {"script": os.path.realpath(path), "log": log, "sha": sha, "dirty": dirty != "", "started": time.time()}
+    return {"script": os.path.realpath(path), "log": log, "sha": sha, "dirty": dirty != "", "started": time.time(),
+            "root": root, "sent": sent_to(command, cwd)}
 
 
 def running(script: str) -> bool:
@@ -367,8 +386,10 @@ def suite_answer(start: dict, ended: bool, later: tuple = ()) -> Answer | None:
         if found:
             at = datetime.strptime(found[1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST).timestamp()
             said.append((at, found[2]))
+    queued = start.get("queued")
+    until = float("inf") if ended else start["started"] + (QUEUE_S if queued else LATE_S)
     first = next((i for i, (at, text) in enumerate(said)
-                  if text.startswith("run started") and at >= int(start["started"]) - 1
+                  if text.startswith("run started") and int(start["started"]) - 1 <= at <= until
                   and not any(start["started"] < other and int(other) - 1 <= at for other in later)), None)
     if first is not None:
         for _, text in said[first + 1:]:
@@ -379,13 +400,14 @@ def suite_answer(start: dict, ended: bool, later: tuple = ()) -> Answer | None:
     if not ended:
         if running(start["script"]) or (first is None and time.time() - start["started"] < START_S):
             return None
-        if first is None and time.time() - start["started"] < QUEUE_S:
+        if first is None and queued and time.time() - start["started"] < QUEUE_S:
             return Answer(WAIT, f"the suite on {name} has not started yet: its log shows no run since the command", key)
     if missing:
         return Answer(UNKNOWN, f"there is no suite log, so whether the suite ran on {name} cannot be told", key)
     if first is None:
-        return Answer(NO, f"{what} wrote no result for {name}: its log shows no run since the command", key,
-                      counts=False)          # it may only have waited for another run
+        answer = Answer(NO, f"{what} wrote no result for {name}: its log shows no run since the command", NO_RUN_SEEN,
+                        counts=False)          # it may only have waited for another run
+        return answer._replace(kind=UNKNOWN) if queued and not ended else answer
     return Answer(NO, f"{what} wrote no result for {name}: the run has no verdict in its log", key)
 
 
@@ -402,10 +424,11 @@ def at_remote(where: str, remote: str, ref: str, sha: str, label: str, shown: st
         return Answer(DONE, f"{label} is at {sha[:7]}", key)
     if theirs is None:
         return Answer(NO, f"{label} is not there: {sha[:7]} did not arrive", key)
-    if git(where, "cat-file", "-e", f"{theirs}^{{commit}}") is None:
-        return Answer(UNKNOWN, f"{label} is at {theirs[:7]}, which this clone does not have; fetch to see "
-                               f"whether {sha[:7]} is in it", key)
-    if git(where, "merge-base", "--is-ancestor", sha, theirs) is not None:
+    has = holds(where, theirs, sha)
+    if has is None:
+        return Answer(UNKNOWN, f"{label} is at {theirs[:7]}, which this clone does not have or cannot compare; "
+                               f"fetch to see whether {sha[:7]} is in it", key)
+    if has:
         return Answer(DONE, f"{label} has {sha[:7]} (it is at {theirs[:7]} now)", key)
     return Answer(NO, f"{label} is at {theirs[:7]}, not at {sha[:7]}", key)
 
@@ -649,6 +672,15 @@ def count(phase: str, command: str, out: str, code: int | None, answer: Answer) 
 
 # -- the hook ---------------------------------------------------------------------------------------
 
+def redacted(text: str) -> str:
+    """A branch or remote name is the command's own text: what looks like a secret is taken out."""
+    try:
+        from agentlog import Redactor
+        return Redactor()(text)
+    except Exception:
+        return text
+
+
 def before(command: str, cwd: str | None, repo: str) -> dict:
     """What to remember of a call that is about to run."""
     note, moved = {}, False
@@ -662,15 +694,16 @@ def before(command: str, cwd: str | None, repo: str) -> dict:
                 if start:
                     after = step.args[step.args.index(found[1]) + 1:] if found[1] in step.args else step.args
                     part = any(a == "--" or a.startswith("--only") for a in after)
-                    note["suite"] = {**start, "moved": moved, "part": part}
+                    queued = step.maybe or bool(WAITS_FIRST.search(command))
+                    note["suite"] = {**start, "moved": moved, "part": part, "queued": queued}
         if deploy_step(step.head, step.args):
             note["started"] = time.time()
     return note
 
 
 def unsure(answer: Answer, what: str) -> Answer:
-    """A step that may never have run, in a line that failed."""
-    return Answer(UNKNOWN, f"the line failed and an earlier step may have stopped it before {what}: {answer.detail}")
+    """A step that may never have run."""
+    return Answer(UNKNOWN, f"an earlier step of the line may have stopped it before {what}: {answer.detail}")
 
 
 def deploy_of(step: Step, repo: str, started: float | None) -> Answer:
@@ -678,6 +711,11 @@ def deploy_of(step: Step, repo: str, started: float | None) -> Answer:
             or git(step.here, "rev-parse", "--show-toplevel") != git(repo, "rev-parse", "--show-toplevel"):
         return Answer(UNKNOWN, "a deploy to another service, environment or folder is not checked")
     return new_deployment(repo, started)
+
+
+def refusal() -> Answer:
+    return Answer(NO, "the suite did not start: another guarded run holds the box", "the suite did not start",
+                  counts=False)
 
 
 def check(command: str, out: str, code: int | None, cwd: str | None, note: dict, repo: str) -> list[Answer]:
@@ -698,17 +736,22 @@ def check(command: str, out: str, code: int | None, cwd: str | None, note: dict,
                 where = None
             later = {subcommand(s) for s in found[i + 1:]}
             answer = push_answer(call, where, out, bool(later & {"checkout", "switch"}), alone)
+            tried = bool(PUSH_TRIED.search(out))
             if answer and going:
                 answer = Answer(UNKNOWN, "the line leaves something running in the background, so whether "
                                          "the push has ended cannot be told")
-            elif answer and answer.kind != DONE and later & MOVES:
+            elif answer and later & MOVES:
                 answer = Answer(UNKNOWN, "a later step of the line moves commits, so what was pushed cannot be told")
-            elif answer and failed and step.maybe and answer.kind != UNKNOWN:
+            elif answer and step.maybe and not tried and (answer.kind == NO or (failed and answer.kind == DONE)):
                 answer = unsure(answer, "this push")
             answers.append(answer)
         elif deploy_step(step.head, step.args):
             answer = deploy_of(step, repo, note.get("started"))
-            answers.append(unsure(answer, "this deploy") if failed and step.maybe else answer)
+            if going:
+                answer = Answer(UNKNOWN, "the deploy command is left running in the background, so it is not checked")
+            elif step.maybe and (answer.kind == NO or (failed and answer.kind == DONE)):
+                answer = unsure(answer, "this deploy")
+            answers.append(answer)
         else:
             here = test_step(step.head, step.args, step.written, repo)
             if here:
@@ -717,19 +760,23 @@ def check(command: str, out: str, code: int | None, cwd: str | None, note: dict,
         return [a for a in answers if a]
     kind, what, step = tests
     if kind == "suite":
-        if code == 6 or REFUSED.search(out) or REFUSED.search(from_file(command, cwd, note.get("started"))):
-            answer = Answer(NO, "the suite did not start: another guarded run holds the box",
-                            "the suite did not start", counts=False)
-        elif "suite" in note:
+        refused = code == 6 or REFUSED.search(out) or REFUSED.search(from_file(command, cwd, note.get("started")))
+        if "suite" in note:
             answer = suite_answer(note["suite"], ended=True)
+            if answer.key == NO_RUN_SEEN:       # the log is read first: a run in it beats an exit status
+                answer = refusal() if refused else unsure(answer, "the suite") if step.maybe else answer
+            elif refused and answer.kind == UNKNOWN:
+                answer = refusal()
+        elif refused:
+            answer = refusal()
         else:
             answer = Answer(UNKNOWN, "what this suite run started from was not noted, so its result is not checked")
     else:
         answer = run_answer(what, command, out, code, cwd, note.get("started"))
         if going and answer.kind != DONE:
             return [a for a in answers if a]        # it may still be running: nothing to say
-    if failed and step.maybe and answer.kind == NO:
-        answer = unsure(answer, "these tests")
+        if failed and step.maybe and answer.kind == NO:
+            answer = unsure(answer, "these tests")
     return [a for a in [*answers, answer] if a]
 
 
@@ -737,7 +784,11 @@ def follow(held: dict) -> list[Answer]:
     """The suite runs left in the background: the answers of those that have one now."""
     answers, still = [], []
     for start in held.get("waiting", []):
-        answer = suite_answer(start, False, tuple(held.get("starts", ())))
+        files = [*start.get("sent", []), *filter(None, [start.get("output")])]
+        if REFUSED.search(written(files, start["started"])):
+            answer = refusal()                  # its own words: no other run's verdict is its own
+        else:
+            answer = suite_answer(start, False, tuple(held.get("starts", ())))
         if answer is None:
             still.append(start)
         elif answer.kind == WAIT:
@@ -751,9 +802,13 @@ def follow(held: dict) -> list[Answer]:
     return answers
 
 
+def began(held: dict, start: dict) -> None:
+    """Every suite run started, so that a run in the log answers one start."""
+    held["starts"] = [*held.get("starts", []), start["started"]][-20:]
+
+
 def leave(held: dict, start: dict) -> None:
     held.setdefault("waiting", []).append(start)
-    held["starts"] = [*held.get("starts", []), start["started"]][-20:]
 
 
 def hook(data: dict, env: dict) -> str | None:
@@ -767,12 +822,17 @@ def hook(data: dict, env: dict) -> str | None:
     if event == "PreToolUse":
         note = before(command, cwd, repo) if MAYBE.search(command) else {}
         if note:
-            locked(state, lambda held: held.setdefault("calls", {}).__setitem__(call, note))
+            def keep(held: dict) -> None:
+                held.setdefault("calls", {})[call] = note
+                if "suite" in note:
+                    began(held, note["suite"])
+            locked(state, keep)
         return None
     if event not in ("PostToolUse", "PostToolUseFailure"):
         return None
 
     said: list[tuple[Answer, str, int | None]] = []
+    late_now = False
     note = locked(state, lambda held: held.get("calls", {}).pop(call, {})) if command and state.exists() else {}
     if command and MAYBE.search(command) and not data.get("is_interrupt"):
         code = None
@@ -786,6 +846,11 @@ def hook(data: dict, env: dict) -> str | None:
             out = f"{got.get('stdout') or ''}\n{got.get('stderr') or ''}"
             ran = not got.get("interrupted")
             handed = bool(got.get("backgroundTaskId"))     # the call has not ended
+            if "suite" in note:
+                start = note["suite"]           # an edit made by the same line shows now
+                if git(start["root"], "status", "--porcelain") != "":
+                    start["dirty"] = True
+                start["output"] = got.get("backgroundOutputPath")
             if "suite" in note and (handed or left_running(command)):
                 locked(state, lambda held: leave(held, note.pop("suite")))
                 ran = False
@@ -795,11 +860,12 @@ def hook(data: dict, env: dict) -> str | None:
             try:
                 said += [(answer, out, code) for answer in check(command, out, code, cwd, note, repo)]
             except Late:
+                late_now = True
                 said.append((Answer(UNKNOWN, "the check ran out of time"), "", code))
 
     if state.exists():
         said += [(answer, "", None) for answer in locked(state, follow)]
-    if command:
+    if command and not late_now:
         try:
             due = deploy_due(repo, phase)
         except Late:                            # what is already known is still said
@@ -808,7 +874,7 @@ def hook(data: dict, env: dict) -> str | None:
 
     lines = []
     for answer, out, code in said:
-        lines.append(line(answer))
+        lines.append(redacted(line(answer)))
         stop = count(phase, command, out, code, answer)
         lines += [stop] if stop else []
     return "\n".join(lines) or None

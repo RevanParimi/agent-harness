@@ -864,5 +864,148 @@ for _name, _base in (("ReviewSuite", Suite), ("ReviewPush", Push), ("ReviewRuns"
         setattr(globals()[_name], _test, None)          # the base's own tests run once, in the base
 
 
+# -- the second look (24 Dec) ---------------------------------------------------------------------------
+
+REFUSAL = "[guard] not started: the full suite is already running since 02:00 IST. One at a time.\n"
+
+
+class SecondSuite(Suite):
+    PLAIN = "python3 scripts/ci/guarded_suite.py"
+
+    def age(self, seconds: int):
+        state = self.ap / "runs" / f"{RUN}.effects.json"
+        held = json.loads(state.read_text())
+        held["waiting"][0]["started"] -= seconds
+        held["starts"][0] -= seconds
+        state.write_text(json.dumps(held))
+
+    def test_a_refused_background_run_takes_no_other_runs_verdict(self):
+        command = f"{self.PLAIN} > {self.top}/bg.log 2>&1"
+        self.before(command)
+        (self.top / "bg.log").write_text(REFUSAL)
+        said = self.after(command, background=True)
+        self.assert_line(said, NO, "another")
+        said = self.suite(FULL, PASS, command=self.PLAIN)
+        self.assertEqual(said.count("confirmed"), 1, said)
+        self.assertEqual(self.tries(), {})
+
+    def test_a_refusal_in_the_background_tasks_own_output_is_read(self):
+        self.before(self.PLAIN)
+        out = self.top / "task.output"
+        out.write_text(REFUSAL)
+        said = self.hook(self.data("PostToolUse", self.PLAIN, tool_response={
+            "stdout": "", "backgroundTaskId": "b1", "backgroundOutputPath": str(out)}))
+        self.assert_line(said, NO, "another")
+
+    def test_a_run_of_half_an_hour_later_is_not_this_start(self):
+        self.before(self.PLAIN)
+        self.after(self.PLAIN, background=True)
+        self.age(1800)
+        self.write_log(FULL, PASS)                                        # somebody else's
+        said = self.run_call("ls")
+        self.assertNotIn("confirmed", said)
+
+    def test_a_queued_run_not_seen_to_start_is_not_known_in_the_end(self):
+        self.write_log(FULL, PASS, ago=9000)
+        command = f"sleep 300 && {self.PLAIN}"
+        self.before(command)
+        self.after(command, background=True)
+        self.age(6000)
+        said = self.run_call("ls")
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("no change", said)
+
+    def test_a_suite_that_may_not_have_run_is_not_known(self):
+        self.write_log(FULL, PASS, ago=900)
+        said = self.suite(command=f"test -f ready.txt && {self.PLAIN}; ls")
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("no change", said)
+
+    def test_the_log_is_read_before_an_exit_status_or_a_refusal(self):
+        command = f"{self.PLAIN} > s.log 2>&1; curl -s http://127.0.0.1:1"
+        self.before(command)
+        self.write_log(FULL, PASS)
+        self.assert_line(self.broke(command, "", code=6), "confirmed", "PASS")
+        command = f"until {self.PLAIN}; do sleep 20; done"
+        said = self.suite(FULL, PASS, command=command, stdout=REFUSAL)
+        self.assert_line(said, "confirmed", "PASS")
+
+    def test_an_edit_in_the_same_line_is_named(self):
+        command = f"sed -i s/0/1/ basket.py && {self.PLAIN}"
+        self.before(command)
+        (self.repo / "basket.py").write_text("total = 1\n")
+        self.write_log(FULL, PASS)
+        self.assert_line(self.after(command), "confirmed", "uncommitted")
+
+
+class SecondPush(Push):
+    def test_a_push_that_may_never_have_run_is_not_known(self):
+        self.commit()
+        for command in ("test -f ready.txt && git push origin main; git status -sb",
+                        "grep -q done notes.md || git push origin main",
+                        "if test -f ready.txt; then git push origin main; fi"):
+            with self.subTest(command):
+                for _ in range(3):
+                    said = self.run_call(command, "## main...origin/main\n")
+                    self.assert_line(said, UNKNOWN)
+                    self.assertNotIn(STOP, said)
+        self.assertEqual(self.tries(), {})
+
+    def test_gits_own_words_show_that_it_ran(self):
+        self.commit()
+        said = self.run_call("git status -sb; git push origin main 2>&1 | tail", REJECTED)
+        self.assert_line(said, NO)
+
+    def test_a_reset_after_a_refused_push_is_not_confirmed(self):
+        git(self.repo, "push", "-q")
+        command = "git push origin main | tail -n 2; git fetch -q; git reset -q --hard origin/main"
+        said = self.run_call(command, REJECTED)
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("confirmed", said)
+
+    def test_a_branch_name_that_looks_like_a_key_is_not_repeated(self):
+        word = "ghp_" + "Zq7" * 12
+        git(self.repo, "checkout", "-qb", word)
+        self.commit()
+        said = self.run_call(f"git push origin {word} | cat")
+        self.assert_line(said, NO)
+        self.assertNotIn(word, said)
+        for path in (self.ap / "runs").iterdir():
+            self.assertNotIn(word, path.read_text(), path.name)
+
+
+class SecondRuns(TestRuns):
+    def test_different_runs_are_different_errors(self):
+        for pick in ("basket", "price", "stock"):
+            said = self.run_call(f"pytest tests/test_shop.py -k {pick} | tail", "no tests ran in 0.01s\n")
+            self.assertNotIn(STOP, said)
+        self.assertEqual(sorted(e["count"] for e in self.tries().values()), [1, 1, 1])
+
+
+class SecondDeploy(Deploy):
+    def test_a_deploy_left_running_is_not_known(self):
+        self.deployments((self.sha, "SUCCESS"), at=-3600)
+        said = self.run_call("nohup railway up --detach > up.log 2>&1 & echo started", "started\n")
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("no change", said)
+
+    def test_a_deploy_that_may_never_have_run_is_not_known(self):
+        self.deployments((self.sha, "SUCCESS"), at=-3600)
+        said = self.run_call("test -f ready.txt && railway up; ls", "basket.py\n")
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("no change", said)
+
+    def test_an_unread_commit_in_front_of_the_pushed_one_is_not_known(self):
+        self.pushed()
+        self.deployments(("f" * 40, "BUILDING"), (self.sha, "REMOVED"), (self.old, "SUCCESS"))
+        said = self.look()
+        self.assert_line(said, UNKNOWN, "does not have")
+
+
+for _name, _base in (("SecondSuite", Suite), ("SecondPush", Push), ("SecondRuns", TestRuns), ("SecondDeploy", Deploy)):
+    for _test in [n for n in vars(_base) if n.startswith("test_")]:
+        setattr(globals()[_name], _test, None)
+
+
 if __name__ == "__main__":
     unittest.main()
