@@ -1,0 +1,159 @@
+"""What the Health page says and counts (SCR-8): ui/web/healthlogic.js, run in node on what ui/health.py makes of invented logs."""
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ui"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import health  # noqa: E402
+from test_ui_health import NOW, put  # noqa: E402
+
+LOGIC = ROOT / "ui" / "web" / "healthlogic.js"
+RUN = ("const L = require(process.argv[1]);"
+       "const [name, ...args] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+       "const got = L[name](...args); process.stdout.write(JSON.stringify(got === undefined ? null : got))")
+
+
+def event(kind, at, seen=True, **more):
+    return {"kind": kind, "at": at, "seen": seen, **more}
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Page(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as tmp:
+            cls.data = health.health_data(put(Path(tmp), [("2027-03-08T03:00:00Z", "- The 01:10 push deployed."), ("2027-03-08T03:00:00Z", "- bbbbbbb: the deploy failed.")]), NOW)
+
+    def view(self, day=None, **more):
+        d = copy.deepcopy(self.data)
+        for name, value in more.items():
+            d[name] = {**d[name], **value} if isinstance(value, dict) and d[name] else value
+        run = subprocess.run(["node", "-e", RUN, str(LOGIC)], input=json.dumps(["view", d, day]), capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def quiet(self, day=None, **more):
+        return self.view(day, **{"events": [event("restart", "2027-03-07T03:59:55Z", gap_s=45, memory=800)], "pauses": [], **more})
+
+
+class Head(Page):
+    def test_all_right_says_how_long_without_a_restart(self):
+        got = self.quiet()
+        self.assertEqual((got["headline"], got["subLine"]), ("The machine is all right.", "Last reading 11:29. 3 days without a restart."))
+
+    def test_what_happened_in_the_last_day_is_said_with_it_and_older_is_not(self):
+        say = lambda *events: self.quiet(events=list(events))["headline"]  # noqa: E731
+        self.assertEqual(say(event("full", "2027-03-09T08:13:38Z", tasks=700)), "The machine is all right now. In the last 24 hours it came close to its process limit once.")
+        self.assertEqual(say(event("full", "2027-03-10T01:00:00Z", tasks=700), event("full", "2027-03-09T08:00:00Z", tasks=700), event("restart", "2027-03-09T07:00:00Z")),
+                         "The machine is all right now. In the last 24 hours it restarted and came close to its process limit twice.")
+        self.assertEqual(say(event("killed", "2027-03-09T05:59:00Z"), event("link", "2027-03-10T05:00:00Z")), "The machine is all right.")
+
+    def test_what_holds_the_autopilot_goes_before_everything_but_a_log_that_cannot_be_read(self):
+        one = event("restart", "2027-03-09T20:00:00Z", seen=False)
+        self.assertEqual(self.quiet(events=[one], memory={"used": 5000})["headline"], "The autopilot holds until you have seen this: the machine restarted, 01:30.")
+        self.assertEqual(self.view()["headline"], "The autopilot holds until you have seen 2 events of the machine.")
+        self.assertEqual([h["kind"] for h in self.view()["holds"]], ["full", "killed"])
+        self.assertEqual(self.quiet(events=[one], unread=[{"what": "events"}])["headline"], "The machine’s log of events cannot be read, so this page cannot say that it is all right.")
+        self.assertEqual(self.quiet(unread=[{"what": "memory"}, {"what": "events"}])["headline"], "The machine’s own logs cannot be read, so this page cannot say that it is all right.")
+
+    def test_a_silent_monitor_is_never_all_right(self):
+        self.assertEqual(self.quiet(memory={"at": "2027-03-10T05:55:00Z"})["headline"], "The machine is all right.")
+        got = self.quiet(memory={"at": "2027-03-09T05:54:00Z", "used": 5000})
+        self.assertEqual(got["headline"], "The machine’s monitor has been silent since Tue 9 Mar, 11:24, so nobody knows whether it is all right.")
+        self.assertEqual(got["edges"][0]["old"], "As of Tue 9 Mar, 11:24: nothing newer was read")
+
+    def test_close_to_an_edge_now(self):
+        self.assertEqual(self.quiet(memory={"used": 4001})["headline"], "Memory is past its warning line now: 4,001 of 7,629 MB.")
+        self.assertEqual(self.quiet(memory={"used": 4000})["headline"], "The machine is all right.")
+        self.assertEqual(self.quiet(tasks={"used": 701})["headline"], "The machine is close to its process limit now: 701 of 1,000.")
+        self.assertEqual(self.quiet(disk={"used": 46000, "limit": 47000})["headline"], "The disk is almost full: 45 of 46 GB.")
+
+    def test_a_pause_now_and_a_push_that_did_not_go_out_are_added(self):
+        self.assertEqual(self.quiet(pauses=self.data["pauses"])["headline"], "The machine is all right. The autopilot waits for the usage limit and tries again at 11:40.")
+        failed = [p for p in self.data["pushes"] if p["how"] == "failed"]
+        self.assertEqual(self.quiet(pushes=failed)["headline"], "The machine is all right. The last push did not go out.")
+
+
+class Now(Page):
+    def test_each_edge_has_what_is_used_the_line_and_the_highest_of_a_day(self):
+        memory, tasks, disk = self.quiet(disk={"used": 13393, "limit": 46610})["edges"]
+        self.assertEqual((memory["says"], round(memory["share"], 3), round(memory["line"]["share"], 3), memory["high"]["said"]), ("1,000 of 7,629 MB", .131, .524, "Highest in 24 hours: 1,600, 11:15"))
+        self.assertEqual((tasks["says"], tasks["line"]["v"], tasks["high"]["v"], tasks["high"]["said"]), ("250 of 1,000", 700, 700, "Highest in 24 hours: 700, Tue 9 Mar, 13:30"))
+        self.assertEqual((disk["says"], "high" in disk), ("13 of 46 GB", False))
+
+    def test_what_is_not_recorded_is_said(self):
+        got = self.quiet(tasks=None, memory={"limit": None})
+        self.assertEqual([e["says"] for e in got["edges"][:2]], ["1,000 MB", "Not recorded"])
+
+    def test_the_last_24_hours_end_with_the_running_quarter(self):
+        hours = self.quiet()["series"]["memory"]["hours"]
+        self.assertEqual((len(hours), hours[-1]["name"], hours[0]["name"], hours[-1]["v"]), (96, "11:30 to 11:45", "Tue 9 Mar, 11:45 to 12:00", None))
+        self.assertEqual([(h["name"], h["v"]) for h in hours if h["v"]], [("Tue 9 Mar, 13:30 to 13:45", 1400), ("Tue 9 Mar, 23:45 to 00:00", 1500), ("00:00 to 00:15", 1100), ("11:15 to 11:30", 1600)])
+
+    def test_every_day_from_the_first_with_a_reading(self):
+        got = self.view()["series"]
+        self.assertEqual([(d["name"], d["v"], d["marks"]) for d in got["memory"]["days"]], [("Fri 5 Mar", 2157, []), ("Sat 6 Mar", None, []), ("Sun 7 Mar", None, ["restart"]),
+                         ("Mon 8 Mar", 1300, ["memory"]), ("Tue 9 Mar", 1500, ["full", "killed"]), ("Today, so far", 1600, [])])
+        self.assertEqual(got["tasks"]["days"][0]["name"], "Mon 8 Mar")
+
+    def test_events_in_words(self):
+        full, killed, memory, restart = [e for e in self.view()["events"] if e["kind"] != "link"]
+        self.assertEqual((full["title"], full["text"], full["when"]), ("Close to the process limit", "700 of 1,000 processes, and no single command to stop.", "Tue 9 Mar, 13:43"))
+        self.assertEqual(killed["title"], "A process was ended for want of memory")
+        self.assertEqual(memory["text"], "4,100 MB in use; the line was at 4,000 MB.")
+        self.assertEqual(restart["text"], "The last reading before it is 45 seconds older, with 800 MB in use. Why it restarted is not recorded.")
+
+    def test_a_link_that_broke_off_twice_in_a_minute_is_one_row(self):
+        events = [event("link", "2027-03-09T20:01:00Z"), event("link", "2027-03-09T20:00:00Z"), event("link", "2027-03-09T10:00:00Z")]
+        self.assertEqual([(e["title"], e["when"]) for e in self.quiet(events=events)["events"]], [("The link to the Claude app broke off, twice", "01:30"), ("The link to the Claude app broke off", "Tue 9 Mar, 15:30")])
+
+    def test_pushes_in_words(self):
+        got = self.view()["pushes"]
+        self.assertEqual([(p["mark"][1], p["name"], p["took"], p["left"]) for p in got], [("Not recorded", "5 commits", None, 0), ("Not started", "A push", None, 0), ("Too late", "3 commits", 31, 0),
+                         ("A test failed", "3 commits", 30, 0), ("Went out", "1 commit", 40, 2), ("Went out", "12 commits", 30, 0)])
+        self.assertEqual(got[1]["text"], "Unfinished files in the work folder.")
+        self.assertEqual(self.view()["deploys"], {"of": 2, "known": 2, "up": 1})
+
+    def test_a_push_is_being_tested_only_while_that_can_be_so(self):
+        began = lambda t: self.view(pushes=[{"how": None, "began": t, "at": None, "commits": 2, "sha": "a"}])["pushes"][0]["how"]  # noqa: E731
+        self.assertEqual((began("2027-03-10T05:00:00Z"), began("2027-03-10T04:00:00Z")), ("going", "none"))
+
+    def test_the_time_the_usage_limit_took_by_day(self):
+        got = self.view()
+        self.assertEqual([(p["name"], p["v"], p["n"]) for p in got["paused"] if p["v"]], [("Sun 7 Mar", 30, 1), ("Mon 8 Mar", 20, 0), ("Today, so far", 20, 1)])
+        self.assertEqual([p["minutes"] for p in got["pauses"]], [20, 50])
+
+
+class Day(Page):
+    def test_a_day_has_only_its_own(self):
+        got = self.view("2027-03-08")
+        self.assertEqual((got["earlier"], got["later"]), ("2027-03-07", "2027-03-09"))
+        self.assertEqual(got["headline"], "Mon 8 Mar: the machine passed its memory warning once.")
+        self.assertEqual(got["subLine"], "The usage limit held the autopilot for 20m. 2 pushes went out.")
+        self.assertEqual(([e["kind"] for e in got["events"]], [p["how"] for p in got["pushes"]], len(got["pauses"])), (["memory"], ["closed", "failed", "out", "out"], 1))
+        self.assertEqual([(h["name"], h["v"]) for h in got["series"]["tasks"]["hours"] if h["v"]], [("10:00 to 10:15", 160)])
+
+    def test_today_a_day_before_the_logs_and_a_day_that_no_log_reaches(self):
+        self.assertEqual(self.quiet("2027-03-10")["headline"], "Today: no trouble of the machine on record.")
+        self.assertIsNone(self.quiet("2027-03-10")["later"])
+        self.assertEqual(self.quiet("2027-03-05")["headline"], "Fri 5 Mar: the log of the machine’s events begins later.")
+        far = self.quiet("2026-03-05")
+        self.assertEqual((far["headline"], far["earlier"], far["later"]), ("No log of the machine reaches 5 March.", None, None))
+
+    def test_now_leads_back_to_today(self):
+        got = self.view()
+        self.assertEqual((got["earlier"], got["later"]), ("2027-03-10", None))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; and the shell the others move into.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; and the shell the others move into.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories), and writes nothing. The
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py), and writes nothing. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
@@ -27,6 +27,7 @@ sys.path.insert(0, str(HERE))
 
 import cost  # noqa: E402
 import decisions  # noqa: E402
+import health  # noqa: E402
 import night  # noqa: E402
 import plan  # noqa: E402
 import receipts  # noqa: E402
@@ -56,6 +57,8 @@ FILES = {
     "/tasks.js": ("tasks.js", "text/javascript; charset=utf-8"),
     "/prooflogic.js": ("prooflogic.js", "text/javascript; charset=utf-8"),
     "/proof.js": ("proof.js", "text/javascript; charset=utf-8"),
+    "/healthlogic.js": ("healthlogic.js", "text/javascript; charset=utf-8"),
+    "/health.js": ("health.js", "text/javascript; charset=utf-8"),
     # for a phone's home screen
     "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -85,7 +88,9 @@ def version() -> str:
     return found.hexdigest()[:12]
 
 
-def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE) -> HTTPServer:
+def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None) -> HTTPServer:
+    places = places or health.Places(db.parent.parent)      # the harness's own logs lie beside its database
+
     class Handler(BaseHTTPRequestHandler):
         timeout = CLIENT_LIMIT_S
 
@@ -134,6 +139,8 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
             elif url.path == "/receipt.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: receipts.receipt_data(db, plan_file, ident), "The receipt cannot be worked out.")
+            elif url.path == "/health.json":
+                self.answer(lambda: health.health_data(places), "The machine's logs cannot be read.")
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")

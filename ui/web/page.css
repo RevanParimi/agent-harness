@@ -622,6 +622,82 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #detail .total h3 b{font-size:24px;letter-spacing:-.01em}
 
 /* one session, beside the night */
+/* ---------- Health ---------- */
+#held{grid-column:1/-1;padding:18px 22px;color:#fff;border:0;background:linear-gradient(112deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%)}
+#held h2{font-size:20px}
+.heldlist{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.heldlist>div{flex:1 1 280px;padding:10px 14px;border-radius:9px;background:#fff;color:var(--ink);line-height:1.35}
+.heldlist strong{display:block;font-weight:500}
+.heldlist span{font-size:14px;color:var(--ink2)}
+.way{font-size:15px;line-height:1.45}
+.way code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.2);white-space:nowrap}
+#edge,#peaks,#pushes{grid-column:span 8}
+#since,#events,#pauses{grid-column:span 4}
+#edge,#since,#peaks,#events,#pushes,#pauses,.daypeak{padding:18px 20px 16px;min-width:0}
+.plan4>#events,.plan4>#pushes,.plan4>#pauses{grid-column:auto}
+.limit{padding:14px 0 0}
+.limit+.limit{margin-top:14px;border-top:1px solid #EEEBF5}
+.lh{display:flex;align-items:baseline;gap:12px;justify-content:space-between}
+.lh h3{font-size:15px;font-weight:400;color:var(--ink2)}
+.lbig{font-size:15px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.lbig strong{font-size:24px;font-weight:500;letter-spacing:-.015em;color:var(--ink)}
+/* the whole track is the limit; how far the violet is from its right end is how far the edge is */
+.track{position:relative;height:16px;margin-top:8px;border-radius:8px;background:#F1EEF8}
+.track i{position:absolute;top:0;bottom:0}
+.track .fill1{left:0;min-width:6px;border-radius:8px;background:var(--violet)}
+.track .all1{left:0;border-radius:8px;background:repeating-linear-gradient(135deg,#CFC6EA 0 3px,#E6E0F6 3px 7px)}
+.track .high1{width:3px;margin-left:-1.5px;top:-4px;bottom:-4px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px #fff}
+.track .line1{width:0;margin-left:-1px;top:-5px;bottom:-5px;border-left:2px dashed #D2334C}
+.over .fill1{background:#D2334C}
+.lsaid{display:flex;flex-wrap:wrap;gap:3px 20px;margin-top:9px;font-size:14px;line-height:1.35;color:var(--ink2);font-variant-numeric:tabular-nums}
+.lsaid span{display:flex;align-items:baseline;gap:8px}
+.lsaid i{flex:none;align-self:center}
+.khigh i{width:3px;height:13px;border-radius:2px;background:var(--ink)}
+.kline i{height:14px;border-left:2px dashed #D2334C}
+.kall i{width:14px;height:10px;border-radius:3px;background:repeating-linear-gradient(135deg,#CFC6EA 0 3px,#E6E0F6 3px 7px)}
+#since{display:flex;flex-direction:column;background:linear-gradient(100deg,#F7F4FE,#fff 55%)}
+#since .big{margin-top:12px}
+#since .foot{margin-top:auto;padding-top:14px;font-size:15px}
+#since .much{margin-top:12px}
+.much{font-size:20px;font-weight:500;line-height:1.3}
+.segs2{display:flex;flex-wrap:wrap;gap:8px}
+.hb.plot{height:236px;margin-left:50px;margin-top:22px}
+.hb .axis span{text-indent:-50px}
+.hb.ends{margin-left:50px}
+.hb .bars.opens{cursor:pointer}
+.hb .bars{gap:3px}
+.hb .bars.thin{gap:1px}
+.hbar{position:relative;flex:1;min-width:0;height:100%;display:flex;align-items:flex-end}
+.hbar i{flex:1;border-radius:4px 4px 0 0}
+.thin .hbar i{border-radius:2px 2px 0 0}
+.hbar b{position:absolute;left:50%;transform:translateX(-50%);margin-bottom:3px;font-size:14px;line-height:17px;font-weight:600}
+.hbar.nil{background:repeating-linear-gradient(135deg,transparent 0 5px,#F4F1FA 5px 7px)}
+.bars.picked .hbar{opacity:.4}
+.bars.picked .hbar.on{opacity:1}
+.bars.picked .hbar i{opacity:1}
+#pauses .plot,.daypeak .plot{height:170px}
+#pauses .told{min-height:1.5em}
+#pauses .plot{height:110px}
+.ev{position:relative;display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:1px 10px;padding:11px 0;border-top:1px solid #EEEBF5;line-height:1.35}
+h2+.ev,h2+.pu,h2+.pz{border-top:0}
+.emark{grid-row:1/span 3;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:#fff;font-size:14px;font-weight:600;line-height:1}
+.ev.calm .emark{background:#ECE9F4;color:var(--ink)}
+.ev strong,.pu strong,.pz strong{font-weight:500;font-size:15px}
+.ewhen{font-size:14px;color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.etext{grid-column:2/-1;font-size:14px;color:var(--ink2);overflow-wrap:anywhere}
+.ev .bd{grid-column:2;justify-self:start;margin-top:4px}
+.pu{display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:11px 0;border-top:1px solid #EEEBF5;line-height:1.35}
+.pu .bd{justify-self:start;white-space:normal}
+.pu .dep{grid-column:2/-1;font-size:14px;overflow-wrap:anywhere}
+.pu .dep strong{font-size:14px}
+.pu .dep.no{color:var(--ink2)}
+.waits1{margin:8px 0 4px;font-size:16px;font-weight:500}
+#pushes>.mut,#pauses>.mut{line-height:1.4;margin:4px 0 8px}
+.pz{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 12px;padding:9px 0;border-top:1px solid #EEEBF5;font-size:15px;line-height:1.35;font-variant-numeric:tabular-nums}
+.pz b{font-weight:500}
+.pz span{font-size:14px;color:var(--ink2)}
+#events>.all,#pushes>.all,#pauses>.all{width:100%;margin-top:8px}
+
 #detail{position:fixed;z-index:40;top:0;right:0;bottom:0;width:460px;max-width:100vw;background:#fff;padding:30px 32px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;box-shadow:-24px 0 70px rgba(36,18,96,.28)}
 .dtop{display:flex;gap:6px;align-items:center;margin-bottom:26px}
 .dx{margin-right:auto;min-height:40px;text-decoration:underline;text-underline-offset:4px;font-size:15px}
@@ -663,6 +739,10 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   .like .is::before{content:'Now';display:block;font-size:13px;font-weight:400;color:var(--ink2)}
   .side1{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .plan8,.plan4{grid-column:1/-1}
+  #edge,#peaks,#pushes,#events,#pauses{grid-column:1/-1}
+  #since{grid-column:1/-1;display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:0 18px;align-items:baseline}
+  #since h2{grid-column:1/-1}
+  #since .foot{margin:0;padding:0;text-align:right}
   #gaps,#checks4{grid-column:1/-1}
   .four{grid-template-columns:repeat(4,minmax(0,1fr))}
   .sum{min-height:40px}
@@ -814,6 +894,16 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   #now h2+.tk{margin-top:0;padding:6px 8px}
   #now .said2{display:none}
   .plan8,.plan4{display:contents}
+  #edge,#since,#peaks,#events,#pushes,#pauses,.daypeak{padding:16px 16px 14px}
+  #since{display:block}
+  #since .foot{text-align:left;margin-top:8px}
+  .segs2{width:100%}
+  .segs2 .seg{flex:1 1 auto}
+  .segs2 .seg button{flex:1;text-align:center}
+  .hb.plot{height:190px}
+  .pu{grid-template-columns:minmax(0,1fr) auto}
+  .pu .bd{grid-column:1/-1}
+  .pu .etext,.pu .dep{grid-column:1/-1}
   .grid>.plan8>*,.grid>.plan4>*{grid-column:1/-1}
   #noted{order:1}
   .plain{grid-column:1/-1}

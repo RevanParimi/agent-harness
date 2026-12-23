@@ -377,46 +377,78 @@ def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict
     return open_ones, became
 
 
-def events_of(db: sqlite3.Connection, start: datetime, end: datetime) -> tuple[list[dict], list[dict]]:
-    """The night's pushes and usage-limit pauses, in minutes from 18:00."""
-    def minute(t: datetime) -> int:
-        return max(0, min(MINUTES, int((t - start).total_seconds() // 60)))
+PUSH_ENDS = (              # how a push that began with its suite ended, from the runner's next words on it
+    ("failed", "push: suite failed"), ("closed", "push: the window closed"), ("held", "push: another guarded run"),
+    ("held", "push: the secret scan"), ("held", "push of "), ("refused", "push failed"))
+PUSH_WAITS = re.compile(r"push: \d+ commit\(s\) (?:of documents only )?wait\b")      # its hour has not come: no try
 
-    pushes, limits = [], []
-    suite_began = None
+
+def runs_of(rows) -> tuple[list[dict], list[dict]]:
+    """Every try to push and every pause for the usage limit in the runner's lines [(when, text)], oldest first.
+
+    A try: `began` (its suite), `at` (when it ended), `commits`, `sha`, `behind` (what stayed), `how`: out, failed, closed (the window),
+    held (`why` says it), refused, or None when the lines do not say. A pause: `start`, `end`, `account`."""
+    tries: list[dict] = []
+    pauses: list[dict] = []
+    suite: dict | None = None                # the try whose suite runs
     pause: list[datetime] | None = None      # first retry, last retry
+    account = None
 
     def close(at: datetime | None) -> None:
         nonlocal pause
         if pause:
             until = pause[1] + timedelta(minutes=LIMIT_RETRY_MIN)
-            if at:
-                until = min(until, at)
-            if until > start and pause[0] < end:
-                limits.append({"start": minute(pause[0]), "end": minute(until)})
+            pauses.append({"start": pause[0], "end": min(until, at) if at else until, "account": account})
             pause = None
 
-    for ts, text in db.execute(
-            "SELECT ts, text FROM events WHERE source = 'runner' AND ts >= ? AND ts < ? ORDER BY ts",
-            (stamp(start - timedelta(minutes=PUSH_SUITE_MIN)), stamp(end))):
-        at = parse(ts)
+    def ended(at: datetime, how: str | None, **more) -> None:
+        nonlocal suite
+        if suite and at - suite["began"] > timedelta(minutes=PUSH_SUITE_MIN):      # nothing was written on how it went
+            tries.append({**suite, "how": None})
+            suite = None
+        if suite or how:
+            tries.append({**(suite or {"began": at, "commits": None, "sha": None}), "at": at, "how": how, **more})
+        suite = None
+
+    for at, text in rows:
         if text.startswith("push: full suite on "):
-            suite_began = at
-        elif found := re.match(r"pushed (\d+) commit", text):
-            if at >= start:
-                began = suite_began if suite_began and at - suite_began <= timedelta(minutes=PUSH_SUITE_MIN) else at
-                pushes.append({"start": minute(began), "end": minute(at), "commits": int(found.group(1))})
-            suite_began = None
-        elif text.startswith(("push:", "push failed")):      # that suite led to no push
-            suite_began = None
+            if suite:
+                tries.append({**suite, "how": None})
+            m = re.match(r"push: full suite on (\w+)(?: before pushing (\d+) commit)?", text)
+            suite = {"began": at, "at": None, "sha": m and m[1], "commits": int(m[2]) if m and m[2] else None}
+        elif m := re.match(r"pushed (\d+) commit\(s\)[^(;]*(?:\((\w+)\))?(?:; stayed behind: (.*))?", text):
+            sha = m[2] or (suite and suite["sha"])
+            ended(at, "out", commits=int(m[1]), sha=sha, behind=None if m[3] in (None, "nothing") else m[3])
+        elif text.startswith(("push:", "push failed", "push of ")):
+            how = next((h for h, words in PUSH_ENDS if text.startswith(words)), None)
+            if how or not suite and not PUSH_WAITS.match(text):
+                ended(at, how or "held", **({} if how in ("failed", "closed", "refused") else {"why": re.sub(r"^push(?: of \d+ commit\(s\) held)?: ", "", text)}))
+            else:
+                ended(at, None)
         elif text.startswith("usage limit"):
             if pause and at - pause[1] > timedelta(minutes=LIMIT_RETRY_MIN + 15):
                 close(None)
             pause = [pause[0] if pause else at, at]
-        elif re.match(r"phase \d+ started", text):
-            close(at)
+        elif m := re.match(r"(?:phase \d+|runner) started(?:.* account ([ab])\b)?", text):
+            if text.startswith("phase"):
+                close(at)
+            account = m[1]
+    if suite:
+        tries.append({**suite, "how": None})
     close(None)
-    return pushes, limits
+    return tries, pauses
+
+
+def events_of(db: sqlite3.Connection, start: datetime, end: datetime) -> tuple[list[dict], list[dict]]:
+    """The night's pushes and usage-limit pauses, in minutes from 18:00."""
+    def minute(t: datetime) -> int:
+        return max(0, min(MINUTES, int((t - start).total_seconds() // 60)))
+
+    tries, pauses = runs_of((parse(ts), text) for ts, text in db.execute(
+        "SELECT ts, text FROM events WHERE source = 'runner' AND ts >= ? AND ts < ? ORDER BY ts",
+        (stamp(start - timedelta(minutes=PUSH_SUITE_MIN)), stamp(end))))
+    return ([{"start": minute(t["began"]), "end": minute(t["at"]), "commits": t["commits"]} for t in tries if t["how"] == "out" and t["at"] >= start],
+            [{"start": minute(p["start"]), "end": minute(p["end"])} for p in pauses if p["end"] > start and p["start"] < end])
 
 
 def neighbours(db: sqlite3.Connection, day: str) -> tuple[str | None, str | None]:

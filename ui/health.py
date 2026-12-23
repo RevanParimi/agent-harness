@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Is the machine all right: the Health page. Read-only, from the box's own logs and the runner's.
+
+    python3 ui/health.py --harness /home/coder/project/autopilot
+
+The rules are in RULES.md; change both together. How the box's logs are read (what a restart is, which events hold the autopilot) is not
+written again here: it is the harness's own box_events.py, box_health.py and taskguard.py.
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+import json
+import os
+import re
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+for folder in (HERE, HERE.parent):
+    if str(folder) not in sys.path:
+        sys.path.append(str(folder))
+
+import box_events  # noqa: E402
+import box_health  # noqa: E402
+import night  # noqa: E402
+import taskguard  # noqa: E402
+
+IST = night.IST
+MB = 1_048_576
+SLOT_MIN = 15              # a day is drawn in quarters of an hour
+SLOTS = 24 * 60 // SLOT_MIN
+BIGGEST = 3                # what was largest at a peak
+DEPLOY_H = 48              # a session's word on a push comes at most this long after it
+RESTART_WORDS = re.compile(r"last_sample_before=\[(\S+) .*?\banon=(\d+)MB")
+MEASURE = re.compile(r"\b(tasks|anon|count|code)=(\d+)")
+GUARD = re.compile(r"(\d{4}-\d\d-\d\d) (\d\d:\d\d):(\d\d) IST  (?:SAMPLE|HIGH) tasks=(\d+) anon=(\d+)MB(?:.*? top: (.*))?")
+RUNNER = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d) IST  (.*)")
+# the daily line that box_health.py keeps: the only record of a day whose samples are gone
+DAILY = re.compile(r"### Box health (\d{4}-\d\d-\d\d) \(IST day\) · peak anon ([\d,]+) MB at (\d\d:\d\d) IST \(([\d,]+) samples?\b")
+WARN = re.compile(r"ANON_WARN_MB:-(\d+)")
+LIVE = re.compile(r"\bdeploy(?:s|ed|ment)?\b|/health\b", re.I)
+CAME_UP = re.compile(r"\bsuccess\b|\bsucceeded\b|\bdeployed\b|\bhealthy\b|\bis live\b", re.I)
+NOT_YET = re.compile(r"\bnot\b|\bfail(?:s|ed|ure)?\b|\bwaiting\b|\bred\b|\bcrash", re.I)
+
+
+class Places:
+    """Where the logs lie. Everything is read, nothing is written."""
+
+    def __init__(self, harness: Path, box: Path | None = None, owner_log: Path | None = None, cgroup: Path = Path("/sys/fs/cgroup"), disk: Path | None = None):
+        self.box = box or Path(os.path.expanduser("~/devbox"))
+        self.memory, self.events, self.monitor = self.box / "mem.log", self.box / "events.log", self.box / "memlog.sh"
+        self.guard = harness / "taskguard" / "guard.log"
+        self.guard_events = harness / "taskguard" / "events.log"
+        self.runner = harness / "autopilot.log"
+        self.seen = harness / "box-events.json"
+        self.db = harness / "logs" / "harness.db"
+        self.owner_log = owner_log or harness.parent / "SESSION_LOG.md"
+        self.cgroup, self.disk = cgroup, disk or self.box
+
+
+def ist(day: str, clock: str) -> int:
+    return int(datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=IST).timestamp())
+
+
+def day_of(when: float) -> str:
+    return datetime.fromtimestamp(when, IST).date().isoformat()
+
+
+def begin(day: str) -> int:
+    return ist(day, "00:00")
+
+
+def at(when: float) -> str:
+    return night.stamp(datetime.fromtimestamp(when, timezone.utc))
+
+
+def slot(when: float) -> int:
+    return int((when - begin(day_of(when))) // (SLOT_MIN * 60))
+
+
+# --- what is largest, in words -----------------------------------------------------------------
+
+def name_of(command: str) -> str:
+    """A process by what it is to the owner. The monitor cuts a command at 110 characters, so a name can be cut too."""
+    if m := re.search(r"--remote-control (.+)", command):
+        return "Claude, " + m[1].split(" · ")[0].strip()
+    if "claude" in command.split(" ")[0]:
+        return "A Claude chat"
+    if "code-server" in command:
+        return "The editor"
+    if "pytest" in command:
+        return "A test run"
+    if re.search(r"chrom(e|ium)", command, re.I):
+        return "A test browser"
+    words = command.split()
+    script = next((w for w in words[1:] if not w.startswith("-")), "")
+    return " ".join(os.path.basename(w) for w in (words[:1] + [script])).strip()[:60]
+
+
+HOLDERS = {"claude chat": "Claude chats", "claude link": "The links to the Claude app", "editor": "The editor", "box scripts": "The machine's own scripts"}
+
+
+def holder(name: str) -> str:
+    return HOLDERS.get(name) or ("A test browser" if re.match(r"chrom", name) else "A test run" if "pytest" in name else name)
+
+
+def sums(pairs) -> list[dict]:
+    """The same name counts once, the largest first."""
+    got: dict[str, int] = {}
+    for name, n in pairs:
+        got[name] = got.get(name, 0) + n
+    return [{"name": k, "n": n} for k, n in sorted(got.items(), key=lambda x: -x[1])[:BIGGEST] if n]
+
+
+# --- the samples ---------------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=4)
+def read_memory(path: Path, size: int, changed: int) -> list[tuple]:
+    """[(when, processes MB, all MB, file cache MB, its process lines)], a sample a minute."""
+    found, lines = [], []
+    for line in path.read_bytes().decode("utf-8", "replace").split("\n"):
+        if line.startswith("== "):
+            m = box_health.SAMPLE.match(line)
+            when = box_health.epoch(m[1]) if m else None
+            lines = []
+            if when is not None:
+                rest = {k: int(v) for k, v in re.findall(r"\b(cur|file)=(\d+)MB", line)}
+                found.append((when, int(m[2]), rest.get("cur"), rest.get("file"), lines))
+        elif line.strip():
+            lines.append(line)
+    return found
+
+
+@functools.lru_cache(maxsize=4)          # the older of the two files never changes
+def read_guard(path: Path, size: int, changed: int) -> list[tuple]:
+    """[(when, tasks, processes MB, who held them)], a sample a minute, closer while the count is high."""
+    found = []
+    for line in path.read_bytes().decode("utf-8", "replace").split("\n"):
+        if m := GUARD.match(line):
+            found.append((ist(m[1], m[2]) + int(m[3]), int(m[4]), int(m[5]), m[6] or ""))
+    return found
+
+
+def whole(reader, path: Path) -> list[tuple]:
+    stat = path.stat()
+    return reader(path, stat.st_size, stat.st_mtime_ns)
+
+
+def memory_by(lines: list[str]) -> list[dict]:
+    pairs = []
+    for line in lines:
+        words = line.split(None, 2)
+        if len(words) == 3 and words[0].isdigit():
+            pairs.append((name_of(words[2]), int(words[0]) // 1024))
+    return sums(pairs)
+
+
+def tasks_by(top: str) -> list[dict]:
+    return sums((holder(m[1].strip()), int(m[2])) for m in re.finditer(r"(.+?)=(\d+)(?:, |$)", top))
+
+
+def by_day(samples: list[tuple], value: int) -> dict[str, dict]:
+    """Of each IST day the highest sample and the highest of each quarter of an hour."""
+    days: dict[str, dict] = {}
+    for one in samples:
+        day = days.setdefault(day_of(one[0]), {"top": one, "slots": [None] * SLOTS, "n": 0})
+        day["n"] += 1
+        if one[value] > day["top"][value]:
+            day["top"] = one
+        i = slot(one[0])
+        day["slots"][i] = max(one[value], day["slots"][i] or 0)
+    return days
+
+
+# --- events ----------------------------------------------------------------------------------------
+
+KIND = {"BOOT": "restart", "OOM_KILL": "killed", "ANOMALY": "memory", "TASK_KILL": "stopped", "TASK_LIMIT": "full", "RC_EXIT": "link"}
+
+
+def told(ev: box_events.Event, unseen: set[str]) -> dict:
+    figures = {k: int(v) for k, v in MEASURE.findall(ev.text)}
+    got = {"at": at(ev.when), "kind": KIND[ev.kind], "seen": ev.key not in unseen}
+    if ev.kind == "BOOT":
+        if m := RESTART_WORDS.search(ev.text):
+            last = box_health.epoch(m[1])
+            # a line of a monitor that began later tells of a sample after the restart
+            if last is not None and last <= ev.when + box_events.SAME_RESTART_S:
+                got |= {"gap_s": max(0, ev.when - last), "memory": int(m[2])}
+    elif ev.kind == "ANOMALY":
+        line = re.search(r"> (\d+)MB", ev.text)
+        got |= {"memory": figures.get("anon"), "line": int(line[1]) if line else None}
+    elif ev.kind in ("TASK_KILL", "TASK_LIMIT"):
+        got |= {"tasks": figures.get("tasks")}
+    return got
+
+
+def events_of(places: Places) -> tuple[list[box_events.Event], set[str]]:
+    """Every event, a restart once, oldest first; and the keys of those that hold the autopilot until they are seen."""
+    events = box_events.parse(places.events.read_bytes())
+    if not events:
+        raise ValueError("it holds no event line")
+    if places.guard_events.exists():
+        events += box_events.parse(places.guard_events.read_bytes())
+    events.sort(key=lambda ev: ev.logged)
+    try:
+        mark = json.loads(places.seen.read_text())["seen"]
+        mark = {"through": mark["through"], "at": list(mark["at"]), "restarts": list(mark["restarts"])}
+    except (OSError, ValueError, KeyError, TypeError):      # as the harness has it: then nothing was seen
+        mark = box_events.empty_mark()
+    return events, {ev.key for ev in box_events.new_stops(events, mark)}
+
+
+def once(events: list[box_events.Event]) -> list[box_events.Event]:
+    kept, restarts = [], []
+    for ev in events:
+        if ev.kind == "BOOT":
+            if box_events.known_restart(ev.when, restarts):
+                continue
+            restarts.append(ev.when)
+        if ev.kind in KIND:
+            kept.append(ev)
+    return kept
+
+
+# --- the runner: pushes, and the pauses for the usage limit --------------------------------------
+
+def runner_of(path: Path) -> list[tuple[datetime, str]]:
+    rows = []
+    for line in path.read_bytes().decode("utf-8", "replace").split("\n"):
+        if m := RUNNER.match(line):
+            rows.append((datetime.strptime(m[1], "%Y-%m-%d %H:%M").replace(tzinfo=IST), m[2]))
+    return rows
+
+
+def waiting_of(rows: list[tuple[datetime, str]]) -> dict | None:
+    """What waits for its hour since the last push, by the runner's newest word on it."""
+    for when, text in reversed(rows):
+        if text.startswith("pushed "):
+            return None
+        if m := re.match(r"(?:push: (\d+) commit\(s\) (?:of documents only )?wait\b|runner waits for a job-free window to push (\d+) commit)", text):
+            return {"commits": int(m[1] or m[2]), "at": night.stamp(when), "documents": "documents only" in text}
+    return None
+
+
+def deploys(places: Places, tries: list[dict]) -> None:
+    """What a session wrote on the deploy of a push. Only a sentence that names the push counts: its commit, or its time to the minute."""
+    out = [t for t in tries if t["how"] == "out"]
+    if not out:
+        return
+    db = night.connect(places.db)
+    try:
+        notes = db.execute("SELECT ts, body FROM summaries WHERE ts >= ? ORDER BY ts", (night.stamp(out[0]["at"]),)).fetchall()
+    finally:
+        db.close()
+    for ts, body in notes:
+        when = night.parse(ts)
+        for line in (body or "").split("\n"):
+            for said in re.split(r"(?<=[.;])\s+(?=[A-Z`*])", line.strip().lstrip("-* ")):
+                if not LIVE.search(said) or not (CAME_UP.search(said) or NOT_YET.search(said)):
+                    continue
+                near = [t for t in out if timedelta(0) <= when - t["at"] <= timedelta(hours=DEPLOY_H)]
+                named = [t for t in near if t["sha"] and t["sha"][:7] in said]
+                if not named and not any(t["sha"] and t["sha"][:7] in said for t in out):
+                    clocks = set(re.findall(r"\b\d\d:\d\d\b", said))
+                    for off in (0, 1, -1):          # to the minute, else one beside it; the newest such push
+                        named = named or [t for t in near if (t["at"] + timedelta(minutes=off)).astimezone(IST).strftime("%H:%M") in clocks][-1:]
+                for t in named:
+                    good = bool(CAME_UP.search(said)) and not NOT_YET.search(said)
+                    # a later word that it came up goes before an earlier one that it had not yet
+                    if "deploy" not in t or good and not t["deploy"]["good"]:
+                        t["deploy"] = {"said": said.replace("`", "").replace("**", "").strip(), "at": ts, "good": good}
+
+
+# --- now ---------------------------------------------------------------------------------------------
+
+def number(path: Path) -> int | None:
+    try:
+        return int(path.read_text())
+    except (OSError, ValueError):            # "max": no limit is set
+        return None
+
+
+def disk_of(path: Path) -> dict | None:
+    try:
+        s = os.statvfs(path)
+    except OSError:
+        return None
+    return {"used": (s.f_blocks - s.f_bfree) * s.f_frsize // MB, "limit": (s.f_blocks - s.f_bfree + s.f_bavail) * s.f_frsize // MB}
+
+
+def health_data(places: Places, now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    unread: list[dict] = []
+
+    def reading(what: str, work, otherwise):
+        """One log that cannot be read is said; the others are still shown."""
+        try:
+            return work()
+        except Exception as exc:  # noqa: BLE001
+            print(f"health: {what}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            unread.append({"what": what})
+            return otherwise
+
+    memory = reading("memory", lambda: whole(read_memory, places.memory), [])
+    old = places.guard.with_name(places.guard.name + ".1")
+    guard = reading("guard", lambda: (whole(read_guard, old) if old.exists() else []) + whole(read_guard, places.guard), [])
+    events, unseen = reading("events", lambda: events_of(places), ([], set()))
+    rows = reading("runner", lambda: runner_of(places.runner), [])
+    daily = reading("daily", lambda: {m[1]: m for m in map(DAILY.match, places.owner_log.read_bytes().decode("utf-8", "replace").split("\n")) if m}, {})
+    tries, pauses = night.runs_of(rows)
+    reading("deploys", lambda: deploys(places, tries), None)
+
+    mem, tasks = by_day(memory, 1), by_day(guard, 1)
+    # the guard reads the memory too, and went on on days that the monitor's own log no longer holds
+    guarded = by_day(guard, 2)
+    first_event = min((ev.logged for ev in events), default=None)
+    known = [*mem, *tasks, *daily, *([day_of(first_event)] if events else []), *([day_of(rows[0][0].timestamp())] if rows else [])]
+    today = day_of(now.timestamp())
+    days, quarters = [], {}
+    day = min(known, default=today)
+    while day <= today:
+        start, end = begin(day), begin(day) + 86_400
+        one: dict = {"day": day, "memory": None, "tasks": None}
+        tops = []
+        if day in mem:
+            top = mem[day]["top"]
+            tops.append((top[1], 2, {"peak": top[1], "at": at(top[0]), "by": memory_by(top[4])}))
+        if day in guarded:
+            top = guarded[day]["top"]
+            tops.append((top[2], 1, {"peak": top[2], "at": at(top[0]), "by": []}))
+        if day in daily:
+            line = daily[day]
+            peak = int(line[2].replace(",", ""))
+            tops.append((peak, 0, {"peak": peak, "at": at(ist(day, line[3])), "by": []}))
+        if tops:
+            one["memory"] = max(tops, key=lambda t: t[:2])[2]
+        if day in tasks:
+            top = tasks[day]["top"]
+            one["tasks"] = {"peak": top[1], "at": at(top[0]), "by": tasks_by(top[3])}
+        if day in mem or day in guarded:
+            a, b = (mem.get(day) or {}).get("slots") or [None] * SLOTS, (guarded.get(day) or {}).get("slots") or [None] * SLOTS
+            quarters[day] = {"memory": [max((v for v in (x, y) if v is not None), default=None) for x, y in zip(a, b)],
+                             "tasks": tasks[day]["slots"] if day in tasks else [None] * SLOTS}
+        on_record = first_event is not None and first_event < end
+        one["restarts"] = box_health.restarts(events, start, end) if on_record else None
+        one["kills"] = box_health.oom_kills(events, start, end) if on_record else None
+        spans = [(max(start, p["start"].timestamp()), min(end, p["end"].timestamp(), now.timestamp())) for p in pauses]
+        one["paused"] = round(sum(b - a for a, b in spans if b > a) / 60) if rows and rows[0][0].timestamp() < end else None
+        days.append(one)
+        day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+
+    warn = re.search(WARN, places.monitor.read_text(errors="replace")) if places.monitor.exists() else None
+    limit = number(places.cgroup / "memory.max")
+    last, held = memory[-1] if memory else None, guard[-1] if guard else None
+    return {
+        "now": night.stamp(now), "unread": unread,
+        "memory": last and {"at": at(last[0]), "used": last[1], "all": last[2], "cache": last[3], "limit": limit and limit // MB, "warn": int(warn[1]) if warn else None},
+        "tasks": held and {"at": at(held[0]), "used": held[1], "limit": number(places.cgroup / "pids.max"), "high": taskguard.HIGH_AT, "act": taskguard.KILL_AT},
+        "disk": disk_of(places.disk),
+        "events": [told(ev, unseen) for ev in reversed(once(events))], "events_from": at(first_event) if events else None,
+        "days": days, "quarters": quarters, "slot": SLOT_MIN,
+        "pauses": [{"start": night.stamp(p["start"]), "end": night.stamp(p["end"]), "account": p["account"], "going": p["end"] > now} for p in reversed(pauses)],
+        "pushes": [{**{k: v for k, v in t.items() if k not in ("began", "at")}, "began": night.stamp(t["began"]), "at": t["at"] and night.stamp(t["at"])} for t in reversed(tries)],
+        "waiting": waiting_of(rows), "runner_from": night.stamp(rows[0][0]) if rows else None, "runner_at": night.stamp(rows[-1][0]) if rows else None,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="The machine's health as JSON (read-only).")
+    ap.add_argument("--harness", type=Path, default=HERE.parent)
+    args = ap.parse_args(argv)
+    json.dump(health_data(Places(args.harness)), sys.stdout, ensure_ascii=False, indent=1)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

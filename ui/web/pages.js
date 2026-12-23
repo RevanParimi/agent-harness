@@ -18,7 +18,7 @@
     { id: 'tasks', name: 'Tasks', ready: true, question: 'What comes next?', icon: 'M4 7l2 2 3-4M4 17l2 2 3-4M13 7h7M13 17h7' },
     { id: 'proof', name: 'Proof', ready: true, question: 'Can I trust this change?',
       icon: 'M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5' },
-    { id: 'health', name: 'Health', question: 'Is the machine all right?', icon: 'M3 12h4l3-7 4 14 3-7h4' },
+    { id: 'health', name: 'Health', ready: true, question: 'Is the machine all right?', icon: 'M3 12h4l3-7 4 14 3-7h4' },
     { id: 'alerts', name: 'Alerts', question: 'What broke, and is it fixed?',
       icon: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4' },
     { id: 'rules', name: 'Rules', question: 'What is it allowed to do?', icon: 'M4 8h9M19 8h1M16 5v6M4 16h1M11 16h9M8 13v6' },
