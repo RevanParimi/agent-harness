@@ -441,3 +441,29 @@ is and which events hold the autopilot is the harness's own rule: `box_events.py
 - **One day** has its address (`health?day=2027-03-09`); the arrows go by days, and after today comes "Now".
 - **No filter here**: none of the shared groups fits a machine. What is chosen on another page waits.
 - **Left:** the load on the processors is in no log. Restarts have no reason on record.
+
+# The Alerts page's data (`alerts.py`; tests `tests/test_ui_alerts.py`)
+    python3 ui/alerts.py --harness /home/coder/project/autopilot --plan <STATE.json>
+
+What broke in production, and is it fixed. All read-only, from the daily triage's own files (`triage/`: `seen.json`, `runs.jsonl`, each day's list, `last_run.json`), then the list of findings
+(`BACKLOG.md` beside the plan), the plan, and git's record of what went out (`receipts.book_of`, the Proof page's rule).
+- **Never a line of a log, nor the text of an alert.** A cause is named by what kind of thing it is: a check, a job, an alert, the log of a part, an address. Of an alert's text only the check's title is used.
+- **A problem** is every cause that was given to one task. A cause no session has looked at stands alone. What was judged no fault is kept apart, at the foot.
+- **A reading** is a day on which the triage read production to the end. A failed one is none: the day is striped, never "not seen".
+- **The days it was seen** come from each day's list. A second reading of a day writes over the first one's list; a cause whose own count of days is higher than what is found was on such a day.
+- **Lately** is one of the last 3 readings, the triage's own measure. The app's own list of errors leaves out what was marked there once, so its silence proves nothing; an address counts only the days the addresses were read.
+- **What became of it**, the first that fits: not looked at; closed on the list without a task (seen again lately: came back); its task not begun or at work; made but not out; its live check failed, or it was seen after the day it went out and lately: came back;
+  **fixed** only when the fix is out, its live check passed or is not needed, and 3 readings since did not see it; else "fix out, not proven". The reading of the day it went out does not count: it covers hours before it.
+- **A fix whose live check failed** goes on under the finding it led to, and is named there as an earlier fix.
+- **An entry of the list** is one row of its table or one bullet. Only words at its very beginning say it is done or closed; words further in may tell of another task. What was added later ("Seen again 5 Mar") is a note, newest first.
+- **What cannot be read** (the list, the plan, git's record) is said, and a problem that hangs on it "cannot be told". Without the triage's own files this page alone fails.
+
+## What the page says (`web/alertlogic.js`, `web/alerts.js`; tests `tests/test_ui_alerts_page.py`, `tests/test_ui_alerts_browser.py`)
+- **The sum** says first what is not in order, and "fixed" only of what is proven. A quiet problem is "not fixed, but not seen lately": silence is no fix.
+- **The order:** nobody looked, came back, not fixed and still seen, not fixed but quiet, being fixed, out but not proven, fixed, closed. In each, the one seen on most days first.
+- **The strip** of a problem is the last 28 days: seen, read and not seen, not read (striped), and the day its fix went out.
+- **The bars** are problems seen that day, not errors: the new ones on top. A day with no reading is striped, never zero.
+- **One problem** (`alerts?problem=B-20`) and **one day** (`alerts?day=2027-03-10`) have an address.
+- **A warning** stands when the reading is switched off, failed or late: what broke since is then not on the page.
+- **The filter**: Fixed?, Seen lately? and search. What another page chose waits.
+- **Left:** how often a cause came in a day (the daily lists hold it as raw text only), and who saw it: neither is needed to tell whether it is fixed.
