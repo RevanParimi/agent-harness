@@ -416,6 +416,77 @@ class FoundByTheCheck(Hook):
         self.assertEqual(self.tries(4, ONE, 'grep -nE "make|python3 |FAIL|Error" run.log'), [""] * 4)
 
 
+class FoundOnTheSecondLook(Hook):
+    CRASH = ('Traceback (most recent call last):\n  File "<stdin>", line 2, in <module>\n'
+             "KeyError: 'id'\n")
+
+    def test_an_inline_script_that_is_corrected_and_passes_resets(self):
+        for form in ("python3 - <<'E'\nprint(row{n}['id'])\nE", 'python3 -c "import shop.part{n}"'):
+            for n in range(4):
+                self.assertEqual(self.broke(form.format(n=n), self.CRASH), "", form)
+                self.ran(form.format(n=f"{n}0"), "fine\n")
+
+    def test_a_script_that_edits_a_file_is_not_the_corrected_script(self):
+        said = []
+        for n in range(3):
+            self.ran("python3 - <<'E'\nopen('basket.py','w').write('x')\nE", "")
+            said.append(self.broke(f"python3 - <<'E'\nprint(row{n}['id'])\nE", self.CRASH))
+        self.assertIn(STOP, said[2])
+
+    def test_a_commit_message_in_a_heredoc_is_not_an_inline_script(self):
+        commit = "git commit -m \"$(cat <<'EOF'\npart {n}\nEOF\n)\""
+        for n in range(4):
+            self.assertEqual(self.broke(commit.format(n=n), "error: the hook refused this commit"), "", n)
+            self.ran(commit.format(n=f"{n}, again"), "[chain/x 1a2b3c4] part\n")
+
+    def test_an_id_or_a_hash_in_the_output_does_not_make_a_new_error(self):
+        for ids in (("build?id=1f4c9a2e-77b1-4c0d-9e3a-5b6f7a8c9d0e", "build?id=aa31be90-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
+                     "build?id=9d8c7b6a-5e4f-4321-b0a9-f8e7d6c5b4a3"), ("commit 3fa9c1d", "commit 8be02af", "commit c41d9aa")):
+            said = [self.broke("cloudctl deploy shop", f"Logs: {one}\nerror: deploy failed: no start command")
+                    for one in ids]
+            self.assertIn(STOP, said[2], ids[0])
+
+    def test_another_subcommand_that_passes_resets_nothing(self):
+        for failing, passing in (("python3 cli.py deploy", "python3 cli.py status"), ("npm run build", "npm run lint"),
+                                 ('curl -fsS "https://shop.example/hook"', 'curl -fsS "https://shop.example/health"')):
+            said = []
+            for _ in range(3):
+                said.append(self.broke(failing, f"error: {failing.split()[0]} was refused here"))
+                self.ran(passing, "fine\n")
+            self.assertIn(STOP, said[2], failing)
+
+    def test_writing_a_scratch_probe_or_a_backup_is_not_a_change_of_code(self):
+        self.ran(TEST_CMD, ONE)
+        for n, change in enumerate(("cat > /tmp/s/probe0.py <<'E'\nprint(1)\nE", "cp basket.py /tmp/s/basket.bak.py",
+                                    "sed -i 's/1/2/' /tmp/s/probe0.py")):
+            self.ran(change, "")
+            self.edit(f"/tmp/s/probe{n}.py", tool="Write")
+            self.assertEqual(self.ran(TEST_CMD, ONE), "", change)
+        self.ran("cp /tmp/s/fixed.py basket.py", "")
+        self.ran(TEST_CMD, ONE)
+        self.ran("cp /tmp/s/fixed.py basket.py", "")
+        self.assertIn(STOP, self.ran(TEST_CMD, ONE))
+
+    def test_a_scratch_script_that_is_the_thing_being_fixed_counts_its_own_edits(self):
+        said = []
+        for _ in range(3):
+            self.edit("/tmp/s/probe.py")
+            said.append(self.broke("python3 /tmp/s/probe.py", self.CRASH))
+        self.assertIn(STOP, said[2])
+
+    def test_a_pipe_inside_bash_c_and_an_apostrophe_in_a_comment_hide_nothing(self):
+        for command in ('bash -c "python3 -m unittest tests.test_basket 2>&1 | tail -n 30"',
+                        "# the test that's still red\npython3 -m unittest tests.test_basket 2>&1 | grep -E 'FAIL|Error|^'"):
+            self.assertIn(STOP, self.tries(3, ONE, command)[2], command)
+            self.ran(TEST_CMD, PASSED)
+
+    def test_a_log_file_after_tee_is_not_a_test_folder(self):
+        line = "FAILED tests/test_basket.py::test_total - AssertionError: 4 != 5\n1 failed in 0.1s\n"
+        self.tries(2, line, "python3 -m pytest tests/test_basket.py | tail -n 5")
+        self.ran("python3 -m pytest -q 2>&1 | tee logs/run.log", "41 passed in 3s\n")
+        self.assertEqual(self.tries(2, line, "python3 -m pytest tests/test_basket.py | tail -n 5"), ["", ""])
+
+
 class TheMessage(Hook):
     def test_after_the_stop_a_further_failure_gets_a_short_reminder(self):
         full = self.tries(3)[2]

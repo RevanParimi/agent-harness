@@ -11,11 +11,13 @@ A hook of autopilot sessions, for PostToolUse (Bash and the file tools) and Post
     rest of what it printed (digits left out).
 
 A failing test or a crash counts again only after code changed (or, for a script written into the
-command, after the script did): looking at the same failure twice is not a second try. Waiting does
+command, after the script did): looking at the same failure twice is not a second try. A write under
+/tmp is not a change of code, except for the errors of a script run from there. Waiting does
 not count (polling loops, a sleep of 30 s or more, timeouts, a run another run holds, a call moved to
 the background), nor do searches and listings that find nothing, a refusal by a safety rail, or a
-subagent's calls. A pass resets: the same tests (or the whole folder) passing, or the same program
-and subcommand succeeding.
+subagent's calls. A pass resets: the same tests (or the whole folder) passing, the same program,
+subcommand and address succeeding, or, for a script written into the command, a later one of the same
+interpreter succeeding without editing anything.
 
 On the third try the phase is told to stop and ask, with a recommended option; each later try of
 the same error gets a short reminder. It never blocks a tool and always exits 0. Its state is
@@ -47,7 +49,12 @@ NOT_CODE = re.compile(r"(?:\.(?:md|txt|log|out|rst|csv|jsonl)|(?:^|/)STATE\.json
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^\t*\2[ \t]*$", re.S | re.M)
-QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+# A quoted string or a comment, whichever starts first: an apostrophe in a comment opens no string.
+QUOTED = re.compile(r"('[^']*'|\"(?:\\.|[^\"\\])*\")|(?<![\w$\\])#[^\n]*")
+HELD = re.compile(r"\x00(\d+)\x00")
+SHELL_C = re.compile(r"\b(?:bash|sh)\s+(?:-\w+\s+)*-\w*c\b")
+# The arguments of an interpreter that takes its script from the command: a heredoc, stdin, -c or -e.
+FROM_COMMAND = re.compile(r"^(?:-\w+\s+)*(?:-[ce]\b|-(?=\s|$)|$)")
 SPLIT = re.compile(r"&&|\|\||[;|\n]|(?<![>&\d])&(?![>&\d])")
 HIDES_EXIT = re.compile(r"[|;\n]")
 WRAPPERS = re.compile(r"^(?:[({!\s]+|\w+=(?:\"[^\"]*\"|'[^']*'|\S*)\s+|(?:nice(?:\s+-n)?(?:\s+-?\d+)?|timeout(?:\s+-\S+(?:\s+\d+\w?)?)*\s+\d+\w?"
@@ -57,12 +64,13 @@ QUIET = {"cd", "echo", "printf", "true", "false", "export", "set", "unset", "sou
 READS = {"cat", "ls", "grep", "egrep", "rg", "find", "head", "tail", "sed", "awk", "wc", "stat", "test", "[", "diff",
          "which", "file", "du", "df", "jq", "sort", "uniq", "cut", "tr", "less", "more", "column", "cmp"}
 RUNNERS = re.compile(r"^(?:python[\d.]*|pytest|node|npm|make|bash|sh)$")
-INLINE = re.compile(r"\b(?:python[\d.]*|node|bash|sh)\s+(?:-\w+\s+)*-[ce]\b")
+INTERPRETER = re.compile(r"^(?:python[\d.]*|node|bash|sh)$")
 
 # A long wait: a polling loop, or a sleep of half a minute or more. A short pause before a check is not one.
 WAITS = re.compile(r"\b(?:while|until)\b[\s\S]*\b(?:sleep|pgrep)\b|\bsleep\s+(?:[3-9]\d|\d{3,}|\d+[mh])\b")
 BUSY = re.compile(r"(?i)already running|still running|holds it|command timed out")
 SOURCE_FILE = r"[\w./$~{}-]*\.(?:py|sh|js|mjs|ts|tsx|jsx|yaml|yml|json|toml|html|css|sql|cfg|ini)\b"
+SOURCE_PATH = re.compile(SOURCE_FILE)
 CHANGES = re.compile(
     r"\bsed\s+(?:-\w+\s+)*-i|\bperl\s+-\w*i|\bruff\b[^\n;|&]*--fix|(?:^|[;&|\n]\s*)patch\s"
     r"|\bgit\s+(?:-C\s+\S+\s+)?(?:apply\b|restore\b|revert\b|cherry-pick\b|rebase\b|pull\b|merge(?![\w-])|reset\s+--hard"
@@ -112,9 +120,22 @@ def normal(line: str) -> str:
     return " ".join(line.split())[:240]
 
 
+def split_off(command: str) -> tuple[str, list[str]]:
+    """The command without heredoc bodies and comments, quoted strings held aside by number."""
+    held: list[str] = []
+
+    def hold(found) -> str:
+        if found[1] is None:
+            return ""                             # a comment
+        held.append(found[1])
+        return f"\x00{len(held) - 1}\x00"
+
+    return QUOTED.sub(hold, HEREDOC.sub(r"\3", command)), held
+
+
 def bare(command: str) -> str:
-    """The command without heredoc bodies and quoted text: what the shell itself would split."""
-    return QUOTED.sub('""', HEREDOC.sub(r"\3", command))
+    """What the shell itself would split: no heredoc bodies, comments or quoted text."""
+    return HELD.sub('""', split_off(command)[0])
 
 
 def programs(command: str) -> list[tuple[str, str]]:
@@ -124,6 +145,25 @@ def programs(command: str) -> list[tuple[str, str]]:
         words = WRAPPERS.sub("", step.strip()).split(maxsplit=1)
         if words:
             found.append((words[0].rsplit("/", 1)[-1], words[1] if len(words) > 1 else ""))
+    return found
+
+
+def works(command: str) -> list[str]:
+    """What each step does, quoted words kept: `git commit`, `npm run build`, `python3 cli.py deploy`, `curl <url>`.
+
+    The same with other options is the same work; with another subcommand or address it is not."""
+    text, held = split_off(command)
+    found = []
+    for step in SPLIT.split(text):
+        words = WRAPPERS.sub("", step.strip()).split()
+        if not words:
+            continue
+        name, words = words[0].rsplit("/", 1)[-1], words[1:]
+        while name == "git" and len(words) > 1 and words[0] in ("-C", "-c"):
+            words = words[2:]
+        named = [HELD.sub(lambda m: held[int(m[1])], word) for word in words
+                 if not word.startswith("-") and not re.match(r"\d*[<>&]", word)]
+        found.append(" ".join([name, *named[:1 if name == "git" else 2]]))
     return found
 
 
@@ -145,13 +185,39 @@ def label(step: tuple[str, str]) -> str:
     return f"{step[0]} {script[1]}" if script else step[0]
 
 
-def verb(step: tuple[str, str]) -> str:
-    """Program and subcommand: `git commit`, `python3 load.py`. The same with other arguments is the same work."""
-    name, words = step[0], step[1].split()
-    while name == "git" and len(words) > 1 and words[0] in ("-C", "-c"):
-        words = words[2:]
-    first = next((word for word in words if word[0] not in "-\"<>0123456789"), "")
-    return f"{name} {first}".strip()
+def work_of(command: str, step: tuple[str, str]) -> str:
+    """works() of the step a failure is put down to."""
+    return next((work for work in works(command) if work.split()[0] == step[0]), step[0])
+
+
+def interpreter_of(command: str) -> str:
+    """The interpreter that runs a script written into the command, or ""."""
+    step = culprit(programs(command))
+    return step[0] if step and INTERPRETER.match(step[0]) and FROM_COMMAND.match(step[1]) else ""
+
+
+def changed(command: str) -> str:
+    """"code" when the command writes a file of the product, "scratch" when only under /tmp, else ""."""
+    if not CHANGES.search(command):
+        return ""
+    bodies = [found[0] for found in HEREDOC.finditer(command)]
+    steps = SPLIT.split(HEREDOC.sub(r"\3", command))
+    targets = []
+    for step in steps:
+        if CHANGES.search(step):                  # the file written is the last one the step names
+            named = SOURCE_PATH.findall(step)
+            if not named:
+                return "code"                     # git, a formatter: it names no file
+            targets.append(named[-1])
+    for body in bodies:
+        if CHANGES.search(body):                  # an editing script: any file it names may be written
+            named = SOURCE_PATH.findall(body.split("\n", 1)[1])
+            if not named:
+                return "code"
+            targets.extend(named)
+    if not targets:
+        return "code"
+    return "scratch" if all(path.startswith("/tmp/") for path in targets) else "code"
 
 
 def said_above(out: str, test: str) -> str | None:
@@ -194,7 +260,8 @@ def errors(command: str, out: str, failed: bool, redact) -> list[dict]:
     """The errors of one Bash call. `failed`: it exited non-zero."""
     steps = programs(command)
     # Exit 0 is a success unless a pipe or a second command hid the status, and a reader only repeats.
-    if not failed and not (is_run(steps) and HIDES_EXIT.search(bare(command).strip())):
+    hidden = HIDES_EXIT.search(bare(command).strip()) or (SHELL_C.search(command) and "|" in command)
+    if not failed and not (is_run(steps) and hidden):
         return []
 
     def error(text: str, kind: str, **more) -> dict:
@@ -210,25 +277,27 @@ def errors(command: str, out: str, failed: bool, redact) -> list[dict]:
         counts = ", ".join(COUNTS.findall(out))
         return [error(f"tests failed in {' '.join(targets)} ({counts})", "test", modules=targets)] if targets else []
     step = culprit(steps)
-    inline = bool(HEREDOC.search(command) or INLINE.search(command))
-    reset_by = digest(command if inline or not step else verb(step))
+    inline = interpreter_of(command)
+    reset_by = digest(command if inline or not step else work_of(command, step))
     line = crash_line(out)
     if line:
         if ":" not in line:                       # no message of its own: two scripts are two errors
             line = f"{line} (in {label(step) if step else 'a script'}, command {digest(command)[:6]})"
-        return [error(line, "crash", key=reset_by, code=digest(command) if inline else "")]
+        return [error(line, "crash", key=reset_by, code=digest(command) if inline else "", inline=inline)]
     if not failed or not step or WAITS.search(bare(command)):
         return []
     rows = [row[:LINE_MAX] for row in out.split("\n") if row.strip()]
     hits = [row for row in rows if ERROR_WORD.search(row)]
     if not hits:
         return []
-    output = digest("\n".join(re.sub(r"\d+", "N", normal(row)) for row in rows[-200:]))
+    # A word with a digit in it (an id, a hash, a count, a date) differs from try to try.
+    output = digest("\n".join(re.sub(r"\S*\d\S*", "N", normal(row)) for row in rows[-200:]))
     return [error(f"{label(step)}: {hits[-1]}", "exit", key=reset_by, output=output)]
 
 
 def covers(command: str, error: str, modules: list[str]) -> bool:
     """Does a passing run of this command show that this test error is gone?"""
+    after = re.split(r"[|;\n]|&&", command.split("pytest", 1)[1])[0] if "pytest" in command else ""
     chosen = [chain.rsplit("::", 1)[-1] for chain in re.findall(r"(?:::\w+)+", command)]
     chosen += [test or cls for cls, test in re.findall(r"\btest_\w+\.([A-Z]\w*)(?:\.(test_\w+))?", command)]
     picked = re.search(r"\s-k[= ]*(\"[^\"]*\"|'[^']*'|\w+)", command)
@@ -246,8 +315,8 @@ def covers(command: str, error: str, modules: list[str]) -> bool:
         return not picked
     if "guarded_suite" in command:
         return True
-    if re.search(r"\bpytest\b", command) and "test_" not in command and not picked and " -m " not in command.split("pytest", 1)[1]:
-        folders = re.findall(r"(?<!\S)(?!-)((?:[\w.-]+/)+[\w.-]*|tests)(?!\S)", command.split("pytest", 1)[1])
+    if re.search(r"\bpytest\b", command) and "test_" not in command and not picked and " -m " not in after:
+        folders = re.findall(r"(?<!\S)(?!-)((?:[\w.-]+/)+[\w.-]*|tests)(?!\S)", after)
         return not folders or any(error.startswith(folder.rstrip("/") + "/") for folder in folders)
     return any(re.search(rf"\b{re.escape(name)}\b", command) for name in modules)
 
@@ -256,13 +325,16 @@ def reset(held: dict, command: str, out: str) -> None:
     """A successful call: drop the errors it shows to be gone."""
     steps = programs(command)
     passed = is_run(steps) and PASSED.search(out) and not FAILED.search(out)
-    worked = {digest(command)} | {digest(verb(step)) for step in steps}
+    worked = {digest(command)} | {digest(work) for work in works(command)}
+    # A script written into the command that passes, and edits nothing, is the failed one corrected.
+    corrected = "" if changed(command) else interpreter_of(command)
     seen = {normal(row) for row in out.split("\n")}
     for name, entry in list(held.items()):
         if entry["kind"] == "test":
             gone = passed and covers(command, entry["text"], entry["modules"])
         else:
-            gone = entry["key"] in worked and not any(row and entry["text"].endswith(row) for row in seen)
+            gone = ((entry["key"] in worked or (corrected and entry.get("inline") == corrected))
+                    and not any(row and entry["text"].endswith(row) for row in seen))
         if gone:
             del held[name]
 
@@ -270,8 +342,11 @@ def reset(held: dict, command: str, out: str) -> None:
 def judge(state: dict, command: str, out: str, failed: bool, redact) -> str | None:
     """Count one Bash call into the state; the message for the phase, or None."""
     held = state["errors"]
-    if CHANGES.search(command):
-        state["edits"] += 1
+    wrote = changed(command)
+    if wrote:
+        state["edits" if wrote == "code" else "scratch"] += 1
+    # A scratch file's edits count only for the errors of a command that runs a script from /tmp.
+    scratch = bool(re.search(r"(?:^|\s)/tmp/\S+\.(?:py|sh|js)\b", bare(command)))
     found = errors(command, out, failed, redact)
     if not found:
         if not failed:
@@ -284,9 +359,10 @@ def judge(state: dict, command: str, out: str, failed: bool, redact) -> str | No
         held[name] = entry                        # the newest last, so the oldest is dropped first
         rewritten = error.get("code", "") != entry["code"]
         entry.update({k: v for k, v in error.items() if k != "output"})
-        if error["kind"] != "exit" and entry["seen"] == state["edits"] and not rewritten:
+        now = state["edits"] + (state["scratch"] if scratch else 0)
+        if error["kind"] != "exit" and entry["seen"] == now and not rewritten:
             continue                              # the same failure looked at again
-        entry.update(count=entry["count"] + 1, seen=state["edits"])
+        entry.update(count=entry["count"] + 1, seen=now)
         if entry["count"] >= TRIES:
             (again if entry["said"] else stop).append(entry)
             entry["said"] = True
@@ -328,7 +404,8 @@ def handle(data: dict, env: dict) -> str | None:
     tool, args = data.get("tool_name"), data.get("tool_input") or {}
     failed = data.get("hook_event_name") == "PostToolUseFailure"
     if tool in FILE_TOOLS:
-        if failed or NOT_CODE.search(str(args.get("file_path") or args.get("notebook_path") or "")):
+        path_written = str(args.get("file_path") or args.get("notebook_path") or "")
+        if failed or NOT_CODE.search(path_written):
             return None
         command, out = None, ""
     elif tool == "Bash":
@@ -358,11 +435,12 @@ def handle(data: dict, env: dict) -> str | None:
         try:
             state = json.loads(path.read_text())
             state["edits"], state["errors"] = int(state["edits"]), dict(state["errors"])
+            state["scratch"] = int(state["scratch"])
         except (OSError, ValueError, KeyError, TypeError):
-            state = {"edits": 0, "errors": {}}
+            state = {"edits": 0, "scratch": 0, "errors": {}}
         said = None
         if command is None:
-            state["edits"] += 1
+            state["scratch" if path_written.startswith("/tmp/") else "edits"] += 1
         else:
             from agentlog import Redactor
             said = judge(state, command, out, failed, Redactor())
