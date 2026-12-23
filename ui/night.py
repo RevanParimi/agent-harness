@@ -198,7 +198,7 @@ def thin(points: list[tuple[int, int]]) -> list[list[int]]:
 
 def summaries_of(db: sqlite3.Connection) -> list[dict]:
     """Every summary in time. One filed with no run id gets that of the phase that closed with the same heading,
-    to the minute and the letter; a phase that has a summary of its own, or shares the heading, gets none."""
+    to the minute and the letter (it is then `linked`); a phase that has a summary of its own, or shares the heading, gets none."""
     rows = [dict(r) for r in db.execute("SELECT ts, title, story, run_id, body FROM summaries ORDER BY ts, rowid")]
     has = {r["run_id"] for r in rows if r["run_id"]}
     closed: dict[tuple[str, str], set[str]] = {}
@@ -211,7 +211,7 @@ def summaries_of(db: sqlite3.Connection) -> list[dict]:
     for row in rows:
         runs = closed.get((row["ts"], (row["title"] or "").strip()), ())
         if not row["run_id"] and len(runs) == 1:
-            row["run_id"] = next(iter(runs))
+            row["run_id"], row["linked"] = next(iter(runs)), True
     return rows
 
 
@@ -314,7 +314,8 @@ def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict
         became.update({run: how for run in runs})
         return runs
 
-    for row in (r for r in summaries_of(db) if r["ts"] >= stamp(start)):
+    # a linked one tells what its phase did, but opens no question: what came of it is mostly told elsewhere
+    for row in ({**r, "run_id": None if r.get("linked") else r["run_id"]} for r in summaries_of(db) if r["ts"] >= stamp(start)):
         named = set(SETTLED_ID.findall((section(row["body"], "Settles") or "").split("\n")[0]))
         # a task whose name holds several ids ("two watches (...)") needs all of them named
         for key in [k for k in newest if (ids := set(SETTLED_ID.findall(k))) and ids <= named]:
@@ -325,7 +326,7 @@ def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict
             continue
         key, items = task_of(row), bullets(asked)
         newest[key] = (row, items)
-        # a question written by hand or with no run id is listed on no night: "asked again" would point nowhere
+        # a question written by hand or filed with no run id is listed on no night: "asked again" would point nowhere
         if is_nothing(items) or is_manual(row["title"]) or not row["run_id"]:
             answered(key, "settled")
         else:

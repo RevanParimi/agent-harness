@@ -85,7 +85,16 @@ class Unlinked(Base):
         got = self.read()
         self.assertEqual([(s["story"], s["step"], s["work"], s["result"], s["note"]) for s in got["sessions"]],
                          [("WEB-41", "implement", "build", "you", "Did the thing.")])
-        self.assertEqual([(q["story"], q["id"], q["items"]) for q in got["needs_you"]], [("WEB-41", "p1", ["Choose one."])])
+
+    def test_a_linked_summary_opens_no_question_but_settles_an_older_one(self):
+        """What came of so old a question is mostly told elsewhere: as open it would call for the owner in vain."""
+        self.closes(f"### 2027-03-10 19:59 IST · {self.TITLE}")
+        self.assertEqual(self.read()["needs_you"], [])
+        self.phase("p0", "2027-03-10T13:00:00Z", "2027-03-10T13:30:00Z")
+        self.summary("p0", "2027-03-10T13:29:00Z", "WEB-41 · design · light · waits for you", "WEB-41", needs="- Which one?")
+        got = self.read()
+        self.assertEqual(got["needs_you"], [])
+        self.assertEqual([s["result"] for s in got["sessions"]], ["you", "you"])
 
     def test_a_closing_text_that_is_not_the_last_answer_counts_too(self):
         self.closes(f"### 2027-03-10 19:59 IST · {self.TITLE}")

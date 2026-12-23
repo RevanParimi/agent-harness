@@ -103,9 +103,16 @@ class List(Log):
         self.summary(None, "2027-03-10T14:29:00Z", "WEB-41 · implement · light · waits for you", "WEB-41", needs="- Choose one.")
         self.ask("s-p1", 1, "runner", "continue", answer="### 2027-03-10 19:59 IST · WEB-41 · implement · light · waits for you\n\nMore.")
         listed, one = self.all()[0], self.one("p1")
-        self.assertEqual([listed[k] for k in ("story", "result", "asks", "text")], ["WEB-41", "you", "open", "Did the thing."])
-        self.assertEqual((one["story"], one["done_items"], one["last_answer"], one["needs_items"]),
-                         ("WEB-41", ["Did the thing.", "A second thing."], None, ["Choose one."]))
+        self.assertEqual([listed[k] for k in ("story", "result", "asks", "text")], ["WEB-41", "you", None, "Did the thing."])
+        self.assertEqual((one["story"], one["done_items"], one["last_answer"], one["asks"], one["needs_items"]),
+                         ("WEB-41", ["Did the thing.", "A second thing."], None, None, ["Choose one."]))
+
+    def test_the_line_of_a_last_answer_leaves_out_its_date_and_its_first_heading(self):
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:30:00Z")
+        for n, head in enumerate(("### 2027-03-10 19:59 IST · ", "2027-03-10 · ", ""), start=1):
+            self.ask("s-p1", n, "runner", "continue", answer=f"{head}WEB-9 · build · done\n\n**What I did**\n- Built it.")
+            self.assertEqual(self.all()[0]["text"], "WEB-9 · build · done - Built it.")
+        self.assertIn("What I did", self.one("p1")["last_answer"])
 
     def test_a_trial_with_no_run_yet_is_known_by_its_folder(self):
         self.session("a", kind="bench")

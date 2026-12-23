@@ -33,6 +33,8 @@ TOKENS = ("coalesce(input,0) + coalesce(cache_write_5m,0) + coalesce(cache_write
           " + coalesce(output,0)")
 FAMILY = re.compile(r"claude-([a-z]+)-?([\d-]*)")
 MARKS = re.compile(r"\*\*|`|^#+ +", re.M)      # how a text is laid out, not what it says
+# in one line: the date a last answer was filed under, and its first heading (the task and step stay: it is the only place they are)
+FILED = re.compile(r"\A\d{4}-\d\d-\d\d(?: \d\d:\d\d IST)? · |^What I did *$", re.M)
 FOLDER = re.compile(r"\br[0-9a-f]{10}\b")      # a trial's scratch copy
 IMAGE = re.compile(r"\[image\]\s*")
 
@@ -138,7 +140,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
             "end": row["ended"] or (real["ended"] if real else None),
             "model": model_of(real["model"])[0] if real and real["model"] else row["model"],
             "story": told["story"], "step": told["step"], "work": told["work"], "result": told["result"],
-            "finished": told["finished"], "asks": became.get(row["run_id"]), "text": short(told["note"] or answers.get(row["session_id"]), NOTE),
+            "finished": told["finished"], "asks": became.get(row["run_id"]), "text": short(told["note"] or FILED.sub("", answers.get(row["session_id"], "")), NOTE),
             **figures(row["session_id"])})
     first = dict(db.execute("SELECT session_id, question FROM qa WHERE asked_by = 'owner' ORDER BY n DESC").fetchall())
     trial = {row["session_id"]: row for row in db.execute("SELECT session_id, folder, run, step FROM bench")}
@@ -315,7 +317,7 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
             told = next(t for r, t in night.phases_of(db, began, began + timedelta(seconds=1)) if r["run_id"] == phase["run_id"])
             out.update({k: told[k] for k in ("story", "step", "work", "result", "finished", "done_items", "to_opus")})
             out["asks"] = night.needs_you(db, began)[1].get(phase["run_id"])
-            out["needs_items"] = asked_by_it(db, phase["run_id"]) if out["asks"] else []
+            out["needs_items"] = asked_by_it(db, phase["run_id"]) if out["asks"] or out["result"] == "you" else []
             if row and not out["done_items"]:
                 out["last_answer"], out["last_answer_cut"] = capped(last_answers(db, row["session_id"]).get(row["session_id"]), ANSWER)
         elif still_open(row["cost_usd"], row["ended"], collected) and row["kind"] != "subagent":

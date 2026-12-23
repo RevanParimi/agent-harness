@@ -82,8 +82,11 @@ or just `autopilot`). A title reads `TASK · step · lane · state`. A phase tha
 ("Autopilot 0310-2100-p1 · WEB-41 · …"): that name is dropped, and a lane is never taken for a step. The note is the first bullet of "What I did"
 that does not open with "Box check" or "Phase brief" (unless there is no other).
 Most summaries before 5 Dec 2026 were filed with no run id. Such a one belongs to the phase that closed with the same heading, to the
-minute and the letter (`night.summaries_of`; 122 phases on 23 Dec). Two phases with one heading, or a heading worded otherwise, get none:
-a link is read, never guessed.
+minute and the letter (`night.summaries_of`; 117 phases on 23 Dec). Two phases with one heading, or a heading worded otherwise, get none:
+a link is read, never guessed. It tells the task, step, work, result and what was done, but **opens no question** on any night: so old a
+question was mostly answered elsewhere. It settles an older one, as before.
+One that was stopped for the owner shows its question on its own page, under "It needed you"; one that finished and asked something besides does not.
+**For SCR-4:** what became of these old questions is recorded nowhere here, so "Stopped for you" stands without a word on it.
 
 ## Kind of work (first that fits)
 | Kind | When |

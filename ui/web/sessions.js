@@ -198,13 +198,13 @@ function did() {
     return p;
   }
   if (data.needs_items.length) {
-    const said = { open: 'Needs you', settled: 'It needed you · settled', again: 'It needed you · asked again' }[data.asks];
+    const said = { open: 'Needs you', settled: 'It needed you · settled', again: 'It needed you · asked again' }[data.asks] || 'It needed you';
     p.append(el('h2', data.asks === 'open' ? 'open-ask' : '', said), ...points(data.needs_items, 'needs').filter(Boolean));
   }
   if (!data.done_items.length && data.last_answer) {
     const text = data.last_answer, whole = one.last || text.length < 500, more = keyed('fold:last', button('rest', whole ? 'Show less' : 'Read in full', () => { one.last = !one.last; render(); }));
     more.hidden = text.length < 500;
-    p.append(el('h2', '', 'Its last answer'), el('p', 'mut', data.result === 'running' ? 'Its summary comes when it ends.' : 'It left no summary, so this is all that is recorded of what it did.'),
+    p.append(el('h2', '', 'Its last answer'), el('p', 'mut', data.result === 'running' ? 'Its summary comes when it ends.' : 'No summary is linked to this session, so this is the best there is on what it did.'),
       el('p', 'last' + (whole ? '' : ' clamp7'), text), more);
     if (whole && data.last_answer_cut) p.append(el('p', 'mut', `${data.last_answer_cut.toLocaleString('en-GB')} more characters are in the log.`));
   } else p.append(el('h2', '', data.result === 'running' ? 'So far' : 'What it did'));
