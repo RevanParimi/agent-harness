@@ -50,6 +50,7 @@ MADE = re.compile(r"(?:Built|Finished|Fixed|Implemented|Made|Closed)\b")
 PART = re.compile(r"\b(?:step|part|phase) (?:[A-Z]?\d|[A-Z]\b)|self-review|\bevery finding\b|\bfaults?, each\b|not accepted")
 NAMING = 3                 # so many words of a task's title make a line one about it
 COMMON = set("about after again also before from have into more only over that their them then they this what when where which with without your".split())
+UNFINISHED = re.compile(r"\b(?:part|phase|in progress|handed over|goes on)\b", re.I)
 CHORE = re.compile(r"Box check|Took |Waited |Resumed |Read the (?:whole|(?:phase )?brief)\b|\(?autopilot\b|Merged main|Verified the diff", re.I)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
@@ -205,10 +206,11 @@ def tests_of(code: list[dict], every: list[dict], proofs: list[dict]) -> dict:
     # the suite ran on the commit that was pushed, which carried this one
     tried = code or [c for c in every if c["tests"]]
     suite = bool(tried) and all(c["suite"] for c in tried)
+    out = bool(tried) and all(c["where"] == "pushed" for c in tried)
     if not every:
         state = "nothing"
     elif not code:
-        state = "only" if files else "nocode"
+        state = "nocode" if not files else "said" if out and not suite else "only"
     elif proofs:
         state = "proven" if all(covered) else "earlier"
     elif not files:
@@ -216,8 +218,8 @@ def tests_of(code: list[dict], every: list[dict], proofs: list[dict]) -> dict:
     elif suite:
         state = "run"
     else:
-        state = "said" if all(c["where"] == "pushed" for c in code) else "next"
-    return {"state": state, "suite": suite, "files": len(files), "out": bool(tried) and all(c["where"] == "pushed" for c in tried)}
+        state = "said" if out else "next"
+    return {"state": state, "suite": suite, "files": len(files), "out": out}
 
 
 def review_of(task: dict, finished: bool, lane: str | None, verdict: dict, runs: list[dict], code: list[dict]) -> dict:
@@ -339,11 +341,12 @@ class Book:
             found = night.STORY_ID.search(item)
             return bool(found and found[0] != ident and re.fullmatch(r"(?:[A-Z][a-z]+ )?", item[:found.start()]))
 
-        def sums(item: str) -> bool:
-            about = named.search(re.split(r"[.:;]", item)[0]) or len(words & set(re.findall(r"[a-z]{4,}", item.lower()))) >= min(NAMING, len(words) or 1)
+        def sums(item: str, title: str) -> bool:
+            # a branch's name does not count; a line that shares only the title's words can be about a part, unless its session finished the task
+            about = named.search(re.split(r"[.:;]", item.replace(f"story/{ident}", ""))[0]) or not UNFINISHED.search(title) and len(words & set(re.findall(r"[a-z]{4,}", item.lower()))) >= min(NAMING, len(words) or 1)
             return bool(MADE.match(item) and about and not PART.search(item))
 
-        def names(item: str) -> bool:
+        def names(item: str, _title: str) -> bool:
             return bool(named.match(item) and not PART.search(item))
 
         rows = []
@@ -354,12 +357,13 @@ class Book:
         if not rows:
             return None
         built = [r for r in rows if r[1] == "build"]
-        starts, whole = (DOES.match, sums, names, lambda i: not CHORE.match(i), lambda i: True), True
-        found = next((r for tell, among in ((DOES.match, rows), (sums, built), (names, built)) for r in among if any(map(tell, r[2]))), None)
+        does, made = (lambda i, _: DOES.match(i)), (lambda i, _: MADE.match(i) and not PART.search(i))
+        starts, whole = (does, sums, names, made, lambda i, _: not CHORE.match(i), lambda i, _: True), True
+        found = next((r for tell, among in ((does, rows), (sums, built), (names, built)) for r in among if any(tell(i, r[0]["title"]) for i in r[2])), None)
         if not found:
             found, whole = (built or rows)[0], len(built) == 1
         row, work, items = found
-        first = next(n for start in starts for n, i in enumerate(items) if start(i))
+        first = next(n for start in starts for n, i in enumerate(items) if start(i, row["title"]))
         return {"at": row["ts"], "by": work, "whole": whole, "of": len(rows), "session": self.phase(row), "items": [sessions.short(i, WORDS) for i in items[first:] + items[:first]]}
 
     def phase(self, summary: dict) -> str | None:

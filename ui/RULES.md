@@ -383,7 +383,7 @@ proofs the push gate keeps (`runs/proofs`), the reviewers' own files, and the lo
 - **Whose a commit is**: the task that leads its subject, or, when none does, those a bracket begins with ("a blue menu (WEB-41)"). Any other mention counts for nothing: on 23 Dec one
   records commit that named three tasks in a bracket had made it look as if their code had changed after the review. Merges are left out.
 - **Code** is what is neither a test nor a document (`.md`, `docs/`, `analysis/`, the map, the dated registers: as the harness's `proof.py` has it).
-- **Tests**, the first that fits: no commit names it; **no code** changed, or **tests only**; **proven** (a kept proof covers every commit with code: with the change taken back the tests fail), **proven in part** (a proof
+- **Tests**, the first that fits: no commit names it; **no code** changed, or **tests only** (once it is out with no full run on record: not on record, so thin); **proven** (a kept proof covers every commit with code: with the change taken back the tests fail), **proven in part** (a proof
   of the task, but of an earlier copy or of a part: a thin record); **no test** in any of its commits (a gap); **all passed** (the runner's full suite passed on exactly the commit that was pushed); else
   **before the push**, or, once it is out, **not on record**: there is only the session's word. The runner's lines begin on 17 Nov, the proofs on 10 Dec, and the harness's own repository has no suite on record. While a task is not finished they cover only what is committed: **so far**, never good.
 - **Review**: the verdict in the reviewer's file (accepted once is accepted, whatever stands beside it), else the last review in the log. A receipt that is the builder's own is no review. With none: **not needed** (the light
@@ -392,7 +392,7 @@ proofs the push gate keeps (`runs/proofs`), the reviewers' own files, and the lo
   A copy left on a branch counts only when nothing with code is on main.
 - **Seen live** is the planning file's own word (`production_verification`). Where a failed one went is read only after "card", "follow-up", "backlog" or "routed to".
 - **What was done** is a session's own words, as a title says only what was wanted. It is the newest build or review with a line "What it does: ...", else the newest build with a line of something built that names the task or shares three words with its
-  title (a step or a part of it does not count), else a line that begins with the task, else the only session. With none of these the page says "What was done last" and that no session sums it up (21 of 216 on 24 Dec). What is about another task is left out, and
+  title (a step or a part of it does not count, nor a branch's name; a line that only shares the title's words counts only from a session that was not one of several parts), else a line that begins with the task, else the only session. With none of these the page says "What was done last" and that no session sums it up (28 of 216 on 24 Dec). What is about another task is left out, and
   what every session does first (reading the brief, the box check) comes last. 56 of 216 have no words on record, and the receipt says so.
 - **How a receipt stands** is its worst check: a gap, still to come, a thin record, all on record. A task in progress is "not finished" and in no sum.
 - **Finished on** the end of the last session that finished it, else its last commit with code. **Its tokens** are the Sessions page's (helpers, and work started beside the autopilot, too).

@@ -25,6 +25,7 @@ function mark(level) {
 }
 /* a task's name stays on one line */
 const whole = text => text.replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060');
+const big = name => name[0].toUpperCase() + name.slice(1);
 const words = (cls, text) => el('span', cls, text);
 const meta = (r, ...more) => [r.id, r.priority, r.lane !== 'unknown' && nameOf('lane', r.lane), ...more].filter(Boolean).join(' · ');
 const finished = r => r.state === 'doing' ? 'Not finished' : r.at ? `Finished ${L.date(r.at, got.now)}` : 'No day on record';
@@ -246,7 +247,7 @@ function sheet() {
   sum.append(head, el('p', 'mut', r.shared ? 'One of its sessions worked on several tasks, so its own part is not known.' : !r.sessions ? 'No session of it is in the log.'
     : `${count(r.sessions, 'session')}, with ${r.sessions === 1 ? 'its' : 'their'} helpers.${r.missing ? ` ${r.missing} of them left no figure.` : ''}`));
   sum.append(...some('runs', r.runs, 4, s => {
-    const li = el('li'), a = way('run:' + s.id, begun(s.step || nameOf('kind', s.kind)), session(s.id));
+    const li = el('li'), a = way('run:' + s.id, big(s.step || nameOf('kind', s.kind)), session(s.id));
     li.append(a, words('sub', [L.date(s.start, got.now), s.model && nameOf('model', s.model), spent(s), s.result && nameOf('result', s.result)].filter(Boolean).join(' · ')));
     return li;
   }, 'record'));

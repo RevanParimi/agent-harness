@@ -149,6 +149,11 @@ class Tests(Proven):
         self.product.commit("WEB-41: one test more", "tests/test_menu.py")
         self.assertEqual(self.says("tests"), ("only", "na"))
         self.assertFalse(self.one()["checks"]["tests"]["out"])
+        self.product.push("2027-03-10T19:06:00Z")
+        self.assertEqual(self.says("tests"), ("said", "thin"))                       # out, and no run of them is on record
+        self.suite(self.product.commit("WEB-41: and another", "tests/test_foot.py"))
+        self.product.push("2027-03-10T19:30:00Z")
+        self.assertEqual(self.says("tests"), ("said", "thin"))                       # the first went out without one
 
     def test_code_without_any_test_is_a_gap(self):
         self.product.commit("WEB-41: blue", "core/menu.py")
@@ -459,12 +464,21 @@ class Made(Proven):
         self.assertEqual((got["session"], got["whole"], got["of"]), ("p2", False, 2))
 
     def test_a_line_that_shares_the_words_of_its_title_is_about_it(self):
-        self.wrote("p1", "WEB-41 · implement · light · in progress", "Fixed the side menu that jumps on phones.")
-        self.wrote("p2", "WEB-41 · implement · light · done", "Read it once more.")
+        self.wrote("p1", "WEB-41 · implement · light · in progress", "Read the card.")
+        self.wrote("p2", "WEB-41 · implement · light · review required", "Fixed the side menu that jumps on phones.")
+        self.wrote("p3", "WEB-41 · implement · light · done", "Read it once more.")
         self.plan_is(task("WEB-41", "done", title="The side menu jumps on small phones"))
         receipts._kept.clear()
         got = receipts.receipt_data(self.path, self.plan, "WEB-41", NOW)["made"]
-        self.assertEqual((got["session"], got["whole"]), ("p1", True))
+        self.assertEqual((got["session"], got["whole"]), ("p2", True))
+
+    def test_a_part_of_it_is_not_the_whole(self):
+        self.wrote("p1", "WEB-41 · implement · light · in progress (handed over)", "Built the side menu that jumps on phones: its frame.")
+        self.wrote("p2", "WEB-41 · implement · light · done", "Fixed M1 on story/WEB-41: a wrong shade.", "Read it once more.")
+        self.plan_is(task("WEB-41", "done", title="The side menu jumps on small phones"))
+        receipts._kept.clear()
+        got = receipts.receipt_data(self.path, self.plan, "WEB-41", NOW)["made"]
+        self.assertEqual((got["session"], got["whole"], got["items"][0]), ("p2", False, "Fixed M1 on story/WEB-41: a wrong shade."))
 
     def test_the_work_of_another_task_is_left_out(self):
         self.wrote("p1", "WEB-41 · implement · light · done", "Built API-9 (the wrong codes).", "The menu is blue.", "Its shade is that of API-9.")
