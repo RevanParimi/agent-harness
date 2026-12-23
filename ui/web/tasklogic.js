@@ -67,7 +67,13 @@
   }
 
   /* What waits, each under what it waits for. The way with the most behind it goes straight on; the others are set in, before it. */
-  function hang(waiting, of, now) {
+  function hang(waiting, of, now, checks) {
+    // what the sentence does not say: a set day's reason, the note on a place in the order, the check that is still to come
+    const more = (t, first) => {
+      const check = t.why.kind === 'said' && checks.find(c => c.task === t.id);
+      const text = t.why.kind === 'date' ? t.reason : t.why.kind === 'turn' && first ? t.note : check ? `Its live check ${check.id} is still to be made.` : null;
+      return text ? begun(plain(text)) : null;
+    };
     const kids = new Map(), inside = new Set(waiting.map(t => t.id)), roots = [];
     for (const t of waiting) {
       if (t.under && inside.has(t.under)) kids.set(t.under, [...(kids.get(t.under) || []), t]); else roots.push(t);
@@ -76,7 +82,7 @@
     const walk = (t, level, above, rows, set) => {
       const all = [...t.needs, ...t.after], shown = [...above, t.id];
       // a need that the line above it does not show; the first of a line says all of them in its sentence
-      rows.push({ task: t, level, first: !above.length, set: !!set, why: why(t, of, now), more: t.why.kind === 'date' && t.reason ? begun(plain(t.reason)) : null, also: above.length ? all.filter(i => !above.includes(i)) : [] });
+      rows.push({ task: t, level, first: !above.length, set: !!set, why: why(t, of, now), more: more(t, !above.length), also: above.length ? all.filter(i => !above.includes(i)) : [] });
       const mine = kids.get(t.id) || [], most = Math.max(...mine.map(k => k.behind));
       const on = mine.filter(k => k.behind === most).length === 1 ? mine.find(k => k.behind === most) : null;
       for (const k of mine) if (k !== on) walk(k, level + 1, shown, rows, true);
@@ -139,7 +145,7 @@
     const v = {
       now: data.now, what, all, facets, filtered: f.on, narrowed: false, words: f.words, said: data.said, expected, named: !!data.next && data.next.named,
       doing: seen.filter(t => t.state === 'doing'), next, comes: next.find(t => t.id === expected) || null, others: next.filter(t => t.id !== expected),
-      waiting: waiting.length, groups: hang(waiting, of, data.now),
+      waiting: waiting.length, groups: hang(waiting, of, data.now, data.checks),
       yours: all.filter(t => t.state === 'waits' && t.why.kind === 'you'),       // follows no filter: it is said on every view
       open: at('plan'), done: [...at('done').filter(t => t.live === 'failed'), ...at('done').filter(t => t.live !== 'failed')],
       aside: [...new Set([...Object.keys(SCOPES), ...at('aside').map(t => t.scope)])].map(s => ({ name: scopeName(s), tasks: at('aside').filter(t => t.scope === s) })).filter(g => g.tasks.length),
@@ -147,7 +153,7 @@
     };
     const known = data.checks.map(k => {
       const left = k.last && (Date.parse(k.last) - Date.parse(today)) / DAY, when = !k.last ? 'none' : left < 0 ? 'past' : left <= SOON ? 'soon' : 'later';
-      return { ...k, known: of.has(k.task), title: of.has(k.task) ? of.get(k.task).title : plain(k.check || k.task), when, says: !k.last ? 'No last day recorded' : `Last day ${left < 0 ? 'was ' : ''}${dayName(k.last, today)}` };
+      return { ...k, known: of.has(k.task), title: of.has(k.task) ? of.get(k.task).title : plain(k.check || k.task), when, says: !k.last ? (k.timed ? 'No fixed last day' : 'No last day recorded') : `Last day ${left < 0 ? 'was ' : ''}${dayName(k.last, today)}` };
     });
     // the owner's own follow no filter either; the others stand by their last day
     const list = known.filter(k => !k.yours && (of.has(k.task) ? fits(of.get(k.task)) : !f.on)), when = (...keys) => list.filter(k => keys.includes(k.when));

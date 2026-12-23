@@ -194,6 +194,12 @@ class Lists(Page):
         self.assertEqual(rows["WEB-4"], "Not before 11 Mar 2027 06:30 IST (the owner).")
         self.assertEqual({k for k, more in rows.items() if more}, {"WEB-4"})
 
+    def test_a_place_in_the_order_says_its_note_and_another_reason_its_check(self):
+        of = state(task("A-1"), task("A-2", comes_after=["A-1"], sequencing_note="Goes first again on Monday."), task("A-3", "blocked", blocked_reason="Numbers."),
+                   pending_production_checks=[{"id": "A-3-R1", "story": "A-3", "status": "pending", "check": "Read."}])
+        rows = {r["task"]["id"]: r["more"] for g in self.view(of)["groups"] for r in g["rows"]}
+        self.assertEqual(rows, {"A-2": "Goes first again on Monday.", "A-3": "Its live check A-3-R1 is still to be made."})
+
     def test_what_was_put_off_waits_last_and_is_not_asked(self):
         got = self.view(state(task("A-1", "blocked", blocked_reason="Waits for the owner's word. The owner deferred it."), task("A-2", "blocked")))
         self.assertEqual(([g["kind"] for g in got["groups"]], got["yours"]), (["said", "later"], []))
@@ -208,7 +214,7 @@ class Checks(Page):
         got = self.view()["checks"]
         self.assertEqual([(g["key"], [(c["id"], c["says"]) for c in g["list"]]) for g in got["groups"]], [
             ("past", [("WEB-20-W1", "Last day was Mon 8 Mar")]), ("soon", [("WEB-21-W1", "Last day Wed 17 Mar")]),
-            ("later", [("WEB-1-W1", "Last day Thu 18 Mar"), ("WEB-2-W1", "No last day recorded")])])
+            ("later", [("WEB-1-W1", "Last day Thu 18 Mar"), ("WEB-2-W1", "No fixed last day")])])
         self.assertEqual((got["count"], got["groups"][0]["list"][0]["title"]), (4, "The blue menu"))
 
     def test_the_owners_own_checks_stand_apart_and_follow_no_filter(self):

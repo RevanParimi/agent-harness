@@ -19,6 +19,8 @@ async () => {
   const $ = s => document.querySelector(s);
   const shown = e => !!e && e.checkVisibility({ visibilityProperty: true }) && e.getClientRects().length > 0;
   const wait = ms => new Promise(done => setTimeout(done, ms));
+  // the browser has drawn: a timer alone can come before it on a busy box, and what follows a size (the room for the foot) is then still the old one
+  const settled = () => Promise.race([new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))), wait(1000)]);
   const cuts = (e, axis) => /hidden|clip/.test(style(e)['overflow' + axis]);
   const px = n => Math.round(n * 10) / 10;
   const styles = new WeakMap();            // each one is live: asked for once, always true
@@ -255,7 +257,7 @@ async () => {
     const root = (within && $(within)) || document.body;
     state = at;
     states.push(at);
-    await wait(16);
+    await settled();
     if (within) unseen(root);
     if (sheet) behind(root);
     reach(root);

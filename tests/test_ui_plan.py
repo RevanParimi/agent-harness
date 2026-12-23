@@ -162,6 +162,11 @@ class Checks(unittest.TestCase):
             got = plan.plan_of(state(task("WEB-1", "done"), pending_production_checks=[{"id": "w", "story": "WEB-1", "status": "pending", "check": text}]), NOW)
             self.assertEqual(got["checks"][0]["yours"], yours, text)
 
+    def test_a_check_with_words_but_no_day_is_not_one_without_any(self):
+        for due, timed in (("after the fifth review", True), (None, False), ("", False)):
+            got = plan.plan_of(state(task("WEB-1", "done"), pending_production_checks=[{"id": "w", "story": "WEB-1", "status": "pending", "check": "c", "due_ist": due}]), NOW)
+            self.assertEqual((got["checks"][0]["last"], got["checks"][0]["timed"]), (None, timed))
+
     def test_they_come_by_their_last_day_and_those_without_one_after(self):
         rows = [{"id": i, "story": "WEB-1", "due_ist": d, "status": s} for i, d, s in
                 (("a", "any time", "pending"), ("b", "deadline Mon 15 Mar 2027", "pending"), ("c", "deadline Mon 1 Mar 2027", "pending"), ("d", "deadline Mon 1 Feb 2027", "passed"))]

@@ -89,6 +89,11 @@ SUBTLE = [
 ]
 FINE = {
     "good": GOOD,
+    # the bar grows as the check begins: the room below the last words follows when the browser draws, which on a busy box is later than a timer
+    "a bar that has just grown": '<style>body{padding-bottom:var(--foot)}</style><p style="height:1200px">First</p><p>Last words</p>'
+    '<div id="bar" style="position:fixed;left:0;right:0;bottom:0;height:60px;background:#eee"></div>'
+    '<script>var Pages={at:()=>{bar.style.height="160px";const room=()=>document.body.style.setProperty("--foot",bar.offsetHeight+"px");'
+    'requestAnimationFrame(()=>requestAnimationFrame(room));return null}}</script>',
     "small numbers in an enlarged picture": '<svg viewBox="0 0 100 40" width="300" height="120"><text x="5" y="20" font-size="8">Large</text></svg>',
     "a small part that takes no tap": '<button style="width:20px;height:20px;pointer-events:none;opacity:0">Go</button>',
     "words for a screen reader only": '<p>Seen</p><span style="position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap">Not seen at all</span>',

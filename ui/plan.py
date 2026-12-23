@@ -171,7 +171,7 @@ def comes_next(state: dict, places: dict[str, dict]) -> dict | None:
 def checks_of(state: dict, now: datetime) -> list[dict]:
     today = now.astimezone(IST).date()
     rows = [{"id": c.get("id"), "task": c.get("story"), "last": last_day(c.get("due_ist"), today), "due": c.get("due_ist"), "check": c.get("check"),
-             "yours": bool(THEIRS.match(c.get("check") or ""))}
+             "timed": bool(c.get("due_ist")), "yours": bool(THEIRS.match(c.get("check") or ""))}
             for c in state.get("pending_production_checks") or [] if c.get("status") == "pending"]
     return sorted(rows, key=lambda c: (c["last"] is None, c["last"] or ""))
 

@@ -56,14 +56,13 @@ function shut() {
 /* what only the owner can do is said first, whatever the filter: each task with what it asks, and their own checks as one line */
 function yours() {
   const p = panel('word', null), feet = el('div', 'wfeet'), mine = view.checks.yours, late = mine.filter(c => c.when === 'past').length;
-  p.append(el('h2', 't', 'Needs you'));
+  p.append(el('h2', 't' + (view.filtered ? '' : ' heard'), 'Needs you'));         // without a filter the headline has just said it
   for (const t of view.yours) feet.append(row(t, 'yours', 'pill', words('name', t.title), words('asks', `${t.id} · ${L.why(t, view.all, view.now)}`)));
   if (mine.length) {
     const b = keyed('mine', button('tk pill', null, () => {
       if (chosen.what !== 'plan') show('plan');
       $('#mine').scrollIntoView({ block: 'start' });
-      const first = $('#mine .tk:enabled');
-      if (first) first.focus({ preventScroll: true });
+      $('#mine .tk').focus({ preventScroll: true });
     }));
     b.append(words('name', `${count(mine.length, 'live check')} for you`), words('asks', late ? `${late} past ${late > 1 ? 'their' : 'its'} last day` : 'None is past its last day'));
     b.classList.add('short');
@@ -143,12 +142,17 @@ function noted() {
 
 const check = c => {
   const b = row({ id: c.task }, 'check:' + c.id, 'flat', words('name', c.title), words('sub', `${c.id} · ${c.says}`));
-  b.disabled = !c.known;                   // its task is not in the file, so there is none to open: the row says the check itself
-  return b;
+  if (c.when === 'past') b.lastChild.classList.add('late');
+  if (c.known) return b;
+  // its task is not in the file, so there is none to open: the row says the check itself, and a press shows all of it
+  const all = keyed('check:' + c.id, button('tk flat', null, () => all.setAttribute('aria-expanded', !all.firstChild.classList.toggle('clamp3'))));
+  all.setAttribute('aria-expanded', false);
+  all.append(words('name clamp3', c.title), words('sub', b.lastChild.textContent));
+  return all;
 };
 
 function mine() {
-  const list = view.checks.yours, p = panel('mine', 'Only you can make these checks', el('p', 'mut', 'In the live app. Open one to read what to look at.'));
+  const list = view.checks.yours, p = panel('mine', 'Only you can make these checks', el('p', 'mut', 'Open one to read what to do.'));
   if (!view.filtered) p.append(...list.map(check));
   else { const two = el('div', 'two'); two.append(...list.map(check)); p.append(two); }
   return p;
@@ -212,6 +216,9 @@ function others(title, list) {
   return box;
 }
 
+const toCheck = c => [el('h3', c.yours ? 'open-ask' : '', c.yours ? `Your check, ${c.id}` : `Live check ${c.id}`),
+  el('p', 'words', c.check ? begun(L.plain(c.check)) : 'What to look at is not recorded.'), el('p', 'mut', c.due ? 'When: ' + L.plain(c.due) : 'When is not recorded.')];
+
 function sheet() {
   const root = $('#detail'), on = !!reading;
   if (!on && root.hidden) return;
@@ -229,6 +236,7 @@ function sheet() {
   const mine = view.all.find(x => x.id === t.id) || t, text = (title, words) => words && root.append(el('h3', '', title), el('p', 'words', begun(L.plain(words))));
   const facts = el('p', 'mut', [t.id, t.priority, t.points && count(t.points, 'point'), t.lane && nameOf('lane', t.lane)].filter(Boolean).join(' · '));
   root.append(el('span', 'bd ' + ({ done: 'done', doing: 'running' }[t.state] || (t.why && t.why.kind === 'you' ? 'you' : '')), L.stateName(t)), el('h2', '', L.plain(t.title)), facts);
+  root.append(...t.checks.filter(c => c.yours).flatMap(toCheck));            // what the owner is to do stands first
   if (t.live === 'failed') {
     root.append(el('span', 'bd failed', L.live(t.live)));
     if (t.live_said) root.append(el('p', 'words', L.plain(t.live_said)));
@@ -247,7 +255,7 @@ function sheet() {
     for (const d of t.decided) ul.append(el('li', '', begun(L.plain(d))));
     root.append(el('h3', '', 'What you decided'), ul);
   }
-  for (const c of t.checks) root.append(el('h3', c.yours ? 'open-ask' : '', c.yours ? `Your check in the live app, ${c.id}` : `Live check ${c.id}`), el('p', 'words', c.check ? begun(L.plain(c.check)) : 'What to look at is not recorded.'), el('p', 'mut', c.due ? 'When: ' + c.due : 'When is not recorded.'));
+  root.append(...t.checks.filter(c => !c.yours).flatMap(toCheck));
   if (t.history.length) {
     const ul = el('ul', 'record');
     for (const h of t.history.slice(0, 8)) { const li = el('li'); li.append(el('strong', '', h.date ? L.dayName(h.date, L.dayOf(view.now)) : 'No date'), words('', L.plain(h.text))); ul.append(li); }

@@ -373,7 +373,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 #waits.folded .t{font-size:18px}
 #waits.folded .wfeet{margin-top:0}
 #you .quiet{padding:0;margin-top:2px;background:none;color:inherit;text-decoration:underline;text-underline-offset:4px;text-align:left}
-#detail h3.open-ask{display:inline-block;padding:3px 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
+#detail h3.open-ask{display:inline-block;align-self:flex-start;padding:3px 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
 .wfeet{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:14px}
 .wfeet button{min-height:42px;padding:0 18px;border-radius:9px;background:#fff;color:#3B1F8C;font-weight:500;font-size:15px}
 .wfeet .quiet{padding:0;background:none;color:#fff;text-decoration:underline;text-underline-offset:4px}
@@ -486,7 +486,8 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #word .wfeet{flex:1 1 420px;min-width:0;margin:0;gap:10px}
 #word .tk{flex:1 1 260px;width:auto;min-width:0;max-width:100%;margin:0;padding:8px 14px;border-radius:9px;background:#fff;color:var(--ink);min-height:44px}
 #word .tk .name{font-size:15px}
-#word .asks{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#word .asks{font-size:14px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.tk .late{color:var(--ink);font-weight:500}
 #lists{grid-column:1/-1;display:flex;scroll-margin-top:16px}
 #lists .seg button{padding:0 16px;font-size:15px}
 .plan8{grid-column:span 8;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
@@ -737,7 +738,6 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   #now{grid-template-columns:minmax(0,1fr);gap:4px}
   #now h2+.tk{margin-top:0;padding:6px 8px}
   #now .said2{display:none}
-  #word .asks{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
   .plan8,.plan4{display:contents}
   .grid>.plan8>*,.grid>.plan4>*{grid-column:1/-1}
   #noted{order:1}
@@ -745,7 +745,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   .two{grid-template-columns:minmax(0,1fr)}
   .holds{columns:1}
   #word{padding:12px}
-  #word .t{display:none}                     /* the headline has just said it; what comes next is to be read without scrolling */
+  #word .t.heard{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}      /* the headline has just said it; what comes next is to be read without scrolling */
   #word .short{display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;gap:0 8px}
   #word .short .asks{color:var(--ink2)}
   #word .wfeet{flex-basis:100%}

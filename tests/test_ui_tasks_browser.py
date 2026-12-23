@@ -24,7 +24,7 @@ LONG = "Keeps `a/long/path/that/has/no/space/in/it/anywhere/at_all.py` as it is:
 
 
 def invented_plan(folder: Path) -> Path:
-    """Every state and every reason to wait; 30 done tasks, one that failed live; 12 live checks, 2 of them the owner's; one line of five that branches."""
+    """Every state and every reason to wait; 30 done tasks, one that failed live; 13 live checks, one of a task that is gone, 2 of them the owner's; one line of five that branches."""
     path = folder / "STATE.json"
     done = [task(f"OLD-{i}", "done", title=f"Finished part {i}", production_verification={"status": "failed" if i == 9 else ["verified", "pending_deployment", "not_applicable"][i % 3]}) for i in range(30)]
     path.write_text(json.dumps(state(
@@ -42,6 +42,7 @@ def invented_plan(folder: Path) -> Path:
         history=[{"date": f"2027-03-{9 - i // 2:02}", "event": f"WEB-1 part {12 - i}: <i>done</i>, handed over."} for i in range(12)],
         pending_production_checks=[{"id": f"OLD-{i}-W1", "story": f"OLD-{i}", "status": "pending", "check": f"Read page {i}.",
                                     "due_ist": f"after the deploy; deadline Mon {i + 1} Mar {2020 if i < 4 else 2099}"} for i in range(10)]
+        + [{"id": "GONE-1-W1", "story": "GONE-1", "status": "pending", "check": "Look at the list. " + LONG * 6, "due_ist": "after the deploy"}]
         + [{"id": f"EYES-{i}", "story": "OLD-20", "status": "pending", "check": "Needs eyes, the owner: `the button` is blue.", "due_ist": f"deadline Mon 5 Mar {year}"} for i, year in ((1, 2099), (2, 2020))])))
     return path
 
@@ -100,6 +101,10 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '[data-k=checks]');
   out.allChecks = [await p.locator('#live .tk').count(), await focus(p)];
 
+  const gone = p.locator('[data-k="check:GONE-1-W1"]'), high = () => gone.evaluate(e => e.offsetHeight), before = await high();
+  await gone.click();
+  out.gone = [before < 110, await high() > before, await p.locator('#detail').isHidden()];
+
   // 2. one task beside the page, from it to another, and shut with the focus back where it was
   await click(p, '[data-k="now:WEB-1"]');
   await p.waitForSelector('#detail h2');
@@ -118,6 +123,11 @@ const base = process.argv[1], out = {}, errors = [];
   out.cost = at(p);
   await p.goBack(); await ready(p);
   out.costBack = [at(p), await text(p, 'h1') === out.head[0]];
+
+  await click(p, '[data-k="check:EYES-2:OLD-20"]');
+  await p.waitForSelector('#detail h2');
+  out.todo = await texts(p, '#detail h3');
+  await p.keyboard.press('Escape');
 
   // 3. the other lists, more of them, and Back brings the list that was open
   await click(p, '[data-k="List:done"]');
@@ -161,6 +171,8 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('tasks', 390, 844);
   out.order = [];
   for (const s of ['#word', '#lists', '#now', '#ready', '#mine', '#live', '#waiting', '#noted']) out.order.push(await top(p, s));
+  const seenTitle = p => p.locator('#word .t').evaluate(e => e.offsetWidth > 1);
+  out.title = await seenTitle(p);
   await click(p, '[data-k="next:API-3"]');
   await p.waitForSelector('#detail h2');
   out.sheet = [await text(p, '#detail h2'), await p.evaluate(() => document.querySelector('#main').inert)];
@@ -169,6 +181,7 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '.pf');
   await p.fill('.find', 'blue');
   out.show = await text(p, '.fshow');
+  out.title = [out.title, await seenTitle(p)];
   await p.context().close();
   // what comes next is read without scrolling, on a small phone too
   out.fold = [];
@@ -263,6 +276,10 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["toMine"], ["check:EYES-2:OLD-20", True])
         self.assertEqual((self.got["mineFrom"], self.got["mineStill"]), (["13 open", "check:EYES-2:OLD-20"], "check:EYES-2:OLD-20"))
 
+    def test_the_owners_check_is_the_first_thing_in_its_task(self):
+        self.assertEqual(self.got["todo"][0], "Your check, EYES-2")
+        self.assertEqual(self.got["title"], [False, True])            # a phone says "Needs you" when the headline does not
+
     def test_what_waits_stands_by_what_it_waits_for_and_a_set_day_says_why(self):
         self.assertEqual(self.got["kinds"], ["Your word", "A set day5", "Its turn, in your order", "A task that was set aside", "Another reason", "You put it off"])
         self.assertIn("Keeps a/long/path", self.got["held"])
@@ -277,8 +294,9 @@ class Browser(unittest.TestCase):
             self.assertLessEqual(abs(a[4] - b[3]), 1)
 
     def test_the_live_checks_are_few_until_asked_for(self):
-        self.assertEqual(self.got["checks"], ["10 checks", ["Past their last day4", "Later, or no day6"], 9])
-        self.assertEqual(self.got["allChecks"], [10, "checks"])
+        self.assertEqual(self.got["checks"], ["11 checks", ["Past their last day4", "Later, or no day7"], 9])
+        self.assertEqual(self.got["allChecks"], [11, "checks"])
+        self.assertEqual(self.got["gone"], [True, True, True])        # cut at three lines, whole after a press, and no task opens
 
     def test_one_task_is_read_beside_the_page_and_leads_to_the_next(self):
         name, parts, record, cost = self.got["task"]
