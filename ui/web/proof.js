@@ -11,7 +11,7 @@ const FEW = () => Shell.phone() ? 2 : 5;   // gaps before all are asked for
 const ASKED = 3;                            // lines of what was asked, before all of them
 const COMMITS = 3;
 
-const chosen = { shown: SHOWN, gaps: false };      // Back brings it again
+const chosen = { shown: SHOWN, gaps: false, sums: false };      // Back brings it again
 let reading = null;                        // the receipt being read: { id, from, data or error, open: { part: true } }
 let got = null, view = null;
 let reads = 0;
@@ -64,21 +64,41 @@ function sums() {
   p.id = 'checks4';
   const head = el('div', 'ph');
   head.append(el('h2', '', 'How each check came out'), el('span', 'mut', count(view.done, 'finished task')));
+  const phone = Shell.phone(), picked = view.sums.some(s => s.parts.some(x => x.on)), short = phone && !chosen.sums && !picked;
   for (const s of view.sums) {
     const part = el('section'), bar = el('div', 'meter tall'), ul = el('ul');
     bar.setAttribute('aria-hidden', 'true');
+    const say = x => [mark(x.level), words('', x.short), el('b', '', x.count)];
     for (const x of s.parts) {
       const i = el('i', x.level), li = el('li');
       i.style.flexGrow = x.count;
       bar.append(i);
-      li.append(mark(x.level), words('', x.short), el('b', '', x.count));
+      const b = keyed('sum:' + x.id, button('sum', null, () => pick(x.id)));
+      b.setAttribute('aria-pressed', x.on);
+      b.append(...say(x));
+      li.append(b);
       ul.append(li);
     }
-    part.append(el('h3', '', s.name), bar, ul);
+    part.append(el('h3', '', s.name), bar);
+    // on a phone the four bars and the worst of each, until all is asked for
+    if (short) { const li = el('p', 'worst'); li.append(...say(s.worst)); part.append(li); } else part.append(ul);
     box.append(part);
   }
   p.append(head, box);
+  if (phone && !picked) {
+    const b = keyed('sums', button('rest', short ? 'Show every answer' : 'Show less', () => { chosen.sums = short; render(); }));
+    b.setAttribute('aria-expanded', !short);
+    p.append(b);
+  }
   return p;
+}
+
+/* the receipts with one answer of a check */
+function pick(id) {
+  filter.check = filter.check.includes(id) ? filter.check.filter(k => k !== id) : [...filter.check, id];
+  chosen.shown = SHOWN;
+  render();
+  if (Shell.phone() && filter.check.length) $('#receipts').scrollIntoView();
 }
 
 function receipts() {
@@ -107,7 +127,7 @@ function receipts() {
 const own = () => new URLSearchParams(location.search).get('task');
 
 async function read(id, from) {
-  const mine = reading = { id, from, open: {} };
+  const mine = reading = { id, from: from || (reading && reading.from) || 'receipt:' + id, open: {} };
   render();
   $('#detail .dx').focus({ preventScroll: true });
   try { mine.data = await Shell.read('receipt.json?id=' + encodeURIComponent(id)); } catch (error) { mine.error = error.message; }
@@ -118,8 +138,8 @@ function shut() {
   const { from } = reading;
   reading = null;
   render();
-  // it was asked for by its address: shut, the address is the page's own
-  if (own()) Shell.move('proof', () => {}, { instead: true });
+  // shut, the address is the page's own; left by Back, it is already another
+  if (own() && !Shell.left()) Shell.move('proof', () => {}, { instead: true });
   const again = from && document.querySelector(`[data-k="${CSS.escape(from)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
@@ -197,7 +217,7 @@ function sheet() {
   root.textContent = '';
   root.hidden = !on;
   root.classList.toggle('slip', on);
-  Shell.over(on && shut);
+  Shell.over(on && shut, on && 'proof?task=' + encodeURIComponent(reading.id));
   if (!on) return;
   root.setAttribute('aria-label', 'Receipt');
   const top = el('div', 'dtop'), { data: r, error } = reading;
@@ -206,6 +226,9 @@ function sheet() {
   if (!r) { root.append(el('p', 'mut', error || 'Reading the receipt…')); return; }
   root.append(el('span', 'bd ' + ({ gap: 'failed', whole: 'done', doing: 'running' }[r.state] || ''), nameOf('proof', r.state)), el('h2', '', plain(r.title)),
     el('p', 'mut', meta({ ...r, lane: r.lane || 'unknown' }, finished(r))), el('p', 'trust', whole(L.says(r) + (r.checks.live.state === 'failed' ? ' ' + L.followed(r) : ''))));
+  root.append(el('h3', '', r.state === 'doing' ? 'What is done so far' : 'What was done'));
+  if (r.made) root.append(...some('made', r.made.items, 2, line), el('p', 'mut', `In the words of the session that ${r.made.by === 'review' ? 'reviewed' : 'built'} it, ${L.date(r.made.at, got.now)}.`));
+  else root.append(el('p', 'mut', 'Not on record: no session in the log says it.'));
   if (r.criteria.length) {
     root.append(el('h3', '', 'What it had to do'), ...some('asked', r.criteria, ASKED, line));
     if (r.more_criteria && reading.open.asked) root.append(el('p', 'mut', `Its card has ${r.more_criteria} more.`));
@@ -245,7 +268,7 @@ function draw() {
   if (!v.seen.length) grid.append(el('p', 'none', v.all.length ? 'No receipt here.' : 'The first one comes with the first task that is begun.'));
   else {
     if (v.gaps.length && !v.filtered) grid.append(gaps());
-    if (v.done > 1) grid.append(sums());
+    if (v.done > 1 || v.facets.check) grid.append(sums());
     if (!(v.gaps.length && !v.filtered)) grid.classList.add('nogap');
     grid.append(receipts());
   }
@@ -270,8 +293,7 @@ function leave() {
 
 function open(was) {
   leave();
-  if (was) Object.assign(chosen, { shown: was.shown, gaps: was.gaps });
-  else Object.assign(chosen, { shown: SHOWN, gaps: false });
+  Object.assign(chosen, was ? { shown: was.shown, gaps: was.gaps, sums: was.sums } : { shown: SHOWN, gaps: false, sums: false });
   // the task that Cost chose when it was opened from here goes again
   if (was) filter.story = was.story;
   if (got) render();
@@ -279,8 +301,8 @@ function open(was) {
     $('#page').textContent = '';
     Shell.headline('Reading the receipts…');
   }
-  const asked = own();
-  return load().then(() => { if (asked && got && own() === asked && !reading && !was) return read(asked); });
+  const asked = own(), show = () => asked && got && own() === asked && !reading && read(asked);
+  return Promise.all([show(), load().then(show)]);
 }
 
 async function load() {

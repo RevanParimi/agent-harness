@@ -48,8 +48,8 @@ class Repo:
         self.git("commit", "-q", "--allow-empty", "-m", subject, at=at)
         return self.git("rev-parse", "HEAD")
 
-    def push(self, at, sha="main"):
-        self.git("update-ref", "--create-reflog", "-m", "update by push", "refs/remotes/origin/main", sha, at=at)
+    def push(self, at, sha="main", how="update by push"):
+        self.git("update-ref", "--create-reflog", "-m", how, "refs/remotes/origin/main", sha, at=at)
 
 
 class Proven(Base):
@@ -146,6 +146,8 @@ class Tests(Proven):
     def test_no_code_changed_needs_no_test(self):
         self.product.commit("WEB-41: the guide", "docs/guide.md")
         self.assertEqual(self.says("tests"), ("nocode", "na"))
+        self.product.commit("WEB-41: one test more", "tests/test_menu.py")
+        self.assertEqual(self.says("tests"), ("only", "na"))
 
     def test_code_without_any_test_is_a_gap(self):
         self.product.commit("WEB-41: blue", "core/menu.py")
@@ -159,7 +161,7 @@ class Tests(Proven):
         self.proof("WEB-41", a)
         self.assertEqual(self.says("tests"), ("proven", "good"))
         b = self.product.commit("WEB-41: bluer", "core/menu.py")
-        self.assertEqual(self.says("tests"), ("earlier", "good"))               # a later change is not in it
+        self.assertEqual(self.says("tests"), ("earlier", "thin"))               # a later change is not in it
         self.proof("WEB-41", b)                                                  # two proofs, each of its part
         self.assertEqual(self.says("tests"), ("proven", "good"))
 
@@ -319,6 +321,17 @@ class Pushed(Proven):
         self.assertEqual(self.says("push")[0], "part")
 
 
+    def test_a_pull_or_a_fetch_is_not_the_moment_it_went_out(self):
+        self.product.commit("WEB-41: blue", "core/menu.py")
+        self.product.push("2027-03-10T10:00:00Z", how="pull origin main: fast-forward")
+        push = self.one()["checks"]["push"]
+        self.assertEqual((push["state"], push["at"], push["by"]), ("pushed", None, "2027-03-10T10:00:00Z"))
+        self.product.commit("WEB-41: bluer", "core/menu.py")
+        self.product.push("2027-03-10T19:06:00Z")
+        push = self.one()["checks"]["push"]
+        self.assertEqual((push["at"], push["by"]), ("2027-03-10T19:06:00Z", None))                    # its last part
+
+
 class Whole(Proven):
     def live(self, status):
         self.plan_is(task("WEB-41", "done", production_verification=status and {"status": status, "evidence": "Seen."}))
@@ -379,6 +392,60 @@ class Whole(Proven):
         self.add("sessions", session_id="own", kind="manual", started="2027-03-11T14:00:00Z", ended="2027-03-11T15:00:00Z", input=7, cost_usd=1)
         self.add("qa", session_id="own", n=1, asked_at="2027-03-11T14:00:00Z", asked_by="owner", question="Do the next step of the WEB-9 research, then stop.", answer="Done.")      # its own part alone would pass for the whole
         self.assertEqual({k: (v["tokens"], v["shared"]) for k, v in self.all().items()}, {"WEB-9": (None, True), "WEB-10": (None, True), "WEB-11": (None, False)})
+
+
+    def test_what_an_unfinished_task_has_covers_only_what_is_committed(self):
+        sha = self.product.commit("WEB-41: blue", "core/menu.py", "tests/test_menu.py")
+        self.proof("WEB-41", sha)
+        self.plan_is(task("WEB-41", "in_progress"))
+        tests = self.one()["checks"]["tests"]
+        self.assertEqual((tests["state"], tests["level"], tests["so_far"]), ("proven", "open", True))
+        self.plan_is(task("WEB-41", "done"))
+        tests = self.one()["checks"]["tests"]
+        self.assertEqual((tests["level"], tests["so_far"]), ("good", False))
+
+
+class Made(Proven):
+    """What was done, in the words of a session: a title says only what was wanted."""
+    def wrote(self, ident, title, *items):
+        n = ident.replace("p", "")
+        self.phase(ident, f"2027-03-0{n}T14:00:00Z", f"2027-03-0{n}T14:30:00Z")
+        self.add("summaries", id=ident, ts=f"2027-03-0{n}T14:29:00Z", title=title, story="WEB-41", run_id=ident, body="**What I did**\n" + "".join(f"- {i}\n" for i in items) + "**Needs you**\n- Nothing.\n")
+
+    def made(self):
+        self.plan_is(task("WEB-41", "done"))
+        receipts._kept.clear()
+        return receipts.receipt_data(self.path, self.plan, "WEB-41", NOW)["made"]
+
+    def test_nothing_is_on_record(self):
+        self.assertIsNone(self.made())
+
+    def test_the_newest_session_that_made_something(self):
+        self.wrote("p1", "WEB-41 · design · light · in progress", "Wrote the design.")
+        self.wrote("p2", "WEB-41 · implement · light · done", "Box check: clear.", "Built the blue menu.")
+        self.wrote("p3", "WEB-41 · chat · done", "Checked the note before it was sent.")
+        got = self.made()
+        self.assertEqual((got["session"], got["by"], got["items"]), ("p2", "build", ["Built the blue menu.", "Box check: clear."]))
+
+    def test_with_none_of_them_it_is_the_newest(self):
+        self.wrote("p1", "WEB-41 · implement · light · in progress", "Looked at it.")
+        self.wrote("p2", "WEB-41 · implement · light · done", "Read every place that opens a menu: nothing to fix.")
+        self.assertEqual(self.made()["items"], ["Read every place that opens a menu: nothing to fix."])
+
+    def test_a_review_that_says_what_it_does_says_it_best(self):
+        self.wrote("p1", "WEB-41 · implement · decision path · review required", "Built the blue menu.")
+        self.wrote("p2", "WEB-41 · fresh review · decision path · accepted", "Reviewed it and accepted it.", "What it does: the menu is blue.", "What stays: the foot.")
+        got = self.made()
+        self.assertEqual((got["by"], got["items"]), ("review", ["What it does: the menu is blue.", "What stays: the foot.", "Reviewed it and accepted it."]))
+
+    def test_a_review_that_only_checked_does_not_stand_for_the_work(self):
+        self.wrote("p1", "WEB-41 · implement · decision path · review required", "Built the blue menu.")
+        self.wrote("p2", "WEB-41 · fresh review · decision path · accepted", "Reviewed it and accepted it.")
+        self.assertEqual(self.made()["by"], "build")
+
+    def test_what_begins_with_the_task_comes_before_other_work(self):
+        self.wrote("p1", "WEB-41 · gate 1 · light · done", "Applied the new order: API-9 now comes ahead of WEB-41.", "WEB-41, first step: measured it. The saving is too small, so nothing is built.")
+        self.assertTrue(self.made()["items"][0].startswith("WEB-41, first step"))
 
 
 class One(Proven):

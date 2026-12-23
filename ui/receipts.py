@@ -44,10 +44,14 @@ WAIVED = re.compile(r"\bno fresh-session review\b|\breview waived by the owner\b
 FOLLOWS = re.compile(rf"\b(?:cards?|follow-ups?|backlog|routed to)\b:? ((?:B-\d+|{night.STORY_ID.pattern})(?:(?:, | and )(?:B-\d+|{night.STORY_ID.pattern}))*)", re.I)
 SUITE = re.compile(r"push: full suite on ([0-9a-f]{7,40})\b")
 CARD = re.compile(r"^(#+) *(?:acceptance|done when)\b[^\n]*\n(.*?)(?=^#|\Z)", re.I | re.M | re.S)
+# in what a session wrote: what the change does, something made, and what every session does first
+DOES = re.compile(r"What [^:.]{2,90}:")
+MADE = re.compile(r"(?:Built|Rebuilt|Fixed|Added|Wrote|Finished|Found|Measured|Filled|Changed|Moved|Replaced|Removed|Made|Drafted|Now|The fix)\b")
+CHORE = re.compile(r"Box check|Read the (?:whole|(?:phase )?brief)\b|\(?autopilot\b|Merged main|Verified the diff", re.I)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 LEVEL = {
-    "tests": {"proven": "good", "earlier": "good", "run": "good", "nocode": "na", "next": "open", "said": "thin", "nothing": "thin", "missing": "gap"},
+    "tests": {"proven": "good", "earlier": "thin", "run": "good", "nocode": "na", "only": "na", "next": "open", "said": "thin", "nothing": "thin", "missing": "gap"},
     "review": {"accepted": "good", "light": "na", "waived": "na", "waits": "open", "unknown": "thin", "missing": "gap", "back": "gap", "changed": "gap"},
     "push": {"pushed": "good", "part": "open", "waits": "open", "branch": "open", "nothing": "thin"},
     "live": {"seen": "good", "unneeded": "na", "closed": "na", "waits": "open", "unknown": "thin", "failed": "gap"},
@@ -80,13 +84,13 @@ def kind_of(path: str) -> str:
     return "test" if TEST.match(path) else "doc" if DOC.search(path) else "code"
 
 
-def pushes_of(repo: Path) -> list[tuple[str, str]]:
-    """Each place origin/main has been, oldest first, and since when. The record is this copy's own."""
+def pushes_of(repo: Path) -> list[tuple[str, str, bool]]:
+    """Each place origin/main has been, oldest first, since when, and whether this machine pushed it there: a pull only learns that it was out. The record is this copy's own."""
     try:
-        lines = git(repo, "log", "-g", "--date=unix", "--format=%H %gd", "refs/remotes/origin/main").splitlines()
+        lines = git(repo, "log", "-g", "--date=unix", "--format=%H %gd %gs", "refs/remotes/origin/main").splitlines()
     except OSError:                                             # it was never pushed
         return []
-    return [(line.split()[0], stamp(datetime.fromtimestamp(int(re.search(r"\{(\d+)\}", line)[1]), timezone.utc))) for line in reversed(lines)]
+    return [(line.split()[0], stamp(datetime.fromtimestamp(int(re.search(r"\{(\d+)\}", line)[1]), timezone.utc)), line.endswith(" update by push")) for line in reversed(lines)]
 
 
 def reach(commits: dict[str, dict], sha: str, seen: dict, mark) -> None:
@@ -99,8 +103,8 @@ def reach(commits: dict[str, dict], sha: str, seen: dict, mark) -> None:
 
 
 def commits_of(repo: Path, suites: list[str]) -> list[dict]:
-    """Every commit that names a task, newest first, merges left out: where it is, what kinds of file it changed, when it went out (None with
-    `first`: by then, no one knows when) and whether every test had passed on what was pushed (`suite`)."""
+    """Every commit that names a task, newest first, merges left out: where it is, what kinds of file it changed, when it went out (None when that is not on
+    record: `by` then, at the latest) and whether every test had passed on what was pushed (`suite`)."""
     found: dict[str, dict] = {}
     text = git(repo, "log", "--branches", "--remotes=origin/main", "--no-renames", "--name-only", "--format=%x01%H%x09%P%x09%at%x09%s")
     for part in text.split("\x01")[1:]:
@@ -109,9 +113,8 @@ def commits_of(repo: Path, suites: list[str]) -> list[dict]:
         found[sha] = {"sha": sha, "parents": parents.split(), "time": int(at), "subject": subject, "files": [f for f in files if f]}
     pushes = pushes_of(repo)
     out: dict[str, dict] = {}
-    for i, (sha, at) in enumerate(pushes):
-        reach(found, sha, out, {"out": at if i else None, "suite": any(sha.startswith(s) for s in suites)})
-    first = pushes[0][1] if pushes else None
+    for i, (sha, at, pushed) in enumerate(pushes):                # what was there when the record begins went out before it
+        reach(found, sha, out, {"out": at if i and pushed else None, "by": at, "suite": any(sha.startswith(s) for s in suites)})
     main: dict[str, bool] = {}
     with contextlib.suppress(OSError):
         reach(found, git(repo, "rev-parse", "--verify", "refs/heads/main").strip(), main, True)
@@ -125,7 +128,7 @@ def commits_of(repo: Path, suites: list[str]) -> list[dict]:
             files[kind_of(f)] += 1
         rows.append({"sha": c["sha"], "subject": c["subject"], "tasks": tasks, "at": stamp(datetime.fromtimestamp(c["time"], timezone.utc)), "files": dict(files),
                      "tests": [f for f in c["files"] if kind_of(f) == "test"], "where": "pushed" if c["sha"] in out else "main" if c["sha"] in main else "branch",
-                     **out.get(c["sha"], {"out": None, "suite": False}), "first": first, "repo": repo.name})
+                     **out.get(c["sha"], {"out": None, "by": None, "suite": False}), "repo": repo.name})
     return rows
 
 
@@ -201,7 +204,7 @@ def tests_of(code: list[dict], every: list[dict], proofs: list[dict]) -> dict:
     if not every:
         state = "nothing"
     elif not code:
-        state = "nocode"
+        state = "only" if files else "nocode"
     elif proofs:
         state = "proven" if all(covered) else "earlier"
     elif not files:
@@ -235,9 +238,8 @@ def push_of(code: list[dict], every: list[dict]) -> dict:
     where = {c["where"] for c in rows}
     state = "nothing" if not rows else where.pop() if len(where) == 1 else "part"
     state = {"main": "waits"}.get(state, state)
-    times = [c["out"] for c in rows if c["where"] == "pushed"]
-    at = max((t for t in times if t), default=None)
-    return {"state": state, "at": at if state == "pushed" else None, "by": rows[0]["first"] if state == "pushed" and not at else None,
+    last = max((c for c in rows if c["where"] == "pushed"), key=lambda c: c["by"], default=None) if state == "pushed" else None
+    return {"state": state, "at": last and last["out"], "by": last["by"] if last and not last["out"] else None,
             "left": sum(c["where"] != "pushed" for c in rows)}
 
 
@@ -305,6 +307,10 @@ class Book:
                   "review": review_of(task, finished, lane, self.verdict(task), runs, code), "push": push_of(code, every), "live": live_of(task)}
         for name, got in checks.items():
             got["level"] = LEVEL[name][got["state"]]
+        # of an unfinished task the tests cover only what is committed so far
+        checks["tests"]["so_far"] = not finished and checks["tests"]["state"] in ("proven", "earlier", "run", "said")
+        if checks["tests"]["so_far"]:
+            checks["tests"]["level"] = "open"
         ends = [r["end"] for r in runs if r["finished"] and r["end"]]
         known = [r["tokens"] for r in runs if r["tokens"]]
         return {"id": ident, "title": task.get("title") or ident, "priority": task.get("priority"), "lane": lane, "state": stands(finished, list(checks.values())),
@@ -319,6 +325,26 @@ class Book:
         return [{"id": i, "done": of[i].get("status") == "done", "live": live_of(of[i])["state"], "listed": False} if i in of else {"id": i, "done": False, "live": "unknown", "listed": True}
                 for i in found if i in of or i.startswith("B-")]
 
+    def made(self, ident: str) -> dict | None:
+        """What was done, as a session wrote it: the newest build or review that says "What it does: ...", else the newest build that made something, else the newest build."""
+        rows = []
+        for s in reversed(self.summaries):
+            if night.task_of(s) == ident and (work := night.work_of(None, s["title"])) in ("build", "review"):
+                items = night.bullets(night.section(s["body"], "What I did") or "")
+                rows += [(s, work, items)] if items else []
+        built = [r for r in rows if r[1] == "build"]
+        found = next((r for r in rows if any(map(DOES.match, r[2]))), None) or next((r for r in built if any(map(MADE.match, r[2]))), None) or next(iter(built or rows), None)
+        if not found:
+            return None
+        row, work, items = found
+        starts = (DOES.match, re.compile(rf"{re.escape(ident)}\b").match, lambda i: not CHORE.match(i))
+        first = next(n for start in (*starts, lambda i: True) for n, i in enumerate(items) if start(i))
+        return {"at": row["ts"], "by": work, "session": self.phase(row), "items": [sessions.short(i, WORDS) for i in items[first:] + items[:first]]}
+
+    def phase(self, summary: dict) -> str | None:
+        """The session a summary was written in, when it has a page."""
+        return summary["run_id"] if any(r["id"] == summary["run_id"] and r["kind"] == "phase" for r in self.runs) else None
+
     def told(self, ident: str) -> dict | None:
         """What a session itself said of its tests: the newest that built, else the newest that says anything."""
         rows = [(s, night.bullets(night.section(s["body"], "Tests") or "")) for s in reversed(self.summaries) if night.task_of(s) == ident]
@@ -327,8 +353,7 @@ class Book:
         if not rows:
             return None
         row, items = (built or rows)[0]
-        there = {r["id"] for r in self.runs if r["kind"] == "phase"}
-        return {"at": row["ts"], "session": row["run_id"] if row["run_id"] in there else None, "items": [sessions.short(i, WORDS) for i in items]}
+        return {"at": row["ts"], "session": self.phase(row), "items": [sessions.short(i, WORDS) for i in items]}
 
     def one(self, ident: str) -> dict:
         if ident not in self.tasks:
@@ -338,7 +363,7 @@ class Book:
         criteria = criteria_of(text_of(self.product, task.get("story")))
         return {**self.rows[ident], "origin": task.get("origin") or task.get("routed_from"), "criteria": criteria[:CRITERIA], "more_criteria": max(0, len(criteria) - CRITERIA),
                 "decided": [plan.said(d) for d in (decided if isinstance(decided, list) else [decided])],
-                "proofs": [{"said": self.passed(p["why"]), "tests": p["tests"]} for p in reversed(self.proofs.get(ident, []))], "told": self.told(ident),
+                "proofs": [{"said": self.passed(p["why"]), "tests": p["tests"]} for p in reversed(self.proofs.get(ident, []))], "told": self.told(ident), "made": self.made(ident),
                 "verdict": self.verdict(task)["words"], "live_said": (task.get("production_verification") or {}).get("evidence"),
                 "commits": [{"id": c["sha"][:8], **{k: c[k] for k in ("subject", "where", "at", "files", "repo")}} for c in every[:COMMITS]], "more_commits": max(0, len(every) - COMMITS),
                 "runs": [{k: r[k] for k in ("id", "kind", "start", "end", "model", "step", "work", "result", "tokens")} for r in self.by.get(ident, [])]}

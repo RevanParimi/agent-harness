@@ -130,7 +130,7 @@ function stepFor(top) {
    span has no hours. A page is offered only the groups that its `facets` hold; the others wait, unseen, for the page they
    were chosen on.
    On a phone the same choices are a sheet: `phone` gives the place of its button and the shell's `lift` and `lower`. */
-const GROUPS = { proof: 'Proof', work: 'Work', result: 'Result', model: 'Model', kind: 'Started by', size: 'Context', when: 'Time', account: 'Account', prio: 'Priority', lane: 'Lane' };
+const GROUPS = { proof: 'Proof', work: 'Work', result: 'Result', model: 'Model', kind: 'Started by', size: 'Context', when: 'Time', account: 'Account', prio: 'Priority', lane: 'Lane', check: 'Check' };
 const SINGLE = ['when'];                   // of these only one can be chosen
 const nothing = () => ({ ...Object.fromEntries(Object.keys(GROUPS).map(g => [g, []])), story: null, q: '', a: 0, b: null });
 

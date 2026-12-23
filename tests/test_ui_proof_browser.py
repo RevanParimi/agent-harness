@@ -94,19 +94,30 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '[data-k="gap:WEB-1"]');
   await receipt(p);
   out.one = [await text(p, '#detail h2'), await text(p, '#detail .trust'), await texts(p, '#detail .proof>h3')];
-  out.asked = await p.locator('#detail ul').first().locator('li').count();
+  out.asked = await p.locator('#detail ul:has(+ [data-k="d:asked"]) li').count();
   await click(p, '[data-k="d:asked"]');
-  out.askedAll = [await p.locator('#detail ul').first().locator('li').count(), await focus(p)];
+  out.askedAll = [await p.locator('#detail ul:has(+ [data-k="d:asked"]) li').count(), await focus(p)];
   out.commits = await texts(p, '#detail .record li .clamp');
   out.oneHtml = await p.locator('#detail i:text("jumps"), #detail h2 b').count();
   await click(p, '[data-k="led:WEB-2"]');
   await receipt(p);
-  out.hop = [await text(p, '#detail h2'), await text(p, '#detail .trust')];
-  await p.keyboard.press('Escape');
+  out.hop = [await text(p, '#detail h2'), await text(p, '#detail .trust'), at(p)];
+  await p.goBack(); await ready(p); await receipt(p);
+  out.hopBack = [await text(p, '#detail h2'), at(p)];
+  await click(p, '[data-k="led:WEB-2"]'); await receipt(p);
+  await click(p, '[data-k="d:cost"]');
+  out.toCost = at(p);
+  await p.goBack(); await ready(p); await receipt(p);
+  out.costBack = [await text(p, '#detail h2'), at(p)];
+  await p.reload(); await ready(p); await receipt(p);
+  out.reload = [await text(p, '#detail h2'), at(p)];
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   out.shut = [await p.locator('#detail').isHidden(), at(p)];
+  await click(p, '[data-k=more]');
   await click(p, '[data-k="receipt:WEB-1"]');
   await receipt(p);
-  await p.keyboard.press('Escape');
+  out.made = [(await texts(p, '#detail h3')).slice(0, 2), await text(p, '#detail h3 + ul')];
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
   out.focus = await focus(p);
 
   // 3. the filter, and Back from the tokens of one
@@ -115,6 +126,11 @@ const base = process.argv[1], out = {}, errors = [];
   await p.fill('.find', 'nowhere'); await ready(p);
   out.none = [await text(p, 'h1'), await text(p, '.none')];
   await click(p, '.clear');
+  // an answer of a check lists its receipts, and goes again
+  await click(p, '[data-k="sum:live:Failed"]');
+  out.picked = [await text(p, 'h1'), await p.locator('#receipts .tk').count(), await focus(p), (await texts(p, '.fbtn')).filter(t => /:/.test(t))];
+  await click(p, '[data-k="sum:live:Failed"]');
+  out.unpicked = await p.locator('#receipts .tk').count();
 
   // 4. by its address: opened, and shut the address is the page's own; one that does not exist says so
   p = await open('proof?task=WEB-1');
@@ -141,6 +157,24 @@ const base = process.argv[1], out = {}, errors = [];
   out.sheet = await p.evaluate(() => [document.querySelector('#main').inert, document.querySelector('#detail').getBoundingClientRect().bottom === innerHeight]);
   await p.goBack(); await ready(p);
   out.back = [await p.locator('#detail').isHidden(), at(p)];
+  // from one receipt to the next: Back leads to the first, then to the list; the way out leads to the list at once
+  await click(p, '[data-k=gaps]');
+  await click(p, '[data-k="gap:WEB-1"]'); await receipt(p);
+  await click(p, '[data-k="led:WEB-2"]'); await receipt(p);
+  out.phoneHop = [await text(p, '#detail h2'), at(p)];
+  await p.goBack(); await ready(p); await receipt(p);
+  out.phoneHop.push(await text(p, '#detail h2'), at(p));
+  await p.goBack(); await ready(p);
+  out.phoneHop.push(await p.locator('#detail').isHidden(), at(p));
+  await click(p, '[data-k="gap:WEB-1"]'); await receipt(p);
+  await click(p, '[data-k="led:WEB-2"]'); await receipt(p);
+  await click(p, '[data-k="d:back"]'); await p.waitForTimeout(300);
+  out.phoneOut = [await p.locator('#detail').isHidden(), at(p), await p.evaluate(() => document.querySelector('#main').inert)];
+  // the four checks: the worst of each, all of them after a press, and one answer brings the list into view
+  out.short = [await texts(p, '#checks4 .worst'), await p.locator('#checks4 .sum').count(), await p.evaluate(() => !!(document.querySelector('#checks4').compareDocumentPosition(document.querySelector('#receipts')) & 4))];
+  await click(p, '[data-k=sums]');
+  await click(p, '[data-k="sum:live:Failed"]');
+  out.chips = [await texts(p, '.chip'), await p.evaluate(() => document.querySelector('#receipts .tk').getBoundingClientRect().bottom <= document.querySelector('#foot').getBoundingClientRect().top)];
   p = await open('proof?task=WEB-1', 360, 800);
   await receipt(p);
   await p.goBack(); await p.waitForTimeout(300);
@@ -196,11 +230,18 @@ class Driven(unittest.TestCase):
         self.assertEqual(self.got["commits"], [f"WEB-1: step {i} of the menu" for i in (5, 4, 3)])
         self.assertEqual(self.got["oneHtml"], 0)
         self.assertEqual(self.got["hop"][0], "The menu stands still")
+        self.assertEqual(self.got["hop"][2], "proof?task=WEB-2")
+        self.assertEqual(self.got["hopBack"], ["Keep the menu from <b>jumping</b>", "proof?task=WEB-1"])
+        self.assertEqual((self.got["toCost"], self.got["costBack"], self.got["reload"]), ("cost?task=WEB-2", ["The menu stands still", "proof?task=WEB-2"], ["The menu stands still", "proof?task=WEB-2"]))
+        self.assertEqual(self.got["made"], [["What was done", "What it had to do"], "Did the thing."])
         self.assertEqual((self.got["shut"], self.got["focus"]), ([True, "proof"], "receipt:WEB-1"))
 
     def test_the_filter(self):
-        self.assertEqual(self.got["found"], ["12 receipts match, with no gap.", 0, 12])
+        self.assertEqual(self.got["found"], ["12 receipts match. 5 have something still to come.", 0, 12])
         self.assertEqual(self.got["none"], ["Nothing matches. Change the search or the filter to see the receipts again.", "No receipt here."])
+
+    def test_an_answer_of_a_check_lists_its_receipts(self):
+        self.assertEqual((self.got["picked"], self.got["unpicked"]), (["1 receipt matches. It has a gap.", 1, "sum:live:Failed", ["Seen live: Failed"]], 20))
 
     def test_a_receipt_has_an_address(self):
         self.assertEqual(self.got["address"], ["proof?task=WEB-1", "Keep the menu from <b>jumping</b>"])
@@ -211,6 +252,10 @@ class Driven(unittest.TestCase):
     def test_a_phone(self):
         self.assertEqual(self.got["phone"], [2, ["Tests No test", "Review Not needed", "Pushed Waits", "Seen live Not on record"], True])
         self.assertEqual(self.got["sheet"], [True, True])
+        self.assertEqual(self.got["phoneHop"], ["The menu stands still", "proof?task=WEB-2", "Keep the menu from <b>jumping</b>", "proof?task=WEB-1", True, "proof"])
+        self.assertEqual(self.got["phoneOut"], [True, "proof", False])
+        self.assertEqual((len(self.got["short"][0]), *self.got["short"][1:]), (4, 0, True))
+        self.assertEqual(self.got["chips"], [["Seen live: Failed ×"], True])
         self.assertEqual((self.got["back"], self.got["backAddress"]), ([True, "proof"], [True, "proof"]))
 
     def test_empty_and_broken(self):

@@ -571,7 +571,10 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .nogap .four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .four h3{margin-bottom:8px}
 .four ul{list-style:none;padding:0;margin-top:8px;font-size:15px}
-.four li{display:flex;align-items:center;gap:8px;min-height:26px}
+.sum,.worst{display:flex;align-items:center;gap:8px;width:calc(100% + 16px);min-height:32px;margin:0 -8px;padding:0 8px;border-radius:8px}
+.sum:hover{background:#F6F4FB}
+.sum[aria-pressed=true]{background:#E7DFF8;font-weight:500}
+.worst{font-size:15px;margin-top:4px}
 .four b{margin-left:auto;font-weight:500;font-variant-numeric:tabular-nums}
 .meter.tall{height:12px;border-radius:6px;gap:2px;background:none}
 .meter.tall i{flex:1 1 0;min-width:4px;border-radius:0}
@@ -609,10 +612,11 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .proof h4{font-size:14px;font-weight:500;color:var(--ink2);margin:12px 0 4px}
 .proof .words+.mut,.proof .mut+.record,.proof h4+ul{margin-top:4px}
 .proof .rest{display:block;margin:4px 0 0}
+.slip>.rest{margin:4px 0 0}
 #detail .proof .go{margin-top:6px}
 #detail .proof .record li{margin-top:9px}
 .proof .record .sub{display:block;font-size:14px;color:var(--ink2)}
-#detail .proof .record .go{margin:0}
+#detail .proof .record .go{margin:0;min-width:44px}
 #detail .proof .record li:has(.go){margin-top:2px}
 .proof.total{border-top:2px solid var(--ink)}
 #detail .total h3 b{font-size:24px;letter-spacing:-.01em}
@@ -661,6 +665,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   .plan8,.plan4{grid-column:1/-1}
   #gaps,#checks4{grid-column:1/-1}
   .four{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sum{min-height:40px}
   .tk.rc{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 14px}
   .rc .what{grid-column:1/-1}
   .rc.head{display:none}
@@ -675,7 +680,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   h1:not(.bare){min-height:0}
 }
 /* beside the menu there is no room for a figure and its chart, two in a row */
-@media(max-width:920px){.asks3{grid-template-columns:repeat(2,minmax(0,1fr))}.asks3.few>:nth-child(n+3){display:none}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
+@media(max-width:920px){.four,.nogap .four{grid-template-columns:repeat(2,minmax(0,1fr))}.asks3{grid-template-columns:repeat(2,minmax(0,1fr))}.asks3.few>:nth-child(n+3){display:none}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
@@ -816,7 +821,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   #gaps{padding:16px 16px 12px 26px}
   #gaps::before{left:12px;top:16px;bottom:16px}
   .four,.nogap .four,.tk.rc{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #checks4{order:1}
+  #checks4 .rest{margin:8px 0 0}
   .two{grid-template-columns:minmax(0,1fr)}
   .holds{columns:1}
   #word{padding:12px}

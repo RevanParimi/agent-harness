@@ -77,19 +77,30 @@ function menu(open) {
    One thing at a time: the menu, the filter, or what a page opened ("own", through `over`). On a phone the page behind
    it waits, a tap outside or Escape shuts it, and so does the phone's own Back: opening adds a step to the history,
    which goes again when it is shut another way. On a computer a page's own part opens beside it, and Back is Back. */
-let layer = null;                          // { name, shut, step }: step is true while the history holds its step
+let layer = null;                          // { name, shut, step, address }: step is true while the history holds its step
 let leaving = false, waiting = null;       // a step is being taken back (the browser does it a moment later), and what waits for that
 
-function step() {
-  history.replaceState({ ...history.state, y: scrollY, kept: own().kept && own().kept() }, '');
-  history.pushState({ layer: true }, '');
+/* `deep`: how many steps lie on each other, so that shutting the last one takes them all back */
+function step(address = '') {
+  const s = history.state;
+  history.replaceState({ ...s, y: scrollY, kept: own().kept && own().kept() }, '');
+  history.pushState({ layer: true, address: !!address, deep: (s && s.layer ? s.deep : 0) + 1 }, '', address || location.href);
   layer.step = true;
+  at = location.href;
 }
 
-function lift(name, shut) {
-  const was = layer;
-  layer = { name, shut, step: !!was && was.step };
-  if (!layer.step && PHONE.matches && !leaving) step();
+/* What has an address of its own is a step on a computer too: Back leads from it to what was open before, and here again from
+   where it led to. Came by its address, it is no step, as nothing lies before it. */
+function steps() {
+  if (!layer || leaving) return;
+  if (layer.address && new URL(layer.address, location.href).href !== location.href) step(layer.address);
+  else if (layer.address && history.state && history.state.layer) layer.step = true;             // Back led here again
+  else if (!layer.step && PHONE.matches) step();
+}
+
+function lift(name, shut, address) {
+  layer = { name, shut, address, step: !!layer && layer.step };
+  steps();
   hold();
 }
 
@@ -98,11 +109,13 @@ function lower(name) {
   const was = layer;
   layer = null;
   hold();
-  if (was.step) { leaving = true; history.back(); }
+  if (was.step) { leaving = true; history.go(-((history.state && history.state.deep) || 1)); }
 }
 
-/* `shut` is a page's own way to shut what it opened; without it the page is free again */
-const over = shut => shut ? lift('own', shut) : lower('own');
+/* `shut` is a page's own way to shut what it opened, `address` the opened thing's own; without them the page is free again */
+const over = (shut, address) => shut ? lift('own', shut, address) : lower('own');
+/* the browser is at another address already: what is open is being left, not shut */
+const left = () => location.href !== at;
 
 function hold() {
   const waits = !!layer && PHONE.matches;
@@ -247,11 +260,12 @@ history.scrollRestoration = 'manual';      // the page is drawn after it is read
 function move(address, then, { instead, state = null } = {}) {
   if (leaving) { waiting = () => move(address, then, { instead, state }); return; }
   if (instead) history.replaceState(history.state, '', address);
-  else if (layer && layer.step) {
+  else if (layer && layer.step && !layer.address) {
     layer.step = false;
     layer.shut();
     history.replaceState(state, '', address);
   } else {
+    if (layer) layer.step = false;         // what has an address stays behind, for Back
     history.replaceState({ ...history.state, y: scrollY, kept: own().kept && own().kept() }, '');
     history.pushState(state, '', address);
   }
@@ -277,10 +291,11 @@ let arrivals = 0;
 function popped(e) {
   if (leaving) {                           // the step of what was shut is gone
     leaving = false;
+    at = location.href;
     const then = waiting;
     waiting = null;
     if (then) then();
-    else if (layer && !layer.step && PHONE.matches) step();                 // something else opened meanwhile
+    else steps();                          // something else opened meanwhile
     return;
   }
   if (layer && layer.step) { layer.step = false; layer.shut(); }
@@ -397,7 +412,7 @@ function start() {
   for (const [button, way] of [['#earlier', 'earlier'], ['#later', 'later'], ['#today', 'today']]) $(button).onclick = () => own().night && own().night(way);
   PHONE.addEventListener('change', place);
   addEventListener('popstate', popped);
-  if (history.state && history.state.layer) { leaving = true; history.back(); }      // loaded again with something open
+  if (history.state && history.state.layer && !history.state.address) { leaving = true; history.back(); }      // loaded again with something open that has no address
   // the end of the page stays clear of what lies at the foot, however tall that is
   new ResizeObserver(() => document.documentElement.style.setProperty('--foot', $('#foot').offsetHeight + 'px')).observe($('#foot'));
   // a click anywhere else shuts an open menu
@@ -427,6 +442,6 @@ function start() {
   if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, read, unread, behind, reading, filters, title, headline, badge, status };
+root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, unread, behind, reading, filters, title, headline, badge, status };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

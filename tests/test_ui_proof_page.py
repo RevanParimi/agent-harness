@@ -22,7 +22,7 @@ NOW = "2027-03-10T06:00:00Z"          # Wed 11:30 IST
 
 
 def row(ident, tests="proven", review="accepted", push="pushed", live="seen", at="2027-03-09T10:00:00Z", done=True, **more):
-    checks = {"tests": {"state": tests, "suite": True, "files": 2}, "review": {"state": review, "before": False, "at": None, "session": None},
+    checks = {"tests": {"state": tests, "so_far": False, "suite": True, "files": 2}, "review": {"state": review, "before": False, "at": None, "session": None},
               "push": {"state": push, "at": "2027-03-09T19:06:00Z" if push == "pushed" else None, "by": None, "left": 1}, "live": {"state": live}}
     for name, got in checks.items():
         got["level"] = receipts.LEVEL[name][got["state"]]
@@ -62,8 +62,11 @@ class Head(Page):
         self.assertEqual(self.view(rows=[])["headline"], "No task has a receipt yet.")
 
     def test_with_a_filter_it_says_what_matches(self):
-        self.assertEqual(self.view({"prio": ["P2"]})["headline"], "6 receipts match, 2 of them with a gap.")
-        self.assertEqual(self.view({"prio": ["P1"]})["headline"], "1 receipt matches, with no gap.")
+        self.assertEqual(self.view({"prio": ["P2"]})["headline"], "6 receipts match. 2 have a gap.")
+        self.assertEqual(self.view({"prio": ["P2"]})["subLine"], "1 still to come, 1 with a thin record, 1 with all of it on record and 1 not finished. Read Wed 11:30.")
+        self.assertEqual(self.view({"prio": ["P1"]})["headline"], "1 receipt matches. It has all its proof on record.")
+        thin = self.view({"proof": ["thin"]}, rows=[row("A", tests="said"), row("B", live="unknown"), row("C")])
+        self.assertEqual((thin["headline"], thin["subLine"]), ("2 receipts match. All have a thin record.", "Read Wed 11:30."))
         self.assertEqual(self.view({"q": "nowhere"})["headline"], "Nothing matches. Change the search or the filter to see the receipts again.")
         self.assertEqual(self.view({"story": "WEB-1"})["headline"], "WEB-1 has a gap: its live check failed.")
         self.assertEqual(self.view({"story": "WEB-2"})["headline"], "WEB-2 has all its proof on record.")
@@ -75,10 +78,22 @@ class Says(Page):
         return self.calls(["says", one])[0]
 
     def test_a_receipt_in_one_sentence(self):
-        for one, words in ((row("A"), "All its proof is on record."), (row("A", push="waits", live="waits"), "Nothing is wrong so far. Still to come: its push and its live check."),
-                           (row("A", tests="said"), "Nothing is wrong, but the record is thin: its tests."), (row("A", live="failed", tests="missing"), "It has two gaps: no test came with its code, and its live check failed."),
+        for one, words in ((row("A"), "All its proof is on record."), (row("A", push="waits", live="waits"), "No gap so far. Still to come: its push and its live check."),
+                           (row("A", tests="said"), "The record is thin: no run of its tests is on record."),
+                           (row("A", tests="nothing", push="nothing"), "The record is thin: no commit names it."), (row("A", tests="earlier", live="waits"), "No gap so far. Still to come: its live check. The record is thin: its tests are proven only in part."),
+                           (row("A", live="failed", tests="missing"), "It has two gaps: no test came with its code, and its live check failed."),
                            (row("A", review="missing"), "It has a gap: it is on the decision path and no review is on record."), (row("A", done=False, tests="missing"), "It is not finished yet.")):
             self.assertEqual(self.says(one), words)
+
+    def test_it_never_says_that_nothing_is_wrong(self):
+        for name, states in receipts.LEVEL.items():
+            for state in states:
+                self.assertNotIn("wrong", self.says(row("A", **{name: state})))
+
+    def test_an_unfinished_task_is_proven_so_far(self):
+        got = self.calls(["cell", "tests", {"state": "proven", "level": "open", "so_far": True}, NOW])[0]
+        self.assertEqual((got["level"], got["short"]), ("open", "Proven so far"))
+        self.assertIn("only what is committed", got["long"])
 
     def test_every_state_of_every_check_has_its_words(self):
         """A state the page has no words for would show as an empty cell."""
@@ -98,7 +113,8 @@ class Says(Page):
         def followed(*led):
             return self.calls(["followed", {"led_to": list(led)}])[0]
         self.assertEqual(followed({"id": "WEB-2", "done": True, "live": "seen"}), "It went to WEB-2, which is done and seen working.")
-        self.assertEqual(followed({"id": "WEB-2", "done": True, "live": "waits"}), "It went to WEB-2, which is done.")
+        self.assertEqual(followed({"id": "WEB-2", "done": True, "live": "waits"}), "It went to WEB-2, which is done but not yet seen working.")
+        self.assertEqual(followed({"id": "WEB-2", "done": True, "live": "unneeded"}), "It went to WEB-2, which is done.")
         self.assertEqual(followed({"id": "WEB-2", "done": False, "live": "unknown"}), "It went to WEB-2, which is not done yet.")
         self.assertEqual(followed({"id": "WEB-2", "done": False, "live": "unknown"}, {"id": "API-9", "done": True, "live": "seen"}), "It went to WEB-2 (not done yet) and API-9 (done and seen working).")
         self.assertEqual(followed({"id": "B-7", "done": False, "live": "unknown", "listed": True}), "It went to B-7, which is in the backlog.")
@@ -127,6 +143,16 @@ class Lists(Page):
                 self.assertEqual(sum(p["count"] for p in s["parts"]), n)
         tests = self.view()["sums"][0]["parts"]
         self.assertEqual([(p["level"], p["count"], p["short"]) for p in tests], [("good", 3, "Proven"), ("na", 1, "No code"), ("thin", 1, "Not on record"), ("gap", 1, "No test")])
+
+    def test_an_answer_of_a_check_can_be_chosen(self):
+        got = self.view({"check": ["tests:Proven"]})
+        self.assertEqual(self.ids(got["seen"]), ["WEB-1", "WEB-2", "WEB-3"])                       # as many as its line counts: what is not finished is not in it
+        self.assertEqual([(o["name"], o["on"], o["count"]) for o in got["facets"]["check"]], [("Tests: Proven", True, 3)])
+        self.assertEqual([(p["short"], p["on"]) for p in got["sums"][0]["parts"]], [("Proven", True)])
+        self.assertEqual(self.ids(self.view({"check": ["tests:Proven", "live:Failed"]})["seen"]), ["WEB-1"])            # two checks: both
+        self.assertEqual(self.ids(self.view({"check": ["tests:Not on record", "tests:No test"]})["seen"]), ["WEB-4", "WEB-5"])     # one check: either
+        self.assertNotIn("check", self.view()["facets"])
+        self.assertEqual(self.view()["sums"][0]["worst"]["short"], "No test")
 
     def test_the_filters_button_says_what_it_would_show(self):
         self.assertEqual((self.view()["show"], self.view({"q": "nowhere"})["show"]), ("Show 7 receipts", "No receipt matches"))
