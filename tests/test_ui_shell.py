@@ -204,6 +204,38 @@ const base = process.argv[1], out = {}, errors = [];
     return !!document.elementFromPoint(r.left + 20, r.top + 20).closest('#detail');
   });
   await p.close();
+  // 6. between a phone and a computer the headline keeps its width, with the night chooser and "Tonight" beside or above it
+  p = await open(820, '?night=2025-03-09');
+  out.middle = [];
+  for (const width of [820, 1024]) {
+    await p.setViewportSize({ width, height: 900 }); await settle(p);
+    out.middle.push(await p.evaluate(() => {
+      const h1 = document.querySelector('h1'), was = h1.textContent;
+      h1.textContent = 'Seven tasks finished. One session failed and two new questions wait for you.';
+      const box = s => document.querySelector(s).getBoundingClientRect(), words = document.createRange();
+      words.selectNodeContents(h1);
+      const got = { lines: Math.round(words.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight)),
+        inside: box('#when').right <= box('header').right + 1 };
+      h1.textContent = was;
+      return got;
+    }));
+  }
+  await p.close();
+
+  // 7. the menu and what runs stay in sight on a long page; Back returns to the same place; the title names the night
+  p = await open(1440, '?night=2025-03-09');
+  const inSight = s => p.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; }, s);
+  out.sight = [await inSight('#run')];
+  await p.evaluate(() => scrollTo(0, 260)); await settle(p);
+  const y = await p.evaluate(() => scrollY);
+  out.sight.push(y > 100, await inSight('#side a'), await inSight('#run'));
+  out.nightTitle = await p.title();
+  await p.evaluate(() => Shell.go('sessions')); await settle(p);
+  out.top = await p.evaluate(() => scrollY);
+  await back(p);
+  out.place = [y, await p.evaluate(() => scrollY)];
+  out.soonIcons = await p.locator('.soon svg').count();
+  await p.close();
   p = await open(390, 'sessions');
   out.shortPageFills = await p.evaluate(() => document.querySelector('#page').getBoundingClientRect().bottom >= document.querySelector('#tabs').getBoundingClientRect().top);
   await p.close();
@@ -294,6 +326,24 @@ class Browser(unittest.TestCase):
 
     def test_an_open_session_covers_the_bar(self):
         self.assertTrue(self.got["detailOnTop"])
+
+    def test_between_phone_and_computer_the_headline_keeps_its_width(self):
+        for got in self.got["middle"]:
+            self.assertLessEqual(got["lines"], 3)
+            self.assertTrue(got["inside"])
+
+    def test_the_menu_and_what_runs_stay_in_sight_on_a_long_page(self):
+        self.assertEqual(self.got["sight"], [True, True, True, True])
+
+    def test_back_returns_to_the_same_place_on_the_page(self):
+        self.assertEqual(self.got["top"], 0)
+        self.assertEqual(self.got["place"][0], self.got["place"][1])
+
+    def test_the_title_names_an_earlier_night(self):
+        self.assertEqual(self.got["nightTitle"], "Harness · Night of 9 March")
+
+    def test_only_a_page_that_works_has_an_icon(self):
+        self.assertEqual(self.got["soonIcons"], 0)
 
     def test_no_error_was_raised(self):
         self.assertEqual(self.got["errors"], [])

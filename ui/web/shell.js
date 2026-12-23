@@ -45,7 +45,7 @@ function buildMenu() {
     if (page.ready) { $('#menu').append(linkTo(page)); continue; }
     const item = el('li', 'soon');
     item.dataset.page = page.id;
-    item.append(icon(page.icon), page.name);
+    item.append(page.name);
     list.append(item);
   }
   later.hidden = !list.children.length;
@@ -106,12 +106,28 @@ function headline(text, sub) {
 
 /* ---------- where am I ---------- */
 
+/* a new address; the place on the page that is left is kept with it, for Back */
+function push(address) {
+  history.replaceState({ y: scrollY }, '');
+  history.pushState(null, '', address);
+}
+
 function go(id) {
   const to = new URL(Pages.href(id), location.href);
-  if (to.href !== location.href) history.pushState(null, '', to);
+  if (to.href !== location.href) push(to);
+  arrivals++;
   arrive();
   scrollTo(0, 0);
   $('h1').focus({ preventScroll: true });
+}
+
+const title = text => { document.title = 'Harness · ' + text; };
+
+let arrivals = 0;
+async function back(e) {
+  const mine = ++arrivals;
+  await arrive();
+  if (mine === arrivals && e.state && e.state.y) scrollTo(0, e.state.y);     // once the page is tall again
 }
 
 function arrive() {
@@ -126,7 +142,7 @@ function arrive() {
     for (const e of document.querySelectorAll('header [data-own],#detail')) e.hidden = true;
   }
   current = next;
-  document.title = 'Harness · ' + current.name;
+  title(current.name);
   $('h1').classList.toggle('bare', !current.ready);     // no filters below to hold still
   drawMenu();
   if (!current.ready) notBuilt();
@@ -175,7 +191,7 @@ function start() {
   buildMenu();
   $('#scrim').onclick = () => sheet(false);
   PHONE.addEventListener('change', () => sheet(false));
-  addEventListener('popstate', arrive);
+  addEventListener('popstate', back);
   // a click anywhere else shuts an open menu
   document.addEventListener('click', e => { if (!e.target.closest('.facet')) filters.closeMenus(); });
   document.addEventListener('keydown', e => {
@@ -200,6 +216,6 @@ function start() {
   ready.then(arrive).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
 }
 
-root.Shell = { page: (id, does) => { pages[id] = does; }, go, filters, headline, badge, status, stale };
+root.Shell = { page: (id, does) => { pages[id] = does; }, go, push, filters, title, headline, badge, status, stale };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

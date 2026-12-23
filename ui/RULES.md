@@ -3,10 +3,10 @@
 ## The shell (`web/pages.js`, `web/shell.js`, `web/parts.js`; tests `tests/test_ui_shell.py`)
 - **One list of pages**, `pages.js`: name, question, icon, address. The menu, the phone's bar, the titles and the
   addresses come from it; `server.py` answers the same ids. A page becomes a link the day `ready: true` is set.
-  Until then the menu names it under "Not built yet", as plain text: no entry leads nowhere. Its address says so.
+  Until then the menu names it under "Not built yet", as plain text with no icon: no entry leads nowhere. Its address says so.
 - **An address** is the page's id (`sessions`), Tonight's is the bare one. All are relative, because behind
   code-server the app lives at `/proxy/<port>/`. Moving between pages keeps the app loaded; Back works; a click for
-  a new tab is the browser's.
+  a new tab is the browser's. Back returns to the same place on the page. The title names an earlier night.
 - **One filter** for the whole app (`Shell.filters`): it stays on from page to page and is drawn by the same bar. A
   page gives it its choices with counts (`draw(view, whole)`); a view with no `span` has no hours.
 - **The menu's badge and "running" line** are true on every page: away from Tonight the shell reads them itself.
@@ -14,6 +14,8 @@
   reading when it is left never draws over the next page. Shared parts are in `parts.js`: use them, add to them.
 - **On a phone** the first four built pages sit in the bar below, and "All pages" lifts the menu as a sheet (shut by
   Escape, a tap outside, or going to a page).
+- **The night is not carried** from page to page yet: the first other page that has a night (Sessions, SCR-2) must move
+  the chosen night beside `Shell.filters` and into the links.
 
 # The Tonight page's data: how a row becomes what the page shows
 

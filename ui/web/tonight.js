@@ -580,6 +580,7 @@ function drawNight(night, to) {
   box.hidden = !real;
   if (real) box.querySelector('span').textContent = nightName(night);
   $('#today').hidden = !(real && shown.tonight && night !== shown.tonight);
+  Shell.title(real && night !== shown.tonight ? nightName(night) : 'Tonight');
   $('#earlier').disabled = !ways.earlier;
   $('#later').disabled = !ways.later;
 }
@@ -599,7 +600,7 @@ function forgetNight() {
 
 /* Tonight has no date in the address, so a page left open moves on to the next night by itself. */
 function go(night) {
-  history.pushState(null, '', night === shown.tonight ? location.pathname : '?night=' + night);
+  Shell.push(night === shown.tonight ? location.pathname : '?night=' + night);
   openNight();
 }
 
