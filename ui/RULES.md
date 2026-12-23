@@ -14,6 +14,10 @@
   reading when it is left never draws over the next page. Shared parts are in `parts.js`: use them, add to them.
 - **On a phone** the first four built pages sit in the bar below, and "All pages" lifts the menu as a sheet (shut by
   Escape, a tap outside, or going to a page).
+- **A phone is** a screen up to 760 px wide, or one held sideways: up to 500 px high and 1,000 px wide. `page.css` and
+  `shell.js` (`PHONE`) hold the same words; change both.
+- **Every page passes the phone check** (`PHONE-CHECK.md`, `phone_check.js`, `tests/test_ui_phone.py`): add the page to
+  the test's `pages`, and what it opens to `OWN` in the check.
 - **The night is not carried** from page to page yet: the first other page that has a night (Sessions, SCR-2) must move
   the chosen night beside `Shell.filters` and into the links.
 - **Back forgets an opened "See all" list**, so it can land higher on a long night. SCR-2 keeps the list's state with the

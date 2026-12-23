@@ -1,0 +1,224 @@
+/* The phone check (PHONE-CHECK.md): does this page work under a thumb, at the size the screen has now?
+
+   One function and nothing else in the file, so the same text runs in the Chrome DevTools tool
+   (evaluate_script, sourcePath) and in the tests (tests/test_ui_phone.py). It opens what a thumb would open,
+   one thing after another, looks at each, and shuts it again. It returns
+     { page, screen, states, skipped, faults: [{ rule, where, what, state }], more }
+   `where` is a tag, an id or a class, never a word from the log. An empty `faults` is a pass. */
+async () => {
+  const TARGET = 40, TEXT = 13, FIELD = 16, MOST = 40;
+  const W = document.documentElement.clientWidth, H = innerHeight, upright = H > W;
+  // what the keyboard and the browser's own bars leave to see while typing (an allowance, not a measurement)
+  const TYPING = H - (upright ? 380 : H < 500 ? 210 : 430);
+  const CONTROLS = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=tab],[role=link],[onclick],[tabindex="0"]';
+  const FIELDS = 'textarea,select,[contenteditable=true],input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])';
+
+  const $ = s => document.querySelector(s);
+  const shown = e => !!e && e.checkVisibility({ visibilityProperty: true }) && e.getClientRects().length > 0;
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  const px = n => Math.round(n * 10) / 10;
+  const style = e => getComputedStyle(e);
+  const up = function* (e) { for (let p = e; p; p = p.parentElement) yield p; };
+  const rolls = (e, axis) => /auto|scroll/.test(style(e)['overflow' + axis]);
+  const name = e => {
+    const own = x => x.tagName.toLowerCase() + (x.id ? '#' + x.id : [...x.classList].map(c => '.' + c).join(''));
+    const root = e.id ? null : e.parentElement && e.parentElement.closest('[id]');
+    return (root ? '#' + root.id + ' ' : '') + own(e);
+  };
+
+  const faults = new Map(), states = [], skipped = [];
+  let state = '';
+  const fault = (rule, e, what) => {
+    const where = typeof e === 'string' ? e : name(e), key = rule + where;
+    if (faults.has(key)) faults.get(key).times++;
+    else faults.set(key, { rule, where, what, state, times: 1 });
+  };
+
+  /* ---------- the rules ---------- */
+
+  function sideways(root) {
+    const over = document.documentElement.scrollWidth - W;
+    let named = false;
+    for (const e of root.querySelectorAll('*')) {
+      if (!shown(e) || e.closest('svg') && e.tagName !== 'svg') continue;
+      const r = e.getBoundingClientRect();
+      if (r.width < 1 || r.right <= W + 1 && r.left >= -1) continue;
+      // inside something that scrolls or cuts by itself, it moves nothing
+      if ([...up(e.parentElement)].some(p => p !== document.body && p !== document.documentElement && style(p).overflowX !== 'visible')) continue;
+      fault('sideways', e, `from ${px(r.left)} to ${px(r.right)} on a screen ${W} wide`);
+      named = true;
+    }
+    if (over > 1 && !named) fault('sideways', 'the page', `${over} px wider than the screen`);
+  }
+
+  function targets(root) {
+    for (const e of root.querySelectorAll(CONTROLS)) {
+      if (!shown(e) || e.closest('[inert]')) continue;
+      // a card that opens as a whole (.tap) is the target, not the name inside it
+      const card = e.closest('.tap');
+      let r = (card && e.classList.contains('open') ? card : e).getBoundingClientRect();
+      if (r.width < TARGET - .5 || r.height < TARGET - .5) fault('target', e, `${px(r.width)} by ${px(r.height)}`);
+      if (e.disabled || style(e).pointerEvents === 'none') continue;
+      e.scrollIntoView({ block: 'center', inline: 'center' });
+      r = e.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
+      if (!hit) fault('covered', e, 'its middle cannot be brought onto the screen');
+      else if (!e.contains(hit) && !hit.contains(e)) fault('covered', e, 'under ' + name(hit));
+    }
+  }
+
+  /* every piece of text: the element that holds it, and the boxes of its lines as far as they are seen */
+  function pieces(root) {
+    const all = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), out = [];
+    for (let n; (n = all.nextNode());) {
+      const e = n.parentElement;
+      if (!n.data.trim() || !e || /^(SCRIPT|STYLE)$/.test(e.tagName) || !shown(e) || e.closest('[inert]')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const holders = [...up(e)].filter(p => p !== document.body && p !== document.documentElement && style(p).overflow !== 'visible');
+      const boxes = [];
+      for (const q of range.getClientRects()) {
+        let [l, t, r, b] = [q.left, q.top, q.right, q.bottom];
+        for (const p of holders) {
+          const c = p.getBoundingClientRect();
+          // lines left out on purpose (a clamp) and a list that scrolls are no fault; a line cut in its width is
+          if (style(p).overflowX === 'hidden' && style(p).textOverflow !== 'ellipsis' && (r > c.right + 1 || l < c.left - 1)) fault('cut', e, `its words need ${px(Math.max(r - c.right, c.left - l))} px more`);
+          l = Math.max(l, c.left); t = Math.max(t, c.top); r = Math.min(r, c.right); b = Math.min(b, c.bottom);
+        }
+        if (r - l > 1 && b - t > 1) boxes.push([l, t, r, b]);
+      }
+      // what floats over the page is a layer of its own
+      const layer = [...up(e)].find(p => /fixed|sticky/.test(style(p).position) || style(p).position === 'absolute' && style(p).zIndex !== 'auto') || null;
+      out.push({ e, boxes, layer });
+    }
+    return out;
+  }
+
+  function text(root) {
+    const all = pieces(root);
+    for (const { e } of all) {
+      const size = parseFloat(style(e).fontSize);
+      if (size < TEXT - .05) fault('text', e, px(size) + ' px');
+    }
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j];
+      if (a.e === b.e || a.layer !== b.layer) continue;
+      // the boxes of two lines may meet by the space above and below the letters: that is no collision
+      const hit = a.boxes.some(p => b.boxes.some(q => Math.min(p[2], q[2]) - Math.max(p[0], q[0]) > 2
+        && Math.min(p[3], q[3]) - Math.max(p[1], q[1]) > .35 * Math.min(p[3] - p[1], q[3] - q[1])));
+      if (hit) fault('collision', b.e, 'its words run into ' + name(a.e));
+    }
+  }
+
+  /* text drawn on a canvas has no element: watch the canvases being drawn again */
+  async function drawn() {
+    const kind = CanvasRenderingContext2D.prototype, was = {};
+    for (const f of ['fillText', 'strokeText']) {
+      was[f] = kind[f];
+      kind[f] = function (...given) {
+        const c = this.canvas;
+        if (shown(c)) {
+          const size = parseFloat(this.font.match(/([\d.]+)px/)[1]) * this.getTransform().a * c.clientWidth / c.width;
+          if (size < TEXT - .05) fault('drawn text', c, px(size) + ' px');
+        }
+        return was[f].apply(this, given);
+      };
+    }
+    dispatchEvent(new Event('resize'));
+    await wait(16);
+    Object.assign(kind, was);
+  }
+
+  /* the browser scrolls the page to the field; what it cannot scroll must already be above the keyboard */
+  function fields(root) {
+    for (const e of root.querySelectorAll(FIELDS)) {
+      if (!shown(e) || e.disabled || e.closest('[inert]')) continue;
+      const size = parseFloat(style(e).fontSize);
+      if (size < FIELD) fault('field', e, `${px(size)} px`);
+      e.scrollIntoView({ block: 'center' });
+      let r = e.getBoundingClientRect();
+      scrollBy(0, r.top + r.height / 2 - TYPING / 2);
+      r = e.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (r.top < 0 || r.bottom > TYPING) fault('keyboard', e, `from ${px(r.top)} to ${px(r.bottom)}, but typing leaves ${TYPING} px to see`);
+      else if (hit && !e.contains(hit) && !hit.contains(e)) fault('keyboard', e, 'under ' + name(hit) + ' while typing');
+    }
+  }
+
+  function floating(root, first) {
+    let top = 0, bottom = 0;
+    for (const e of root.querySelectorAll('*')) {
+      const s = style(e);
+      if (!/fixed|sticky/.test(s.position) || !shown(e) || s.pointerEvents === 'none' || e.getAttribute('aria-hidden') === 'true') continue;
+      const r = e.getBoundingClientRect();
+      if (r.height > H + 1 && !rolls(e, 'Y')) fault('too tall', e, `${px(r.height)} px on a screen ${H} high`);
+      else if (r.width < W * .6) continue;          // beside the page, not over it
+      else if (s.bottom !== 'auto' && (s.top === 'auto' || s.position === 'fixed' && r.top > H / 2)) bottom = Math.max(bottom, r.height);
+      else top = Math.max(top, r.height);
+    }
+    if (first && top + bottom > H / 2) fault('room', 'the page', `bars that stay take ${px(top + bottom)} of ${H} px`);
+  }
+
+  /* what a tap opens must show itself without a search: its beginning, on the screen and on top */
+  function unseen(e) {
+    const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(TARGET, r.height / 2));
+    if (!hit || !e.contains(hit)) fault('unseen', e, hit ? 'opened under ' + name(hit) : `opened at ${px(r.top)} on a screen ${H} high`);
+  }
+
+  async function look(at, within) {
+    const root = (within && $(within)) || document.body;
+    state = at;
+    states.push(at);
+    await wait(16);
+    if (within) unseen(root);
+    sideways(root);
+    text(root);
+    floating(root, !within && states.length === 1);
+    await drawn();
+    targets(root);
+    fields(root);
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    scrollTo(0, 0);
+  }
+
+  /* ---------- what a thumb would open ----------
+     Each one: its name, how it opens (false: it is not here), how it shuts, and, when it lies over the page,
+     the part to look at. A page with something of its own to open adds it under its id. */
+
+  const press = s => { const e = $(s); if (!shown(e) || e.disabled) return false; e.click(); return true; };
+  const filter = open => { const b = $('.pf'); if (shown(b) && (b.getAttribute('aria-expanded') === 'true') !== open) b.click(); };
+  const menu = n => ['Work', 'Result', 'Model'].map((label, i) => ({
+    name: label + ' menu', within: '#bar .pop:not([hidden])', here: () => shown($('#bar')),
+    open: () => { filter(true); document.querySelectorAll('.fbtn')[i].click(); },
+    shut: () => { document.querySelectorAll('.fbtn')[i].click(); filter(false); },
+  }))[n];
+  const SHELL = [
+    menu(0), menu(1), menu(2),
+    { name: 'a filter on', here: () => shown($('#bar')),
+      open: () => { filter(true); const b = $('.pop .opt:not([hidden]):not(:disabled)'); if (!b) return false; b.click(); return true; },
+      shut: () => { $('.clear').click(); filter(false); } },
+    { name: 'what is chosen', here: () => shown($('.pf')),
+      open: () => { const all = document.querySelectorAll('.pop .opt:not([hidden]):not(:disabled)'); if (!all.length) return false; all[0].click(); all[all.length - 1].click(); return true; },
+      shut: () => $('.chips .chip').click() },
+    { name: 'all pages', within: '#side', here: () => shown($('#more')), open: () => press('#more'), shut: () => press('#more') },
+  ];
+  const OWN = {
+    tonight: [
+      { name: 'the questions', open: () => press('[data-k=questions]'), shut: () => press('[data-k=questions]') },
+      { name: 'every session', open: () => press('[data-k=sessions]'), shut: () => press('[data-k=sessions]') },
+      { name: 'one session', within: '#detail', open: () => press('#late .open'), shut: () => press('#detail .dx') },
+    ],
+  };
+
+  const here = typeof Pages === 'object' ? Pages.at(location.pathname) : null;
+  await look('as it opens');
+  for (const one of here ? [...SHELL, ...(OWN[here.id] || [])] : []) {
+    if (one.here && !one.here() || one.open() === false) { filter(false); skipped.push(one.name); continue; }
+    await look(one.name, one.within);
+    one.shut();
+  }
+  if (document.activeElement !== document.body) document.activeElement.blur();
+  scrollTo(0, 0);
+  const all = [...faults.values()];
+  return { page: here ? here.id : null, screen: `${W}x${H}`, states, skipped, faults: all.slice(0, MOST), more: Math.max(0, all.length - MOST) };
+}

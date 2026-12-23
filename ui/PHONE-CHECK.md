@@ -1,0 +1,63 @@
+# The phone check
+
+Run on every page before it is called done, on real data, with the Chrome DevTools tool. It answers one
+question: does this page truly work under a thumb? The measuring is done by `phone_check.js`; the looking is not.
+
+## The sizes
+| Held | Small phone | Phone | Large phone | Tablet |
+|---|---|---|---|---|
+| Upright | `360x800x3,mobile,touch` | `390x844x3,mobile,touch` | `430x932x3,mobile,touch` | `768x1024x2,mobile,touch` |
+| Sideways | `800x360x3,mobile,touch,landscape` | `844x390x3,mobile,touch,landscape` | `932x430x3,mobile,touch,landscape` | `1024x768x2,mobile,touch,landscape` |
+
+The tests read this table: a size added here is tested too.
+
+## The steps
+1. No StockAgent suite may be running (the track's rules say how to see it). Start the app on a free port:
+   `python3 ui/server.py --port 8771 --db <the log> --font <the font>`.
+2. `new_page` with the page's address. Choose a full day, then repeat step 3 on an empty one and one with a question open.
+3. For each of the eight sizes, with the page's own `pageId`:
+   1. `emulate` with the `viewport` from the table;
+   2. `navigate_page`, type `reload` (the page must also start at this size, not only shrink to it);
+   3. `evaluate_script` with `sourcePath` set to the full path of `ui/phone_check.js`. Pass: `faults` is empty.
+      Read `skipped` too: it names what was not there to open, so it was **not** checked.
+4. `take_screenshot` and look, at 360 upright, 844 sideways and 768: as it opens, with the filter open, with one
+   session open. Is the first thing on the screen the thing that matters? Does anything look squeezed or lost?
+5. `list_console_messages` with types `error` and `warn`: none.
+6. `lighthouse_audit`, device `mobile`: accessibility 100 and best practices 100. SEO does not count: the page is private.
+7. `close_page`. Write one row per page under "Runs", with no word from the log.
+
+## What `phone_check.js` looks for
+It opens what a thumb would open (each filter menu, a filter on, the menu of all pages, and the page's own list
+and detail), looks at each, and shuts it again. A page with something of its own to open adds it to `OWN` there.
+
+| Rule | A fault is |
+|---|---|
+| sideways | anything past the left or right edge, unless it sits in a part that scrolls or cuts by itself |
+| target | a control under 40 px in width or height; a card that opens as a whole counts as the card |
+| covered | a control whose middle, scrolled to, is under something else or cannot be brought onto the screen |
+| unseen | a menu, a sheet or a panel that opens where the screen does not show its beginning |
+| text | words under 13 px |
+| drawn text | the same, for words drawn on a chart |
+| field | a field under 16 px: an iPhone then zooms the page when it is tapped |
+| keyboard | a field that, while typing, would be behind the keyboard or under a bar |
+| too tall | a part that stays in place, is taller than the screen, and does not scroll by itself |
+| room | bars that stay in place and leave the page less than half of the screen, as it opens |
+| collision | words that run into other words |
+| cut | words cut off at the side with no "…" |
+
+## What it cannot tell
+- It is Chrome's idea of a phone. Say "checked in Chrome only", never "works on iPhone".
+- There is no real keyboard: it allows 380 px upright for the keyboard and the browser's bars, 210 px sideways, and
+  430 px on a tablet held sideways. These are allowances, not measurements.
+- A bar in the chart can be thinner than 40 px. Every session is also in the list below it, where it is a full target.
+- Contrast and names for a screen reader are Lighthouse's part (step 6), in the state the page opens in.
+
+## Runs
+A row per page. Fixed faults are named, so the next page does not repeat them.
+
+| Date | Page | Nights | Faults found, then fixed | Now | Lighthouse (phone): access, practice |
+|---|---|---|---|---|---|
+| 23 Dec 2026 | Tonight | full, with a question; empty | Small switches 36 px high from 761 px up; search field 15 px there; marks on the chart 12 px; the last choice of a long menu under the tabs at 800x360; sideways, the menus opened below the screen | no fault at all eight sizes | 100 (was 98: a heading level was skipped), 100 |
+
+Seen by eye in that run and fixed: a phone held sideways got the computer's layout; at 768 px the cost touched its
+chart; the rings filled the sideways screen; a comma could start a line. Each has a test now.

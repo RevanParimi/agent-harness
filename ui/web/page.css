@@ -39,10 +39,11 @@ h1{font-size:34px;font-weight:500;letter-spacing:-.022em;line-height:1.14;text-w
 h1:focus{outline:none}
 #sub{color:var(--ink2);font-size:16px;margin-top:8px}
 #names{display:flex;flex-wrap:wrap;column-gap:22px;font-size:15px;margin:2px 0 -8px}
+#names .nn{white-space:nowrap}
 #names button{display:inline-block;min-width:40px;min-height:40px;padding:0;text-decoration:underline;text-underline-offset:4px;font-weight:500}
 #when{display:flex;gap:8px;align-items:center}
 #today{min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;font-weight:500}
-@media(min-width:761px){h1:not(.bare){min-height:2.28em}}      /* the filters below stay put when the headline shortens */
+@media(min-width:1121px){h1:not(.bare){min-height:2.28em}}      /* the filters below stay put when the headline shortens */
 #night{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;font-size:15px;white-space:nowrap}
 #night span{padding:0 4px}
 #night button{width:40px;height:40px;text-align:center;font-size:19px;line-height:1;border-radius:9px}
@@ -58,7 +59,7 @@ h1:focus{outline:none}
 .fbtn,.find,.clear{min-height:40px;padding:0 16px;font-size:15px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .fbtn::after{content:'';display:inline-block;width:6px;height:6px;margin:0 0 3px 10px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
 .fbtn.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-.find{width:160px;font-family:inherit;color:inherit}
+.find{width:160px;font-size:16px;font-family:inherit;color:inherit}
 .find::placeholder{color:var(--ink2);opacity:1}
 .clear{border-color:transparent;text-decoration:underline;text-underline-offset:4px;padding:0 8px}
 .pop{position:absolute;z-index:30;top:calc(100% + 8px);left:0;min-width:220px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 18px 44px rgba(40,24,96,.18)}
@@ -82,7 +83,7 @@ h1:focus{outline:none}
 
 .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px}
 .p{border:1px solid var(--line);border-radius:16px;background:#fff;position:relative;min-width:0}
-h3{font-size:16px;font-weight:500}
+h2,h3{font-size:16px;font-weight:500}
 .big{font-size:38px;font-weight:500;letter-spacing:-.03em;line-height:1.1}
 .mut{color:var(--ink2);font-size:14px}
 .clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
@@ -103,7 +104,7 @@ h3{font-size:16px;font-weight:500}
 .q .go{min-height:40px;margin-top:8px;padding:0 16px;border:1px solid var(--line);border-radius:10px;font-size:15px;font-weight:500}
 
 .tile{grid-column:span 4;display:grid;grid-template-columns:1fr 42%;overflow:hidden;min-height:146px}
-.tile>div{padding:18px 0 16px 20px}
+.tile>div{padding:18px 12px 16px 20px}
 .tile .big{margin:8px 0 4px}
 .tile svg{width:100%;height:100%;display:block;border-left:1px solid var(--line)}
 
@@ -123,9 +124,9 @@ h3{font-size:16px;font-weight:500}
 
 #line{grid-column:span 8;padding:18px 20px 12px;align-self:start}
 .ph{display:flex;align-items:center;gap:10px 22px;flex-wrap:wrap}
-.ph h3{margin-right:auto}
+.ph h2{margin-right:auto}
 .seg{display:flex;background:#F1EEF8;border-radius:9px;padding:3px}
-.seg button{min-height:36px;padding:0 13px;border-radius:7px;font-size:14px}
+.seg button{min-height:40px;padding:0 13px;border-radius:7px;font-size:14px}
 .seg [aria-pressed=true]{background:#fff;box-shadow:0 1px 4px rgba(40,24,96,.18);font-weight:500}
 #line canvas{display:block;width:100%;height:278px;margin-top:2px;touch-action:pan-y}
 .lead{margin-top:2px}
@@ -198,7 +199,8 @@ h3{font-size:16px;font-weight:500}
   #when{order:-1;justify-self:start}
   h1:not(.bare){min-height:0}
 }
-@media(max-width:760px){
+/* a phone, upright or held sideways (shell.js asks the same) */
+@media (max-width:760px),(max-height:500px) and (max-width:1000px){
   #app{display:block;width:auto;margin:0;border-radius:0;background:none;box-shadow:none}
   /* the pages sit below, under the thumb; "All pages" lifts the whole menu */
   #side{display:none}
@@ -229,7 +231,9 @@ h3{font-size:16px;font-weight:500}
   .chips{display:flex;flex:1;gap:8px;align-items:center;overflow-x:auto;white-space:nowrap;min-width:0}
   .chip{min-height:40px;padding:0 13px;border-radius:10px;background:#E7E0F8;font-size:15px;flex:none}
   .facet:nth-child(3) .pop{left:auto;right:0}
-  .find{flex:1;min-width:130px;font-size:16px}
+  /* the menu hangs from a bar that stays: what the screen cannot hold rolls inside it, above the tabs */
+  .pop{max-height:calc(100vh - 190px);overflow-y:auto;overscroll-behavior:contain}
+  .find{flex:1;min-width:130px}
   #page{position:relative;background:#fff;border-radius:22px 22px 0 0;padding:16px 16px 105px;min-height:calc(100vh - 150px)}
   #bar:not([hidden])+#page{border-radius:0;padding-top:4px}
   #detail{top:auto;left:0;width:auto;max-height:86vh;border-radius:22px 22px 0 0;padding:18px 20px 28px}
@@ -245,5 +249,10 @@ h3{font-size:16px;font-weight:500}
   .tile{min-height:120px;order:0}
   #you.calm,#bad.calm{min-height:0;padding-top:14px;padding-bottom:14px}
   #line canvas{height:246px}
-  .seg button{min-height:40px}
+}
+/* held sideways there is width for two in a row */
+@media (max-height:500px) and (min-width:600px) and (max-width:1000px){
+  .tile,#you,#bad{grid-column:span 6}
+  #rings{grid-template-columns:132px 1fr}
+  header{min-height:0;padding-bottom:36px}
 }

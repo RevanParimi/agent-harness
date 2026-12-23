@@ -93,7 +93,7 @@ function spark(values, id) {
 
 function tile(title, big, sub, line) {
   const p = el('section', 'p tile'), d = el('div');
-  d.append(el('h3', '', title), el('p', 'big', big), el('p', 'mut', sub));
+  d.append(el('h2', '', title), el('p', 'big', big), el('p', 'mut', sub));
   p.append(d, line);
   return p;
 }
@@ -144,6 +144,7 @@ function filterBar(root, changed) {
       phone.setAttribute('aria-expanded', open);
       phone.textContent = open ? 'Done' : 'Filter';
       if (!open) closeMenus();
+      else root.scrollIntoView();           // to the top, where it stays: its menus open below it, in sight
     });
     phone.setAttribute('aria-expanded', false);
     bar.chips = el('div', 'chips');

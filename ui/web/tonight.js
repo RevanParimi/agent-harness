@@ -164,7 +164,7 @@ function failed() {
   const f = view.failed, p = el('section', 'p' + (f.length ? '' : ' calm'));
   p.id = 'bad';
   if (!f.length) {
-    p.append(el('h3', '', 'No session failed'), el('p', 'mut', view.runningAll ? count(view.runningAll, 'session') + ' still running.' : 'Every session ended on its own.'));
+    p.append(el('h2', '', 'No session failed'), el('p', 'mut', view.runningAll ? count(view.runningAll, 'session') + ' still running.' : 'Every session ended on its own.'));
     return p;
   }
   const s = f[0], r = el('div', 'r');
@@ -250,7 +250,7 @@ function chartPanel() {
   p.id = 'line';
   const head = el('div', 'ph');
   const names = Object.fromEntries(Object.entries(MEASURE).map(([k, m]) => [k, m.name]));
-  head.append(el('h3', '', 'Through the night'), segmented(names, chosen.measure, k => chosen.measure = k, 'Bar height'));
+  head.append(el('h2', '', 'Through the night'), segmented(names, chosen.measure, k => chosen.measure = k, 'Bar height'));
   const canvas = el('canvas');
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', `${count(view.sessions.length, 'session')} through the night. Each one is listed under Sessions, where it opens.`);
@@ -411,7 +411,7 @@ function chart(canvas, budgetKey) {
         g.beginPath(); g.arc(cx, cy, 9, 0, 7);
         g.fillStyle = s.result === 'you' ? '#FFD257' : '#D2334C'; g.fill();
         g.fillStyle = s.result === 'you' ? '#2B2000' : '#fff';
-        g.font = '700 12px F, system-ui, sans-serif'; g.textAlign = 'center';
+        g.font = '700 13px F, system-ui, sans-serif'; g.textAlign = 'center';
         g.fillText(MARK[s.result], cx, cy + .5);
         g.font = '400 13px F, system-ui, sans-serif';
       }
@@ -478,7 +478,7 @@ function sessionList() {
   const box = el('section');
   box.id = 'late';
   const head = el('div', 'ph');
-  head.append(el('h3', '', count(all.length, 'session')), segmented({ late: 'Latest', cost: 'Costliest' }, chosen.sort, k => chosen.sort = k, 'Order'));
+  head.append(el('h2', '', count(all.length, 'session')), segmented({ late: 'Latest', cost: 'Costliest' }, chosen.sort, k => chosen.sort = k, 'Order'));
   const strip = el('div', 'segs'), legend = el('ul', 'legend');
   strip.setAttribute('aria-hidden', 'true');
   for (const k in RESULT) {
@@ -526,7 +526,9 @@ function names() {
     list.slice(0, NAMED).forEach((story, i) => {
       const b = button('', story, () => { filters.clear(); filter.story = story; chosen.allSessions = true; render(); });
       b.dataset.k = 'name:' + story;
-      group.append(i ? ', ' : '', b);
+      const one = el('span', 'nn');                      // the comma stays on the line of its name
+      one.append(b, i < Math.min(list.length, NAMED) - 1 ? ',' : '');
+      group.append(i ? ' ' : '', one);
     });
     if (list.length > NAMED) group.append(` and ${list.length - NAMED} more`);
     box.append(group);

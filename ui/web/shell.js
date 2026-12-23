@@ -13,7 +13,7 @@
 'use strict';
 const { $, el, svg, button, tip, filterBar } = Parts;
 const RELOAD_MS = 60000;
-const PHONE = matchMedia('(max-width:760px)');
+const PHONE = matchMedia('(max-width:760px),(max-height:500px) and (max-width:1000px)');     // also held sideways; the same words as in page.css
 const pages = {};                          // what each page's script gave
 let current = null;                        // the page on screen, from Pages.list
 const own = () => (current && pages[current.id]) || {};
