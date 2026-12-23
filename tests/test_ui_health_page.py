@@ -154,6 +154,11 @@ class Now(Page):
         self.assertEqual(got[1]["text"], "Unfinished files in the work folder.")
         self.assertEqual(self.view()["deploys"], {"of": 2, "known": 2, "up": 1})
 
+    def test_since_when_the_process_limit_is_on_record(self):
+        self.assertEqual(self.quiet()["watched"], "2027-03-08")
+        self.assertEqual(self.quiet(events=[event("limit", "2027-03-07T01:33:00Z", refused=4)])["watched"], "2027-03-07")          # the log has moved on, the event was kept
+        self.assertIsNone(self.quiet(events=[], tasks_from=None)["watched"])
+
     def test_a_push_that_a_session_sent(self):
         push = {"how": "out", "began": "2027-03-09T21:00:00Z", "at": "2027-03-09T21:00:00Z", "commits": 2, "sha": "c" * 40, "by": "session"}
         got = self.view(pushes=[push])["pushes"][0]
@@ -188,6 +193,8 @@ class Day(Page):
         self.assertEqual(self.quiet("2027-03-10")["headline"], "Today: no trouble of the machine on record.")
         self.assertIsNone(self.quiet("2027-03-10")["later"])
         self.assertEqual(self.quiet("2027-03-05")["headline"], "Fri 5 Mar: the log of the machine’s events begins later.")
+        self.assertEqual(self.quiet("2027-03-07", events=[])["headline"], "Sun 7 Mar: no trouble of the machine on record; the log of processes does not reach this day.")
+        self.assertEqual(self.quiet("2027-03-08", events=[])["headline"], "Mon 8 Mar: no trouble of the machine on record.")
         far = self.quiet("2026-03-05")
         self.assertEqual((far["headline"], far["earlier"], far["later"]), ("No log of the machine reaches 5 March.", None, None))
 

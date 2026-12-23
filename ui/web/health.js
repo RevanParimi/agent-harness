@@ -80,8 +80,8 @@ function since(v) {
   if (r) p.append(el('p', 'big', r.days ? some(r.days, 'day') : some(r.hours, 'hour')), el('p', 'mut', `Since ${r.when}`));
   else p.append(el('p', 'much', 'None on record'));
   const from = log.events_from && L.short(SessionLogic.dayOf(log.events_from)), dl = el('dl');
-  const later = log.tasks_from && SessionLogic.dayOf(log.tasks_from) !== SessionLogic.dayOf(log.events_from || log.tasks_from) ? `, on record since ${L.short(SessionLogic.dayOf(log.tasks_from))}` : '';
-  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'passed the memory warning'], [['limit'], 'reached the process limit'], [['full', 'stopped'], 'came close to it' + later], [['restart'], 'restarted']]) {
+  const later = v.watched && v.watched > SessionLogic.dayOf(log.events_from) ? ` (since ${L.short(v.watched).slice(4)})` : '';       // the log of processes began after the log of events
+  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'passed the memory warning'], [['limit'], 'reached the process limit' + later], [['full', 'stopped'], 'came close to it' + later], [['restart'], 'restarted']]) {
     const n = kinds.reduce((a, k) => a + v.counts[k], 0), d = el('div');
     d.append(el('dt', '', what), el('dd', '', n ? L.times(n) : kinds.includes('limit') && v.unread.includes('guard') ? 'not known' : 'never'));
     dl.append(d);
@@ -99,15 +99,18 @@ function marksAt(list, top) {
   list.forEach((x, i) => {
     if (!x.marks || !x.marks.length) return;
     let at = (x.v || 0) / top * 100;
-    const near = put.filter(m => (i - m.i) * step < (m.wide || x.marks.length > 1 ? 22 : 15)).sort((a, b) => a.at - b.at);
-    for (const m of near) if (Math.abs(m.at - at) < HIGH) at = m.at + HIGH;
-    put.push({ i, at, wide: x.marks.length > 1 });
+    const near = put.filter(m => (i - m.i) * step < 15).sort((a, b) => a.at - b.at);
+    for (const mark of new Set(x.marks.map(m => MARK[m]))) {
+      for (const m of near) if (Math.abs(m.at - at) < HIGH) at = m.at + HIGH;
+      put.push({ i, at, mark });
+      at += HIGH;
+    }
   });
-  return new Map(put.map(m => [m.i, m.at]));
+  return put;
 }
 
 function bars(p, { id, list, line, axis, told, hint, label, open, under, tall = 0 }) {
-  const highest = Math.max(tall, line ? line.v : 0, ...list.map(x => x.v || 0)) * 1.06 || 1, over = Math.max(0, ...marksAt(list, highest).values()) + HIGH;
+  const highest = Math.max(tall, line ? line.v : 0, ...list.map(x => x.v || 0)) * 1.06 || 1, over = Math.max(0, ...marksAt(list, highest).map(m => m.at)) + HIGH;
   const top = highest * Math.max(1, over / 110), stand = marksAt(list, top), plot = el('div', 'plot hb'), box = el('div', 'bars' + (open ? ' opens' : '')), lines = el('div', 'axis');
   for (const { at: a, text } of axis(top)) { const s = el('span', a ? '' : 'zero', text); s.style.bottom = a / top * 100 + '%'; lines.append(s); }
   box.setAttribute('role', 'img');
@@ -117,7 +120,7 @@ function bars(p, { id, list, line, axis, told, hint, label, open, under, tall = 
     const one = el('span', 'hbar'), bar = el('i');
     bar.style.height = x.v ? Math.max(.6, x.v / top * 100) + '%' : 0;
     if (x.v == null) one.classList.add('nil');
-    if (x.marks && x.marks.length) { const m = el('b', '', MARK[x.marks[0]]); if (x.marks.length > 1) m.append(el('small', '', String(x.marks.length))); m.style.bottom = stand.get(i) + '%'; one.append(m); }
+    for (const { at, mark } of stand.filter(m => m.i === i)) { const m = el('b', '', mark); m.style.bottom = at + '%'; one.append(m); }
     one.append(bar);
     box.append(one);
   }

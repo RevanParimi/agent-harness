@@ -47,9 +47,11 @@ RUNNER = re.compile(r"(\d{4}-\d\d-\d\d \d\d:\d\d) IST  (.*)")
 # the daily line that box_health.py keeps: the only record of a day whose samples are gone
 DAILY = re.compile(r"### Box health (\d{4}-\d\d-\d\d) \(IST day\) · peak anon ([\d,]+) MB at (\d\d:\d\d) IST \(([\d,]+) samples?\b")
 WARN = re.compile(r"ANON_WARN_MB:-(\d+)")
-LIVE = re.compile(r"\bdeploy(?:s|ed|ment)?\b|/health\b", re.I)
-CAME_UP = re.compile(r"\bdeploy(?:ment)? OK\b|\bsuccess\b|\bsucceeded\b|\bdeployed\b|\bhealthy\b|\bis live\b", re.I)
+LIVE = re.compile(r"\bdeploy(?:s|ed|ment)?\b|/health\b|\bwent live\b", re.I)
+CAME_UP = re.compile(r"\bwent live\b|\bdeploy(?:ment)? OK\b|\bsuccess\b|\bsucceeded\b|\bdeployed\b|\bhealthy\b|\bis live\b", re.I)
 OTHER = re.compile(r"\b(?:push|deploy)\w*\s+(?:of|for|at)\b|\b\d\d:\d\d\s+(?:IST\s+)?(?:push|deploy)", re.I)      # a sentence that tells of a push of its own
+RUNS_ON = re.compile(r"\n[ \t]+(?![-*] )")          # a line that goes on with the one before
+REFUSED = re.compile(r"(\d[\d,]*) \(starts refused\)")
 NOT_YET = re.compile(r"\bnot\b|\bfail(?:s|ed|ure)?\b|\bwaiting\b|\bred\b|\bcrash", re.I)
 
 
@@ -195,6 +197,20 @@ def refusals(guard: list[tuple], begun: bool) -> list[dict]:
     return [{k: v for k, v in one.items() if k != "last"} for one in found]
 
 
+def with_incidents(found: list[dict], folder: Path) -> list[dict]:
+    """The same with what the written incidents say (`20261130-0703-….md`): the guard's log is replaced every few weeks, and they stay."""
+    written = []
+    for path in sorted(folder.glob("*.md")) if folder.exists() else ():
+        name, count = re.match(r"(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)-", path.name), REFUSED.search(path.read_text(errors="replace"))
+        if name and count:
+            y, m, d, hour, minute = name.groups()
+            written.append({"at": at(ist(f"{y}-{m}-{d}", f"{hour}:{minute}")), "kind": "limit", "seen": True, "refused": int(count[1].replace(",", "")), "before": False})
+    counts = {w["refused"] for w in written}
+    kept = [e for e in found if not (e["before"] and e["refused"] in counts)]          # the same starts, at a time that is known better
+    of = {day_of(night.parse(e["at"]).timestamp()) for e in kept}
+    return kept + [w for w in written if day_of(night.parse(w["at"]).timestamp()) not in of]
+
+
 def by_day(samples: list[tuple], value: int) -> dict[str, dict]:
     """Of each IST day the highest sample and the highest of each quarter of an hour."""
     days: dict[str, dict] = {}
@@ -310,11 +326,11 @@ def deploys(places: Places, tries: list[dict]) -> None:
     for ts, body in notes:
         when = night.parse(ts)
         near = [t for t in out if timedelta(0) <= when - t["at"] <= timedelta(hours=DEPLOY_H)]
-        for line in (body or "").split("\n") if near else ():
+        for line in RUNS_ON.sub(" ", body or "").split("\n") if near else ():
             if not LIVE.search(line):
                 continue
             before: list[dict] = []                 # the push that the sentence just before told of
-            for said in re.split(r"(?<=\.)\s+(?=[A-Z`*])", line.strip().lstrip("-* ")):
+            for said in re.split(r"(?<=\.)\s+(?=[A-Z`*]|[0-9a-f]{7,40}\b)", line.strip().lstrip("-* ")):
                 named = [t for t in near if t["sha"] and t["sha"][:7] in said]
                 if not named and not any(t["sha"] and t["sha"][:7] in said for t in out):
                     clocks = set(re.findall(r"\b\d\d:\d\d\b", said))
@@ -380,7 +396,7 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
     reading("deploys", lambda: deploys(places, tries), None)
 
     begun = bool(guard) and " START " in first_line(logs[0])
-    happened = [told(ev, unseen) for ev in once(events)] + refusals(guard, begun)
+    happened = [told(ev, unseen) for ev in once(events)] + reading("incidents", lambda: with_incidents(refusals(guard, begun), places.guard.parent / "incidents"), [])
     happened.sort(key=lambda e: e["at"], reverse=True)
 
     mem, tasks = by_day(memory, 1), by_day(guard, 1)

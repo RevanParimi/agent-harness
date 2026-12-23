@@ -124,7 +124,7 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('health', 360, 800, d => {
     const day = i => new Date(Date.parse('2027-03-10T06:00:00Z') - (29 - i) * 864e5).toISOString().replace('.000', '');
     d.days = [...Array(30)].map((_, i) => ({ day: day(i).slice(0, 10), memory: { peak: 3990, at: day(i), by: [] }, tasks: null, restarts: 0, kills: 0, paused: 0 }));
-    d.events = [2, 3, 4, 5, 5, 6, 20, 22].map(i => ({ at: day(i), kind: 'restart', seen: true, gap_s: null })).reverse();
+    d.events = [2, 3, 4, 5, 5, 6, 20, 22].map((i, n) => ({ at: day(i), kind: n === 4 ? 'killed' : 'restart', seen: true, gap_s: null })).reverse();
   });
   out.apart = await p.locator('#peaks').evaluate(e => { const r = [...e.querySelectorAll('.hbar b, .budget b')].map(b => { const g = document.createRange(); g.selectNodeContents(b); return g.getBoundingClientRect(); }); return [r.length, r.flatMap((a, i) => r.slice(i + 1).filter(b => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 3 && b.top < a.bottom - 3)).length]; });
   out.key = await texts(p, '#peaks .marks span');
@@ -195,12 +195,12 @@ class Browser(unittest.TestCase):
     def test_a_bar_is_as_high_as_its_day_and_the_line_lies_at_its_value(self):
         self.assertEqual(self.got["bars"], [round(v / 4000 / 1.06, 2) for v in (2157, 0, 0, 1300, 1500, 1600)])
         self.assertEqual(self.got["budget"], round(1 / 1.06, 2))
-        self.assertEqual(self.got["marks"], ["↻", "!", "✕2"])
+        self.assertEqual(self.got["marks"], ["↻", "!", "✕", "!"])
         self.assertEqual(self.got["hint"], "Highest: 2,157 MB on Fri 5 Mar at 18:50.")
 
     def test_the_lists(self):
         self.assertIn("3 days", self.got["since"])
-        self.assertEqual((len(self.got["events"]), self.got["counts"]), (4, ["ran out of memory once", "passed the memory warning once", "reached the process limit never", "came close to it, on record since Mon 8 Mar once", "restarted once"]))
+        self.assertEqual((len(self.got["events"]), self.got["counts"]), (4, ["ran out of memory once", "passed the memory warning once", "reached the process limit (since 8 Mar) never", "came close to it (since 8 Mar) once", "restarted once"]))
         self.assertEqual(self.got["pushes"][:3], [6, "Show the other 6", "6 commits wait for the night’s window, as of 01:10."])
         self.assertIn("For 2 of 8 pushes a session wrote down how it went: 1 came up, 1 had not when it was read.", self.got["pushes"][3])
         self.assertEqual(self.got["more"][0], 12)
@@ -228,8 +228,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["room"], [["day-memory", 100], ["day-tasks", 100], ["pushes", 100]])
 
     def test_marks_never_run_into_each_other_nor_into_the_name_of_the_line(self):
-        self.assertEqual(self.got["apart"], [7, 0])
-        self.assertEqual(self.got["key"], ["Warning today: 4,000 MB", "↻Restarted"])
+        self.assertEqual(self.got["apart"], [8, 0])
+        self.assertEqual(self.got["key"], ["Warning today: 4,000 MB", "↻Restarted", "✕Out of memory or processes"])
 
     def test_the_arrows_go_from_now_to_today_and_back(self):
         self.assertEqual(self.got["arrows"], ["health?day=2027-03-10", "Today: no trouble of the machine on record.", "health"])

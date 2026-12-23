@@ -142,6 +142,8 @@
     });
     const v = { day: day || null, now: d.now, today, edges: edges(d), events: rows(d.events, d), pushes, pauses, waiting: d.waiting, restart: sinceRestart(d), counts: Object.fromEntries(Object.keys(TITLE).map(k => [k, d.events.filter(e => e.kind === k).length])),
       holds: rows(d.events.filter(e => !e.seen), d), pausing: pauses.find(p => p.going) || null, unread: d.unread.map(u => u.what) };
+    // the first day on which the process limit would have been noticed: the log is replaced every few weeks, its events stay
+    v.watched = [d.tasks_from, ...d.events.filter(e => ['limit', 'full', 'stopped'].includes(e.kind)).map(e => e.at)].filter(Boolean).map(dayOf).sort()[0] || null;
     v.deploys = { of: pushes.filter(p => p.how === 'out').length, known: pushes.filter(p => p.deploy).length, up: pushes.filter(p => p.deploy && p.deploy.good).length };
     if (!day) {
       Object.assign(v, { earlier: all[all.length - 1] || null, later: null, headline: nowHeadline(d, v) });
@@ -171,7 +173,7 @@
     if (!v.one) { v.headline = `No log of the machine reaches ${date(day)}.`; v.subLine = ''; return v; }
     const known = v.one.restarts != null, out = v.pushes.filter(p => p.how === 'out').length;
     v.headline = did.length ? `${title}: the machine ${and(did)}.` : v.unread.includes('events') ? `${title}: the log of the machine’s events cannot be read.`
-      : known ? `${title}: no trouble of the machine on record${v.unread.includes('guard') ? ', but the log of processes cannot be read' : ''}.` : `${title}: the log of the machine’s events begins later.`;
+      : known ? `${title}: no trouble of the machine on record${v.unread.includes('guard') ? ', but the log of processes cannot be read' : !v.watched || day < v.watched ? '; the log of processes does not reach this day' : ''}.` : `${title}: the log of the machine’s events begins later.`;
     v.subLine = [v.one.paused ? `The usage limit held the autopilot for ${dur(v.one.paused)}.` : '', out ? `${some(out, 'push', 'pushes')} went out.` : ''].filter(Boolean).join(' ');
     return v;
   }

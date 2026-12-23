@@ -674,7 +674,6 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .hbar i{flex:1;border-radius:4px 4px 0 0}
 .thin .hbar i{border-radius:2px 2px 0 0}
 .hbar b{position:absolute;left:50%;transform:translateX(-50%);margin-bottom:3px;font-size:14px;line-height:17px;font-weight:600}
-.hbar b small{font-size:14px;font-weight:500;margin-left:1px}
 .marks{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:10px;font-size:14px;color:var(--ink2)}
 .marks .mline{color:#A81F37}
 .mline i{display:inline-block;width:18px;margin-right:7px;vertical-align:middle;border-top:2px dashed #D2334C}

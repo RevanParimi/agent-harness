@@ -202,6 +202,22 @@ class Health(unittest.TestCase):
     def test_a_log_whose_beginning_was_cut_off_does_not_say_when_the_first_were_refused(self):
         self.assertEqual(self.refused((0, 7), (1, 7), first=""), [])
 
+    def test_the_written_incident_keeps_the_event_when_the_log_has_moved_on(self):
+        def limits(**more):
+            self.read(events=EVENTS, guard_events=None, **more)
+            notes = self.places.guard.parent / "incidents"
+            notes.mkdir()
+            (notes / "20270307-0703-root-cause.md").write_text("# x\n- `pids.peak` 1000, `pids.events` max 40737 (starts refused).\n")
+            (notes / "20270307-0800-TASK_LIMIT.txt").write_text("7 (starts refused)")
+            (notes / "20270307-0900-other.md").write_text("nothing was refused")
+            return [(e["at"], e["refused"], e["before"]) for e in health.health_data(self.places, NOW)["events"] if e["kind"] == "limit"]
+        told = ("2027-03-07T01:33:00Z", 40737, False)
+        self.assertEqual(limits(), [told])                                       # the guard's log begins later and tells of none
+        first = "2027-03-08 09:59:00 IST  START pid 7; logs closely\n" + guard("08 10:00:00", 150, 1300).replace("refused=0", "refused=40737")
+        self.assertEqual(limits(guard_old=None, guard=first), [told])             # one event, not two, at the time that is known better
+        rise = guard("07 07:02:00", 150, 1300) + guard("07 07:04:00", 1000, 1300).replace("refused=0", "refused=40737")
+        self.assertEqual(limits(guard_old=None, guard=rise), [("2027-03-07T01:34:00Z", 40737, False)])      # the log itself has it
+
     # --- the runner
     def test_how_every_push_ended(self):
         got = [(p["how"], p["commits"], p["sha"], p["began"][11:16], p["at"] and p["at"][11:16]) for p in reversed(self.read()["pushes"])]
@@ -258,6 +274,15 @@ class Health(unittest.TestCase):
     def test_a_half_sentence_after_a_semicolon_belongs_to_the_push_before_it(self):
         self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- Brief clean. The runner pushed 12 commits at 01:10 IST (`aaaaaaa`); Railway `961fccda` SUCCESS, `/health` 200 at 12:03.")),
                          {"a": ("The runner pushed 12 commits at 01:10 IST (aaaaaaa); Railway 961fccda SUCCESS, /health 200 at 12:03.", True)})
+
+    def test_went_live_is_a_good_word(self):
+        self.assertTrue(self.deploy(("2027-03-08T03:00:00Z", "- Recorded that PR-4 went live with the runner's 01:10 push."))["a"][1])
+
+    def test_a_sentence_that_runs_over_two_lines_is_read_whole(self):
+        self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- aaaaaaa: deployed, /health 200,\n  GitHub CI green. More.\n- Next.")), {"a": ("aaaaaaa: deployed, /health 200, GitHub CI green.", True)})
+
+    def test_a_sentence_can_begin_with_a_commit(self):
+        self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- Pushed 01:10. Railway SUCCESS,\n  /health 200. bbbbbbb (pushed at 02:40) was also green.")), {"a": ("Railway SUCCESS, /health 200.", True)})
 
     def test_deploy_ok_is_a_good_word(self):
         self.assertTrue(self.deploy(("2027-03-08T03:00:00Z", "- Six stories went out at 01:10 IST today (deploy OK, /health 200)."))["a"][1])
