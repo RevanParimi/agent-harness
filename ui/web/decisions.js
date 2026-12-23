@@ -1,0 +1,353 @@
+/* The Decisions page: what was decided for the owner, and what waits for them. The open questions first, then every
+   decision or question by night, with the shared filter. It draws what decisionlogic.js worked out from decisions.json.
+   Everything from the log is put on the page as text, never as HTML. */
+(function () {
+'use strict';
+const L = DecisionLogic;
+const { $, el, button, tip, ist, count, nameOf, colour, keyed } = Parts;
+const { filters } = Shell, { filter } = filters;
+const PAGE = 20, FEW = 4, TASKS = 6;       // shown before "more": summaries, decisions of one, tasks
+const STATE = { open: 'Open', old: 'Older, no answer', again: 'Asked again', settled: 'Settled' };
+const LISTS = { took: 'Decisions', asks: 'Questions' };
+
+const chosen = { what: 'took', state: 'all', shown: PAGE, whole: {}, tasks: false };           // Back brings it again
+let all = false;                           // every open question is shown: on a phone in a sheet
+let log = null, view = null, picked = null, ways = {};        // picked: the bar a finger chose
+let reads = 0, lastRead = '';
+
+const param = name => new URLSearchParams(location.search).get(name);
+const night = () => { const n = param('night'); return n && /^\d{4}-\d\d-\d\d$/.test(n) && !Number.isNaN(Date.parse(n)) ? n : null; };
+const addressOf = n => 'decisions' + (n ? '?night=' + n : '');
+const time = text => ist(text, { hour: '2-digit', minute: '2-digit' });
+
+const panel = (id, title, ...more) => {
+  const p = el('section', 'p');
+  p.id = id;
+  p.append(...[title && el('h2', '', title), ...more].filter(Boolean));
+  return p;
+};
+
+/* a text with what was searched for marked in it */
+const words = (parent, text) => {
+  for (const [part, hit] of L.marked(text, view.words)) parent.append(hit ? el('mark', '', part) : part);
+  return parent;
+};
+
+/* a link to the session that wrote it */
+function toSession(id, key, cls, ...inside) {
+  const a = keyed(key, el('a', cls));
+  a.href = 'sessions?session=' + encodeURIComponent(id);
+  a.append(...inside);
+  a.addEventListener('click', e => {
+    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;            // a new tab is the browser's
+    e.preventDefault();
+    Shell.visit(a.getAttribute('href'), { state: { from: 'decisions' } });
+  });
+  return a;
+}
+
+/* ---------- what waits ---------- */
+
+const first = () => Shell.phone() ? 1 : 3;
+
+function question(e, whole) {
+  const card = el('article', 'ask1'), said = el('div', whole ? 'said1' : 'said1 clamp4');
+  card.append(el('h3', 'clamp', e.name), el('p', 'mut', 'asked ' + L.moment(e.at)));
+  for (const item of e.asks.items) said.append(el('p', '', L.begun(item)));
+  card.append(said);
+  if (e.session) card.append(toSession(e.session, 'ask:' + e.id, 'go', 'Open the session'));
+  return card;
+}
+
+function showAll(on) {
+  all = on;
+  render();
+  if (Shell.phone()) (on ? $('#detail .dx') : $('[data-k=waits]')).focus({ preventScroll: true });
+}
+
+function waits() {
+  const open = view.open, n = open.length, p = panel('waits', null), head = el('div', 'whead'), says = el('div');
+  if (!n) p.classList.add('calm');
+  says.append(el('h2', 't', n ? `${count(n, 'open question')} for you` : 'Nothing waits for you'),
+    el('p', 'mut', `Open means asked in the last ${log.open_days} days with no answer on record. An answer you gave only in a chat is not seen here.`));
+  head.append(says);
+  p.append(head);
+  const feet = el('div', 'wfeet'), wide = all && !Shell.phone();
+  if (n) {
+    const cards = el('div', 'asks3');
+    cards.append(...(wide ? open : open.slice(0, first())).map(e => question(e, wide)));
+    p.append(cards);
+    const more = keyed('waits', button('', wide ? 'Show fewer' : n > 1 ? `Read all ${n} in full` : 'Read it in full', () => showAll(!all)));
+    more.setAttribute('aria-expanded', all);
+    feet.append(more);
+  }
+  if (view.old) feet.append(keyed('old', button('quiet', `${count(view.old, 'older one')} with no answer on record`, () => {
+    // all of them, so no filter or night may hide some
+    filters.clear();
+    Object.assign(chosen, { what: 'asks', state: 'old', shown: PAGE });
+    picked = null;
+    if (night()) Shell.visit(addressOf(null)); else render();
+    $('#took').scrollIntoView({ block: 'start' });
+  })));
+  if (feet.children.length) p.append(feet);
+  return p;
+}
+
+/* on a phone the open questions are read in a sheet, its way out at the foot */
+function sheet() {
+  const root = $('#detail'), on = all && Shell.phone() && view.open.length > 0;
+  if (!on && !Shell.phone() && root.hidden) return;
+  const same = !root.hidden, scrolled = root.scrollTop;
+  root.textContent = '';
+  root.hidden = !on;
+  Shell.over(on && (() => showAll(false)));
+  if (!on) return;
+  root.setAttribute('aria-label', 'Open questions');
+  const top = el('div', 'dtop');
+  top.append(keyed('d:back', button('dx', 'Back to the decisions', () => showAll(false))));
+  root.append(top, el('h2', '', `${count(view.open.length, 'open question')} for you`), ...view.open.map(e => question(e, true)));
+  root.scrollTop = same ? scrolled : 0;
+}
+
+/* ---------- the list ---------- */
+
+function decided(text) {
+  const li = el('li'), [choice, rest] = L.halves(L.begun(text));
+  if (view.what === 'asks') return words(li, L.begun(text));
+  if (choice) li.append(words(el('strong'), choice));
+  return words(li, rest);
+}
+
+function row(e) {
+  const card = el('article', 'dec'), title = el('h3'), who = el('p', 'who'), when = el('p', 'when');
+  card.style.setProperty('--c', colour('work', e.work));
+  const name = words(el('span'), e.name + (e.step ? ', ' + e.step : ''));
+  title.append(e.session ? toSession(e.session, 'open:' + e.id, 'open', name) : name);
+  when.append(el('strong', '', time(e.at)), el('span', '', ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' })));
+  if (view.what === 'asks') who.append(el('span', 'bd ' + (e.asks.state === 'open' ? 'you' : e.asks.state), STATE[e.asks.state]));
+  who.append(el('span', '', [e.kind === 'phase' ? nameOf('kind', 'phase') : e.kind === 'manual' ? 'Outside the autopilot' : '',
+    e.work === 'unknown' ? '' : nameOf('work', e.work)].filter(Boolean).join(' · ')));
+  card.append(when, title, who);
+  const ul = el('ul', 'points'), whole = chosen.whole[view.what + e.id], n = e.texts.length;
+  ul.append(...(whole ? e.texts : e.texts.slice(0, n > FEW + 1 ? FEW : n)).map(decided));
+  card.append(ul);
+  if (n > FEW + 1) {
+    const b = keyed('fold:' + e.id, button('rest', whole ? 'Show fewer' : `Show all ${n}`, () => { chosen.whole[view.what + e.id] = !whole; render(); }));
+    b.setAttribute('aria-expanded', !!whole);
+    card.append(b);
+  }
+  if (e.left) card.append(el('p', 'mut', `${count(e.left, 'more decision')} of this summary ${e.left > 1 ? 'do' : 'does'} not match.`));
+  const became = view.what === 'asks' && e.asks.then && L.became(e);
+  if (became) {
+    const p = el('p', 'then');
+    p.append(e.asks.then.session ? toSession(e.asks.then.session, 'then:' + e.id, '', became) : became);
+    card.append(p);
+  }
+  return card;
+}
+
+function list() {
+  const box = el('section'), head = el('div', 'ph');
+  box.id = 'took';
+  head.append(Parts.segmented({ took: `${view.took.toLocaleString('en-GB')} ${view.took === 1 ? 'decision' : 'decisions'}`, asks: count(view.asked, 'question') },
+    chosen.what, k => { Object.assign(chosen, { what: k, state: 'all', shown: PAGE }); picked = null; render(); }, 'List'));
+  box.append(head);
+  if (view.what === 'asks') {
+    const states = el('div', 'states');
+    states.setAttribute('role', 'group');
+    states.setAttribute('aria-label', 'What became of it');
+    for (const s of view.states) {
+      if (!s.count && s.key !== view.state) continue;
+      const b = keyed('state:' + s.key, button('chip1', s.key === 'all' ? 'All' : STATE[s.key], () => { Object.assign(chosen, { state: s.key, shown: PAGE }); picked = null; render(); }));
+      b.append(el('b', '', s.count));
+      b.setAttribute('aria-pressed', s.key === view.state);
+      states.append(b);
+    }
+    box.append(states);
+  }
+  if (!view.list.length) {
+    box.append(el('p', 'none', view.what === 'took' ? (view.asked ? 'No decision here. There are questions, one tap away.' : 'No decision here.')
+      : view.took ? 'No question here. There are decisions, one tap away.' : 'No question here.'));
+  }
+  for (const group of L.nights(view, chosen.shown)) {
+    const part = el('div', 'day'), h = el('p', 'dayhead');
+    if (!view.night) {
+      h.append(el('strong', '', 'Night of ' + ist(group.night + 'T12:00:00+05:30', { weekday: 'short', day: 'numeric', month: 'short' })),
+        el('span', 'mut', count(group.count, view.what === 'took' ? 'decision' : 'question')));
+      part.append(h);
+    }
+    part.append(...group.list.map(row));
+    box.append(part);
+  }
+  const left = view.list.length - chosen.shown;
+  if (left > 0) {
+    box.append(keyed('more', button('all', `Show ${Math.min(PAGE, left)} more of ${left} ${view.what === 'took' ? 'summaries' : 'questions'}`, () => { chosen.shown += PAGE; render(); })));
+  }
+  return box;
+}
+
+/* ---------- when, and for which tasks ---------- */
+
+function chart() {
+  const v = view, n = v.bars.length, noun = LISTS[v.what];
+  const p = panel('when1', v.unit === 'week' ? `${noun} week by week` : `${noun} night by night`);
+  const high = v.bars.reduce((a, b) => b.count > a.count ? b : a), top = Math.max(1, high.count) * 1.06, step = Math.max(1, Parts.stepFor(top));
+  const plot = el('div', 'plot'), axis = el('div', 'axis'), bars = el('div', 'bars');
+  bars.setAttribute('role', 'img');
+  bars.setAttribute('aria-label', `The most: ${L.told(v, high)}`);
+  for (let t = 0; t <= top; t += step) {
+    const line = el('span', t ? '' : 'zero', String(t));
+    line.style.bottom = t / top * 100 + '%';
+    axis.append(line);
+  }
+  for (const b of v.bars) {
+    const bar = el('i');
+    bar.style.height = b.count / top * 100 + '%';
+    bars.append(bar);
+  }
+  plot.append(axis, bars);
+  const short = k => ist(k + 'T12:00:00+05:30', { day: 'numeric', month: 'short' }), ends = el('p', 'ends');
+  ends.append(...(n > 2 ? [v.bars[0], v.bars[n >> 1], v.bars[n - 1]] : v.bars).map(b => el('span', '', short(b.key))));
+  const here = v.bars.findIndex(b => b.on), rest = here < 0 ? null : here;
+  const said = el('p', 'told'), foot = el('div', 'tell');
+  said.setAttribute('aria-live', 'polite');
+  const see = keyed('see', button('rest', 'See this night', () => Shell.visit(addressOf(v.bars[picked].key))));
+  const opens = i => v.unit === 'night' && i != null && i !== here && v.bars[i].count > 0;
+  const show = i => {
+    [...bars.children].forEach((b, k) => b.classList.toggle('on', k === i));
+    bars.classList.toggle('picked', i != null);
+    said.textContent = i == null ? `The most: ${L.told(v, high)}` : L.told(v, v.bars[i]);
+    see.hidden = picked == null || !opens(picked);
+  };
+  const under = e => { const r = bars.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n))); };
+  const mouse = e => e.pointerType === 'mouse', still = () => show(picked == null ? rest : picked);
+  bars.onpointermove = e => { if (mouse(e)) { show(under(e)); bars.classList.toggle('opens', opens(under(e))); } };
+  bars.onpointerleave = e => { if (mouse(e)) still(); };
+  // as on the Cost page: a mouse's click opens the night, a finger's tap says what the bar is and offers it
+  bars.onclick = e => {
+    const i = under(e);
+    if (mouse(e) && opens(i)) { Shell.visit(addressOf(v.bars[i].key)); return; }
+    picked = picked === i ? null : i;
+    still();
+  };
+  foot.append(said, see);
+  p.append(plot, ends, foot);
+  still();
+  return p;
+}
+
+function tasks() {
+  const v = view, n = v.tasks.length, shown = chosen.tasks ? v.tasks.slice(0, 40) : v.tasks.slice(0, TASKS);
+  const on = v.tasks.find(t => t.on);
+  if (on && !shown.includes(on)) shown.push(on);
+  const p = panel('by', `Tasks with the most ${LISTS[v.what].toLowerCase()}`, el('p', 'mut', 'Choose one to see only those.'));
+  for (const t of shown) {
+    const b = keyed('task:' + t.story, button('part bare' + (t.on ? ' on' : ''), null, () => { filter.story = t.on ? null : t.story; changed(); }));
+    b.setAttribute('aria-pressed', t.on);
+    const meter = el('span', 'meter'), bar = el('i');
+    meter.setAttribute('aria-hidden', 'true');
+    bar.style.width = t.count / v.tasks[0].count * 100 + '%';
+    meter.append(bar);
+    b.append(el('span', 'name', t.story), el('b', '', t.count), meter);
+    p.append(b);
+  }
+  if (n > TASKS) {
+    const b = keyed('tasks', button('rest', chosen.tasks ? 'Show fewer' : n > 40 ? `Show 40 of ${n}` : `Show all ${n}`, () => { chosen.tasks = !chosen.tasks; render(); }));
+    b.setAttribute('aria-expanded', chosen.tasks);
+    p.append(b);
+  }
+  return p;
+}
+
+/* ---------- reading and drawing ---------- */
+
+function draw() {
+  const n = night();
+  view = L.view(log, filter, n, chosen.what, chosen.what === 'asks' ? chosen.state : 'all');
+  Shell.headline(view.headline, view.subLine);
+  Shell.behind(view.behind);
+  ways = { earlier: view.earlier, later: view.later || (n && 'every') };       // after the newest night comes every night
+  Shell.away(!!n);
+  Shell.drawNight(n, { ...ways, label: 'Every night', today: n && 'Every night' });
+  Shell.carry(n === log.tonight ? null : n);
+  Shell.title(n ? `Decisions, night of ${Shell.dateOf(n)}` : 'Decisions');
+  $('#one').hidden = true;
+  if (log.entries.length) filters.draw(view, n ? 'The whole night' : 'Everything'); else filters.hide();
+  const grid = el('div', 'grid');
+  if (log.entries.length) {
+    const side = el('div', 'side1');
+    side.append(chart());
+    if (view.tasks.length) side.append(tasks());
+    grid.append(waits(), side, list());
+  } else grid.append(el('p', 'none', 'It fills with the first summary a session writes.'));
+  $('#page').replaceChildren(grid);
+  sheet();
+}
+
+function render() {
+  const held = document.activeElement && document.activeElement.dataset.k;
+  tip(null);
+  if (log) draw();
+  const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
+  if (again) again.focus({ preventScroll: true });
+}
+
+function changed() {
+  chosen.shown = PAGE;
+  picked = null;
+  render();
+}
+
+function leave() {
+  reads++;
+  view = picked = null;
+  all = false;
+  tip(null);
+}
+
+function open(was) {
+  leave();
+  if (was) Object.assign(chosen, was); else Object.assign(chosen, { shown: PAGE, whole: {}, tasks: false });
+  if (log) render();
+  else {
+    $('#page').textContent = '';
+    Shell.drawNight(night(), { label: 'Every night' });
+    Shell.headline('Reading the decisions…');
+  }
+  return load();
+}
+
+async function load() {
+  const mine = ++reads;
+  try {
+    const got = await Shell.read('decisions.json' + (log ? '?seen=' + encodeURIComponent(log.collected_at || '') : ''));
+    if (mine !== reads) return;
+    log = got.same ? { ...log, now: got.now, tonight: got.tonight } : got;
+    Shell.unread(null);
+    // drawn again only when something changed, so the page does not move while it is read
+    const seen = [log.collected_at, log.tonight].join();
+    if (view && seen === lastRead) { Shell.behind(L.view(log, filter, night(), chosen.what, 'all').behind); return; }
+    lastRead = seen;
+    render();
+  } catch (error) {
+    if (mine !== reads) return;
+    render();
+    Shell.unread(error, log && log.collected_at);
+    if (!log) { Shell.headline('The decisions cannot be shown.'); filters.hide(); }
+  }
+}
+
+Shell.page('decisions', {
+  open,
+  close: leave,
+  changed,
+  tick: load,
+  night(way) {
+    const to = way === 'today' ? 'every' : ways[way];
+    if (!to) return;
+    chosen.shown = PAGE;
+    Shell.visit(addressOf(to === 'every' ? null : to));
+  },
+  kept: () => ({ ...chosen }),
+});
+})();

@@ -242,11 +242,17 @@ class Browser(unittest.TestCase):
             for sid, n in (("s9-1", 400_000), ("s9-2", 90_000)):
                 db.execute("INSERT INTO calls(session_id, call_id, n, ts, model, input, cache_read, output) VALUES(?, 'c1', 1, '2025-03-09T14:00:00Z',"
                            " 'claude-sonnet-5-6', 2, ?, 900)", (sid, n))
+            # decisions, open questions and an old one, short and long, for the Decisions page
+            for i in range(9):
+                db.execute("INSERT INTO summaries(id, ts, title, story, run_id, body) VALUES(?, ?, ?, ?, NULL, ?)", (
+                    f"d{i}", f"2025-03-0{i + 1}T14:00:00Z", f"WEB-{i % 7} · implement, a part with a rather long name · light · done", f"WEB-{i % 7}",
+                    "**Decisions I took**\n" + "- Kept `a/long/path/that/has/no/space/in/it/anywhere/at_all.py` as it is: nobody asked for more.\n" * (i + 1)
+                    + "**Needs you**\n- Which one of the two should it be, and by when?\n- Optional: read a/long/path/that/has/no/space/in/it/anywhere.md\n"))
             db.commit()
         httpd = server.make_server(0, db=path, font=server.FONT)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(),
-                 "pages": ["?night=2025-03-09", "", "rules", "cost", "sessions", "sessions?session=big"],
+                 "pages": ["?night=2025-03-09", "", "rules", "cost", "decisions", "decisions?night=2025-03-09", "sessions", "sessions?session=big"],
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         try:
             run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,

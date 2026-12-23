@@ -86,7 +86,7 @@ minute and the letter (`night.summaries_of`; 117 phases on 23 Dec). Two phases w
 a link is read, never guessed. It tells the task, step, work, result and what was done, but **opens no question** on any night: so old a
 question was mostly answered elsewhere. It settles an older one, as before.
 One that was stopped for the owner shows its question on its own page, under "It needed you"; one that finished and asked something besides does not.
-**For SCR-4:** what became of these old questions is recorded nowhere here, so "Stopped for you" stands without a word on it.
+What became of these old questions is recorded nowhere here, so "Stopped for you" stands without a word on it; Decisions lists them as "older, no answer".
 
 ## Kind of work (first that fits)
 | Kind | When |
@@ -266,3 +266,28 @@ hour its call was made, so a session over midnight is on both days, each with it
   account, which are not known of it.
 - **For SCR-5:** tokens per finished task and week against week are not here. **For the harness itself:** output of commands is the largest part of
   what is read again.
+
+# The Decisions page's data (`decisions.py`; tests `tests/test_ui_decisions.py`)
+    python3 ui/decisions.py
+
+One entry per summary that names a decision or a question: about 560 on 23 Dec, 120 KB sent. Both are read, never judged: a decision is one bullet under
+"Decisions I took" ("none" is none; "Nothing trimmed: …" is one), a question is the whole of "Needs you", whatever its lines.
+- **A part of a summary** (`night.section`, for every page) begins at its name in bold, at the start of a line or after a full stop ("… none. **Needs you** - may I?"),
+  or is the one plain bullet "- Needs you: …". It ends at the next such name. Before SCR-4 those in the middle of a line were missed; on Tonight nothing changed by it.
+- **What became of a question**, by Tonight's rule (same task, or a "Settles" line): **settled**, **asked again**, and otherwise **open** for 7 days and then
+  **older, no answer**. The log does not see an answer given only in a chat, and the page says so. Here the questions written by hand are listed too, so one
+  can be asked again by hand, where Tonight says "settled". The open ones of phases are exactly Tonight's.
+- **A subject that names nothing** ("manual", "autopilot", "chat") settles nothing and is no task; such an entry is called by the next part of its title.
+- **A night here runs from 18:00 to 18:00**: what was decided by day belongs to the night that had just ended, as Tonight's questions do. A phase counts by when
+  it began. (On Sessions a night ends at 08:00.)
+- **Who wrote it**: the autopilot (it has a run id), or "Outside the autopilot" (a chat, or a session of another track: the summaries do not tell which).
+  Before 5 Dec no summary had a run id: one that cannot be linked and does not say "manual" is "Not recorded".
+
+## What the page says (`web/decisionlogic.js`, `web/decisions.js`; tests `tests/test_ui_decisions_page.py`, `tests/test_ui_decisions_browser.py`)
+- **The open questions come first and follow no filter, night or search.** Three on a computer, one on a phone, newest first; all of them unfold there, on a phone in a sheet.
+- **Decisions and Questions** are two lists of the same summaries, by night. Every count in the menus, the bars and the tasks is of the list on screen.
+- **The search** wants every word, in the text or in the task's name and step, and marks them. A summary shows only the decisions that match and says how many do not.
+- **A decision written "choice: why"** has its choice in a heavier letter. A text begins with a capital; a name like `run.sh` stays as it is written.
+- **The bars** are nights (weeks past 62), each in its place whatever the filter; a click opens the night, a finger's tap says what it is and offers it.
+- A page gives the filter bar its own words with `show` (the sheet's button) and `find` (the search field).
+- **On a phone the filter's sheet has a least height**, so that its search field stays above the keyboard also with two groups of choices.

@@ -327,6 +327,12 @@ async () => {
       { name: 'the sessions that took the most', open: () => press('[data-k="List:sessions"]'), shut: () => press('[data-k="List:tasks"]') },
       { name: 'one task', open: () => press('#most .part'), shut: () => $('.clear').click() },
     ] },
+    decisions: { full: () => shown($('#took .dec')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the open questions', 'the list of questions', 'a bar of the chart', 'one task'], open: [
+      { name: 'the open questions', ...(phone() ? { within: '#detail', sheet: true } : {}), open: () => press('[data-k=waits]'), shut: () => press(phone() ? '#detail .dx' : '[data-k=waits]') },
+      { name: 'the list of questions', open: () => press('[data-k="List:asks"]'), shut: () => press('[data-k="List:took"]') },
+      { name: 'a bar of the chart', open: () => { const e = $('#when1 .bars'), all = [...e.children], i = all.findIndex(b => b.offsetHeight), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
+      { name: 'one task', open: () => press('#by .part'), shut: () => $('.clear').click() },
+    ] },
     sessions: /[?&]session=/.test(location.search)
       ? { full: () => shown($('#grow')), must: ['a bar of the chart', 'the calls of one tool'], open: ONE() }
       : { full: () => shown($('#list .ses')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the highest first', 'one session'], open: [

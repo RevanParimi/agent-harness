@@ -356,6 +356,61 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .feet{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 .feet .all{padding:0 20px}
 
+/* ---------- Decisions ---------- */
+#waits{grid-column:1/-1;padding:20px 22px;color:#fff;border:0;background:linear-gradient(112deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%)}
+#waits .t{font-size:22px;font-weight:500;letter-spacing:-.01em;line-height:1.2}
+.whead .mut{color:#fff;margin-top:4px;line-height:1.4;max-width:90ch}
+.asks3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+.ask1{display:flex;flex-direction:column;min-width:0;padding:14px 16px;border-radius:12px;background:#fff;color:var(--ink);overflow-wrap:anywhere}
+.ask1 .mut{margin-top:2px}
+.said1{margin-top:8px;font-size:16px;line-height:1.42}
+.said1 p+p{margin-top:8px}
+.clamp4{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4}
+.clamp4 p{display:inline}
+.clamp4 p+p::before{content:' · '}
+.go{color:inherit;text-decoration:none;align-self:flex-start;display:inline-flex;align-items:center;min-height:40px;margin-top:auto;font-size:15px;font-weight:500;text-decoration:underline;text-underline-offset:4px}
+.wfeet{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:14px}
+.wfeet button{min-height:42px;padding:0 18px;border-radius:9px;background:#fff;color:#3B1F8C;font-weight:500;font-size:15px}
+.wfeet .quiet{padding:0;background:none;color:#fff;text-decoration:underline;text-underline-offset:4px}
+#waits.calm{background:#fff;color:var(--ink);border:1px solid var(--line)}
+#waits.calm .mut{color:var(--ink2)}
+#waits.calm .quiet{color:var(--ink)}
+.side1{grid-column:9/span 4;grid-row:2;align-self:start;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
+#when1,#by{padding:18px 20px 14px}
+#when1 .plot{height:150px;margin-left:34px}
+#when1 .axis span{text-indent:-34px}
+#when1 .ends{margin-left:34px}
+#when1 .opens{cursor:pointer}
+#by .mut{margin-top:3px}
+#by .rest{margin:4px 0 0}
+#by .part{grid-template-columns:minmax(0,1fr) auto}
+#by .part b{text-align:right}
+#took{grid-column:span 8;min-width:0;scroll-margin-top:16px}
+#took .day{margin-top:14px}
+#took>.all{width:100%;margin-top:14px}
+#took .seg button{padding:0 16px;font-size:15px}
+.states{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip1{min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:10px;font-size:15px}
+.chip1 b{margin-left:8px;font-weight:500;color:var(--ink2);font-variant-numeric:tabular-nums}
+.chip1[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip1[aria-pressed=true] b{color:inherit}
+.dec{position:relative;display:grid;grid-template-columns:84px minmax(0,1fr);gap:2px 16px;padding:15px 14px 15px 22px;border-top:1px solid var(--line)}
+.day .dec:last-child{border-bottom:1px solid var(--line)}
+.dec::before{content:'';position:absolute;left:8px;top:16px;bottom:16px;width:4px;border-radius:2px;background:var(--c)}
+.dec>*{grid-column:2;min-width:0}
+.dec .when{grid-column:1;grid-row:1/span 6;font-size:14px;line-height:1.35;color:var(--ink2);font-variant-numeric:tabular-nums}
+.dec h3{position:relative;z-index:1;justify-self:start;line-height:1.3;overflow-wrap:anywhere}
+.dec h3 .open{display:inline-block;padding:10px 0;margin:-10px 0;color:inherit;text-decoration:underline;text-decoration-color:#B9AEE0;text-underline-offset:4px}
+.dec h3 .open:hover{text-decoration-color:currentColor}
+.dec .who{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;color:var(--ink2);font-size:14px;line-height:1.35}
+.dec .points{max-width:78ch}
+.dec .points strong{font-weight:500}
+.dec .points li:only-child{list-style:none;margin-left:-18px}
+.dec .rest{justify-self:start;margin:2px 0 -6px}
+.dec>.mut,.then{margin-top:6px;font-size:14px;color:var(--ink2)}
+.then a{display:inline-flex;align-items:center;min-height:40px;margin:-6px 0;color:var(--ink);text-underline-offset:4px}
+mark{background:#FFE9A8;color:inherit;border-radius:3px}
+
 /* one session, beside the night */
 #detail{position:fixed;z-index:40;top:0;right:0;bottom:0;width:460px;max-width:100vw;background:#fff;padding:30px 32px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;box-shadow:-24px 0 70px rgba(36,18,96,.28)}
 .dtop{display:flex;gap:6px;align-items:center;margin-bottom:26px}
@@ -387,6 +442,8 @@ button.part:hover,a.part:hover{background:#F3F0FB}
   #sizes{grid-column:1/-1;grid-row:auto;position:relative;top:0}
   #list{grid-column:1/-1}
   #days,#most{grid-column:1/-1}
+  #took,.side1{grid-column:1/-1;grid-row:auto}
+  .side1{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   #kinds,#made,#for,.sides{grid-column:span 6}
   .range{margin-left:0;max-width:none}
   /* the night above the headline, which keeps the whole width */
@@ -395,7 +452,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
   h1:not(.bare){min-height:0}
 }
 /* beside the menu there is no room for a figure and its chart, two in a row */
-@media(max-width:920px){.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
+@media(max-width:920px){.asks3{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
@@ -463,7 +520,9 @@ button.part:hover,a.part:hover{background:#F3F0FB}
   /* the filter: every choice in one sheet, its way out under the thumb */
   .fsheet{display:none}
   .fsheet.open{display:flex;flex-direction:column;position:fixed;z-index:40;left:0;right:0;bottom:0;max-height:calc(100vh - 60px);max-height:calc(100dvh - 40px);padding:0 var(--beside) var(--under);background:#fff;border-radius:22px 22px 0 0;outline:none}
-  .froll{display:flex;flex-wrap:wrap;align-items:center;gap:14px 10px;padding:16px;overflow-y:auto;overscroll-behavior:contain}
+  /* tall enough, also with few choices, that its search field stays above the keyboard */
+  .fsheet.open{min-height:min(450px,calc(100vh - 60px))}
+  .froll{flex:1;align-content:flex-start;display:flex;flex-wrap:wrap;align-items:center;gap:14px 10px;padding:16px;overflow-y:auto;overscroll-behavior:contain}
   .facets{display:contents}
   .find{flex:1;min-width:0;width:0;min-height:46px}
   .facet{width:100%}
@@ -511,6 +570,19 @@ button.part:hover,a.part:hover{background:#F3F0FB}
   #most .part .meter{grid-column:1/-1;grid-row:3}
   .feet .all{width:100%}
   .grid{gap:12px}
+  #waits{padding:16px}
+  .asks3{grid-template-columns:minmax(0,1fr);margin-top:12px}
+  .side1{grid-template-columns:minmax(0,1fr);gap:12px;order:1}
+  #when1,#by{padding:16px 16px 14px}
+  #took .seg button{flex:1;text-align:center;padding:0 8px;white-space:nowrap}
+  #took .seg{flex:1}
+  .dec{grid-template-columns:minmax(0,1fr);gap:3px;padding:14px 2px 14px 16px}
+  .dec::before{left:2px}
+  .dec>*,.dec .when{grid-column:1;grid-row:auto}
+  .dec .when{display:flex;gap:0 8px;align-items:baseline}
+  #detail .ask1{padding:16px 0;border-radius:0}
+  #detail .ask1+.ask1{border-top:1px solid var(--line)}
+  #detail .ask1 h3{margin:0}
   #rings,.tile,#you,#bad,#line,#late{grid-column:1/-1;grid-row:auto}
   #asks{margin-bottom:12px}
   #you{order:-3}
@@ -539,6 +611,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
   #night button,.pf{height:44px;min-height:44px}
   #side.open{bottom:calc(53px + var(--under));max-height:calc(100vh - 70px);max-height:calc(100dvh - 70px - var(--under))}
   #detail:not([hidden]),.fsheet.open{max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px)}
+  .fsheet.open{min-height:min(272px,calc(100vh - 20px))}
   .froll{padding:12px 16px;gap:12px 14px;align-items:flex-start}
   .find{flex:0 1 200px;min-height:44px}
   .range{order:1;flex:1 0 50%;width:auto;min-width:0;min-height:44px}

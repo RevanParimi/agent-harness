@@ -45,6 +45,9 @@ HOUSEKEEPING = re.compile(r"(?:ran the )?(?:box check|phase brief)\b", re.I)
 RUN_NAME = re.compile(r"autopilot \d{4}-\d{4}-p\w+", re.I)
 HEADING = re.compile(r"#* *(\d{4}-\d\d-\d\d \d\d:\d\d) IST · (.+)")      # of a summary, as a phase closes with it
 LANES = ("light", "decision path")
+# the parts of a summary; one of these names in bold is a heading in the middle of a line too, after a full stop
+PARTS = "What I did|What went wrong|Decisions I took|Commits and pushes|Tests|Settles|Needs you|Next"
+INLINE = r"(?<=[.!?;)] )"
 ONE_WAY = re.compile(r"\d{4}-\d\d-\d\d")
 
 
@@ -116,7 +119,9 @@ def task_of(summary: dict) -> str:
 
 
 def section(body: str, name: str) -> str | None:
-    found = re.search(rf"^\*\*{name}\*\*[ \t:—-]*(.*?)(?=^\*\*|\Z)", body or "", re.M | re.S)
+    """One part of a summary: under its heading in bold, or else the one plain bullet that begins with its name."""
+    found = (re.search(rf"(?:^|{INLINE})\*\*{name}:?\*\*[ \t:—-]*(.*?)(?=^\*\*|{INLINE}\*\*(?:{PARTS}):?\*\*|\Z)", body or "", re.M | re.S)
+             or re.search(rf"^[-*] {name}:[ \t]*(.*?)(?=^[-*#]|{INLINE}(?:{PARTS}):|\Z)", body or "", re.M | re.S))
     return found.group(1).strip() if found else None
 
 
@@ -199,7 +204,7 @@ def thin(points: list[tuple[int, int]]) -> list[list[int]]:
 def summaries_of(db: sqlite3.Connection) -> list[dict]:
     """Every summary in time. One filed with no run id gets that of the phase that closed with the same heading,
     to the minute and the letter (it is then `linked`); a phase that has a summary of its own, or shares the heading, gets none."""
-    rows = [dict(r) for r in db.execute("SELECT ts, title, story, run_id, body FROM summaries ORDER BY ts, rowid")]
+    rows = [dict(r) for r in db.execute("SELECT id, ts, title, story, run_id, body FROM summaries ORDER BY ts, rowid")]
     has = {r["run_id"] for r in rows if r["run_id"]}
     closed: dict[tuple[str, str], set[str]] = {}
     for run, answer in db.execute("SELECT p.run_id, substr(q.answer, 1, 1000) FROM phases p JOIN qa q ON q.session_id = p.session_id"

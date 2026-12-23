@@ -123,7 +123,7 @@ function stepFor(top) {
 /* ---------- the filter bar: built once, so a slider being dragged or a word being typed stays ----------
    One bar and one filter for the whole app: what is chosen on a page is still chosen on the next.
    `changed` is called after every choice. `draw` takes a page's view: `facets` (its choices with their
-   counts), `sessions` (those in view), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no
+   counts), `sessions` (those in view; `show` and `find` are its own words for the sheet's button and the search), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no
    span has no hours. A page is offered only the groups that its `facets` hold; the others wait, unseen, for the page they
    were chosen on.
    On a phone the same choices are a sheet: `phone` gives the place of its button and the shell's `lift` and `lower`. */
@@ -310,7 +310,10 @@ function filterBar(root, changed, phone) {
     const chosen = bar.chips.children.length;
     bar.button.replaceChildren('Filter', ...(chosen ? [el('b', '', chosen)] : []));
     bar.button.setAttribute('aria-label', chosen ? `Filter, ${chosen} chosen` : 'Filter');
-    bar.show.textContent = view.sessions.length ? `Show ${count(view.sessions.length, 'session')}` : 'No session matches';
+    bar.show.textContent = view.show || (view.sessions.length ? `Show ${count(view.sessions.length, 'session')}` : 'No session matches');
+    // what a page finds by it
+    bar.find.placeholder = view.find || 'Find a task';
+    bar.find.setAttribute('aria-label', bar.find.placeholder);
     if (chosen > 1) {
       bar.chips.prepend(button('chip', 'Clear all', () => { clear(); changed(); bar.button.focus({ preventScroll: true }); }));
     }

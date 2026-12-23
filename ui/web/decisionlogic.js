@@ -1,0 +1,179 @@
+/* The Decisions page's sums: the JSON of decisions.py in, what the page says out. No DOM here, so the tests run it in
+   node. The rules are in ../RULES.md; change both together. */
+(function (root) {
+  'use strict';
+  const S = typeof module !== 'undefined' && module.exports ? require('./sessionlogic.js') : root.SessionLogic;
+  const { date } = S;
+  const HOUR = 3600000, DAY = 24 * HOUR;
+  const GROUPS = ['work', 'kind', 'when'];
+  const WHEN = { d1: DAY, d7: 7 * DAY, d30: 30 * DAY };
+  const LAST = { d1: 'the last 24 hours', d7: 'the last 7 days', d30: 'the last 30 days' };
+  const STATES = ['open', 'old', 'again', 'settled'];
+  const WEEKS_FROM = 62;                   // more nights than this are drawn by the week
+  const OUTSIDE = 'Outside the autopilot'; // chats and other sessions: their summaries do not say which
+  const WORD = { took: 'decision', asks: 'question' };
+
+  const some = (n, word) => `${n ? n.toLocaleString('en-GB') : 'no'} ${word}${n > 1 ? 's' : ''}`;
+  const big = text => text[0].toUpperCase() + text.slice(1);
+  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const utc = day => Date.parse(day + 'T00:00:00Z');
+  const plus = (day, n) => new Date(utc(day) + n * DAY).toISOString().slice(0, 10);
+  const weekday = day => WEEKDAYS[new Date(utc(day)).getUTCDay()];
+  const monday = day => plus(day, -(new Date(utc(day)).getUTCDay() + 6) % 7);
+  const clock = text => new Date(Date.parse(text) + 330 * 60000).toISOString().slice(11, 16);
+  /* "Wed 10 Mar 20:00", on the owner's clock */
+  const moment = text => { const d = S.dayOf(text), [n, month] = date(d).split(' '); return `${weekday(d)} ${n} ${month.slice(0, 3)} ${clock(text)}`; };
+  const wordsOf = q => (q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+  function filterOf(chosen, night) {
+    const c = chosen || {}, f = { story: c.story || null, words: wordsOf(c.q) };
+    for (const g of GROUPS) f[g] = c[g] || [];
+    if (night) f.when = [];                // on one night "the last 7 days" says nothing: not offered, not applied
+    f.picks = !!(f.story || f.words.length || f.work.length || f.kind.length);
+    f.on = f.picks || !!f.when.length;
+    return f;
+  }
+
+  function fits(e, f, skip) {
+    if (skip !== 'work' && f.work.length && !f.work.includes(e.work)) return false;
+    if (skip !== 'kind' && f.kind.length && !f.kind.includes(e.kind)) return false;
+    if (skip !== 'when' && f.when.length && !f.when.some(k => e.age <= WHEN[k])) return false;
+    return skip === 'story' || !f.story || e.story === f.story;
+  }
+
+  /* The texts of an entry that hold every word looked for; a word in the task's name or step counts for all of them.
+     A question is one, whatever its lines: any of them brings the whole. */
+  function found(e, what, words) {
+    const texts = what === 'took' ? e.took : e.asks ? e.asks.items : [];
+    if (!words.length || !texts.length) return texts;
+    const head = `${e.name} ${e.step || ''} `.toLowerCase(), has = text => words.every(w => (head + text.toLowerCase()).includes(w));
+    return what === 'took' ? texts.filter(has) : has(texts.join(' ')) ? texts : [];
+  }
+
+  function headline(v, f, all) {
+    const { took, asked } = v, both = `${some(took, 'decision')} and ${some(asked, 'question')}`;
+    if (!all.length) return 'The log holds no decision and no question yet.';
+    const on = v.night ? ` on the night of ${date(v.night)}` : '';
+    if (f.on && !took && !asked) return 'Nothing matches. Loosen a filter to see the decisions again.';
+    const last = f.when.length ? ` in ${LAST[f.when[0]]}` : '';
+    if (f.picks) return f.story && !f.words.length && !f.work.length && !f.kind.length ? `${f.story}: ${both}${on || last}.` : `${big(both)} match${on || last}.`;
+    if (f.when.length) return `${big(both)}${last}.`;
+    if (v.night && !took && !asked) return `No decision and no question${on}.`;
+    const taken = `${big(some(took, 'decision'))} ${took > 1 ? 'were' : 'was'} taken for you`;
+    if (!v.night) return `${big(some(v.open.length, 'question'))} ${v.open.length > 1 ? 'are' : 'is'} open. ${taken} since ${date(S.dayOf(all[all.length - 1].at))}.`;
+    const open = v.openHere, was = asked > 1 ? 'were' : 'was';
+    return `${taken}${on}. ` + (!asked ? 'No question was asked.' : `${big(some(asked, 'question'))} ${was} asked, ${asked === 1 ? (open ? 'and is open' : 'and none is open') : `${open || 'none'} ${open > 1 ? 'are' : 'is'} open`}.`);
+  }
+
+  /* `night`: only what belongs to it and the day after it, null for all; `what`: the list, 'took' or 'asks'; `state`: of the questions */
+  function view(data, chosen, night, what, state) {
+    const now = Date.parse(data.now), f = filterOf(chosen, night);
+    const every = data.entries.map(e => ({ ...e, work: e.work || 'unknown', kind: e.kind || 'unknown', age: now - Date.parse(e.at) }))
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const all = night ? every.filter(e => e.night === night) : every;
+    const size = (e, w) => { const n = found(e, w, f.words).length; return w === 'took' ? n : n && 1; };
+    // how many of the list on screen: a question counts only in the chosen state
+    const mine = e => what === 'asks' && state !== 'all' && (!e.asks || e.asks.state !== state) ? 0 : size(e, what);
+    const sum = (list, of) => list.reduce((a, e) => a + of(e), 0);
+    const seen = all.filter(e => fits(e, f)), asked = seen.filter(e => size(e, 'asks'));
+
+    const KEYS = { work: ['build', 'review', 'care', 'unknown'], kind: ['phase', 'manual', 'unknown'], when: Object.keys(WHEN) }, facets = {};
+    for (const g of GROUPS) {
+      if (g === 'when' && night) continue;
+      const there = new Set(all.map(e => e[g]));
+      const keys = g === 'when' ? KEYS.when : [...new Set([...KEYS[g].filter(k => there.has(k)), ...f[g]])];
+      const pool = all.filter(e => fits(e, f, g));
+      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), ...(g === 'kind' && key === 'manual' ? { name: OUTSIDE } : {}),
+        count: sum(pool.filter(e => g === 'when' ? e.age <= WHEN[key] : e[g] === key), mine) }));
+    }
+
+    const v = {
+      now: data.now, night: night || null, what, state, all, facets, filtered: f.on, narrowed: false, words: f.words,
+      took: sum(seen, e => size(e, 'took')), asked: asked.length,
+      openHere: asked.filter(e => e.asks.state === 'open').length,
+      // these two never follow a filter: what waits is said first, on every view of the page
+      open: every.filter(e => e.asks && e.asks.state === 'open'),
+      old: every.filter(e => e.asks && e.asks.state === 'old').length,
+      list: seen.filter(mine).map(e => { const texts = found(e, what, f.words); return { ...e, texts, left: what === 'took' ? e.took.length - texts.length : 0 }; }),
+      states: ['all', ...STATES].map(key => ({ key, count: asked.filter(e => key === 'all' || e.asks.state === key).length })),
+    };
+    v.sessions = v.list;                   // what the filter bar asks for
+
+    const nights = [...new Set(every.map(e => e.night))].sort();
+    v.earlier = nights.filter(n => !night || n < night).pop() || null;       // from "every night" to the newest one
+    v.later = night ? nights.find(n => n > night) || null : null;
+
+    // every night keeps its bar: the filter changes its height, the chosen night only which one is lit
+    const first = nights[0], last = nights[nights.length - 1], held = every.filter(e => fits(e, f));
+    const n = nights.length ? Math.round((utc(last) - utc(first)) / DAY) + 1 : 0;
+    v.unit = n > WEEKS_FROM ? 'week' : 'night';
+    const start = v.unit === 'week' ? monday(first) : first, step = v.unit === 'week' ? 7 : 1;
+    v.bars = [];
+    for (let k = start; n && k <= last; k = plus(k, step)) {
+      const inside = held.filter(e => e.night >= k && e.night < plus(k, step));
+      v.bars.push({ key: k, count: sum(inside, mine), on: !!night && night >= k && night < plus(k, step) });
+    }
+
+    const tasks = new Map();
+    for (const e of all.filter(e => e.story && fits(e, f, 'story'))) { const c = mine(e); if (c) tasks.set(e.story, (tasks.get(e.story) || 0) + c); }
+    v.tasks = [...tasks].map(([story, count]) => ({ story, count, on: story === f.story })).sort((a, b) => b.count - a.count || (a.story < b.story ? -1 : 1));
+
+    const count = what === 'took' ? v.took : v.list.length;
+    v.count = count;
+    v.find = 'Find a word';
+    v.show = count ? `Show ${some(count, WORD[what])}` : 'Nothing matches';
+    v.headline = headline(v, f, every);
+    v.subLine = (night ? 'The night and the day after it, until 18:00.' : 'Read from the summaries the sessions wrote.')
+      + (data.collected_at ? ` Log read ${weekday(S.dayOf(data.collected_at))} ${clock(data.collected_at)}.` : '');
+    v.behind = data.collected_at && now - Date.parse(data.collected_at) > HOUR ? data.collected_at : null;
+    return v;
+  }
+
+  /* the first `most` entries of the list, by night; each night says all it has */
+  function nights(v, most) {
+    const out = [];
+    for (const e of v.list.slice(0, most)) {
+      if (!out.length || out[out.length - 1].night !== e.night) {
+        const whole = v.list.filter(x => x.night === e.night);
+        out.push({ night: e.night, count: whole.reduce((a, x) => a + (v.what === 'took' ? x.texts.length : 1), 0), list: [] });
+      }
+      out[out.length - 1].list.push(e);
+    }
+    return out;
+  }
+
+  /* a bar in words */
+  function told(v, b) {
+    const name = v.unit === 'week' ? `Week of ${date(b.key)}` : `Night of ${weekday(b.key)} ${date(b.key)}`;
+    const going = S.dayOf(new Date(Date.parse(v.now) - 18 * HOUR).toISOString());      // the night that is now, with its day
+    const open = v.unit === 'week' ? going >= b.key && going < plus(b.key, 7) : going === b.key;
+    return `${name}: ${some(b.count, WORD[v.what])}${open ? ', so far' : ''}.`;
+  }
+
+  /* the log's own words, begun with a capital; a name ("run.sh", "xhigh-2") stays as it is written */
+  const begun = text => /^[a-z]+(?= |[,:;]\s)/.test(text) ? big(text) : text;
+
+  /* "the choice: why" in its two halves; null: it is not written so */
+  function halves(text) {
+    const at = text.search(/: (?=\S)/);
+    return at > 5 && at < 90 && text.length - at > 4 ? [text.slice(0, at + 1), text.slice(at + 1)] : [null, text];
+  }
+
+  /* the text in pieces, each with whether it was looked for */
+  function marked(text, q) {
+    const words = Array.isArray(q) ? q : wordsOf(q);
+    if (!words.length) return [[text, false]];
+    const any = new RegExp('(' + [...words].sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+    return text.split(any).map((part, i) => [part, i % 2 === 1]).filter(([part]) => part);
+  }
+
+  function became(e) {
+    const { state, then } = e.asks;
+    if (state === 'open') return null;
+    return state === 'old' ? 'No answer on record.' : `${state === 'again' ? 'Asked again' : 'Settled'} by ${then.name}, ${moment(then.at)}.`;
+  }
+
+  const api = { view, nights, told, begun, halves, marked, became, moment, weekday, STATES };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.DecisionLogic = api;
+})(this);

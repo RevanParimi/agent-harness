@@ -274,7 +274,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["home"], ["/", "Harness · Tonight", "Tonight"])
 
     def test_the_menu_links_only_to_pages_that_work_and_names_the_rest(self):
-        self.assertEqual(self.got["links"], ["Tonight", "Sessions", "Cost"])
+        self.assertEqual(self.got["links"], ["Tonight", "Sessions", "Cost", "Decisions"])
         self.assertIn("Not built yet", self.got["later"])
         self.assertIn("Rules", self.got["later"])
         self.assertEqual(self.got["laterLinks"], 0)
@@ -310,7 +310,7 @@ class Browser(unittest.TestCase):
 
     def test_a_phone_has_its_pages_below_and_a_computer_beside(self):
         self.assertEqual((self.got["tabsOnPc"], self.got["sideOnPhone"]), (0, 0))
-        self.assertEqual(self.got["tabs"], ["Tonight", "Sessions", "Cost", "All pages"])
+        self.assertEqual(self.got["tabs"], ["Tonight", "Sessions", "Cost", "Decisions", "All pages"])
         self.assertEqual(self.got["tabHere"], 1)
         for width, height in self.got["tabSizes"]:
             self.assertGreaterEqual(min(width, height), 44)

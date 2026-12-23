@@ -1,0 +1,203 @@
+"""What the Decisions page says and counts (SCR-4): ui/web/decisionlogic.js, run in node. Invented texts only."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+LOGIC = Path(__file__).resolve().parents[1] / "ui" / "web" / "decisionlogic.js"
+RUN = ("const L = require(process.argv[1]);"
+       "const [name, ...args] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+       "const got = L[name](...args); process.stdout.write(JSON.stringify(got === undefined ? null : got))")
+
+
+def entry(ident, at="2027-03-10T14:30:00Z", night="2027-03-10", story="WEB-41", took=(), asks=None, state="open", then=None, **more):
+    return {"id": ident, "at": at, "night": night, "story": story, "name": story or "the login", "step": "implement", "work": "build",
+            "kind": "phase", "session": ident, "took": list(took), "asks": {"items": asks, "state": state, "then": then} if asks else None, **more}
+
+
+ONE = entry("a", took=["Kept the old name: nobody reads it.", "One page, not two."], asks=["Which colour?", "Blue or red?"])
+TWO = entry("b", at="2027-03-10T09:00:00Z", night="2027-03-09", story="API-9", took=["No new library: 40 lines do."], work="review")
+OLD = entry("c", at="2027-02-20T09:00:00Z", night="2027-02-19", story=None, step=None, work=None, kind="manual", session=None,
+            asks=["May it be deleted?"], state="old")
+DONE = entry("d", at="2027-03-08T14:00:00Z", night="2027-03-08", asks=["Go on?"], took=["Waited."], state="settled",
+             then={"name": "WEB-41", "at": "2027-03-10T14:30:00Z", "session": "a"})
+
+
+def log(*entries, now="2027-03-11T04:00:00Z", read="2027-03-11T03:50:00Z"):
+    return {"now": now, "collected_at": read, "tonight": "2027-03-10", "open_days": 7, "entries": list(entries)}
+
+
+ALL = log(ONE, TWO, DONE, OLD)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Page(unittest.TestCase):
+    def call(self, name, *args):
+        run = subprocess.run(["node", "-e", RUN, str(LOGIC)], input=json.dumps([name, *args]), capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def view(self, data=ALL, chosen=None, night=None, what="took", state="all"):
+        return self.call("view", data, chosen, night, what, state)
+
+    def ids(self, **more):
+        return [e["id"] for e in self.view(**more)["list"]]
+
+
+class Head(Page):
+    def test_the_open_questions_first_then_the_decisions(self):
+        got = self.view()
+        self.assertEqual(got["headline"], "1 question is open. 4 decisions were taken for you since 20 February.")
+        self.assertEqual(got["subLine"], "Read from the summaries the sessions wrote. Log read Thu 09:20.")
+        self.assertEqual(self.view(log(TWO))["headline"], "No question is open. 1 decision was taken for you since 10 March.")
+        self.assertEqual(self.view(log())["headline"], "The log holds no decision and no question yet.")
+
+    def test_one_night_with_the_day_after_it(self):
+        got = self.view(night="2027-03-10")
+        self.assertEqual(got["headline"], "2 decisions were taken for you on the night of 10 March. 1 question was asked, and is open.")
+        self.assertEqual(got["subLine"], "The night and the day after it, until 18:00. Log read Thu 09:20.")
+        self.assertEqual(self.view(night="2027-03-09")["headline"], "1 decision was taken for you on the night of 9 March. No question was asked.")
+        self.assertEqual(self.view(night="2027-03-08")["headline"], "1 decision was taken for you on the night of 8 March. 1 question was asked, and none is open.")
+        self.assertEqual(self.view(night="2027-03-01")["headline"], "No decision and no question on the night of 1 March.")
+        both = log(ONE, entry("e", asks=["Now?"], state="again", then=None))
+        self.assertEqual(self.view(both, night="2027-03-10")["headline"],
+                         "2 decisions were taken for you on the night of 10 March. 2 questions were asked, 1 is open.")
+
+    def test_with_a_filter_it_says_what_matches(self):
+        self.assertEqual(self.view(chosen={"work": ["build"]})["headline"], "3 decisions and 2 questions match.")
+        self.assertEqual(self.view(chosen={"q": "library"})["headline"], "1 decision and no question match.")
+        self.assertEqual(self.view(chosen={"q": "library"}, night="2027-03-09")["headline"], "1 decision and no question match on the night of 9 March.")
+        self.assertEqual(self.view(chosen={"q": "zzz"})["headline"], "Nothing matches. Loosen a filter to see the decisions again.")
+        self.assertEqual(self.view(chosen={"story": "WEB-41"})["headline"], "WEB-41: 3 decisions and 2 questions.")
+        self.assertEqual(self.view(chosen={"when": ["d7"]})["headline"], "4 decisions and 2 questions in the last 7 days.")
+
+    def test_an_old_log_is_said(self):
+        self.assertIsNone(self.view()["behind"])
+        self.assertEqual(self.view({**ALL, "now": "2027-03-11T04:51:00Z"})["behind"], "2027-03-11T03:50:00Z")
+
+
+class Waiting(Page):
+    def test_the_open_ones_stay_whatever_the_filter_or_the_night(self):
+        for more in ({}, {"chosen": {"q": "zzz"}}, {"night": "2027-03-08"}, {"what": "asks", "state": "settled"}):
+            got = self.view(**more)
+            self.assertEqual(([e["id"] for e in got["open"]], got["old"]), (["a"], 1), more)
+
+    def test_newest_first(self):
+        data = log(entry("x", at="2027-03-09T14:00:00Z", asks=["1?"]), entry("y", asks=["2?"]))
+        self.assertEqual([e["id"] for e in self.view(data)["open"]], ["y", "x"])
+
+
+class Listed(Page):
+    def test_decisions_and_questions_are_two_lists(self):
+        self.assertEqual(self.ids(), ["a", "b", "d"])
+        self.assertEqual(self.ids(what="asks"), ["a", "d", "c"])
+        got = self.view()
+        self.assertEqual((got["took"], got["asked"]), (4, 3))
+
+    def test_a_question_by_what_became_of_it(self):
+        got = self.view(what="asks", state="old")
+        self.assertEqual([e["id"] for e in got["list"]], ["c"])
+        self.assertEqual(got["states"], [{"key": "all", "count": 3}, {"key": "open", "count": 1}, {"key": "old", "count": 1},
+                                         {"key": "again", "count": 0}, {"key": "settled", "count": 1}])
+        self.assertEqual([s["count"] for s in self.view(what="asks", state="old", chosen={"work": ["build"]})["states"]], [2, 1, 0, 0, 1])
+        self.assertEqual(self.view(what="took", state="old")["took"], 4, "it narrows the questions only")
+
+    def test_a_search_finds_all_its_words_in_the_text_or_the_task(self):
+        self.assertEqual(self.ids(chosen={"q": "NAME kept"}), ["a"])
+        got = self.view(chosen={"q": "kept"})
+        self.assertEqual([(e["texts"], e["left"]) for e in got["list"]], [(["Kept the old name: nobody reads it."], 1)])
+        self.assertEqual(got["took"], 1)
+        # a word of the task's name brings all its decisions, and one more word narrows them
+        self.assertEqual(self.view(chosen={"q": "web-41"})["took"], 3)
+        self.assertEqual(self.view(chosen={"q": "web-41 page"})["took"], 1)
+        # a question is one: it is found by a word in any of its lines, and shown whole
+        self.assertEqual(self.view(what="asks", chosen={"q": "blue"})["list"][0]["texts"], ["Which colour?", "Blue or red?"])
+
+    def test_a_filter_counts_what_the_list_shows(self):
+        facets = self.view()["facets"]
+        self.assertEqual({o["key"]: o["count"] for o in facets["work"]}, {"build": 3, "review": 1, "unknown": 0})
+        self.assertEqual({o["key"]: o["count"] for o in facets["kind"]}, {"phase": 4, "manual": 0})
+        self.assertEqual([o["count"] for o in facets["when"]], [3, 4, 4])
+        asks = self.view(what="asks", chosen={"work": ["build"]})["facets"]
+        self.assertEqual({o["key"]: (o["count"], o["on"]) for o in asks["work"]}, {"build": (2, True), "review": (0, False), "unknown": (1, False)})
+        self.assertNotIn("when", self.view(night="2027-03-10")["facets"])
+        self.assertEqual(self.view(chosen={"when": ["d1"]}, night="2027-03-08")["took"], 1, "on one night the time is not applied")
+
+    def test_the_button_of_the_phones_filter_says_what_it_shows(self):
+        self.assertEqual(self.view()["show"], "Show 4 decisions")
+        self.assertEqual(self.view(what="asks", chosen={"story": "WEB-41"})["show"], "Show 2 questions")
+        self.assertEqual(self.view(chosen={"q": "zzz"})["show"], "Nothing matches")
+
+    def test_the_list_is_by_night_and_a_night_says_all_it_has(self):
+        got = self.call("nights", self.view(), 2)
+        self.assertEqual([(g["night"], g["count"], [e["id"] for e in g["list"]]) for g in got], [("2027-03-10", 2, ["a"]), ("2027-03-09", 1, ["b"])])
+        many = [entry(f"m{i}", took=["x"]) for i in range(3)]
+        self.assertEqual([(g["count"], len(g["list"])) for g in self.call("nights", self.view(log(*many)), 2)], [(3, 2)])
+
+
+class Chart(Page):
+    def test_a_bar_for_every_night_also_one_with_none(self):
+        got = self.view(log(ONE, TWO, DONE))
+        self.assertEqual((got["unit"], [(b["key"], b["count"]) for b in got["bars"]]),
+                         ("night", [("2027-03-08", 1), ("2027-03-09", 1), ("2027-03-10", 2)]))
+
+    def test_the_bars_follow_the_filter_and_the_list_but_not_the_night(self):
+        data = log(ONE, TWO, DONE)
+        self.assertEqual([b["count"] for b in self.view(data, night="2027-03-09")["bars"]], [1, 1, 2])
+        self.assertEqual([b["on"] for b in self.view(data, night="2027-03-09")["bars"]], [False, True, False])
+        self.assertEqual([b["count"] for b in self.view(data, what="asks")["bars"]], [1, 0, 1])
+        self.assertEqual([b["count"] for b in self.view(data, what="asks", state="settled")["bars"]], [1, 0, 0])
+        self.assertEqual([b["count"] for b in self.view(data, {"work": ["review"]})["bars"]], [0, 1, 0])
+
+    def test_a_long_log_is_drawn_by_the_week(self):
+        got = self.view(log(ONE, entry("z", at="2027-01-01T14:00:00Z", night="2027-01-01", took=["x"])))
+        self.assertEqual((got["unit"], got["bars"][0], got["bars"][-1]),
+                         ("week", {"key": "2026-12-28", "count": 1, "on": False}, {"key": "2027-03-08", "count": 2, "on": False}))
+        self.assertEqual(self.call("told", got, got["bars"][0]), "Week of 28 December: 1 decision.")
+
+    def test_a_bar_in_words(self):
+        got = self.view()
+        self.assertEqual(self.call("told", got, got["bars"][-1]), "Night of Wed 10 March: 2 decisions, so far.")
+        self.assertEqual(self.call("told", got, got["bars"][1]), "Night of Sat 20 February: no decision.")
+
+
+class Tasks(Page):
+    def test_the_tasks_with_the_most_and_the_chosen_one_keeps_the_others(self):
+        got = self.view()
+        self.assertEqual(got["tasks"], [{"story": "WEB-41", "count": 3, "on": False}, {"story": "API-9", "count": 1, "on": False}])
+        self.assertEqual(self.view(chosen={"story": "API-9"})["tasks"], [{"story": "WEB-41", "count": 3, "on": False}, {"story": "API-9", "count": 1, "on": True}])
+        self.assertEqual(self.view(what="asks")["tasks"], [{"story": "WEB-41", "count": 2, "on": False}])
+
+
+class Words(Page):
+    def test_a_decision_is_its_choice_and_why(self):
+        self.assertEqual(self.call("halves", "Kept the old name: nobody reads it."), ["Kept the old name:", " nobody reads it."])
+        for text in ("One page, not two.", "At 10:30 it was left.", "It is: so", "x" * 100 + ": long"):
+            self.assertEqual(self.call("halves", text), [None, text])
+
+    def test_a_text_begins_with_a_capital_but_a_name_stays_as_it_is(self):
+        self.assertEqual([self.call("begun", t) for t in ("may I stop it?", "run.sh is gone", "later: the rest", "x", "Kept")],
+                         ["May I stop it?", "run.sh is gone", "Later: the rest", "x", "Kept"])
+
+    def test_large_figures_are_grouped(self):
+        many = log(entry("m", took=[f"Choice {i}" for i in range(1963)]))
+        self.assertIn("1,963 decisions were taken", self.view(many)["headline"])
+
+    def test_what_was_searched_is_marked(self):
+        self.assertEqual(self.call("marked", "Kept the kept. (a+b)", "KEPT"), [["Kept", True], [" the ", False], ["kept", True], [". (a+b)", False]])
+        self.assertEqual(self.call("marked", "Use a+b", "a+b use"), [["Use", True], [" ", False], ["a+b", True]])
+        self.assertEqual(self.call("marked", "Kept", " "), [["Kept", False]])
+
+    def test_what_became_of_a_question(self):
+        self.assertEqual(self.call("became", DONE), "Settled by WEB-41, Wed 10 Mar 20:00.")
+        again = {**DONE, "asks": {**DONE["asks"], "state": "again"}}
+        self.assertEqual(self.call("became", again), "Asked again by WEB-41, Wed 10 Mar 20:00.")
+        self.assertEqual(self.call("became", OLD), "No answer on record.")
+        self.assertIsNone(self.call("became", ONE))
+
+
+if __name__ == "__main__":
+    unittest.main()

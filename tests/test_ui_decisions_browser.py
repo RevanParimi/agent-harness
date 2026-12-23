@@ -1,0 +1,275 @@
+"""The Decisions page driven in a browser (SCR-4): what waits, the two lists, the search, the nights, a phone's sheet, and Back.
+An invented log, the real server, headless Chromium. Skipped where Playwright is not installed.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ui"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import agentlog  # noqa: E402
+import server  # noqa: E402
+from test_ui_browser import MODULES, playwright_here  # noqa: E402
+
+
+def decided_log(folder: Path) -> Path:
+    """Thirty phases on the nights of 1 to 30 March, each with two decisions; five questions, one of them settled, one old."""
+    path = folder / "harness.db"
+    db = sqlite3.connect(path)
+    db.executescript(agentlog.TABLES)
+
+    def add(table, **row):
+        db.execute(f"INSERT INTO {table}({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
+
+    def told(ident, ts, title, body, run=None):
+        add("summaries", id=ident, ts=ts, title=title, story=title.split(" · ")[0], run_id=run, body=body)
+
+    for i in range(1, 31):
+        day = f"2025-03-{i:02}"
+        add("phases", run_id=f"p{i}", session_id=f"s{i}", started=f"{day}T14:00:00Z", ended=f"{day}T14:30:00Z", status="DONE", model="opus", kind="story")
+        add("sessions", session_id=f"s{i}", kind="phase", run_id=f"p{i}", started=f"{day}T14:00:00Z", ended=f"{day}T14:30:00Z", model="claude-opus-5-6",
+            context_peak=90000, tool_calls=1, cost_usd=1)
+        step = "review" if i % 5 == 0 else "build"
+        body = f"**What I did**\n- Did it.\n**Decisions I took**\n- Kept <b>part {i}</b> small: it is read often.\n- One page, not two.\n"
+        if i == 30:
+            body += "".join(f"- Extra choice {n}.\n" for n in range(1, 6))
+        needs = {2: "- An old one?", 27: "- Shall the blue one stay?", 28: "- May <i>it</i> go live?\n- And when?", 29: "- Which colour?"}.get(i)
+        told(f"t{i}", f"{day}T14:30:00Z", f"WEB-{i % 6 + 1 if i < 27 else i} · {step} · light · done", body + (f"**Needs you**\n{needs}\n" if needs else ""), f"p{i}")
+    told("x1", "2025-03-30T15:00:00Z", "manual · the login · done", "- Did it. **Decisions I took** - left it alone. **Needs you** - may I sign in again? **Next** - WEB-9.")
+    told("x2", "2025-03-30T16:00:00Z", "WEB-9 · build · light · done", "**Settles** WEB-29\n**Needs you**\n- Nothing.\n")
+    add("meta", key="last_collect", value="2025-03-30T17:00:00Z")
+    db.commit()
+    db.close()
+    return path
+
+
+SCRIPT = r"""
+const { chromium } = require('playwright');
+const base = process.argv[1], out = {}, errors = [];
+(async () => {
+  const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
+  const ready = async p => { await p.waitForTimeout(80); await p.waitForSelector('#page[aria-busy=false]', { state: 'attached' }); };
+  const open = async (path, width = 1440, height = 900, change = x => x) => {
+    const c = await browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, serviceWorkers: 'block' });
+    const p = await c.newPage();
+    p.setDefaultTimeout(15000);
+    p.on('pageerror', e => errors.push(String(e)));
+    p.on('console', m => m.type() === 'error' && !/outfit|503|ERR_FAILED/.test(m.location().url + m.text()) && errors.push(m.text()));
+    // the log says when it was: the app is told that it is now just after that, and the questions are as old as they then were
+    await p.route('**/decisions.json*', async r => {
+      const got = await (await r.fetch()).json();
+      got.now = '2025-03-30T17:05:00Z'; got.tonight = '2025-03-30';
+      for (const e of got.entries || []) if (e.asks && e.asks.state === 'old' && e.at > '2025-03-23T17:05') e.asks.state = 'open';
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify(change(got)) });
+    });
+    await p.goto(base + path);
+    await ready(p);
+    return p;
+  };
+  const text = async (p, s) => (await p.locator(s + ':visible').count()) ? (await p.locator(s + ':visible').first().innerText()).replace(/\s+/g, ' ') : '';
+  const texts = (p, s) => p.locator(s).evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+  const click = async (p, s) => { await p.locator(s).first().click(); await ready(p); };
+  const at = p => new URL(p.url()).pathname.slice(1) + new URL(p.url()).search;
+
+  // 1. a computer: what waits comes first
+  let p = await open('decisions');
+  out.head = await text(p, 'h1');
+  out.cards = await texts(p, '.ask1');
+  out.html = await p.locator('#page i:not([style]):not(.past), #took .points b').count();
+  await click(p, '[data-k=waits]');
+  out.allCards = await p.locator('.ask1').count();
+  out.focus = await p.evaluate(() => document.activeElement.dataset.k);
+  await click(p, '[data-k=waits]');
+  out.fewCards = await p.locator('.ask1').count();
+  out.row = await text(p, '.dec:has-text("WEB-30")');
+  out.choice = await text(p, '.dec:has-text("WEB-30") .points strong');
+  await click(p, '.dec:has-text("WEB-30") .rest');
+  out.unfolded = await p.locator('.dec:has-text("WEB-30") li').count();
+  out.shown = await p.locator('.dec').count();
+  await click(p, '[data-k=more]');
+  out.more = await p.locator('.dec').count();
+
+  // 2. the bars are as high as their counts, and a click opens the night; Back brings the list as it was
+  out.bars = await p.locator('#when1 .bars > i').evaluateAll(all => all.map(b => b.getBoundingClientRect().height));
+  await p.locator('#when1 .bars').scrollIntoViewIfNeeded();
+  const spot = await p.locator('#when1 .bars i').nth(28).evaluate(e => { const a = e.getBoundingClientRect(), b = e.parentNode.getBoundingClientRect(); return [(a.left + a.right) / 2, b.bottom - 4]; });
+  await p.mouse.move(...spot);
+  out.told = await text(p, '#when1 .told');
+  await p.mouse.click(...spot);
+  await ready(p);
+  out.night = [at(p), await text(p, 'h1'), await p.locator('.dec').count(), await text(p, '#waits h2'), await text(p, '#night')];
+  await p.goBack();
+  await ready(p);
+  out.back = [at(p), await p.locator('.dec').count()];
+
+  // 3. the search marks what it found, in both lists
+  await p.fill('.find', 'kept small');
+  await ready(p);
+  out.search = [await text(p, 'h1'), await p.locator('.dec').first().locator('mark').allInnerTexts(), await text(p, '.dec .mut')];
+  await p.fill('.find', 'blue');
+  await click(p, '[data-k="List:asks"]');
+  out.asks = [await texts(p, '#took .seg button'), await texts(p, '.dec h3'), await text(p, '#waits h2')];
+  await click(p, '.clear');
+
+  // 4. the questions by what became of them, and the older ones from the panel
+  out.states = await texts(p, '.states button');
+  await click(p, '[data-k="state:settled"]');
+  out.settled = [await texts(p, '.dec h3'), await text(p, '.then')];
+  await click(p, '[data-k=old]');
+  out.old = [await texts(p, '.dec h3'), await text(p, '.dec .bd')];
+
+  // 5. a task of the list at the side, and a decision's session and back
+  await click(p, '[data-k="List:took"]');
+  await click(p, '#by .part');
+  out.task = [await text(p, 'h1'), await p.locator('#by .part').count(), await p.locator('#by .part').first().getAttribute('aria-pressed')];
+  await click(p, '#by .part');
+  out.untask = await text(p, 'h1');
+  await click(p, '.dec .open');
+  out.session = at(p);
+  await click(p, '#leave');
+  out.returned = at(p);
+  await p.context().close();
+
+  // 6. the night of Tonight goes along
+  p = await open('?night=2025-03-28');
+  await click(p, '#menu a[data-page=decisions]');
+  out.carried = at(p);
+  await p.context().close();
+
+  // 7. a phone: the open questions in a sheet, shut by Back; the filter's button in this page's words
+  p = await open('decisions', 390, 844);
+  out.phoneCards = await p.locator('#waits .ask1').count();
+  await click(p, '[data-k=waits]');
+  out.sheet = [await p.locator('#detail .ask1').count(), await p.locator('#waits .ask1').count(), await p.evaluate(() => document.querySelector('#main').inert)];
+  await p.goBack();
+  await p.waitForTimeout(200);
+  out.shut = [await p.locator('#detail').isHidden(), at(p), await p.evaluate(() => document.activeElement.dataset.k)];
+  await click(p, '.pf');
+  out.show = [await text(p, '.fshow'), await p.locator('.find').getAttribute('placeholder')];
+  await click(p, '.fshow');
+  const tap = await p.locator('#when1 .bars i').nth(4).evaluate(e => { e.scrollIntoView({ block: 'center' }); const a = e.getBoundingClientRect(); return [(a.left + a.right) / 2, a.bottom - 4]; });
+  await p.touchscreen.tap(...tap);
+  out.tapped = [await text(p, '#when1 .told'), at(p)];
+  await click(p, '[data-k=see]');
+  out.seen = at(p);
+  // another page's search is for a task again
+  await click(p, '#tabs a[data-page=sessions]');
+  out.placeholder = await p.locator('.find').getAttribute('placeholder');
+  await p.context().close();
+
+  // 8. nothing waits; an empty log; a log that cannot be read
+  p = await open('decisions', 1440, 900, got => ({ ...got, entries: got.entries.filter(e => !e.asks) }));
+  out.calm = [await text(p, 'h1'), await text(p, '#waits h2'), await p.locator('#waits button').count()];
+  await click(p, '[data-k="List:asks"]');
+  out.none = await text(p, '#took .none');
+  await p.context().close();
+  p = await open('decisions', 1440, 900, got => ({ ...got, entries: [] }));
+  out.empty = [await text(p, 'h1'), await text(p, '#page .none')];
+  await p.context().close();
+  p = await (await browser.newContext({ serviceWorkers: 'block' })).newPage();
+  await p.route('**/decisions.json*', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The harness log cannot be read."}' }));
+  await p.goto(base + 'decisions');
+  await ready(p);
+  out.lost = [await text(p, 'h1'), await text(p, '#stale p')];
+  await browser.close();
+  out.errors = errors;
+  process.stdout.write(JSON.stringify(out));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+@unittest.skipUnless(playwright_here(), "node with Playwright is not installed")
+class Browser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        httpd = server.make_server(0, db=decided_log(Path(tmp.name)), font=server.FONT)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            run = subprocess.run(["node", "-e", SCRIPT, f"http://127.0.0.1:{httpd.server_address[1]}/"], capture_output=True, text=True,
+                                 timeout=150, env={**os.environ, "NODE_PATH": str(MODULES)})
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        if run.returncode:
+            raise AssertionError(run.stderr[-2000:])
+        cls.got = json.loads(run.stdout)
+
+    def test_the_open_questions_come_first_newest_first_and_as_text(self):
+        self.assertEqual(self.got["head"], "3 questions are open. 66 decisions were taken for you since 1 March.")
+        self.assertEqual(self.got["cards"], ["the login asked Sun 30 Mar 20:30 May I sign in again?",
+                                             "WEB-28 asked Fri 28 Mar 20:00 May <i>it</i> go live? And when? Open the session",
+                                             "WEB-27 asked Thu 27 Mar 20:00 Shall the blue one stay? Open the session"])
+        self.assertEqual(self.got["html"], 0)
+        self.assertEqual((self.got["allCards"], self.got["fewCards"], self.got["focus"]), (3, 3, "waits"))
+
+    def test_a_summary_says_when_who_and_each_decision_with_its_choice_first(self):
+        self.assertIn("20:00 Sun 30 Mar WEB-30, review Autopilot · Review Kept <b>part 30</b> small: it is read often. One page, not two. Extra choice 1.",
+                      self.got["row"])
+        self.assertIn("Show all 7", self.got["row"])
+        self.assertEqual((self.got["choice"], self.got["unfolded"]), ("Kept <b>part 30</b> small:", 7))
+        self.assertEqual((self.got["shown"], self.got["more"]), (20, 31))
+
+    def test_the_bars_are_as_high_as_their_counts(self):
+        bars = self.got["bars"]
+        self.assertEqual(len(bars), 30)
+        for height in bars[:-1]:
+            self.assertAlmostEqual(height / bars[-1], 2 / 8, delta=.02)
+
+    def test_a_click_on_a_bar_opens_its_night_and_back_brings_the_list_as_it_was(self):
+        self.assertEqual(self.got["told"], "Night of Sat 29 March: 2 decisions.")
+        self.assertEqual(self.got["night"], ["decisions?night=2025-03-29",
+                                             "2 decisions were taken for you on the night of 29 March. 1 question was asked, and none is open.", 1,
+                                             "3 open questions for you", "‹ Night of 29 March ›"])
+        self.assertEqual(self.got["back"], ["decisions", 31])
+
+    def test_the_search_finds_and_marks(self):
+        self.assertEqual(self.got["search"], ["30 decisions and no question match.", ["Kept", "small"], "6 more decisions of this summary do not match."])
+        self.assertEqual(self.got["asks"], [["0 decisions", "1 question"], ["WEB-27, build"], "3 open questions for you"])
+
+    def test_the_questions_by_what_became_of_them(self):
+        self.assertEqual(self.got["states"], ["All5", "Open3", "Older, no answer1", "Settled1"])
+        self.assertEqual(self.got["settled"], [["WEB-29, build"], "Settled by WEB-9, Sun 30 Mar 21:30."])
+        self.assertEqual(self.got["old"], [["WEB-3, build"], "Older, no answer"])
+
+    def test_a_task_is_chosen_and_let_go_and_a_session_leads_back(self):
+        head, others, on = self.got["task"]
+        self.assertRegex(head, r"^WEB-\d+: \d+ decisions and (no|1) question\.$")
+        self.assertEqual((others, on), (6, "true"))
+        self.assertEqual(self.got["untask"], self.got["head"])
+        self.assertEqual((self.got["session"], self.got["returned"]), ("sessions?session=p30", "decisions"))
+        self.assertEqual(self.got["carried"], "decisions?night=2025-03-28")
+
+    def test_on_a_phone_the_open_questions_are_a_sheet_that_back_shuts(self):
+        self.assertEqual(self.got["phoneCards"], 1)
+        self.assertEqual(self.got["sheet"], [3, 1, True])
+        self.assertEqual(self.got["shut"], [True, "decisions", "waits"])
+        self.assertEqual(self.got["show"], ["Show 66 decisions", "Find a word"])
+        self.assertEqual(self.got["placeholder"], "Find a task")
+
+    def test_a_tap_on_a_bar_says_what_it_is_and_offers_the_night(self):
+        self.assertEqual(self.got["tapped"], ["Night of Wed 5 March: 2 decisions.", "decisions"])
+        self.assertEqual(self.got["seen"], "decisions?night=2025-03-05")
+
+    def test_nothing_waiting_nothing_logged_and_nothing_read_each_say_so(self):
+        self.assertEqual(self.got["calm"][1:], ["Nothing waits for you", 0])
+        self.assertTrue(self.got["calm"][0].startswith("No question is open. "))
+        self.assertEqual(self.got["none"], "No question here. There are decisions, one tap away.")
+        self.assertEqual(self.got["empty"], ["The log holds no decision and no question yet.", "It fills with the first summary a session writes."])
+        self.assertEqual(self.got["lost"], ["The decisions cannot be shown.", "The harness log cannot be read."])
+        self.assertEqual(self.got["errors"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()
