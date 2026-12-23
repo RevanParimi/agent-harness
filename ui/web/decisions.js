@@ -92,13 +92,16 @@ function showAll(on) {
 
 const title = n => n ? `${count(n, 'recent question')} with no answer on record` : 'No recent question waits for an answer';
 
+const rule = () => el('p', 'mut', `Asked in the last ${log.open_days} days. One closes only when a later summary of the same task, or one that says “Settles”, closes it: some may be answered already.`);
+
 function waits() {
   const open = view.open, n = open.length, p = panel('waits', null), head = el('div', 'whead'), says = el('div');
   const wide = all && !Shell.phone(), folded = !wide && (view.filtered || !!view.night);      // what was chosen is not pushed off the screen
   p.classList.toggle('folded', folded);
   if (!n) p.classList.add('calm');
-  says.append(el('h2', 't', title(n)));
-  if (!folded) says.append(el('p', 'mut', `Asked in the last ${log.open_days} days. One closes only when a later summary of the same task, or one that says “Settles”, closes it: some may be answered already.`));
+  const brief = Shell.phone() && !folded && n > 1;      // a phone's headline has just said it; the rule is in the sheet
+  says.append(el('h2', 't', brief ? `Newest of ${n} recent questions` : title(n)));
+  if (!folded && !brief) says.append(rule());
   head.append(says);
   p.append(head);
   const feet = el('div', 'wfeet');
@@ -150,7 +153,7 @@ function sheet() {
   if (reading) { summary(root); root.scrollTop = same ? scrolled : 0; return; }
   const top = el('div', 'dtop');
   top.append(keyed('d:back', button('dx', 'Back to the decisions', () => showAll(false))));
-  root.append(top, el('h2', '', title(view.open.length)), ...view.open.map(e => question(e, true)));
+  root.append(top, el('h2', '', title(view.open.length)), rule(), ...view.open.map(e => question(e, true)));
   root.scrollTop = same ? scrolled : 0;
 }
 

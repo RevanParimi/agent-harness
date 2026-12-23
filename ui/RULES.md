@@ -298,6 +298,7 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
 - **A decision written "choice: why"** has its choice in a heavier letter. A text begins with a capital; a name like `run.sh` stays as it is written.
 - **The bars** are nights (weeks past 62), each in its place whatever the filter; a click opens the night, a finger's tap says what it is and offers it.
   With no match there is no chart, and a tie is said as one.
+- **A phone's panel does not repeat the headline**: "Newest of 16 recent questions"; how a question closes is said in the sheet.
 - **On a phone** six summaries are shown before "more", as the bars and the tasks come after them. "Show 5 decisions" in the filter's sheet leads to the list (`to`).
 - A page gives the filter bar its own words with `show` (the sheet's button) and `find` (the search field).
 - **On a phone the filter's sheet has a least height**, so that its search field stays above the keyboard also with two groups of choices.

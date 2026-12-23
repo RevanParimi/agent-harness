@@ -164,7 +164,9 @@ const base = process.argv[1], out = {}, errors = [];
   // 7. a phone: the open questions in a sheet, shut by Back; the filter's button in this page's words
   p = await open('decisions', 390, 844);
   out.phoneCards = await p.locator('#waits .ask1:visible').count();
+  out.phonePanel = [await text(p, '#waits h2'), await p.locator('#waits .mut', { hasText: 'closes it' }).count()];
   await click(p, '[data-k=waits]');
+  out.sheetRule = [await text(p, '#detail h2'), await p.locator('#detail .mut', { hasText: 'closes it' }).count()];
   out.sheet = [await p.locator('#detail .ask1').count(), await p.locator('#waits .ask1:visible').count(), await p.evaluate(() => document.querySelector('#main').inert)];
   // a summary read from there leads back to the questions, by the phone's Back too
   await click(p, '#detail [data-k="ask:x1"]');
@@ -234,6 +236,10 @@ class Browser(unittest.TestCase):
         if run.returncode:
             raise AssertionError(run.stderr[-2000:])
         cls.got = json.loads(run.stdout)
+
+    def test_a_phone_does_not_say_the_headline_twice_and_keeps_the_rule_for_the_sheet(self):
+        self.assertEqual(self.got["phonePanel"], ["Newest of 3 recent questions", 0])
+        self.assertEqual(self.got["sheetRule"], ["3 recent questions with no answer on record", 1])
 
     def test_the_open_questions_come_first_newest_first_and_as_text(self):
         self.assertEqual(self.got["head"], "3 recent questions have no answer on record. 8 decisions were taken for you since Sunday evening.")
