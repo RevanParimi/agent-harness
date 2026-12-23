@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import time
@@ -555,6 +556,312 @@ class NeverInTheWay(Box):
         for command in ("git push origin main", "python3 scripts/ci/guarded_suite.py", "rm -rf /"):
             with self.subTest(command):
                 self.assertEqual(self.before(command), "")
+
+
+# -- the check's findings (24 Dec): each of these said the wrong thing ---------------------------------
+
+FULL = "run started: main, browser; limit 100 MB anon"
+PASS = "verdict: PASS (exit 0)"
+ONE_ERROR = "----\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n"
+
+
+class ReviewSuite(Suite):
+    CMD = "python3 scripts/ci/guarded_suite.py > suite.out 2>&1"
+
+    def left_running(self):
+        running = subprocess.Popen(["python3", str(self.repo / "scripts/ci/guarded_suite.py"), "30"])
+        self.addCleanup(running.wait)
+        self.addCleanup(running.kill)
+
+    def test_an_ampersand_in_the_middle_of_a_line_is_a_run_still_going(self):
+        for command in ("(python3 scripts/ci/guarded_suite.py > f 2>&1; echo EXIT=$?) & sleep 1",
+                        "python3 scripts/ci/guarded_suite.py > f 2>&1 & echo started $!"):
+            with self.subTest(command):
+                self.log.unlink(missing_ok=True)          # each form on its own run
+                self.before(command)
+                self.left_running()
+                self.write_log(FULL)
+                self.assertEqual(self.after(command, "started 7\n"), "")
+                self.assertEqual(self.tries(), {})
+                self.write_log(PASS)
+                self.assert_line(self.run_call("ls"), "confirmed", "PASS")
+
+    def test_a_refusal_written_to_a_file_is_still_a_refusal(self):
+        refused = "[guard] not started: the full suite is already running since 02:00 IST. One at a time.\n"
+        for _ in range(3):
+            self.before(self.CMD)
+            (self.repo / "suite.out").write_text(refused)
+            said = self.broke(self.CMD, "", code=6)
+            self.assert_line(said, NO, "another")
+            self.assertNotIn(STOP, said)
+        self.assertEqual(self.tries(), {})
+
+    def test_a_run_that_waits_before_it_starts_is_still_followed(self):
+        command = "sleep 300 && python3 scripts/ci/guarded_suite.py"
+        self.before(command)
+        self.after(command, background=True)
+        state = self.ap / "runs" / f"{RUN}.effects.json"
+        held = json.loads(state.read_text())
+        held["waiting"][0]["started"] -= 200
+        held["starts"][0] -= 200
+        state.write_text(json.dumps(held))
+        said = self.run_call("ls")
+        self.assert_line(said, UNKNOWN, "not started")
+        self.assertNotIn("no change", said)
+        self.assertEqual(self.run_call("ls"), "")
+        self.write_log(FULL, PASS)
+        self.assert_line(self.run_call("ls"), "confirmed", "PASS")
+
+    def test_a_run_that_never_starts_is_said_in_the_end_and_is_not_a_try(self):
+        self.write_log(FULL, PASS, ago=9000)
+        command = "python3 scripts/ci/guarded_suite.py"
+        self.before(command)
+        self.after(command, background=True)
+        state = self.ap / "runs" / f"{RUN}.effects.json"
+        held = json.loads(state.read_text())
+        held["waiting"][0]["started"] -= 6000
+        held["starts"][0] -= 6000
+        state.write_text(json.dumps(held))
+        self.assert_line(self.run_call("ls"), NO, "no run")
+        self.assertEqual(self.tries(), {})
+
+    def test_a_part_of_the_suite_is_not_called_the_suite(self):
+        for args in ("-- -q tests/test_basket.py", "--only browser"):
+            with self.subTest(args):
+                said = self.suite("run started: custom; limit 100 MB anon", PASS,
+                                  command=f"python3 scripts/ci/guarded_suite.py {args}")
+                self.assert_line(said, "confirmed", "part of the suite")
+
+    def test_a_commit_that_moves_in_the_same_line_is_not_named(self):
+        for command in ("git checkout -q story/AB-9 && python3 scripts/ci/guarded_suite.py",
+                        "git commit -qam x && python3 scripts/ci/guarded_suite.py | tail"):
+            with self.subTest(command):
+                sha = self.head()
+                said = self.suite(FULL, PASS, command=command)
+                self.assert_line(said, "confirmed", "cannot be told")
+                self.assertNotIn(sha, said)
+
+    def test_new_files_are_uncommitted_and_so_is_a_tree_that_cannot_be_read(self):
+        (self.repo / "new_module.py").write_text("x = 1\n")
+        self.assert_line(self.suite(FULL, PASS), "uncommitted")
+        (self.repo / "new_module.py").unlink()
+        (self.repo / ".git" / "index").write_bytes(b"not an index")
+        self.assert_line(self.suite(FULL, PASS), "uncommitted")
+
+    def test_one_run_in_the_log_answers_one_start(self):
+        first = "python3 scripts/ci/guarded_suite.py"
+        self.before(first)
+        self.after(first, background=True)
+        state = self.ap / "runs" / f"{RUN}.effects.json"
+        held = json.loads(state.read_text())
+        held["waiting"][0]["started"] -= 100
+        held["starts"][0] -= 100
+        state.write_text(json.dumps(held))
+        self.before(first)
+        self.after(first, background=True)
+        self.write_log(FULL, PASS)
+        said = self.run_call("ls")
+        self.assertEqual(said.count("confirmed"), 1, said)
+
+    def test_a_product_with_no_log_and_a_log_that_is_not_there_are_not_known(self):
+        self.before(self.CMD)
+        said = self.after(self.CMD)
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("no change", said)
+
+
+class ReviewPush(Push):
+    def test_a_step_that_may_not_have_run_is_not_known_and_not_counted(self):
+        self.commit()
+        for _ in range(3):
+            said = self.broke("test -f ready.txt && git push origin main", "")
+            self.assert_line(said, UNKNOWN)
+            self.assertNotIn(STOP, said)
+        self.assertEqual(self.tries(), {})
+        said = self.broke("grep -q x missing && python3 -m pytest tests", "")
+        self.assert_line(said, UNKNOWN)
+
+    def test_a_commit_after_the_push_does_not_make_it_fail(self):
+        git(self.repo, "push", "-q")
+        (self.repo / "basket.py").write_text("total = 5\n")
+        command = "git push -q origin main && git commit -qam after"
+        self.before(command)
+        git(self.repo, "commit", "-qam", "after")
+        said = self.after(command)
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("no change", said)
+
+    def test_nothing_to_send_three_times_does_not_stop_a_phase(self):
+        for _ in range(3):
+            said = self.run_call("git push origin main 2>&1", "Everything up-to-date\n")
+            self.assertNotIn(STOP, said)
+
+    def test_one_of_two_pushes_being_up_to_date_is_not_said_of_both(self):
+        self.commit()
+        git(self.repo, "push", "-q")
+        git(self.repo, "push", "-q", "origin", "main:story/AB-3")
+        said = self.run_call("git push origin story/AB-3:story/AB-3; git push origin main",
+                             "Everything up-to-date\nTo x\n   1..2  main -> main\n")
+        self.assertNotIn("no change", said.split("\n")[-1])
+
+    def test_the_worst_of_several_refs_is_the_answer(self):
+        git(self.repo, "branch", "story/AB-4")
+        self.commit()
+        git(self.repo, "push", "-q")
+        self.assert_line(self.run_call("git push origin story/AB-4 main | cat"), NO, "story/AB-4")
+
+    def test_a_timed_out_push_is_not_a_try(self):
+        self.commit()
+        for _ in range(3):
+            self.assertNotIn(STOP, self.broke("timeout 60 git push origin main", "", code=124))
+        self.assertEqual(self.tries(), {})
+
+    def test_a_push_followed_by_a_checkout_is_not_judged_by_the_other_branch(self):
+        self.commit()
+        git(self.repo, "push", "-q")
+        said = self.run_call("git push -q && git checkout -q story/none")
+        self.assert_line(said, UNKNOWN)
+
+    def test_a_push_in_the_background_is_not_known(self):
+        self.commit()
+        said = self.run_call("git push origin main & echo ok", "ok\n")
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("no change", said)
+
+    def test_a_repository_it_cannot_name_is_not_known(self):
+        other = self.top / "other.git"
+        for command in (f"git --git-dir={other} push origin main | cat", f"GIT_DIR={other} git push origin main | cat",
+                        "cd wt/$ID && git push origin main | cat", 'git -C "$WT" push origin main | cat'):
+            with self.subTest(command):
+                self.assert_line(self.run_call(command, REJECTED), UNKNOWN)
+
+    def test_a_remote_that_pushes_elsewhere_is_not_known(self):
+        self.commit()
+        git(self.repo, "config", "remote.origin.pushurl", str(self.top / "elsewhere.git"))
+        self.assert_line(self.run_call("git push origin main | cat"), UNKNOWN)
+        git(self.repo, "config", "--unset", "remote.origin.pushurl")
+        git(self.repo, "config", "push.default", "upstream")
+        self.assert_line(self.run_call("git push | cat"), UNKNOWN)
+
+
+class ReviewRuns(TestRuns):
+    def test_a_runner_whose_results_cannot_be_read_is_not_known(self):
+        for command, out in (("cargo test", "test result: FAILED. 1 passed; 1 failed\n"),
+                             ("go test ./...", "--- FAIL: TestX\nFAIL\n"),
+                             ("npm test", "Tests:       1 failed, 3 passed, 4 total\n")):
+            with self.subTest(command):
+                self.before(command)
+                said = self.broke(command, out)
+                self.assert_line(said, UNKNOWN)
+                self.assertNotIn("no change", said)
+
+    def test_a_file_that_is_added_to_is_not_read(self):
+        (self.top / "run.log").write_text(OK4)
+        command = f"python3 -m unittest tests.test_basket >> {self.top}/run.log 2>&1"
+        self.before(command)
+        with (self.top / "run.log").open("a") as out:
+            out.write("Traceback (most recent call last):\nKeyError: 'x'\n")
+        said = self.after(command)
+        self.assert_line(said, UNKNOWN)
+
+    def test_a_cut_output_of_errors_only_is_not_confirmed(self):
+        for command, out in (("python3 -m unittest tests.test_gone 2>&1 | tail -3", ONE_ERROR),
+                             ("pytest tests/test_gone.py | tail -1", "=== 1 error in 0.09s ===\n")):
+            with self.subTest(command):
+                said = self.run_call(command, out)
+                self.assert_line(said, UNKNOWN)
+                self.assertNotIn("confirmed", said)
+
+    def test_no_argument_reaches_the_state_or_the_message(self):
+        word = "plum-tree-77"
+        command = f"pytest tests/test_live.py --login pat --passcode {word} | tail"
+        said = [self.run_call(command, "no tests ran in 0.01s\n") for _ in range(3)]
+        self.assertIn(STOP, said[2])
+        self.assertNotIn(word, said[2])
+        for path in (self.ap / "runs").iterdir():
+            self.assertNotIn(word, path.read_text(), path.name)
+
+
+class ReviewDeploy(Deploy):
+    def test_a_deploy_of_another_service_or_folder_is_not_known(self):
+        other = self.top / "elsewhere"
+        other.mkdir()
+        self.deployments((self.sha, "SUCCESS"), at=-3600)
+        for command in ("railway up -s worker -e staging", f"cd {other} && railway up"):
+            with self.subTest(command):
+                said = self.run_call(command)
+                self.assert_line(said, UNKNOWN)
+                self.assertNotIn("no change", said)
+
+    def test_a_skipped_deployment_does_not_hide_the_one_that_builds(self):
+        later = self.commit("total = 3\n")
+        self.pushed()
+        self.deployments((later, "SKIPPED"), (self.sha, "BUILDING"), (self.old, "SUCCESS"))
+        self.assert_line(self.look(), UNKNOWN, "BUILDING")
+
+    def test_a_new_deployment_that_failed_is_no_change(self):
+        command = "railway redeploy --yes"
+        self.before(command)
+        self.deployments((self.sha, "FAILED"), at=1)
+        self.assert_line(self.after(command), NO, "FAILED")
+
+    def test_a_deployment_of_an_unknown_commit_is_not_known(self):
+        self.pushed(ago=1500)
+        self.deployments(("f" * 40, "SUCCESS"), (self.old, "REMOVED"))
+        said = self.look()
+        self.assert_line(said, UNKNOWN)
+        self.assertNotIn("no change", said)
+
+    def test_what_was_found_is_said_though_the_deployment_list_hangs(self):
+        self.pushed()
+        self.deploys.write_text("#!/bin/sh\nsleep 30\n")
+        self.commit("total = 8\n")
+        said = self.hook(self.data("PostToolUse", "git push origin main | cat",
+                                   tool_response={"stdout": REJECTED, "stderr": ""}),
+                         env=self.env(EFFECT_ALL_S="4", EFFECT_TIMEOUT_S="20"))
+        self.assert_line(said, NO, "origin/main")
+
+
+class ReviewNoLeftovers(Box):
+    def left(self, mark: str) -> list[int]:
+        found = []
+        for entry in Path("/proc").iterdir():
+            if entry.name.isdigit():
+                try:
+                    if (entry / "cmdline").read_bytes().split(b"\0")[:2] == [b"sleep", mark.encode()]:
+                        found.append(int(entry.name))
+                except OSError:
+                    continue
+        return found
+
+    def test_a_hook_that_is_killed_leaves_nothing_running_for_long(self):
+        mark = f"{37 + (os.getpid() % 1000) / 10000:.4f}"
+        git(self.repo, "remote", "set-url", "origin", "ssh://git@example.invalid/x.git")
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            with self.subTest(sig.name):
+                data = self.data("PostToolUse", "git push origin main | cat", tool_response={"stdout": ""})
+                child = subprocess.Popen(["python3", "-I", str(self.ap / "effect_check.py")], stdin=subprocess.PIPE,
+                                         stdout=subprocess.DEVNULL, text=True, start_new_session=True,
+                                         env=self.env(GIT_SSH_COMMAND=f"sleep {mark} #", EFFECT_TIMEOUT_S="4"))
+                child.stdin.write(json.dumps(data))
+                child.stdin.close()
+                for _ in range(100):
+                    if self.left(mark):
+                        break
+                    time.sleep(0.1)
+                self.assertTrue(self.left(mark))
+                os.killpg(child.pid, sig)
+                child.wait(timeout=20)
+                for _ in range(100):
+                    if not self.left(mark):
+                        break
+                    time.sleep(0.1)
+                self.assertEqual(self.left(mark), [])
+
+
+for _name, _base in (("ReviewSuite", Suite), ("ReviewPush", Push), ("ReviewRuns", TestRuns), ("ReviewDeploy", Deploy)):
+    for _test in [n for n in vars(_base) if n.startswith("test_")]:
+        setattr(globals()[_name], _test, None)          # the base's own tests run once, in the base
 
 
 if __name__ == "__main__":

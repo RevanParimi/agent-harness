@@ -15,12 +15,13 @@ For a session or the runner:  effect_check.py push REPO BRANCH [COMMIT] [--remot
                               effect_check.py deploy REPO [COMMIT]
                               exit 0 it happened, 1 no change, 2 not known.
 
-A "no change" is a try in HARNESS-9's count (three_tries.py: the same file and the same stop), unless
-three_tries counts that call itself.
+A "no change" behind a command that reported success is a try in HARNESS-9's count (three_tries.py: the
+same file and the same stop). A command that failed is three_tries' own to count, never both.
 """
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -45,8 +46,9 @@ FIRST_PRODUCT = "/home/coder/project/StockAgent"
 SUITE_DEFAULT = ("guarded_suite.py", "analysis_data/test-guard/guard.log")
 IST = timezone(timedelta(hours=5, minutes=30))
 CALL_S = 15                 # one git or deployment-list call (EFFECT_TIMEOUT_S)
-ALL_S = 40                  # the whole hook
+ALL_S = 40                  # the whole hook (EFFECT_ALL_S); settings.json gives it 45
 START_S = 60                # a background suite writes "run started" within this
+QUEUE_S = 5700              # and one that waits first is followed this long
 DEPLOY_WAIT_S = 900         # a deployment of a pushed commit appears within this
 LOOK_S = 600                # a deployment not settled is asked about again after this (EFFECT_LOOK_S)
 FOLLOW_S = 86400            # a push older than this is left alone
@@ -55,8 +57,18 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 MAYBE = re.compile(r"push|test|suite|railway")      # a command with none of these has nothing to check
 TEST_FILE = re.compile(r"(?:^|/)(?:test_\w+|\w+_test)\.py$")
 NO_RUN = {"--version", "-V", "--help", "-h", "--collect-only", "--co", "--fixtures", "--markers"}
-BACKGROUND = re.compile(r"(?<![&>\d|])&\s*(?:\n|$)|\b(?:nohup|setsid)\b")
-TO_FILE = re.compile(r"(?<![\d&<>])(?:1?>>?|&>>?)\s*([^\s;&|<>()]+)")
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^\t*\2[ \t]*$", re.S | re.M)
+QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|(?<![\w$\\{])#[^\n]*")
+LEFT_RUNNING = re.compile(r"(?<![&>|<\\])&(?![&>])|\b(?:nohup|setsid)\b")
+TO_FILE = re.compile(r"(?<![\d&<>])(?:1?>|&>)(?![>&])\s*([^\s;&|<>()]+)")       # written anew, not added to
+ONLY_ERRORS = re.compile(r"^FAILED \(errors=(\d+)\)", re.M)
+REFUSED = re.compile(r"\[guard\] not started: .*(?:already running|holds)")
+TEST_NAME = re.compile(r"^(?:tests?(?:[./][\w./:\[\]-]*)?|[\w./-]*test_\w+(?:\.py)?(?:::[\w:\[\]-]+)?|[\w./-]+_test\.py)$")
+UNREAD_RUNNERS = ("go", "cargo", "npm")     # their failures print nothing the check knows
+HARMLESS = {"cd", "pushd", "popd", "export", "set", "echo", "true", ":"}
+MOVES = {"commit", "merge", "rebase", "reset", "pull", "cherry-pick", "revert", "am", "update-ref"}
+LEAVES = MOVES | {"checkout", "switch", "restore", "stash", "apply"}          # and change what a later test sees
+ELSEWHERE = ("-s", "--service", "-e", "--environment", "-p", "--project")
 # The tools' own lines, from the start of a line: the same words quoted in a file or a test's message are not them.
 NOT_LOADED = re.compile(r"^(?:ImportError: Failed to import test module|!+ Interrupted: \d+ errors? during collection)", re.M)
 NONE_RAN = re.compile(r"^(?:Ran 0 tests? in\b|(?:=+ )?no tests ran in [\d.]+s|collected 0 items\b|(?:#|ℹ) tests 0\s*$)", re.M)
@@ -65,7 +77,7 @@ BARE_COUNT = re.compile(r"^\d+ (?:passed|failed)\b", re.M)
 RAN = re.compile(r"^(?:Ran (\d+) tests? in\b|(?:#|ℹ) tests (\d+)\s*$)", re.M)
 PYTEST_END = re.compile(r"^(?:=+ )?(\d+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected|warnings?|rerun)\b"
                         r"[^\n]*?) in [\d.]+s", re.M)
-EXECUTED = re.compile(r"(\d+) (?:passed|failed|errors?|xfailed|xpassed)\b")
+EXECUTED = re.compile(r"(\d+) (passed|failed|errors?|xfailed|xpassed)\b")
 RED = re.compile(r"^FAILED\b|\b[1-9]\d* (?:failed|errors?)\b|^(?:#|ℹ) fail [1-9]", re.M)
 LIVE = {"SUCCESS", "SLEEPING"}
 BUILDING = {"QUEUED", "WAITING", "INITIALIZING", "BUILDING", "DEPLOYING"}
@@ -95,16 +107,19 @@ def setting(name: str, default: int) -> float:
 
 def run(argv: list[str], cwd: str | None = None) -> tuple[int | None, str]:
     """(exit code, stdout); (None, "") when it could not run or did not answer in time. Never asks
-    for a password, takes no lock, and its whole process group ends with it."""
+    for a password and takes no lock. It runs under `timeout`, in a group of its own, so it ends
+    by itself even when this hook is killed."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never", "GIT_OPTIONAL_LOCKS": "0"}
+    limit = setting("EFFECT_TIMEOUT_S", CALL_S)
     try:
-        child = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                 stderr=subprocess.DEVNULL, text=True, errors="replace", start_new_session=True)
+        child = subprocess.Popen(["timeout", "-k", "1", f"{limit:g}", *argv], cwd=cwd, env=env,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 text=True, errors="replace", start_new_session=True)
     except OSError:
         return None, ""
     try:
-        out, _ = child.communicate(timeout=setting("EFFECT_TIMEOUT_S", CALL_S))
-        return child.returncode, out
+        out, _ = child.communicate(timeout=limit + 5)
+        return (None, "") if child.returncode in (124, 125, 126, 127, 137, -9) else (child.returncode, out)
     except BaseException as exc:
         try:
             os.killpg(child.pid, signal.SIGKILL)
@@ -123,12 +138,20 @@ def git(where: str, *args: str) -> str | None:
 
 # -- the command ------------------------------------------------------------------------------------
 
+class Step(NamedTuple):
+    head: str
+    args: list
+    here: str | None        # the folder it runs in, None when it cannot be told
+    written: str            # the program as written
+    maybe: bool             # after && or |, behind a step that can fail: it may not have run
+    git_dir: bool           # GIT_DIR or GIT_WORK_TREE names another repository
+
+
 def steps(command: str, cwd: str | None):
-    """(program, its arguments, the folder it runs in, the program as written) for each command of the
-    line, read as pretool_bash.py reads it."""
-    from pretool_bash import ASSIGN, parse, resolve, unwrap
+    """The commands of the line, read as pretool_bash.py reads it."""
+    from pretool_bash import ASSIGN, expand, parse, resolve, unwrap
     env = {"HOME": os.environ.get("HOME", "/")}
-    here, stack = cwd, []
+    here, stack, risk = cwd, [], False
     for found in parse(command):
         if found.mark == "(":
             stack.append(here)
@@ -137,7 +160,7 @@ def steps(command: str, cwd: str | None):
             here = stack.pop() if stack else here
             continue
         words, _ = unwrap(found.words)
-        for word in found.words[:len(found.words) - len(words)]:
+        for word in [*found.words[:len(found.words) - len(words)], *(words[1:] if words[:1] == ["export"] else [])]:
             assigned = ASSIGN.match(word)
             if assigned:
                 env[assigned[1]] = assigned[2]
@@ -145,9 +168,22 @@ def steps(command: str, cwd: str | None):
             continue
         head, args = os.path.basename(words[0]), words[1:]
         if head in ("cd", "pushd"):
-            here = resolve(next((a for a in args if not a.startswith("-")), env["HOME"]), here, env)
+            to = next((a for a in args if not a.startswith("-")), env["HOME"])
+            here = None if re.search(r"[$`]", expand(to, env)) else resolve(to, here, env)
             continue
-        yield head, args, here, words[0]
+        yield Step(head, args, here, words[0], found.chained and risk, bool({"GIT_DIR", "GIT_WORK_TREE"} & set(env)))
+        risk = risk or head not in HARMLESS
+
+
+def left_running(command: str) -> bool:
+    """Does the line put something in the background, so that its end is not this call's end?"""
+    return bool(LEFT_RUNNING.search(QUOTED.sub(" ", HEREDOC.sub(r"\3", command))))
+
+
+def subcommand(step: Step) -> str:
+    """git's subcommand of this step, or ""."""
+    from pretool_bash import git_call
+    return "".join(git_call(step.args)[1][:1]) if step.head == "git" else ""
 
 
 @lru_cache(maxsize=None)
@@ -157,7 +193,7 @@ def suite_names(repo: str) -> tuple[str, str]:
         import config
         values = config.load(repo, str(AP))
         script = next(Path(w).name for w in reversed(values["CFG_SUITE"]) if w.endswith((".py", ".sh")))
-        return script, values["CFG_SUITE_LOG"] or SUITE_DEFAULT[1]
+        return script, values["CFG_SUITE_LOG"]       # "": the product's suite writes no log
     except Exception:
         return SUITE_DEFAULT
 
@@ -196,7 +232,7 @@ def deploy_step(head: str, args: list[str]) -> bool:
     for a in args:
         if not skip and not a.startswith("-"):
             plain.append(a)
-        skip = a in ("-s", "--service", "-e", "--environment", "-p", "--project")
+        skip = a in ELSEWHERE
     return head == "railway" and plain[:1] in (["up"], ["redeploy"], ["deploy"]) and not NO_RUN & set(args)
 
 
@@ -207,14 +243,18 @@ def test_result(out: str) -> Answer | None:
     unloaded = len(NOT_LOADED.findall(out))
     ran = sum(int(a or b) for a, b in RAN.findall(out))
     ends = PYTEST_END.findall(out)
-    executed = sum(int(n) for end in ends for n in EXECUTED.findall(end))
+    counted = [(int(n), word) for end in ends for n, word in EXECUTED.findall(end)]
+    executed = sum(n for n, _ in counted)
     if unloaded:                        # unittest counts each file it could not load as one test run
         ran, executed = max(ran - unloaded, 0), 0 if "during collection" in out and not BARE_COUNT.search(out) else executed
     total = ran + executed
+    errors = sum(n for n, word in counted if word.startswith("error")) + sum(map(int, ONLY_ERRORS.findall(out)))
     red = bool(RED.search(out) or BROKE.search(out))
     empty = "a test file did not load, so its tests did not run" if unloaded else \
             "no test ran" if NONE_RAN.search(out) else ""
     rows = [row.strip() for row in out.split("\n") if row.strip()]
+    if total and total <= errors and not BROKE.search(out):
+        return None                     # errors only and no test named: a file that did not load reads the same
     if total:
         said = f"the test run wrote a result: {total} tests, {'with failures' if red else 'no failure shown'}"
     elif BROKE.search(out):
@@ -256,14 +296,16 @@ def from_file(command: str, cwd: str | None, started: float | None) -> str:
 
 def run_answer(what: str, command: str, out: str, code: int | None, cwd: str | None, started: float | None) -> Answer:
     """A test run that is not the suite. `code`: the exit status of a failed call, else None."""
-    key = f"a test run wrote no result ({what[:120]})"
+    runner, *rest = what.split()
+    named = [word for word in rest if TEST_NAME.match(word)][:3]     # test files only: never another argument
+    key = f"a test run wrote no result ({' '.join([runner, *named])} #{hashlib.sha1(what.encode()).hexdigest()[:8]})"
     answer = test_result(out) or test_result(from_file(command, cwd, started))
     if not answer:
         hidden = re.search(r"[|;\n>]", re.sub(r"\d?>&\d", "", command))
-        if code is None or hidden:
+        if code is None or hidden or runner in UNREAD_RUNNERS:
             return Answer(UNKNOWN, "the output shows no test result, so whether the tests ran cannot be told", key)
         answer = Answer(NO, "the test run ended without writing a result")
-    return answer._replace(key=key, counts=code not in (124, 137, 143))
+    return answer._replace(key=key)
 
 
 # -- the suite --------------------------------------------------------------------------------------
@@ -280,8 +322,9 @@ def suite_start(command: str, script: str, cwd: str | None, repo: str) -> dict |
     if not sha:
         return None
     named = re.search(r"\s--log[= ]+([^\s;&|<>]+)", command)
-    log = resolve(named[1].strip("'\""), cwd, env) if named else os.path.join(root, suite_names(repo)[1])
-    dirty = git(root, "status", "--porcelain", "--untracked-files=no")
+    usual = suite_names(repo)[1]
+    log = resolve(named[1].strip("'\""), cwd, env) if named else os.path.join(root, usual) if usual else None
+    dirty = git(root, "status", "--porcelain")          # new files are part of what is tested too
     return {"script": os.path.realpath(path), "log": log, "sha": sha, "dirty": dirty != "", "started": time.time()}
 
 
@@ -302,15 +345,21 @@ def running(script: str) -> bool:
     return False
 
 
-def suite_answer(start: dict, ended: bool) -> Answer | None:
-    """The verdict the log holds for this run. None: not ended yet, nothing to say."""
-    name = start["sha"] + (" with uncommitted changes" if start["dirty"] else "")
+def suite_answer(start: dict, ended: bool, later: tuple = ()) -> Answer | None:
+    """The verdict the log holds for this run. None: not ended yet, nothing to say. `later`: when other
+    runs were started; a run in the log answers the latest start before it."""
+    name = "a commit that cannot be told (a git step runs before it in the line)" if start.get("moved") else \
+        start["sha"] + (" with uncommitted or new files" if start["dirty"] else "")
+    what = "a part of the suite" if start.get("part") else "the suite"
     key = "the suite wrote no result"
+    if not start["log"]:
+        return Answer(UNKNOWN, f"no log is named for the suite, so its result on {name} is not checked", key)
+    missing, rows = False, []
     try:
         rows = Path(start["log"]).read_text(errors="replace").splitlines()
     except FileNotFoundError:
-        rows = []
-    except (OSError, TypeError):
+        missing = True
+    except OSError:
         return Answer(UNKNOWN, f"the suite's log for {name} cannot be read", key)
     said = []
     for row in rows:
@@ -319,19 +368,25 @@ def suite_answer(start: dict, ended: bool) -> Answer | None:
             at = datetime.strptime(found[1], "%Y-%m-%d %H:%M:%S").replace(tzinfo=IST).timestamp()
             said.append((at, found[2]))
     first = next((i for i, (at, text) in enumerate(said)
-                  if text.startswith("run started") and at >= int(start["started"]) - 1), None)
+                  if text.startswith("run started") and at >= int(start["started"]) - 1
+                  and not any(start["started"] < other and int(other) - 1 <= at for other in later)), None)
     if first is not None:
         for _, text in said[first + 1:]:
             if text.startswith("verdict:"):
-                return Answer(DONE, f"the suite wrote a result for {name}: {text[8:].strip()}", key)
+                return Answer(DONE, f"{what} wrote a result for {name}: {text[8:].strip()}", key)
             if text.startswith("run started"):
                 break
-    if not ended and (running(start["script"]) or (first is None and time.time() - start["started"] < START_S)):
-        return None
+    if not ended:
+        if running(start["script"]) or (first is None and time.time() - start["started"] < START_S):
+            return None
+        if first is None and time.time() - start["started"] < QUEUE_S:
+            return Answer(WAIT, f"the suite on {name} has not started yet: its log shows no run since the command", key)
+    if missing:
+        return Answer(UNKNOWN, f"there is no suite log, so whether the suite ran on {name} cannot be told", key)
     if first is None:
-        return Answer(NO, f"the suite wrote no result for {name}: its log shows no run since the command", key,
-                      counts=ended)         # in the background it may only have waited for another run
-    return Answer(NO, f"the suite wrote no result for {name}: the run has no verdict in its log", key)
+        return Answer(NO, f"{what} wrote no result for {name}: its log shows no run since the command", key,
+                      counts=False)          # it may only have waited for another run
+    return Answer(NO, f"{what} wrote no result for {name}: the run has no verdict in its log", key)
 
 
 # -- pushes -----------------------------------------------------------------------------------------
@@ -355,7 +410,7 @@ def at_remote(where: str, remote: str, ref: str, sha: str, label: str, shown: st
     return Answer(NO, f"{label} is at {theirs[:7]}, not at {sha[:7]}", key)
 
 
-def push_answer(call: list[str], where: str | None, out: str, switched: bool) -> Answer | None:
+def push_answer(call: list[str], where: str | None, out: str, switched: bool, alone: bool) -> Answer | None:
     """`call`: "push" and its arguments. None: the command sends nothing."""
     from pretool_bash import PUSH_VALUE_OPTS
     plain, repo, skip, other = [], None, False, False
@@ -387,7 +442,11 @@ def push_answer(call: list[str], where: str | None, out: str, switched: bool) ->
         remote = next(filter(None, (git(where, "config", key) for key in (
             f"branch.{current}.pushRemote", "remote.pushDefault", f"branch.{current}.remote"))), "origin")
     shown = remote if re.match(r"^[\w.-]+$", remote) else "the remote"     # an address may hold a password
+    if git(where, "config", f"remote.{remote}.pushurl"):
+        return Answer(UNKNOWN, f"{shown} is pushed to at another address than it is read from, {unchecked}")
     if not refspecs:
+        if git(where, "config", "push.default") in ("upstream", "tracking", "matching"):
+            return Answer(UNKNOWN, f"this repository's push.default decides what was pushed, {unchecked}")
         refspecs = ["HEAD"]
     worst = None
     for spec in refspecs:
@@ -397,16 +456,18 @@ def push_answer(call: list[str], where: str | None, out: str, switched: bool) ->
         if not source or not dest or (switched and source == "HEAD"):
             return Answer(UNKNOWN, f"which branch was pushed to cannot be told, {unchecked}")
         sha = git(where, "rev-parse", "-q", "--verify", source)
+        if not all(re.match(r"^[\w./~^-]{1,100}$", name) for name in (source, dest)):
+            return Answer(UNKNOWN, f"the push names something that is not a plain branch, {unchecked}")
         if not sha:
             answer = Answer(NO if "does not match any" in out else UNKNOWN,
-                            f"there is no {source[:60]} here to have been pushed", f"push of {source[:60]} moved nothing")
+                            f"there is no {source} here to have been pushed", f"push of {source} moved nothing")
         else:
             tag = git(where, "rev-parse", "-q", "--verify", f"refs/tags/{source}") is not None
             ref = dest if dest.startswith("refs/") else f"refs/{'tags' if tag else 'heads'}/{dest}"
             label = f"{shown}/{dest.removeprefix('refs/heads/')}"
             answer = at_remote(where, remote, ref, sha, label, shown)
-            if answer.kind == DONE and "Everything up-to-date" in out:
-                answer = Answer(NO, f"{label} was already at {sha[:7]}; nothing was sent", answer.key)
+            if answer.kind == DONE and alone and "Everything up-to-date" in out:
+                answer = Answer(NO, f"{label} was already at {sha[:7]}; nothing was sent", answer.key, counts=False)
         if worst is None or (NO, UNKNOWN, DONE).index(answer.kind) < (NO, UNKNOWN, DONE).index(worst.kind):
             worst = answer
     return worst
@@ -449,22 +510,23 @@ def deploy_answer(repo: str, sha: str, age: float) -> Answer:
         return Answer(UNKNOWN, f"the deployment list could not be read, so whether {short} is live cannot be told")
     has = [holds(repo, commit, sha) for _, _, commit in rows]
     live = next((i for i, row in enumerate(rows) if row[1] in LIVE), None)
-    mine = next((i for i, yes in enumerate(has) if yes), None)
+    mine = [i for i, yes in enumerate(has) if yes]
     if live is not None and has[live]:
         commit = rows[live][2]
         return Answer(DONE, f"the live deployment is {commit[:7]} (SUCCESS)"
                             + ("" if commit == sha else f", which holds the pushed {short}"))
     unread = Answer(UNKNOWN, f"a deployment is of a commit this clone does not have, so whether {short} is in it "
                              "cannot be told; fetch and look again")
-    if mine is None:
+    if not mine:
         if None in has:
             return unread
         if age < DEPLOY_WAIT_S:
             return Answer(WAIT, f"there is no deployment of {short} yet")
         return Answer(NO, f"there is no deployment of {short}; the newest is of {rows[0][2][:7]} ({rows[0][1]})")
-    if None in has[:mine]:
+    if None in has[:mine[0]]:
         return unread
-    status = rows[mine][1]
+    # A skipped one says nothing of the commit's own deployment behind it.
+    status = rows[next((i for i in mine if rows[i][1] != "SKIPPED"), mine[0])][1]
     if status in BUILDING:
         return Answer(WAIT, f"the deployment of {short} is {status}, not live yet")
     if status in ENDED_BADLY or (status == "REMOVED" and live is not None):
@@ -561,9 +623,10 @@ def deploy_due(repo: str, phase: str) -> Answer | None:
 # -- HARNESS-9's count ------------------------------------------------------------------------------
 
 def count(phase: str, command: str, out: str, code: int | None, answer: Answer) -> str | None:
-    """A "no change" is a try in the three-tries count; a confirmed effect clears it. The message at the
-    third, or None. A call three_tries.py counts itself is not counted again."""
-    if not answer.key or (answer.kind == NO and not answer.counts) or answer.kind not in (NO, DONE):
+    """A "no change" behind a success is a try in the three-tries count; a confirmed effect clears it. The
+    message at the third, or None. A failed call (`code`) is three_tries.py's own to judge: waiting,
+    time limits and steps that never ran are its rules, not written here again."""
+    if not answer.key or answer.kind not in (NO, DONE) or (answer.kind == NO and (not answer.counts or code is not None)):
         return None
     try:
         import three_tries
@@ -575,7 +638,7 @@ def count(phase: str, command: str, out: str, code: int | None, answer: Answer) 
                 three_tries.with_state(phase, lambda state: state["errors"].pop(text, None))
             return None
         seen = three_tries.clipped(out)
-        if three_tries.BUSY.search(seen) or three_tries.errors(command, seen, code is not None, redact):
+        if three_tries.BUSY.search(seen) or three_tries.errors(command, seen, False, redact):
             return None
         error = {"text": text, "kind": "effect", "key": three_tries.digest(text)}
         return three_tries.with_state(phase, lambda state: three_tries.tally(state, [error]))
@@ -588,49 +651,109 @@ def count(phase: str, command: str, out: str, code: int | None, answer: Answer) 
 
 def before(command: str, cwd: str | None, repo: str) -> dict:
     """What to remember of a call that is about to run."""
-    note = {}
-    for head, args, here, written in steps(command, cwd):
-        found = test_step(head, args, written, repo)
+    note, moved = {}, False
+    for step in steps(command, cwd):
+        moved = moved or subcommand(step) in LEAVES
+        found = test_step(step.head, step.args, step.written, repo)
         if found:
             note["started"] = time.time()
             if found[0] == "suite":
-                start = suite_start(command, found[1], here, repo)
+                start = suite_start(command, found[1], step.here, repo)
                 if start:
-                    note["suite"] = start
-        if deploy_step(head, args):
+                    after = step.args[step.args.index(found[1]) + 1:] if found[1] in step.args else step.args
+                    part = any(a == "--" or a.startswith("--only") for a in after)
+                    note["suite"] = {**start, "moved": moved, "part": part}
+        if deploy_step(step.head, step.args):
             note["started"] = time.time()
     return note
+
+
+def unsure(answer: Answer, what: str) -> Answer:
+    """A step that may never have run, in a line that failed."""
+    return Answer(UNKNOWN, f"the line failed and an earlier step may have stopped it before {what}: {answer.detail}")
+
+
+def deploy_of(step: Step, repo: str, started: float | None) -> Answer:
+    if any(a.split("=")[0] in ELSEWHERE for a in step.args) or step.here is None \
+            or git(step.here, "rev-parse", "--show-toplevel") != git(repo, "rev-parse", "--show-toplevel"):
+        return Answer(UNKNOWN, "a deploy to another service, environment or folder is not checked")
+    return new_deployment(repo, started)
 
 
 def check(command: str, out: str, code: int | None, cwd: str | None, note: dict, repo: str) -> list[Answer]:
     """The effects of one call that has ended."""
     from pretool_bash import git_call, resolve
     found = list(steps(command, cwd))
+    going = left_running(command)
+    alone = sum(subcommand(step) == "push" for step in found) == 1
+    failed = code is not None
     answers, tests = [], None
-    for i, (head, args, here, written) in enumerate(found):
-        if head == "git":
-            folder, call = git_call(args)
-            if call[:1] == ["push"]:
-                where = resolve(folder, here, {"HOME": os.environ.get("HOME", "/")}) if folder else here
-                switched = any(h == "git" and git_call(a)[1][:1] in (["checkout"], ["switch"])
-                               for h, a, _, _ in found[i + 1:])
-                answers.append(push_answer(call, where, out, switched))
-        elif deploy_step(head, args):
-            answers.append(new_deployment(repo, note.get("started")))
+    for i, step in enumerate(found):
+        if subcommand(step) == "push":
+            folder, call = git_call(step.args)
+            where = step.here
+            if folder:
+                where = None if re.search(r"[$`]", folder) else resolve(folder, where, {"HOME": os.environ.get("HOME", "/")})
+            if step.git_dir or any(a.startswith(("--git-dir", "--work-tree")) for a in step.args[:-len(call)]):
+                where = None
+            later = {subcommand(s) for s in found[i + 1:]}
+            answer = push_answer(call, where, out, bool(later & {"checkout", "switch"}), alone)
+            if answer and going:
+                answer = Answer(UNKNOWN, "the line leaves something running in the background, so whether "
+                                         "the push has ended cannot be told")
+            elif answer and answer.kind != DONE and later & MOVES:
+                answer = Answer(UNKNOWN, "a later step of the line moves commits, so what was pushed cannot be told")
+            elif answer and failed and step.maybe and answer.kind != UNKNOWN:
+                answer = unsure(answer, "this push")
+            answers.append(answer)
+        elif deploy_step(step.head, step.args):
+            answer = deploy_of(step, repo, note.get("started"))
+            answers.append(unsure(answer, "this deploy") if failed and step.maybe else answer)
         else:
-            tests = test_step(head, args, written, repo) or tests
-    if tests and tests[0] == "suite":
-        refused = re.search(r"\[guard\] not started: .*(?:already running|holds)", out)
-        if refused:
-            answers.append(Answer(NO, "the suite did not start: another guarded run holds the box",
-                                  "the suite did not start", counts=False))
+            here = test_step(step.head, step.args, step.written, repo)
+            if here:
+                tests = (*here, step)
+    if not tests:
+        return [a for a in answers if a]
+    kind, what, step = tests
+    if kind == "suite":
+        if code == 6 or REFUSED.search(out) or REFUSED.search(from_file(command, cwd, note.get("started"))):
+            answer = Answer(NO, "the suite did not start: another guarded run holds the box",
+                            "the suite did not start", counts=False)
         elif "suite" in note:
-            answers.append(suite_answer(note["suite"], ended=True))
+            answer = suite_answer(note["suite"], ended=True)
         else:
-            answers.append(Answer(UNKNOWN, "what this suite run started from was not noted, so its result is not checked"))
-    elif tests:
-        answers.append(run_answer(tests[1], command, out, code, cwd, note.get("started")))
-    return [a for a in answers if a]
+            answer = Answer(UNKNOWN, "what this suite run started from was not noted, so its result is not checked")
+    else:
+        answer = run_answer(what, command, out, code, cwd, note.get("started"))
+        if going and answer.kind != DONE:
+            return [a for a in answers if a]        # it may still be running: nothing to say
+    if failed and step.maybe and answer.kind == NO:
+        answer = unsure(answer, "these tests")
+    return [a for a in [*answers, answer] if a]
+
+
+def follow(held: dict) -> list[Answer]:
+    """The suite runs left in the background: the answers of those that have one now."""
+    answers, still = [], []
+    for start in held.get("waiting", []):
+        answer = suite_answer(start, False, tuple(held.get("starts", ())))
+        if answer is None:
+            still.append(start)
+        elif answer.kind == WAIT:
+            if not start.get("told"):
+                answers.append(answer)
+            still.append({**start, "told": True})
+        else:
+            answers.append(answer)
+    if "waiting" in held:
+        held["waiting"] = still
+    return answers
+
+
+def leave(held: dict, start: dict) -> None:
+    held.setdefault("waiting", []).append(start)
+    held["starts"] = [*held.get("starts", []), start["started"]][-20:]
 
 
 def hook(data: dict, env: dict) -> str | None:
@@ -662,29 +785,25 @@ def hook(data: dict, env: dict) -> str | None:
             got = data.get("tool_response") if isinstance(data.get("tool_response"), dict) else {}
             out = f"{got.get('stdout') or ''}\n{got.get('stderr') or ''}"
             ran = not got.get("interrupted")
-            if got.get("backgroundTaskId") or BACKGROUND.search(command):
+            handed = bool(got.get("backgroundTaskId"))     # the call has not ended
+            if "suite" in note and (handed or left_running(command)):
+                locked(state, lambda held: leave(held, note.pop("suite")))
                 ran = False
-                if "suite" in note:
-                    locked(state, lambda held: held.setdefault("waiting", []).append(note["suite"]))
+            ran = ran and not handed
         if ran:
             out = "\n".join(row[:2000] for row in ANSI.sub("", out).split("\n"))
-            said += [(answer, out, code) for answer in check(command, out, code, cwd, note, repo)]
+            try:
+                said += [(answer, out, code) for answer in check(command, out, code, cwd, note, repo)]
+            except Late:
+                said.append((Answer(UNKNOWN, "the check ran out of time"), "", code))
 
     if state.exists():
-        def ended(held: dict) -> list[Answer]:
-            answers, still = [], []
-            for start in held.get("waiting", []):
-                answer = suite_answer(start, ended=False)
-                if answer:
-                    answers.append(answer)
-                else:
-                    still.append(start)
-            if "waiting" in held:
-                held["waiting"] = still
-            return answers
-        said += [(answer, "", None) for answer in locked(state, ended)]
+        said += [(answer, "", None) for answer in locked(state, follow)]
     if command:
-        due = deploy_due(repo, phase)
+        try:
+            due = deploy_due(repo, phase)
+        except Late:                            # what is already known is still said
+            due = None
         said += [(due, "", None)] if due else []
 
     lines = []
@@ -722,8 +841,12 @@ def cli(argv: list[str]) -> int:
     return CODES[answer.kind]
 
 
+class Late(BaseException):
+    """The hook's time is up, or it is asked to end. Not an Exception: no catch-all swallows it."""
+
+
 def late(*_) -> None:
-    raise TimeoutError("the effect check ran out of time")
+    raise Late
 
 
 def main(argv: list[str]) -> int:
@@ -736,12 +859,13 @@ def main(argv: list[str]) -> int:
     try:
         data = json.load(sys.stdin)
         signal.signal(signal.SIGALRM, late)
-        signal.alarm(ALL_S)
+        signal.signal(signal.SIGTERM, late)
+        signal.alarm(max(1, int(setting("EFFECT_ALL_S", ALL_S))))
         said = hook(data, dict(os.environ))
         if said:
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": data["hook_event_name"], "additionalContext": said}}))
-    except Exception as exc:                      # a hook must never stop a phase
+    except (Exception, Late) as exc:              # a hook must never stop a phase
         print(f"effect_check: {type(exc).__name__}", file=sys.stderr)
     return 0
 
