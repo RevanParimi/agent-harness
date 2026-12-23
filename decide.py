@@ -7,7 +7,14 @@ lists those); tests/test_decide.py runs both side by side.
 
 Where a place in the runner remembers something from turn to turn, the memory goes in and a new one
 comes back. Where it has to do something before it knows the rest (end a stale wait loop, make the
-push copy), that is the action, and it is asked again with what came of it.
+push copy), that is the action, and it is asked again with what came of it. What a caller has to do
+with an action, and what it may read again, is said at each function: the answer is the runner's only
+with that.
+
+Not covered, so still the runner's alone: which P0 is next and its 3 tries (p0_next), the model and
+effort of a phase (pick_model, effort_for), how the push copy is made, the arguments of `start`, the
+runner's own refusal of a bad settings file (_run), and marking a phase a box event cut off
+(box_events.py).
 """
 from __future__ import annotations
 
@@ -21,6 +28,8 @@ STUCK_ALERT_MIN = 60
 WAIT_MAX_MIN = 360
 PROMPT_ALERT_MIN = 5
 RESCUE_AGAIN_S = 300
+DOCS_STALE_S = 20 * 3600
+WAITER_ROUNDS = 576              # of the end-of-run wait, 5 min each: 48 h
 
 
 class Action(NamedTuple):
@@ -78,7 +87,14 @@ def prompt(memory: Memory, on_screen: bool, now: int) -> tuple[Action, Memory]:
 
 
 def turn(memory: Memory, f: Turn) -> tuple[Action, Memory]:
-    """close, stop_auth, retry_wait, interrupt, no_status, rescue, remind, alert_stuck or wait."""
+    """close, stop_auth, retry_wait, interrupt, no_status, rescue, remind, alert_stuck or wait.
+
+    A flag and the time of the last turn end stay until the caller removes them, and the runner:
+    - retry_wait: removes the one flag named by `why` (usage limit: limit; API error: retry) before
+      it waits RETRY_S[why], then asks after_retry_wait. A second flag is left, and counts next turn;
+    - interrupt: removes that flag too, reads the status again and asks confirm_interrupt;
+    - at the start of a phase removes all three flags.
+    The turn in which memory.waiting first becomes true is the one the runner logs "waits for you"."""
     memory = memory._replace(held=memory.held or not f.box_clear)
     if f.status in FINAL:
         return Action("close", f.status), memory
@@ -135,16 +151,24 @@ def _idle(memory: Memory, f: Turn) -> tuple[Action, Memory]:
     return WAIT, memory
 
 
+def confirm_interrupt(status: str, why: str) -> Action:
+    """Just before a held phase is marked INTERRUPTED: one that has given its last word is left (wait)."""
+    return WAIT if status in FINAL else Action("interrupt", why)
+
+
 def after_retry_wait(memory: Memory, why: str, status: str, box_clear: bool) -> tuple[Action, Memory]:
-    """type_continue, interrupt, or wait (held, but the phase finished meanwhile)."""
+    """type_continue, interrupt, or wait (held, but the phase finished meanwhile). `status` and
+    `box_clear` are read after the wait. On type_continue the caller removes the time of the last turn
+    end before it types."""
     memory = memory._replace(held=memory.held or not box_clear)
     if not memory.held:
         return Action("type_continue"), memory
-    return (WAIT if status in FINAL else Action("interrupt", why)), memory
+    return confirm_interrupt(status, why), memory
 
 
 def closed(memory: Memory, word: str, box_clear: bool) -> Action:
-    """How a phase that gave its last word ended: done, needs_strong, stop or held."""
+    """How a phase that gave its last word ended: done, needs_strong, stop or held. `box_clear` is
+    read after its session is closed, which can be minutes after the turn that saw the word."""
     if memory.held or not box_clear:
         return Action("held")
     return Action({"DONE": "done", "NEEDS_OPUS": "needs_strong"}.get(word, "stop"))
@@ -152,15 +176,21 @@ def closed(memory: Memory, word: str, box_clear: bool) -> Action:
 
 # --- between phases, at the end, and at start (the runner's loop and `start`) -----------------
 
-def between(stop: bool, n: int, most: int, kind: str, p0_left: bool, box_clear: bool) -> Action:
-    """start_phase, end or end_held. Asked again after a push, which a box event can cut into."""
+def between(stop: bool, n: int, most: int, kind: str, p0_left: bool) -> Action:
+    """go_on or end, asked once before each phase. Then, in this order: gate (the box), the push,
+    gate again, and the phase starts. Stop, count and P0 are not looked at again after the push."""
     if stop:
         return Action("end", "stop requested")
     if n >= most:
         return Action("end", "max phases")
     if kind == "p0" and not p0_left:
         return Action("end", "no P0 left")
-    return Action("start_phase") if box_clear else Action("end_held")
+    return Action("go_on")
+
+
+def gate(box_clear: bool) -> Action:
+    """go_on or end_held."""
+    return Action("go_on" if box_clear else "end_held")
 
 
 def after_phase(outcome: str, box_clear: bool, on_strong_retry: bool, fails: int,
@@ -183,17 +213,32 @@ def after_phase(outcome: str, box_clear: bool, on_strong_retry: bool, fails: int
 
 
 def at_end(held_end: bool, box_clear: bool) -> Action:
+    """push_wait or end_held."""
     return Action("push_wait" if not held_end and box_clear else "end_held")
 
 
-def start(running: bool, push_waiting: bool, box_clear: bool, config_ok: bool, logged_in: bool) -> Action:
-    """already_running, refuse, takeover or start."""
+def after_push_wait(takeover: bool) -> Action:
+    """take_over (a `start` came while the runner only waited: it becomes that run) or end."""
+    return Action("take_over" if takeover else "end")
+
+
+def start(running: bool, push_waiting: bool, box_clear: bool, config_ok: bool, logged_in: bool,
+          budget_ok: bool = True) -> Action:
+    """already_running, refuse, takeover or start. On takeover the caller asks the waiting runner,
+    looks for 30 rounds of 2 s, or until that runner has ended, and then asks takeover_result."""
     if running and not push_waiting:
         return Action("already_running")
-    for ok, why in ((box_clear, "box"), (config_ok, "config"), (logged_in, "login")):
+    for ok, why in ((box_clear, "box"), (config_ok, "config"), (logged_in, "login"), (budget_ok, "budget")):
         if not ok:
             return Action("refuse", why)
     return Action("takeover" if running else "start")
+
+
+def takeover_result(picked_up: bool, running: bool) -> Action:
+    """taken_over, already_running (it began a push just now) or start (it ended meanwhile)."""
+    if picked_up:
+        return Action("taken_over")
+    return Action("already_running" if running else "start")
 
 
 # --- the push ---------------------------------------------------------------------------------
@@ -208,7 +253,7 @@ def window(weekday: int, day: int, minute: int, never_days: tuple[int, ...], ope
 
 def docs_wait(minute: int, alone_from: int, only_docs: bool, oldest_age_s: int | None) -> bool:
     """Do commits that hold only documents still wait for the next code push (HARNESS-30)?"""
-    return minute < alone_from and only_docs and oldest_age_s is not None and oldest_age_s < 20 * 3600
+    return minute < alone_from and only_docs and oldest_age_s is not None and oldest_age_s < DOCS_STALE_S
 
 
 class Push(NamedTuple):
@@ -265,9 +310,11 @@ def after_suite(rc: int, box_clear: bool, window_open: bool) -> Action:
     return Action("push") if box_clear else Action("hold", "box")
 
 
-def waiter(ahead: int | None, box_clear: bool, story_done: bool, window_open: bool) -> Action:
-    """One round of push_wait, at the end of a run: end, push_now or sleep."""
-    if ahead is None or ahead <= 0 or not box_clear or not story_done:
+def waiter(ahead: int | None, box_clear: bool, story_done: bool, window_open: bool,
+           round_no: int = 1) -> Action:
+    """One round of push_wait, at the end of a run: end, push_now or sleep. On push_now the caller
+    pushes and asks waiter_after_push; after each sleep, asleep, and then the next round."""
+    if round_no > WAITER_ROUNDS or ahead is None or ahead <= 0 or not box_clear or not story_done:
         return Action("end")
     return Action("push_now" if window_open else "sleep")
 
@@ -275,3 +322,8 @@ def waiter(ahead: int | None, box_clear: bool, story_done: bool, window_open: bo
 def waiter_after_push(result: str) -> Action:
     """The waiter goes on only when the push said "later"; after anything else it ends."""
     return Action("sleep" if result == "retry_later" else "end")
+
+
+def asleep(takeover: bool) -> Action:
+    """While the waiter sleeps, every 10 s: end when a `start` takes it over, else sleep on."""
+    return Action("end" if takeover else "sleep")

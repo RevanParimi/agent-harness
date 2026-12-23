@@ -6,11 +6,13 @@ PastCases: one test per kind of thing that has happened to the runner, with inve
 SameAsBash: the runner's own functions, cut out of autopilot.sh as they are, run with stand-ins for
 tmux, git, the clock, the box check and Claude; decide.py gets the same facts, and the two lists of
 actions must be the same. No tmux server, no network, one bash process at a time.
-A change to what autopilot.sh decides makes SameAsBash fail until decide.py says the same.
+A change to a decision these tests vary makes SameAsBash fail until decide.py says the same. They do
+not see what a stand-in replaces, nor the parts decide.py says it leaves out.
 """
 from __future__ import annotations
 
 import ast
+import itertools
 import random
 import re
 import subprocess
@@ -51,7 +53,8 @@ def value(name: str) -> int:
 
 
 def bash(script: str, cwd: Path) -> str:
-    done = subprocess.run(["bash", "-c", script], cwd=cwd, capture_output=True, text=True,
+    (cwd / "run.sh").write_text(script)                  # too long for one argument
+    done = subprocess.run(["bash", "run.sh"], cwd=cwd, capture_output=True, text=True,
                           timeout=600, env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"})
     if done.returncode:
         raise AssertionError(f"bash exit {done.returncode}: {done.stderr[-2000:]}")
@@ -90,8 +93,8 @@ class PastCases(unittest.TestCase):
         action, memory = turn(box_clear=False, limit=True)
         self.assertEqual(action, ("interrupt", "usage limit"))
         self.assertTrue(memory.held, "once held, held to the phase's end")
-        self.assertEqual(d.between(stop=False, n=1, most=6, kind="", p0_left=False,
-                                   box_clear=False).name, "end_held")
+        self.assertEqual(d.between(stop=False, n=1, most=6, kind="", p0_left=False).name, "go_on")
+        self.assertEqual(d.gate(False).name, "end_held")
 
     def test_a_permission_prompt_alerts_after_five_minutes_and_once(self):
         memory, seen = d.Memory(), []
@@ -174,6 +177,12 @@ class PastCases(unittest.TestCase):
         self.assertEqual(d.after_suite(0, True, False).name, "hold")
         self.assertEqual(d.waiter_after_push("hold").name, "end")
 
+    def test_judged_wrong_a_stop_during_the_push_between_phases_still_starts_one(self):
+        self.assertEqual(d.gate(True).name, "go_on")                  # after the push, only the box
+
+    def test_judged_wrong_a_phase_on_the_strong_model_that_asks_for_it_runs_once_more(self):
+        self.assertEqual(d.after_phase("needs_strong", True, False, 0, "")[0].name, "restart_strong")
+
     def test_judged_wrong_a_phase_that_once_asked_for_the_owner_is_never_looked_at_again(self):
         _, memory = turn(status="NEEDS_OWNER")
         later, _ = turn(memory, now=T0 + 9 * 3600, stopped_at=T0 + 3600)     # answered, worked, idle
@@ -192,6 +201,15 @@ class NoEffects(unittest.TestCase):
         self.assertLessEqual(imported, {"__future__", "typing"})
         called = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
         self.assertEqual(called & {"open", "print", "input", "exec", "eval", "__import__"}, set())
+
+    def test_the_numbers_written_inside_the_runners_lines_are_the_same(self):
+        for mine, pattern in ((d.Turn(now=0).wait_grace_s, r"AUTOPILOT_WAIT_GRACE_S:-(\d+)"),
+                              (d.RESCUE_AGAIN_S, r"rescued_at \)\) -ge (\d+)"),
+                              (d.RETRY_S["API error"], r'why="API error"; pause=(\d+)'),
+                              (d.WAITER_ROUNDS, r"for i in \$\(seq 1 (\d+)\); do +# 48 h")):
+            self.assertEqual(mine, int(re.search(pattern, RUNNER).group(1)), pattern)
+        hours = int(re.search(r"^DOCS_STALE=\$\(\((\d+) \* 3600\)\)", RUNNER, re.M).group(1))
+        self.assertEqual(d.DOCS_STALE_S, hours * 3600)
 
     def test_its_numbers_are_the_runners(self):
         for mine, theirs in (("MAX_NUDGES", "MAX_NUDGES"), ("IDLE_MIN", "IDLE_NUDGE_MIN"),
@@ -212,6 +230,7 @@ LIGHT_MODEL=light MONEY_MODEL=strong LIGHT_EFFORT=high P0=""
 date() { case "$*" in +%s) echo "$NOW" ;; *) command date "$@" ;; esac; }
 say() { echo "$*" >> "$TRACE"; }
 log() { case "$1" in
+    *"waits for you"*) say wait:owner ;;
     *"waits on live work"*) say wait:waits-outside ;;
     *"run real work: no alert"*) say wait:busy ;;
     *"not reminded, a box event"*) say wait:held ;;
@@ -221,7 +240,9 @@ log() { case "$1" in
 note() { :; }; meter() { :; }; secret_hooks() { :; }; mark_stopped() { :; }
 lean_side() { echo off; }; effort_for() { echo high; }; tokens_of() { :; }
 tmux() { case "$1" in display-message) echo "$PANE" ;; esac; return 0; }
-send() { case "$2" in "Autopilot check"*) say remind ;; continue) say type_continue ;; esac; }
+send() { case "$2" in "Autopilot check"*) say remind ;; continue) say type_continue ;; /exit) BOX=$BOXC ;; esac; }
+# LATE: the phase writes its last word just after the runner read the status file
+rm() { command rm "$@"; case "$*" in *flags/limit) [ "$LATE" = 1 ] && printf DONE > "$CFG_STATE_DIR/runs/$PHASE_ID.status" ;; esac; }
 alert_owner() { case "$1" in
     *"permission prompt"*) say alert_prompt ;;
     *"nothing running"*) say alert_stuck:nothing ;;
@@ -246,20 +267,22 @@ sleep() { case "$1" in
 
 
 def scene(turns: list[dict]) -> dict[str, str]:
-    """The files of one scenario: each turn sets every fact again, so both sides see the same."""
+    """The files of one scenario. A turn says what is new: a flag raised, a turn ended, the session
+    gone. As on the box, a flag and .stopped then stay until the runner removes them."""
     out = {}
     for i, t in enumerate(turns, 1):
         run = '"$CFG_STATE_DIR/runs/$PHASE_ID'
         lines = [f"NOW={t['now']} PROMPT={int(t['prompt'])} BOX={int(t['box'])} WORKED={int(t['worked'])}",
                  f"PANE={'77' if t['pane'] else ''} FREED={int(t['freed'])} WAITS={int(t['waits'])} "
-                 f"BUSY={int(t['busy'])}",
+                 f"BUSY={int(t['busy'])} BOXC={int(t['box_close'])} LATE={int(t['late'])}",
                  f'printf %s "{t["status"]}" > {run}.status"']
-        for flag in ("limit", "retry"):
-            lines.append(f'echo x > "$FLAGS/{flag}"' if t[flag] else f'rm -f "$FLAGS/{flag}"')
-        lines.append(f'echo {t["auth"]} > "$FLAGS/auth"' if t["auth"] else 'rm -f "$FLAGS/auth"')
-        lines.append(f'touch {run}.exited"' if t["exited"] else f'rm -f {run}.exited"')
-        lines.append(f'rm -f {run}.stopped"' if t["stopped"] is None
-                     else f'touch -d @{t["stopped"]} {run}.stopped"')
+        lines += [f'echo x > "$FLAGS/{flag}"' for flag in ("limit", "retry") if t[flag]]
+        if t["auth"]:
+            lines.append(f'echo {t["auth"]} > "$FLAGS/auth"')
+        if t["exited"]:
+            lines.append(f'touch {run}.exited"')
+        if t["stopped"] is not None:
+            lines.append(f'touch -d @{t["stopped"]} {run}.stopped"')
         out[f"turn{i}.sh"] = "\n".join(lines) + "\n"
         out[f"after{i}.sh"] = (f"BOX={int(t['box_after'])}\n"
                                f'printf %s "{t["status_after"]}" > {run}.status"\n')
@@ -267,18 +290,26 @@ def scene(turns: list[dict]) -> dict[str, str]:
 
 
 def decided(turns: list[dict], grace: int) -> list[str]:
-    """What the same scenario gives through decide.py, in the trace's own words."""
+    """The same scenario through decide.py, in the trace's own words. This is also the caller's side
+    of the contract: what it has to remove, and what it reads again."""
     memory, out = d.Memory(), []
+    limit = retry = exited = False
+    auth, stopped = "", None
     for i, t in enumerate(turns, 1):
         out.append(f"turn {i}")
+        limit, retry, exited = limit or t["limit"], retry or t["retry"], exited or t["exited"]
+        auth, stopped = t["auth"] or auth, t["stopped"] if t["stopped"] is not None else stopped
         action, memory = d.prompt(memory, t["prompt"], t["now"])
         if action.name != "wait":
             out.append(action.name)
-        facts = d.Turn(now=t["now"], status=t["status"], box_clear=t["box"], auth=t["auth"],
-                       limit=t["limit"], retry=t["retry"], exited=t["exited"], stopped_at=t["stopped"],
+        facts = d.Turn(now=t["now"], status=t["status"], box_clear=t["box"], auth=auth,
+                       limit=limit, retry=retry, exited=exited, stopped_at=stopped,
                        worked_lately=t["worked"], pane=t["pane"], waits=t["waits"], busy=t["busy"],
                        wait_grace_s=grace)
+        asked_before = memory.waiting
         action, memory = d.turn(memory, facts)
+        if memory.waiting and not asked_before:
+            out.append("wait:owner")
         if action.name == "rescue":
             out.append("rescue")
             action, memory = d.turn(memory, facts._replace(freed=t["freed"]))
@@ -291,20 +322,26 @@ def decided(turns: list[dict], grace: int) -> list[str]:
         elif action.name == "alert_stuck":
             out.append("alert_stuck:" + ("nothing" if action.why == "nothing running" else "waiting"))
         elif action.name == "interrupt":
-            return out + [f"interrupt:{action.why}", "ret 4"]
+            late = "DONE" if t["late"] and limit else t["status"]
+            if action.why != "Claude exited without a status":
+                limit, retry = (False, retry) if limit else (limit, False)
+            if d.confirm_interrupt(late, action.why).name == "interrupt":
+                return out + [f"interrupt:{action.why}", "ret 4"]
         elif action.name == "retry_wait":
+            limit, retry = (False, retry) if action.why == "usage limit" else (limit, False)
             out.append(f"retry_wait:{d.RETRY_S[action.why]}")
             then, memory = d.after_retry_wait(memory, action.why, t["status_after"], t["box_after"])
             if then.name == "interrupt":
                 return out + [f"interrupt:{then.why}", "ret 4"]
             if then.name == "type_continue":
                 out.append("type_continue")
+                stopped = None
         elif action.name == "stop_auth":
             return out + ["ret 1"]
         elif action.name == "no_status":
             return out + ["ret 2"]
         elif action.name == "close":
-            ended = d.closed(memory, action.why, t["box"]).name
+            ended = d.closed(memory, action.why, t["box_close"]).name
             return out + [f"ret { {'done': 0, 'stop': 1, 'needs_strong': 3, 'held': 4}[ended]}"]
         else:
             raise AssertionError(action)
@@ -313,23 +350,23 @@ def decided(turns: list[dict], grace: int) -> list[str]:
 
 def quiet(now: int, **over) -> dict:
     t = dict(now=now, status="", prompt=False, box=True, auth="", limit=False, retry=False,
-             exited=False, stopped=None, worked=False, pane=True, freed=False, waits=False, busy=False)
+             exited=False, stopped=None, worked=False, pane=True, freed=False, waits=False, busy=False,
+             late=False)
     t.update(over)
     t.setdefault("box_after", t["box"])
+    t.setdefault("box_close", t["box"])
     t.setdefault("status_after", t["status"])
     return t
 
 
 def random_turns(rng: random.Random) -> list[dict]:
     """Mostly quiet turns, so that the idle and reminder paths are reached many turns deep."""
-    now, stopped, turns, box = T0, None, [], True
-    for _ in range(rng.randint(3, 14)):
+    now, turns, box = T0, [], True
+    for i in range(rng.randint(3, 14)):
         now += rng.choice((20, 20, 20, 200, 300, 320, 900, 1500, 3600, 7200))
-        roll = rng.random()
-        if roll < 0.30 or stopped is None:
+        stopped = None                                  # None: no new turn has ended
+        if i == 0 or rng.random() < 0.30:
             stopped = now - rng.choice((0, 600, 899, 900, 901, 1800, 3599, 3600, 5000, 21599, 21600, 30000))
-        elif roll < 0.33:
-            stopped = None
         box = box and rng.random() > 0.04
         word = rng.choices(("", "NEEDS_OWNER", "DONE", "NOTHING_LEFT", "BLOCKED", "NEEDS_OPUS", "done"),
                            (84, 6, 2, 2, 2, 2, 2))[0]
@@ -338,8 +375,9 @@ def random_turns(rng: random.Random) -> list[dict]:
                   auth="authentication_failed" if rng.random() < 0.02 else "",
                   exited=rng.random() < 0.02, prompt=rng.random() < 0.35, worked=rng.random() < 0.08,
                   pane=rng.random() > 0.05, freed=rng.random() < 0.12, waits=rng.random() < 0.20,
-                  busy=rng.random() < 0.25)
+                  busy=rng.random() < 0.25, late=rng.random() < 0.2)
         t["box_after"] = box and rng.random() > 0.2
+        t["box_close"] = box and rng.random() > 0.2
         t["status_after"] = rng.choice((word, word, word, "DONE"))
         turns.append(t)
     return turns
@@ -372,7 +410,7 @@ class SameAsBash(unittest.TestCase):
         bash(self.phase_script(grace) + f"""
 for i in $(seq 0 {len(scenarios) - 1}); do
   ( SCEN={self.root}/s$i CFG_STATE_DIR={self.root}/s$i FLAGS={self.root}/s$i/flags TRACE={self.root}/s$i/trace
-    NOW={T0} T=0 PROMPT=0 BOX=1
+    NOW={T0} T=0 PROMPT=0 BOX=1 BOXC=1 LATE=0
     run_phase 1 6 light; say "ret $?" ) >/dev/null
 done
 """, self.root)
@@ -407,12 +445,19 @@ done
             [quiet(later(1), status="DONE")], [quiet(later(1), status="BLOCKED")],
             [quiet(later(1), status="NOTHING_LEFT")], [quiet(later(1), status="NEEDS_OPUS")],
             [quiet(later(1), status="DONE", box=False)],
+            [quiet(later(1), status="DONE", box_close=False)],          # an event while it closes
+            # both flags at once: two waits; and .stopped is gone after "continue"
+            [quiet(later(1), limit=True, retry=True, stopped=T0 - 2 * 3600), quiet(later(2)), quiet(later(3))],
+            [quiet(later(1), box=False, limit=True, late=True), quiet(later(2), status="DONE", box=False)],
+            [quiet(later(1), status="NEEDS_OWNER", retry=True), quiet(later(2), status="NEEDS_OWNER")],
+            # 7 h idle and still waiting on work outside: reminded, then alerted as such
+            [quiet(later(n), waits=True, stopped=T0 - 7 * 3600) for n in range(1, 4)],
         ]
         traces = self.assert_same(cases)
         said = {line for trace in traces for line in trace}
         for must in ("rescue", "remind", "alert_prompt", "alert_stuck:nothing", "type_continue",
-                     "retry_wait:1800", "retry_wait:300", "wait:waits-outside", "wait:busy",
-                     "wait:reminders-used", "wait:rescued", "interrupt:usage limit", "interrupt:API error",
+                     "retry_wait:1800", "retry_wait:300", "wait:waits-outside", "wait:busy", "alert_stuck:waiting",
+                     "wait:reminders-used", "wait:rescued", "wait:owner", "interrupt:usage limit", "interrupt:API error",
                      "interrupt:Claude exited without a status", "ret 0", "ret 1", "ret 2", "ret 3", "ret 4"):
             self.assertIn(must, said, "the scenarios no longer reach it in bash: the comparison is empty there")
 
@@ -421,7 +466,7 @@ done
         scenarios = [random_turns(rng) for _ in range(150)]
         traces = self.assert_same(scenarios)
         said = [line for trace in traces for line in trace]
-        for must, at_least in (("remind", 30), ("alert_stuck:nothing", 5), ("alert_stuck:waiting", 1),
+        for must, at_least in (("remind", 30), ("alert_stuck:nothing", 5),
                                ("alert_prompt", 20), ("wait:waits-outside", 10), ("wait:busy", 3),
                                ("wait:rescued", 5), ("type_continue", 10), ("wait:held", 1)):
             self.assertGreaterEqual(said.count(must), at_least, must)
@@ -438,15 +483,20 @@ done
         cases = []
         for _ in range(400):
             cases.append(dict(most=rng.randint(1, 4), stop_at=rng.choice((0, 0, 0, 1, 2)),
+                              stop_push=rng.choice((0, 0, 0, 1, 2, 3)), takeover=int(rng.random() < 0.15),
                               kind=rng.choice(("", "", "triage")), p0=rng.randint(0, 3),
                               box=[int(rng.random() > 0.06) for _ in range(30)],
                               rcs=[rng.choices((0, 1, 2, 3, 4), (10, 2, 4, 5, 1))[0] for _ in range(14)]))
-        script = [r"""
+        (self.root / "ap/autopilot.sh").write_text("#!/bin/sh\necho take_over\n")
+        (self.root / "ap/autopilot.sh").chmod(0o755)
+        script = [f"AP={self.root}/ap", r"""
 set -u
-AP=. SES=none CONTEXT_BUDGET=0 CFG_ERR="" MONEY_MODEL=strong LIGHT_MODEL=light LIGHT_EFFORT=high
+SES=none CONTEXT_BUDGET=0 CFG_ERR="" MONEY_MODEL=strong LIGHT_MODEL=light LIGHT_EFFORT=high
 log() { :; }; note() { :; }; say() { echo "$*"; }
 health_line() { :; }; ensure_guard() { :; }; ensure_page() { :; }; ensure_tonight() { :; }
-ensure_evening() { :; }; maybe_push() { :; }; push_wait() { say push_wait; }; tmux() { :; }
+ensure_evening() { :; }; tmux() { :; }
+maybe_push() { M=$((M + 1)); [ "$STOP_PUSH" = "$M" ] && touch "$FLAGS/stop"; return 0; }
+push_wait() { say push_wait; [ "$TAKEOVER" = 0 ] || echo "1 a 0 " > "$FLAGS/takeover"; }
 pick_model() { echo light; }
 box_gate() { local v=${BOX[$B]:-1}; B=$((B + 1)); [ "$v" = 1 ]; }
 p0_read() { :; }
@@ -457,19 +507,23 @@ runner() {
 """ + body + "}\n"]
         for n, c in enumerate(cases):
             script.append(f"""
-( CFG_STATE_DIR={self.root} FLAGS={self.root}/f{n}; mkdir -p "$FLAGS"; B=0 R=0 P0="" P0_LIST=""
-  P0LEFT={c['p0']} STOP_AT={c['stop_at']}; BOX=({' '.join(map(str, c['box']))}); RCS=({' '.join(map(str, c['rcs']))})
+( CFG_STATE_DIR={self.root} FLAGS={self.root}/f{n}; mkdir -p "$FLAGS"; B=0 R=0 M=0 P0="" P0_LIST=""
+  P0LEFT={c['p0']} STOP_AT={c['stop_at']} STOP_PUSH={c['stop_push']} TAKEOVER={c['takeover']}
+  BOX=({' '.join(map(str, c['box']))}); RCS=({' '.join(map(str, c['rcs']))})
   echo "case {n}"; runner _run {c['most']} a 0 {c['kind']} )""")
         theirs = bash("\n".join(script), self.root).split("case ")[1:]
         self.assertEqual(len(theirs), len(cases))
+        said = set()
         for n, (c, text) in enumerate(zip(cases, theirs)):
             self.assertEqual(self.loop(c), text.splitlines()[1:], f"case {n}: {c}")
+            said |= set(text.splitlines()[1:])
+        self.assertLessEqual({"take_over", "push_wait", "phase 1 strong"}, said)
 
     @staticmethod
     def loop(c: dict) -> list[str]:
         box, rcs, out = iter(c["box"]), iter(c["rcs"]), []
         clear = lambda: bool(next(box, 1))                                # noqa: E731
-        kind, n, fails, p0, stop, ran = c["kind"], 0, 0, c["p0"], False, 0
+        kind, n, fails, p0, stop, ran, pushes = c["kind"], 0, 0, c["p0"], False, 0, 0
         outcome_of = {0: "done", 1: "stop", 2: "no_status", 3: "needs_strong", 4: "held"}
         held = False
         while True:
@@ -477,13 +531,14 @@ runner() {
             if kind == "p0" and not stop and n < c["most"]:
                 left = p0 > 0
                 p0 -= left
-            args = dict(stop=stop, n=n, most=c["most"], kind=kind, p0_left=left)
-            action = d.between(box_clear=True, **args)                    # before anything else
-            if action.name == "start_phase":
-                action = d.between(box_clear=clear(), **args)             # the box, then a push
-            if action.name == "start_phase":
-                action = d.between(box_clear=clear(), **args)             # the box again, after it
-            if action.name != "start_phase":
+            action = d.between(stop=stop, n=n, most=c["most"], kind=kind, p0_left=left)
+            if action.name == "go_on":
+                action = d.gate(clear())
+            if action.name == "go_on":
+                pushes += 1                                               # the push between phases
+                stop = stop or c["stop_push"] == pushes
+                action = d.gate(clear())
+            if action.name != "go_on":
                 held = action.name == "end_held"
                 break
             n += 1
@@ -503,8 +558,10 @@ runner() {
                 break
             if action.why == "work P0":
                 kind = "p0"
-        if d.at_end(held, held or clear()).name == "push_wait":      # asked only when not held
+        if d.at_end(held, held or clear()).name == "push_wait":           # asked only when not held
             out.append("push_wait")
+            if d.after_push_wait(bool(c["takeover"])).name == "take_over":
+                out.append("take_over")
         return out
 
     def test_start(self):
@@ -512,52 +569,61 @@ runner() {
                             'Watch it: tmux attach -t $SES"')
         script = [r"""
 set -u
-FLAGS=$PWD/flags CFG_STATE_DIR=$PWD MAX_DEFAULT=6 SES=none AP=. REPO=. ACCOUNT_B_DIR=/none CONTEXT_BUDGET=0
-mkdir -p "$FLAGS"
+CFG_STATE_DIR=$PWD MAX_DEFAULT=6 SES=none AP=. REPO=. ACCOUNT_B_DIR=/none
 log() { :; }; health_line() { :; }; ensure_guard() { :; }; ensure_page() { :; }; ensure_tonight() { :; }
 ensure_evening() { :; }; caller_acct() { echo a; }
-sleep() { command sleep 0.05; }
-tmux() { case "$1" in
-    has-session) [ "$RUNNING" = 1 ] ;;
-    new-session) echo ACTION start ;;
-  esac; }
 box_check() { BOX_MSG=box; [ "$BOX" = 1 ]; }
 claude_stub() { [ "$LOGIN" = 1 ] && echo '{"loggedIn": true}'; }
 CLAUDE=claude_stub
 env() { while [[ $1 == -u ]]; do shift 2; done; "$@"; }
+# the waiting runner: PICK=picked takes the flag over once it is there; gone ends; never does neither
+sleep() { [ "$PICK" != picked ] || rm -f "$FLAGS/takeover"; }
+tmux() { case "$1" in
+    has-session) H=$((H + 1)); [ "$RUNNING" = 1 ] && { [ "$PICK" != gone ] || [ "$H" = 1 ]; } ;;
+    new-session) echo ACTION start ;;
+  esac; }
 starting() {
 """ + body + "}\n"]
-        cases = [(r, w, b, c, l) for r in (0, 1) for w in (0, 1) for b in (0, 1) for c in (0, 1) for l in (0, 1)]
-        for n, (running, waiting, box, config, login) in enumerate(cases):
+        cases = [c for c in itertools.product((0, 1), (0, 1), (0, 1), (0, 1), (0, 1), (0, 1),
+                                              ("picked", "never", "gone"))
+                 if c[6] == "picked" or (c[0] and c[1])]
+        for n, (running, waiting, box, config, login, budget, pick) in enumerate(cases):
             script.append(f"""
-rm -f "$FLAGS"/*; [ {waiting} = 1 ] && touch "$FLAGS/push_wait"
 echo "case {n}"
-( RUNNING={running} BOX={box} LOGIN={login} CFG_ERR="{'' if config else 'bad file'}"
-  [ {running} = 1 ] && [ {waiting} = 1 ] && (command sleep 0.3; rm -f "$FLAGS/takeover") &
+( FLAGS={self.root}/g{n}; mkdir -p "$FLAGS"; [ {waiting} = 1 ] && touch "$FLAGS/push_wait"
+  RUNNING={running} BOX={box} LOGIN={login} CFG_ERR="{'' if config else 'bad file'}"
+  CONTEXT_BUDGET={0 if budget else 'x'} PICK={pick} H=0
   starting start )""")
         theirs = bash("\n".join(script), self.root).split("case ")[1:]
-        for (running, waiting, box, config, login), text in zip(cases, theirs):
+        self.assertEqual(len(theirs), len(cases))
+        seen = set()
+        for (running, waiting, box, config, login, budget, pick), text in zip(cases, theirs):
             mine = d.start(running=bool(running), push_waiting=bool(waiting), box_clear=bool(box),
-                           config_ok=bool(config), logged_in=bool(login))
-            said = ("already_running" if "already running" in text else
-                    "refuse:box" if "box\nNot started." in text else
+                           config_ok=bool(config), logged_in=bool(login), budget_ok=bool(budget))
+            if mine.name == "takeover":
+                mine = d.takeover_result(picked_up=pick == "picked", running=pick == "never")
+            said = ("refuse:box" if "box\nNot started." in text else
                     "refuse:config" if "Not started: bad file" in text else
                     "refuse:login" if "is not logged in" in text else
-                    "takeover" if "taking over" in text else
+                    "refuse:budget" if "CONTEXT_BUDGET must be" in text else
+                    "taken_over" if "taking over" in text else
+                    "already_running" if "already running" in text else
                     "start" if "ACTION start" in text else text)
             self.assertEqual(f"{mine.name}:{mine.why}" if mine.why else mine.name, said,
-                             (running, waiting, box, config, login, text))
-        self.assertEqual(len(theirs), len(cases))
+                             (running, waiting, box, config, login, budget, pick, text))
+            seen.add(said)
+        self.assertEqual(seen, {"refuse:box", "refuse:config", "refuse:login", "refuse:budget", "taken_over",
+                                "already_running", "start"})
 
     def test_the_push(self):
         good = dict(fetch=1, main=1, ahead=2, box=1, clear=1, window=1, ancestor=1, docs=0, copy=1,
                     copy_ok=1, branch="main", status=1, dirty=0, rc=0, window2=1, box2=1, pushed=1)
-        cases = [dict(good)]
-        for key, bad in (("fetch", 0), ("main", 0), ("ahead", 0), ("box", 0), ("clear", 0), ("window", 0),
-                         ("ancestor", 0), ("docs", 1), ("copy_ok", 0)):
-            cases.append({**good, key: bad})
-        for branch, status, dirty in (("main", 1, 0), ("main", 1, 1), ("main", 0, 0), ("story/X", 1, 0)):
-            cases.append({**good, "copy": 0, "branch": branch, "status": status, "dirty": dirty})
+        before = [dict(zip(("fetch", "main", "ahead", "box", "clear", "window", "ancestor", "docs"), v))
+                  for v in itertools.product((1, 0), (1, 0), (2, 0), (1, 0), (1, 0), (1, 0), (1, 0), (0, 1))]
+        how = [dict(copy=1, copy_ok=ok) for ok in (1, 0)]
+        how += [dict(copy=0, branch=b, status=s, dirty=x)
+                for b, s, x in itertools.product(("main", "story/X"), (1, 0), (0, 1))]
+        cases = [{**good, **first, **then} for first in before for then in how]
         cases += [{**good, "rc": rc, "window2": w, "box2": b, "pushed": p}
                   for rc in (0, 1, 6, 8, 9, 90) for w in (0, 1) for b in (0, 1) for p in (0, 1)]
         script = [r"""
@@ -571,12 +637,12 @@ log() { case "$1" in
     *"held until"*) say "hold:held story" ;;
     *"wait for a job-free window"*) say "hold:window" ;;
     *"origin/main moved"*) say "hold:origin moved" ;;
-    *"documents only"*) : ;;
+    *"documents only"*) say "later:documents only" ;;
     *"clean copy could not be made"*) say "hold:copy" ;;
     *"not main, and the clean copy is off"*) say "hold:not on main" ;;
     *"git status unreadable"*) say "hold:status unreadable" ;;
     *"uncommitted or untracked"*) say "hold:unfinished files" ;;
-    *"another guarded run"*) : ;;
+    *"another guarded run"*) say "later:another run" ;;
     *"harness.toml is missing or bad"*) say "hold:settings" ;;
     *"secret scan held"*) say "hold:secret scan" ;;
     *"suite failed"*) say "hold:suite failed" ;;
@@ -637,6 +703,8 @@ echo "case {n}"
                 out.append("push_failed")
         if action.name == "hold":
             out.append(f"hold:{action.why}")
+        if action.name == "retry_later":
+            out.append(f"later:{action.why}")
         return out + [f"rc {6 if action.name == 'retry_later' else 0}"]
 
     def test_the_waiter(self):
@@ -649,6 +717,7 @@ echo "case {n}"
                           takeover=int(rng.random() < 0.05)) for _ in range(12)]
             steps.append(dict(ahead=0, main=1, box=1, clear=1, window=0, result=0, takeover=0))
             cases.append(steps)
+        cases.append([])                                   # no window for good: it gives up after 48 h
         script = [r"""
 set -u
 CFG_HOLD_STORY=X REPO=.
@@ -660,7 +729,7 @@ in_window() { [ "$window" = 1 ]; }
 maybe_push() { say push_now; return "$result"; }
 sleep() { TICK=$((TICK + 1)); if [ "$TICK" = 1 ]; then say sleep; [ "$takeover" = 1 ] && command touch "$FLAGS/takeover"; fi
   [ "$TICK" = 30 ] && { TICK=0; I=$((I + 1)); load; }; return 0; }
-load() { read -r ahead main box clear window result takeover <<<"${STEPS[$I]:-0 1 1 1 0 0 0}"; }
+load() { read -r ahead main box clear window result takeover <<<"${STEPS[$I]:-$LAST}"; }
 ahead() { echo "$ahead"; [ "$main" = 1 ]; }
 """, function("push_wait")]
         for n, steps in enumerate(cases):
@@ -669,23 +738,25 @@ ahead() { echo "$ahead"; [ "$main" = 1 ]; }
                             for s in steps)
             script.append(f"""
 echo "case {n}"
-( FLAGS={self.root}/w{n}; mkdir -p "$FLAGS"; I=0 TICK=0; STEPS=({rows}); load; push_wait )""")
+( FLAGS={self.root}/w{n}; mkdir -p "$FLAGS"; I=0 TICK=0; STEPS=({rows})
+  LAST="{0 if steps else 2} 1 1 1 0 0 0"; load; push_wait )""")
         theirs = bash("\n".join(script), self.root).split("case ")[1:]
         self.assertEqual(len(theirs), len(cases))
         for n, (steps, text) in enumerate(zip(cases, theirs)):
-            mine = []
-            for s in steps:
+            mine, forever = [], dict(ahead=2, main=1, box=1, clear=1, window=0, result=0, takeover=0)
+            for turn_no, s in enumerate(steps or [forever] * 600, 1):
                 action = d.waiter(ahead=s["ahead"] if s["main"] else None, box_clear=bool(s["box"]),
-                                  story_done=bool(s["clear"]), window_open=bool(s["window"]))
+                                  story_done=bool(s["clear"]), window_open=bool(s["window"]), round_no=turn_no)
                 if action.name == "push_now":
                     mine.append("push_now")
                     action = d.waiter_after_push("retry_later" if s["result"] == 6 else "hold")
                 if action.name == "end":
                     break
                 mine.append("sleep")
-                if s["takeover"]:
+                if d.asleep(bool(s["takeover"])).name == "end":
                     break
             self.assertEqual(mine, text.splitlines()[1:], f"case {n}: {steps}")
+        self.assertEqual(len(theirs[-1].splitlines()) - 1, d.WAITER_ROUNDS)
 
     def test_the_window_and_the_documents_that_wait(self):
         rng = random.Random(15)
