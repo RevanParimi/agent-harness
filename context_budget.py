@@ -105,10 +105,11 @@ def git_step(args: list[str]) -> str | None:
     return None
 
 
-def story_suite(entry: Path) -> bool:
-    """Part of a story's suite in its clean copy (HARNESS-31)? It runs on its own: a hand-over cuts nothing of it."""
+def on_its_own(entry: Path) -> bool:
+    """Part of a run the harness started on its own, a story's suite or a push beside the phase (HARNESS-31)?
+    A hand-over cuts nothing of it."""
     try:
-        return b"AUTOPILOT_STORY_SUITE=1" in (entry / "environ").read_bytes().split(b"\0")
+        return b"AUTOPILOT_DETACHED_RUN=1" in (entry / "environ").read_bytes().split(b"\0")
     except OSError:
         return False                              # unknown: waiting is the safe side
 
@@ -126,11 +127,11 @@ def running_step(proc: Path) -> str | None:
         if not argv:
             continue
         name = os.path.basename(argv[0])
-        if name == "git" and git_step(argv[1:]) and not story_suite(entry):
+        if name == "git" and git_step(argv[1:]) and not on_its_own(entry):
             return f"git {git_step(argv[1:])}"
         # An argument that is the script's path, not a long text that only names it (a prompt).
         if name.startswith("python") and any(
-                a.endswith("guarded_suite.py") and len(a) < 300 and "\n" not in a for a in argv[1:]) and not story_suite(entry):
+                a.endswith("guarded_suite.py") and len(a) < 300 and "\n" not in a for a in argv[1:]) and not on_its_own(entry):
             return "the guarded suite"
     return None
 

@@ -37,18 +37,24 @@ case "${1:-}" in
     flock -w 2 "$lock" || { read -r _ on since < "$LOCK"
       echo "suite not started: one is already running, on ${on:0:7} since $since. One at a time: wait for it, or autopilot.sh suite stop."; exit 1; }
     since=$(TZ="$CFG_ZONE" date '+%F %H:%M')
-    echo "$$ $sha $since" > "$LOCK"       # who holds it while the copy is made
+    echo "$$ $sha $since" > "$LOCK" ||    # who holds it while the copy is made
+      { echo "suite not started: $LOCK cannot be written (full disk?)"; exit 1; }
     rm -f "$RUNS/$sha.done" || { echo "suite not started: $RUNS/$sha.done cannot be removed"; exit 1; }
     copy=$("$AP/autopilot.sh" _storycopy "$sha" {lock}>&-) || { echo "suite not started: the clean copy could not be made ($copy)"; exit 1; }
     record "$sha" running "no verdict yet" "started $since" ||
       { echo "suite not started: the record $RUNS/$sha.result cannot be written (full disk?)"; exit 1; }
     # A session of its own, so the end of the phase that started it (its tmux window) does not end it. Every
     # signal back to its default, as in the checkout; the marker tells context_budget.py not to wait for it.
-    AUTOPILOT_STORY_SUITE=1 AUTOPILOT_REPO="$REPO" env --default-signal setsid -f "$AP/story-suite.sh" _run "$sha" "$copy" \
+    AUTOPILOT_DETACHED_RUN=1 AUTOPILOT_REPO="$REPO" env --default-signal setsid -f "$AP/story-suite.sh" _run "$sha" "$copy" \
       </dev/null >"$RUNS/$sha.log" 2>&1
     for _ in $(seq 1 100); do read -r pid _ < "$LOCK"; [ "$pid" = "$$" ] || break; /bin/sleep 0.1; done    # its own line
     [ "$pid" != "$$" ] || { record "$sha" failed "the run did not start"; echo "suite not started: see $RUNS/$sha.log"; exit 1; }
-    look=$(TZ="$CFG_ZONE" date -d "+$((CFG_SUITE_TIMEOUT + 600)) seconds" '+%F %H:%M')
+    # The guard refuses a box that is taken at once: said now, so no phase hands over to a run that never was.
+    for _ in $(seq 1 50); do [ -e "$RUNS/$sha.done" ] && break; /bin/sleep 0.1; done
+    ! grep -q '^said it did not run' "$RUNS/$sha.result" 2>/dev/null ||
+      { echo "suite not started: $(field "$RUNS/$sha.result" said). Start it when that run has ended."; exit 1; }
+    ahead_of_it=0; flock -n -s "$AP/flags/push.lock" true 2>/dev/null || ahead_of_it=$CFG_SUITE_TIMEOUT   # a push's suite first
+    look=$(TZ="$CFG_ZONE" date -d "+$((ahead_of_it + CFG_SUITE_TIMEOUT + 600)) seconds" '+%F %H:%M')
     echo "suite started on $sha in $copy"
     echo "its output: $RUNS/$sha.log · its verdict: autopilot.sh suite result $sha"
     echo "waits_for_run: {\"done_file\": \"$RUNS/$sha.done\", \"look_at\": \"$look\"}" ;;
@@ -58,23 +64,33 @@ case "${1:-}" in
     started=$(field "$RUNS/$sha.result" started)
     stopped="" child="" rc=1 counts=()
     trap 'stopped=1; [ -z "$child" ] || kill -TERM "$child" 2>/dev/null' TERM INT HUP
-    echo "$$ $sha $started" > "$LOCK"
     finish() {  # $1 passed or failed, $2 what happened
-      record "$sha" "$1" "$2" "started $started" "ended $(date '+%F %H:%M %Z')" ${counts[@]+"${counts[@]}"} ||
+      record "$sha" "$1" "$2" "started $started" "ended $(TZ="${CFG_ZONE:-UTC}" date '+%F %H:%M %Z')" ${counts[@]+"${counts[@]}"} ||
         echo "the verdict ($1: $2) could not be written to $RUNS (full disk?): this run counts as not passed"
       : > "$RUNS/$sha.done" || echo "$RUNS/$sha.done could not be written"
       exit 0
+    }
+    echo "$$ $sha $started" > "$LOCK" || finish failed "it did not run: $LOCK cannot be written (full disk?)"
+    wait_child() {  # waits for $child, also past a signal the trap took; sets rc
+      [ -z "$stopped" ] || kill -TERM "$child" 2>/dev/null
+      wait "$child"; rc=$?
+      while kill -0 "$child" 2>/dev/null; do wait "$child"; rc=$?; done
     }
     cd "$copy" || finish failed "the copy $copy is not there"
     cfg=$(python3 -I "$AP/config.py" "$copy" "$AP" "$sha") || finish failed "$cfg"
     eval "$cfg"
     [ -z "$CFG_SUITE_LOG" ] || CFG_SUITE+=(--log "$REPO/$CFG_SUITE_LOG")   # the repository's own, as the push's
+    # One full suite at a time: while the runner tests a push, this run waits for it, not the runner for this one.
+    if [ -z "$stopped" ] && ! flock -n -s "$AP/flags/push.lock" true 2>/dev/null; then
+      echo "waiting for the push's suite to end"
+      flock -s -w 10800 "$AP/flags/push.lock" true & child=$!
+      wait_child
+      [ "$rc" = 0 ] || [ -n "$stopped" ] || finish failed "it did not run: the push's suite did not end in 3 h"
+    fi
     if [ -z "$stopped" ]; then
       env --default-signal=INT,QUIT timeout -k 60 "$CFG_SUITE_TIMEOUT" "${CFG_SUITE[@]}" &
       child=$!
-      [ -z "$stopped" ] || kill -TERM "$child" 2>/dev/null
-      wait "$child"; rc=$?
-      while kill -0 "$child" 2>/dev/null; do wait "$child"; rc=$?; done
+      wait_child
     fi
     cd /
     while IFS= read -r line; do counts+=("counts $line"); done < <(grep -aE '^(=+ )?[0-9]+ [a-z]+(, [0-9]+ [a-z]+)* in [0-9.]+s' "$RUNS/$sha.log")
@@ -124,13 +140,15 @@ case "${1:-}" in
   stop)
     busy || { echo "no story suite is running"; exit 0; }
     read -r pid on _ < "$LOCK"
+    case "$pid" in ''|*[!0-9]*|0|1) echo "the lock names no run ($LOCK); nothing was signalled"; exit 1 ;; esac   # 0 would be our own
     # the run is the leader of its own session: what is in it is its own, also after the leader has gone
     if grep -qa story-suite.sh "/proc/$pid/cmdline" 2>/dev/null; then kill -TERM "$pid"; fi
     for _ in $(seq 1 60); do busy || break; sleep 1; done
     if busy; then pkill -TERM -s "$pid"; sleep 10; fi
     if busy; then pkill -KILL -s "$pid"; sleep 2; fi
     busy && { echo "the story suite on ${on:0:7} could not be stopped (session $pid)"; exit 1; }
-    echo "stopped the story suite on ${on:0:7}: it is not a pass" ;;
+    echo "stopped the story suite on ${on:0:7}. Its record says:"
+    AUTOPILOT_REPO="$REPO" "$AP/story-suite.sh" result "$on" | head -n 1 ;;
 
   *) sed -n '2,/^set -u/{/^#/p}' "$0" ;;
 esac

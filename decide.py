@@ -13,8 +13,9 @@ with that.
 
 Not covered, so still the runner's alone: which P0 is next and its 3 tries (p0_next), the model and
 effort of a phase (pick_model, effort_for), how the push copy is made, the arguments of `start`, the
-runner's own refusal of a bad settings file (_run), and marking a phase a box event cut off
-(box_events.py).
+runner's own refusal of a bad settings file (_run), marking a phase a box event cut off
+(box_events.py), and that a push from the clean copy runs beside the next phase, under a lock of its own
+(HARNESS-31: push_now, push_beside, push_finish).
 """
 from __future__ import annotations
 
@@ -308,7 +309,7 @@ def push(f: Push) -> Action:
     return Action("hold", "unfinished files") if f.dirty else Action("run_suite")
 
 
-def after_suite(rc: int, box_clear: bool, window_open: bool) -> Action:
+def after_suite(rc: int, box_clear: bool, window_open: bool, on_main: bool = True) -> Action:
     """push, hold or retry_later."""
     if rc != 0:
         if not box_clear:
@@ -318,7 +319,9 @@ def after_suite(rc: int, box_clear: bool, window_open: bool) -> Action:
         return Action("hold", {9: "settings", 8: "secret scan"}.get(rc, "suite failed"))
     if not window_open:
         return Action("hold", "window closed during the suite")
-    return Action("push") if box_clear else Action("hold", "box")
+    if not box_clear:
+        return Action("hold", "box")
+    return Action("push") if on_main else Action("hold", "main rewritten")
 
 
 def waiter(ahead: int | None, box_clear: bool, story_done: bool, window_open: bool,

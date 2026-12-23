@@ -76,6 +76,12 @@ probably away; they follow along in the Claude app, where this session is "Autop
   checker only reads: it runs no test, guard or Python tool, and names what it wants run, which you
   run after the suite. A fix after the check or the suite means a new suite run: stop the running
   suite before you fix.
+- **The runner may be testing a push when your phase starts** (HARNESS-31): its full suite runs in
+  the clean copy, beside you, and the prompt says so. The checkout is yours: read, edit, commit.
+  Until it ends: no test, no proof, no packet, no second suite, install no package, and do not amend
+  or rebase commits already on main (the tested commit is pushed as it is). A suite you need waits
+  for it: `autopilot.sh pushing wait` in the background, then the suite (`suite start` waits by
+  itself). `autopilot.sh pushing` says whether one is under way.
 - **A story's suite runs in a clean copy** (HARNESS-31), so the checkout stays free for the next
   phase. Use it when the story is committed and its full suite is what is left. `autopilot.sh` below
   is `/home/coder/project/autopilot/autopilot.sh`.

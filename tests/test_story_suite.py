@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -254,9 +256,53 @@ class NeverAPass(Story):
         self.scenario("suite_rc", "1")
         self.fails("the suite failed (exit 1)")
 
-    def test_a_suite_the_guard_refused(self):
-        self.scenario("suite_rc", "6")
-        self.fails("another guarded run held the box")
+    def test_a_suite_the_guard_refused_is_said_at_the_start(self):
+        self.scenario("suite_rc", "6")          # another guarded run holds the box: no phase should hand over to it
+        refused = self.suite("start", self.sha)
+        self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+        self.assertIn("suite not started: it did not run: another guarded run held the box", refused.stdout)
+        self.assertNotIn("waits_for_run", refused.stdout)
+        self.result(self.sha, 1, "NOT a pass")
+
+    def test_the_times_in_a_record_are_the_products_whatever_the_session_calls_its_zone(self):
+        self.env["TZ"] = "IST"                  # as a Claude session here has it: not a zone, so date gives UTC
+        self.run_to_end(self.sha)
+        said = self.result(self.sha, 0)
+        times = re.search(r"started (\S+ \S+), ended (\S+ \S+) IST", said)
+        self.assertIsNotNone(times, said)
+        started, ended = (datetime.strptime(t, "%Y-%m-%d %H:%M") for t in times.groups())
+        self.assertLess(abs((ended - started).total_seconds()), 180, said)
+
+    def test_a_lock_that_cannot_be_written_starts_nothing(self):
+        self.runs.mkdir(parents=True)
+        (self.runs / "lock").symlink_to("/dev/full")
+        refused = self.suite("start", self.sha)
+        self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+        self.assertIn("cannot be written (full disk?)", refused.stdout)
+        self.assertEqual(self.ran(), "")
+
+    def test_only_the_runs_leader_killed_holds_the_lock_until_the_suite_is_ended(self):
+        self.hold()
+        self.start(self.sha)
+        self.begun()
+        leaders = [p for p in processes_of(str(self.ap))
+                   if b"story-suite.sh\0_run" in Path(f"/proc/{p}/cmdline").read_bytes()]
+        os.kill(min(leaders), signal.SIGKILL)
+        time.sleep(0.3)
+        self.result(self.sha, 3, "still running")               # the suite holds the lock: nobody replaces its copy
+        self.assertIn("one is already running", self.suite("start", self.sha).stdout)
+        self.assertEqual(self.suite("stop").returncode, 0)
+        self.nothing_left()
+        self.result(self.sha, 1, "cut off", "NOT a pass")
+
+    def test_proof_runs_no_tests_beside_it(self):
+        self.hold()
+        self.start(self.sha)
+        refused = self.ap_sh("proof")
+        self.assertEqual(refused.returncode, 6, refused.stdout + refused.stderr)
+        self.assertIn("proof not run: a suite is running on the box", refused.stdout)
+        self.release()
+        self.ended(self.sha)
 
     def test_a_suite_that_was_killed(self):
         self.scenario("act.sh", "kill -9 $$")
@@ -268,6 +314,7 @@ class NeverAPass(Story):
         self.begun()
         stopped = self.suite("stop")
         self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
+        self.assertIn("NOT a pass: stopped before it ended", stopped.stdout)     # as its record says
         self.ended(self.sha)
         self.result(self.sha, 1, "NOT a pass", "stopped before it ended")
         self.nothing_left()
@@ -411,7 +458,7 @@ class BesideTheRunner(Story):
         self.assertNotIn("push: full suite", between)
         self.assertNotIn(finished, (self.scen / "while_waiting").read_text())
         self.assertEqual(self.pushed(), finished, self.runner_log())
-        self.assertEqual(self.runner_log().count("wait: a story's suite"), 1)
+        self.assertLessEqual(self.runner_log().count("wait: a story's suite"), 2)   # once a phase, once at the end
 
     def test_a_push_that_waited_goes_before_the_next_story_suite(self):
         sha = self.commit_file("done.py", "v = 2\n")
@@ -428,7 +475,21 @@ class BesideTheRunner(Story):
         self.assertIn("rc 1", refused)
         self.assertFalse((self.ap / "flags/push_held").exists(), "the next push attempt clears it")
 
-    def test_with_no_runner_or_outside_the_window_nothing_is_refused_for_a_push(self):
+    def test_outside_the_window_nothing_is_refused_for_a_push(self):
+        sha = self.commit_file("done.py", "v = 2\n")
+        self.git("push", "-q", "origin", "main")
+        self.scenario("hour", "12")
+        self.scenario("phase1.sh", '\n'.join((
+            'commit; touch "$SANDBOX_AP/flags/push_held"',
+            f'"$SANDBOX_AP/autopilot.sh" suite start {sha} > "$SCEN/started"; echo "rc $?" >> "$SCEN/started"',
+            'finish NOTHING_LEFT')))
+        self.scenario("on_sleep_10.sh", '[ -f "$SANDBOX_AP/flags/push_wait" ] && ' + ANOMALY + "; true")
+        self.run_autopilot(max_phases=1)
+        started = (self.scen / "started").read_text()
+        self.assertIn("suite started on ", started)
+        self.assertIn("rc 0", started)
+
+    def test_with_no_runner_nothing_is_refused_for_a_push(self):
         sha = self.commit_file("done.py", "v = 2\n")
         (self.ap / "flags/push_held").write_text("")
         self.run_to_end(sha)                                     # no runner: nobody would push first
@@ -474,8 +535,8 @@ class TheHandOver(unittest.TestCase):
     def test_only_a_suite_in_the_checkout_is_waited_for(self):
         guard = ["python", "scripts/ci/guarded_suite.py"]
         self.assertEqual(self.step(b"HOME=/x\0", guard), "the guarded suite")
-        self.assertIsNone(self.step(b"HOME=/x\0AUTOPILOT_STORY_SUITE=1\0", guard))
-        self.assertIsNone(self.step(b"AUTOPILOT_STORY_SUITE=1\0", ["git", "commit", "-m", "a test's own repository"]))
+        self.assertIsNone(self.step(b"HOME=/x\0AUTOPILOT_DETACHED_RUN=1\0", guard))
+        self.assertIsNone(self.step(b"AUTOPILOT_DETACHED_RUN=1\0", ["git", "commit", "-m", "a test's own repository"]))
         self.assertEqual(self.step(b"HOME=/x\0", ["git", "commit", "-m", "x"]), "git commit")
 
 
