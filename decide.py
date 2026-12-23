@@ -1,0 +1,277 @@
+"""HARNESS-11: what the runner does next. Facts in, one action out.
+
+Not wired in: autopilot.sh still decides, and nothing imports this file but its tests. No tmux, git,
+clock or files here: the caller reads the facts, and carries the action out. Each function stands for
+one place in autopilot.sh, which it copies, also where that is judged wrong (the story's receipt
+lists those); tests/test_decide.py runs both side by side.
+
+Where a place in the runner remembers something from turn to turn, the memory goes in and a new one
+comes back. Where it has to do something before it knows the rest (end a stale wait loop, make the
+push copy), that is the action, and it is asked again with what came of it.
+"""
+from __future__ import annotations
+
+from typing import NamedTuple
+
+FINAL = ("DONE", "NOTHING_LEFT", "BLOCKED", "NEEDS_OPUS")   # a phase's last word
+RETRY_S = {"usage limit": 30 * 60, "API error": 5 * 60}
+IDLE_MIN = 15
+MAX_NUDGES = 3
+STUCK_ALERT_MIN = 60
+WAIT_MAX_MIN = 360
+PROMPT_ALERT_MIN = 5
+RESCUE_AGAIN_S = 300
+
+
+class Action(NamedTuple):
+    name: str
+    why: str = ""
+
+
+WAIT = Action("wait")
+
+
+# --- while a phase runs (run_phase) -----------------------------------------------------------
+
+class Turn(NamedTuple):
+    """What one look at a running phase finds. Times are seconds since 1970."""
+    now: int
+    status: str = ""                 # the status file, without its spaces
+    box_clear: bool = True
+    auth: str = ""                   # the login flag's words
+    limit: bool = False              # the usage-limit flag
+    retry: bool = False              # the API-error flag
+    exited: bool = False             # Claude's session has ended
+    stopped_at: int | None = None    # when the last turn ended
+    worked_lately: bool = False      # it has worked since then
+    pane: bool = True                # the phase's terminal can be found
+    freed: bool | None = None        # None: rescue not tried this turn
+    waits: bool = False              # a background shell waits on live work outside the terminal
+    busy: bool = False               # a background shell still runs real work
+    wait_grace_s: int = 300
+
+
+class Memory(NamedTuple):
+    held: bool = False               # once a box event holds a phase, it does to its end
+    waiting: bool = False            # it asked for the owner
+    nudges: int = 0
+    idle_for: int | None = None      # the turn end already acted on
+    rescued_at: int = 0
+    waited_at: int = 0
+    waited_for: int | None = None
+    busy_at: int = 0
+    busy_for: int | None = None
+    stuck_for: int | None = None
+    prompt_since: int | None = None
+    prompt_alerted: bool = False
+
+
+def prompt(memory: Memory, on_screen: bool, now: int) -> tuple[Action, Memory]:
+    """A permission question on the screen ends no turn, so it has its own look, before `turn`."""
+    if not on_screen:
+        return WAIT, memory._replace(prompt_since=None, prompt_alerted=False)
+    since = now if memory.prompt_since is None else memory.prompt_since
+    memory = memory._replace(prompt_since=since)
+    if not memory.prompt_alerted and now - since >= PROMPT_ALERT_MIN * 60:
+        return Action("alert_prompt"), memory._replace(prompt_alerted=True)
+    return WAIT, memory
+
+
+def turn(memory: Memory, f: Turn) -> tuple[Action, Memory]:
+    """close, stop_auth, retry_wait, interrupt, no_status, rescue, remind, alert_stuck or wait."""
+    memory = memory._replace(held=memory.held or not f.box_clear)
+    if f.status in FINAL:
+        return Action("close", f.status), memory
+    if f.status == "NEEDS_OWNER":
+        memory = memory._replace(waiting=True)
+    if f.auth:
+        return Action("stop_auth", f.auth), memory
+    if f.limit or f.retry:
+        why = "usage limit" if f.limit else "API error"
+        return Action("interrupt" if memory.held else "retry_wait", why), memory
+    if f.exited:
+        if memory.held:
+            return Action("interrupt", "Claude exited without a status"), memory
+        return Action("no_status"), memory
+    return _idle(memory, f)
+
+
+def _idle(memory: Memory, f: Turn) -> tuple[Action, Memory]:
+    """A turn that ended without a status."""
+    at = f.stopped_at
+    minutes = -1 if at is None else (f.now - at) // 60
+    if memory.waiting or minutes < IDLE_MIN or f.worked_lately:
+        return WAIT, memory
+    if f.pane and not memory.held and (at != memory.idle_for or f.now - memory.rescued_at >= RESCUE_AGAIN_S):
+        if f.freed is None:
+            return Action("rescue"), memory
+        memory = memory._replace(rescued_at=f.now)
+        if f.freed:
+            return Action("wait", "rescued"), memory._replace(idle_for=at)
+    holds = False
+    if minutes < WAIT_MAX_MIN:
+        if f.pane and f.waits:
+            holds, memory = True, memory._replace(waited_at=f.now)
+        else:
+            holds = f.now - memory.waited_at < f.wait_grace_s
+    if holds:
+        if memory.waited_for != at:
+            return Action("wait", "waits outside"), memory._replace(waited_for=at)
+        return WAIT, memory
+    if at != memory.idle_for:
+        memory = memory._replace(idle_for=at)
+        if memory.held:
+            return Action("wait", "held, not reminded"), memory
+        if memory.nudges < MAX_NUDGES:
+            return Action("remind"), memory._replace(nudges=memory.nudges + 1)
+        return Action("wait", "reminders used"), memory
+    if minutes >= STUCK_ALERT_MIN and memory.stuck_for != at and not memory.held:
+        if f.pane and f.busy:
+            first = memory.busy_for != at
+            return Action("wait", "busy" if first else ""), memory._replace(busy_at=f.now, busy_for=at)
+        if f.now - memory.busy_at >= f.wait_grace_s:
+            what = "still waiting on work outside it" if f.pane and f.waits else "nothing running"
+            return Action("alert_stuck", what), memory._replace(stuck_for=at)
+    return WAIT, memory
+
+
+def after_retry_wait(memory: Memory, why: str, status: str, box_clear: bool) -> tuple[Action, Memory]:
+    """type_continue, interrupt, or wait (held, but the phase finished meanwhile)."""
+    memory = memory._replace(held=memory.held or not box_clear)
+    if not memory.held:
+        return Action("type_continue"), memory
+    return (WAIT if status in FINAL else Action("interrupt", why)), memory
+
+
+def closed(memory: Memory, word: str, box_clear: bool) -> Action:
+    """How a phase that gave its last word ended: done, needs_strong, stop or held."""
+    if memory.held or not box_clear:
+        return Action("held")
+    return Action({"DONE": "done", "NEEDS_OPUS": "needs_strong"}.get(word, "stop"))
+
+
+# --- between phases, at the end, and at start (the runner's loop and `start`) -----------------
+
+def between(stop: bool, n: int, most: int, kind: str, p0_left: bool, box_clear: bool) -> Action:
+    """start_phase, end or end_held. Asked again after a push, which a box event can cut into."""
+    if stop:
+        return Action("end", "stop requested")
+    if n >= most:
+        return Action("end", "max phases")
+    if kind == "p0" and not p0_left:
+        return Action("end", "no P0 left")
+    return Action("start_phase") if box_clear else Action("end_held")
+
+
+def after_phase(outcome: str, box_clear: bool, on_strong_retry: bool, fails: int,
+                kind: str) -> tuple[Action, int]:
+    """(restart_strong, next_phase, end or end_held; phases in a row without a status).
+    `outcome`: done, stop, needs_strong, held or no_status."""
+    if outcome == "needs_strong":
+        if on_strong_retry:
+            return Action("end", "asked for the strong model while on it"), fails
+        return Action("restart_strong" if box_clear else "end_held"), fails
+    if outcome == "held":
+        return Action("end_held"), fails
+    if outcome == "stop":
+        return Action("end", "the phase stopped the runner"), fails
+    if outcome == "no_status":
+        if fails + 1 >= 2:
+            return Action("end", "two phases without a status"), fails + 1
+        return Action("next_phase"), fails + 1
+    return Action("next_phase", "work P0" if kind == "triage" else ""), 0
+
+
+def at_end(held_end: bool, box_clear: bool) -> Action:
+    return Action("push_wait" if not held_end and box_clear else "end_held")
+
+
+def start(running: bool, push_waiting: bool, box_clear: bool, config_ok: bool, logged_in: bool) -> Action:
+    """already_running, refuse, takeover or start."""
+    if running and not push_waiting:
+        return Action("already_running")
+    for ok, why in ((box_clear, "box"), (config_ok, "config"), (logged_in, "login")):
+        if not ok:
+            return Action("refuse", why)
+    return Action("takeover" if running else "start")
+
+
+# --- the push ---------------------------------------------------------------------------------
+
+def window(weekday: int, day: int, minute: int, never_days: tuple[int, ...], opens: int, closes: int,
+           blackout: tuple[tuple[int, int, int], ...]) -> bool:
+    """Is a push allowed now? weekday 1 is Monday, minute is after midnight, both in the product's zone."""
+    if day in never_days or not opens <= minute < closes:
+        return False
+    return not any(weekday == d and a <= minute < b for d, a, b in blackout)
+
+
+def docs_wait(minute: int, alone_from: int, only_docs: bool, oldest_age_s: int | None) -> bool:
+    """Do commits that hold only documents still wait for the next code push (HARNESS-30)?"""
+    return minute < alone_from and only_docs and oldest_age_s is not None and oldest_age_s < 20 * 3600
+
+
+class Push(NamedTuple):
+    """What maybe_push looks at, in its order."""
+    fetched: bool
+    ahead: int | None                # commits on main that wait; None: main cannot be read
+    box_clear: bool
+    story_done: bool                 # the hold story
+    window_open: bool
+    origin_behind: bool              # origin/main is part of main
+    docs_wait: bool
+    copy_on: bool
+    copy_ok: bool | None = None      # None: the clean copy is not made yet
+    branch: str = "main"             # these three: the checkout, when the copy is off
+    status_read: bool = True
+    dirty: bool = False
+
+
+def push(f: Push) -> Action:
+    """none, hold, retry_later, make_copy or run_suite."""
+    if not f.fetched:
+        return Action("hold", "fetch failed")
+    if f.ahead is None:
+        return Action("hold", "main unreadable")
+    if f.ahead <= 0:
+        return Action("none")
+    for ok, why in ((f.box_clear, "box"), (f.story_done, "held story"), (f.window_open, "window"),
+                    (f.origin_behind, "origin moved")):
+        if not ok:
+            return Action("hold", why)
+    if f.docs_wait:
+        return Action("retry_later", "documents only")
+    if f.copy_on:
+        if f.copy_ok is None:
+            return Action("make_copy")
+        return Action("run_suite") if f.copy_ok else Action("hold", "copy")
+    if f.branch != "main":
+        return Action("hold", "not on main")
+    if not f.status_read:
+        return Action("hold", "status unreadable")
+    return Action("hold", "unfinished files") if f.dirty else Action("run_suite")
+
+
+def after_suite(rc: int, box_clear: bool, window_open: bool) -> Action:
+    """push, hold or retry_later."""
+    if rc != 0:
+        if not box_clear:
+            return Action("hold", "box")
+        if rc == 6:                  # another guarded run held the box: nothing ran
+            return Action("retry_later", "another run")
+        return Action("hold", {9: "settings", 8: "secret scan"}.get(rc, "suite failed"))
+    if not window_open:
+        return Action("hold", "window closed during the suite")
+    return Action("push") if box_clear else Action("hold", "box")
+
+
+def waiter(ahead: int | None, box_clear: bool, story_done: bool, window_open: bool) -> Action:
+    """One round of push_wait, at the end of a run: end, push_now or sleep."""
+    if ahead is None or ahead <= 0 or not box_clear or not story_done:
+        return Action("end")
+    return Action("push_now" if window_open else "sleep")
+
+
+def waiter_after_push(result: str) -> Action:
+    """The waiter goes on only when the push said "later"; after anything else it ends."""
+    return Action("sleep" if result == "retry_later" else "end")
