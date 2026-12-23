@@ -405,4 +405,4 @@ proofs the push gate keeps (`runs/proofs`), the reviewers' own files, and the lo
 - **On a phone and a tablet** each mark carries its check's name, as there are no column heads.
 - **Every open receipt has its address** (`proof?task=WEB-41`; Tasks leads to it), also after a reload. From one receipt to the next Back leads to the first, and from Cost or a session back to the receipt; shutting it leads to the list at once (`shell.js`, `over` with an address). It opens beside the page, in a phone's sheet.
 - **A file counts once for each commit** that changed it, so the sums are of changes, not of files.
-- **Left:** GitHub's own test run and the deploy are not in any of the five records. This track's own tasks are not in the planning file, so have no receipt.
+- **Left:** "What was done last" can open in the middle of a story. Taking the newest "Built ..." line of any session was tried and let a part stand for the whole (the second review, 24 Dec). GitHub's own test run and the deploy are not in any of the five records. This track's own tasks are not in the planning file, so have no receipt.
