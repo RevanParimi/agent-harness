@@ -487,6 +487,20 @@ class FoundOnTheSecondLook(Hook):
         self.assertEqual(self.tries(2, line, "python3 -m pytest tests/test_basket.py | tail -n 5"), ["", ""])
 
 
+    def test_a_line_continued_with_a_folder_still_counts(self):
+        said = [self.broke("grep -rn total \\\n  src/\ncloudctl deploy shop", "error: deploy failed") for _ in range(3)]
+        self.assertIn(STOP, said[2])
+
+    def test_a_hash_in_a_shell_expansion_is_not_a_comment(self):
+        command = 'echo ${#files[@]}; python3 -m unittest tests.test_basket 2>&1 | tail -n 30'
+        self.assertIn(STOP, self.tries(3, ONE, command)[2])
+
+    def test_python_and_python3_are_one_interpreter_to_a_corrected_script(self):
+        for n in range(4):
+            self.assertEqual(self.broke(f"python3 - <<'E'\nimport shop{n}\nE", self.CRASH), "", n)
+            self.ran(f".venv/bin/python - <<'E'\nimport shop{n}\nE", "fine\n")
+
+
 class TheMessage(Hook):
     def test_after_the_stop_a_further_failure_gets_a_short_reminder(self):
         full = self.tries(3)[2]

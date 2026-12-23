@@ -50,7 +50,7 @@ NOT_CODE = re.compile(r"(?:\.(?:md|txt|log|out|rst|csv|jsonl)|(?:^|/)STATE\.json
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1([^\n]*)\n.*?^\t*\2[ \t]*$", re.S | re.M)
 # A quoted string or a comment, whichever starts first: an apostrophe in a comment opens no string.
-QUOTED = re.compile(r"('[^']*'|\"(?:\\.|[^\"\\])*\")|(?<![\w$\\])#[^\n]*")
+QUOTED = re.compile(r"('[^']*'|\"(?:\\.|[^\"\\])*\")|(?<![\w$\\{])#[^\n]*")
 HELD = re.compile(r"\x00(\d+)\x00")
 SHELL_C = re.compile(r"\b(?:bash|sh)\s+(?:-\w+\s+)*-\w*c\b")
 # The arguments of an interpreter that takes its script from the command: a heredoc, stdin, -c or -e.
@@ -187,13 +187,15 @@ def label(step: tuple[str, str]) -> str:
 
 def work_of(command: str, step: tuple[str, str]) -> str:
     """works() of the step a failure is put down to."""
-    return next((work for work in works(command) if work.split()[0] == step[0]), step[0])
+    return next((work for work in works(command) if work.split()[:1] == [step[0]]), step[0])
 
 
 def interpreter_of(command: str) -> str:
     """The interpreter that runs a script written into the command, or ""."""
     step = culprit(programs(command))
-    return step[0] if step and INTERPRETER.match(step[0]) and FROM_COMMAND.match(step[1]) else ""
+    if not (step and INTERPRETER.match(step[0]) and FROM_COMMAND.match(step[1])):
+        return ""
+    return step[0].rstrip("0123456789.")        # `python` and `python3` are one
 
 
 def changed(command: str) -> str:
