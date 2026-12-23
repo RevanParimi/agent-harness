@@ -11,7 +11,7 @@
 AP=$(dirname "$(readlink -f "$0")")
 "$AP/autopilot.sh" check || exit 90
 SHA=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "no commit is checked out in $PWD; push held" >&2; exit 1; }
-# No fix goes out without a test that fails without it (owner, 10 Dec 2026; proof.py). Exit 7 holds
+# No fix or story change goes out without a test that fails without it (owner, 10 Dec 2026; HARNESS-6; proof.py). Exit 7 holds
 # the push, and the owner's inbox then asks the next phase for the missing test.
 if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox "origin/main..$SHA" || exit 7; fi
 # No secret leaves the box (HARNESS-15): the commits to push are read once more, whatever hook made them.

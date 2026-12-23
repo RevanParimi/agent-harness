@@ -199,14 +199,43 @@ StockAgent's `config/expiries.yaml`, which the app's watchdog warns from each mo
 Claude sign-ins it reads the end date from the sign-in file (that one date, never a token), uses it
 over the calendar's and says when the calendar needs correcting.
 
-### No fix without a test that proves it (owner, 10 Dec 2026)
+### No fix or feature without a test that proves it (owner, 10 Dec 2026; HARNESS-6)
 
-`proof.py` (`autopilot.sh proof [RANGE]`, default `origin/main..HEAD`): for each fix in the range (a
-subject led by `FIX-<n>`, or starting "fix"), its commits must change a test; in a scratch worktree
-that test must pass with the fix and fail with the fix's product files put back. `prepush-suite.sh`
-runs it before the full suite: exit 7 holds the push and writes one line into `INBOX.md`, so the next
-phase writes the test. No exemption can be written into a commit. It sees what calls itself a fix; a
-bug fixed inside another story is that story's review to catch. Proofs are kept in `runs/proofs/`.
+`proof.py` (`autopilot.sh proof [RANGE]`, default `origin/main..HEAD`). Each **fix** in the range (a
+subject led by `FIX-<n>`, or starting "fix") and, since HARNESS-6, every **other commit**, grouped by
+the story id that leads its subject (else by its own hash), must change a test if it changes a product
+file. In a scratch worktree that test must pass with the change and fail with the group's product files
+put back. `prepush-suite.sh` runs it before the full suite: exit 7 holds the push and writes one line
+into `INBOX.md`, so the next phase writes the test.
+
+| Case (story changes) | Rule |
+|---|---|
+| Code: `core/`, `services/`, `src/`, `scripts/`, `tools/`; the served screens in `src/frontend/prototypes/` | needs a test |
+| Settings: `config.yaml`, `config/` (lenses too), `Dockerfile`, `requirements*.txt` and `.lock` | needs a test; never exempt |
+| Documents: `.md` anywhere, `docs/`, the architecture map (`tools/architecture_map/`, its own guards check it) | none |
+| Records: `config/milestones.yaml`, `expiries.yaml`, `decision_changes.yaml`; `scripts/ci/*.txt` | none |
+| Generated: the map's `model.json` and pages (under `docs/` or the map) | none |
+| A `.py` or `.yaml` file that means the same (comments and layout), or ends the range as it began | none |
+| A refactor, dead code included | a test, or the line below |
+| Tests only | none |
+
+For a refactor, a line in the commit's body, with a reason of four words or more, printed at every run:
+`Proof-exempt: refactor, <why>`; or for a commit already made, in an empty commit of the same range:
+`Proof-exempt: refactor <hash>, <why>` (a rebase changes the hash: write it again; a line not honoured prints `NOTE` and why). A **fix** has no
+exemption and answers for every product file. A commit with no story id is its own group; a later
+subject led by its hash (`<hash>: its test`) joins it.
+
+So that a test proves what it says, it must fail twice: with the group's product files put back, and
+with the files the drift guards read beside the code (the map, its `model.json`, the registers, the
+baselines) put back too; the map's own tests (`tests/unit/architecture_map/`,
+`tests/frontend/architecture_map*` and `atlas*`) prove only a change to the map. Each file goes back to
+before the group's first commit that has to answer for it, so an exempt move stays in place; in a group
+with an exempt commit, Python tests that only fail to load are no proof. A revert is a change like any
+other: give it a test of the state it returns to.
+
+Limits: one test proves a whole story; a test that imports a new module or name fails without the
+change whatever it asserts; putting files back also undoes what another commit between the group's
+first and last did to the same files. Proofs are kept in `runs/proofs/`.
 
 The rule behind it (owner, 8 Dec 2026): never pass whole logs to a model. Failures are logged at
 ERROR; a level filter and regular expressions find and group them; at most 30 causes a day (the
