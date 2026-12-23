@@ -19,9 +19,24 @@ async () => {
   const wait = ms => new Promise(done => setTimeout(done, ms));
   const cuts = (e, axis) => /hidden|clip/.test(style(e)['overflow' + axis]);
   const px = n => Math.round(n * 10) / 10;
-  const style = e => getComputedStyle(e);
+  const styles = new WeakMap();            // each one is live: asked for once, always true
+  const style = e => { let s = styles.get(e); if (!s) styles.set(e, s = getComputedStyle(e)); return s; };
   const up = function* (e) { for (let p = e; p; p = p.parentElement) yield p; };
   const rolls = (e, axis) => /auto|scroll/.test(style(e)['overflow' + axis]);
+  /* the boxes that can cut `e`: a part that is fixed is in none, one placed freely only in a placed one */
+  const around = e => {
+    const out = [];
+    let free = false;
+    for (const p of up(e)) {
+      const at = style(p).position;
+      if (p !== e && !(free && at === 'static')) { out.push(p); free = false; }
+      if (at === 'fixed') break;
+      if (at === 'absolute') free = true;
+    }
+    return out.filter(p => p !== document.body && p !== document.documentElement);
+  };
+  // there for a screen reader only: a box of a pixel or two
+  const unseenByEye = e => [...up(e)].some(p => cuts(p, 'X') && (p.offsetWidth <= 2 || p.offsetHeight <= 2) && p instanceof HTMLElement);
   const name = e => {
     const own = x => x.tagName.toLowerCase() + (x.id ? '#' + x.id : [...x.classList].map(c => '.' + c).join(''));
     const root = e.id ? null : e.parentElement && e.parentElement.closest('[id]');
@@ -59,7 +74,7 @@ async () => {
     for (const e of root.querySelectorAll('*')) {
       if (!all.has(e) && style(e).cursor === 'pointer' && style(e.parentElement).cursor !== 'pointer' && !e.parentElement.closest(CONTROLS)) all.add(e);
     }
-    return [...all].filter(e => shown(e) && !e.closest('[inert]') && (style(e).pointerEvents !== 'none' || e.type === 'range'));
+    return [...all].filter(e => shown(e) && !e.closest('[inert]') && (style(e).pointerEvents !== 'none' || e.type === 'range') && !unseenByEye(e));
   }
 
   /* pictures and controls past the edge of a box that cuts: a thumb cannot scroll there (a script could) */
@@ -67,8 +82,8 @@ async () => {
     for (const e of [...root.querySelectorAll('svg,canvas,img'), ...controls(root)]) {
       if (!shown(e)) continue;
       const r = e.getBoundingClientRect();
-      for (const p of up(e.parentElement)) {
-        if (p === document.body || rolls(p, 'X') || rolls(p, 'Y')) break;
+      for (const p of around(e)) {
+        if (rolls(p, 'X') || rolls(p, 'Y')) break;
         const c = p.getBoundingClientRect();
         const over = Math.max(cuts(p, 'X') ? Math.max(r.right - c.right, c.left - r.left) : 0, cuts(p, 'Y') ? Math.max(r.bottom - c.bottom, c.top - r.top) : 0);
         if (over > 1.5) { fault('cut', e, `${px(over)} px of it lie outside ${name(p)}`); break; }
@@ -78,17 +93,18 @@ async () => {
 
   function targets(root) {
     for (const e of controls(root)) {
-      // a card that opens as a whole (.tap) is the target, not the name inside it
-      const card = e.closest('.tap');
-      let r = (card && e.classList.contains('open') ? card : e).getBoundingClientRect();
+      // the target is the whole of a card that opens (.tap), not the name inside it, and the label of a box to tick
+      const whole = e.classList.contains('open') && e.closest('.tap') || /checkbox|radio/.test(e.type) && e.closest('label') || e;
+      let r = whole.getBoundingClientRect();
       if (r.width < TARGET - .5 || r.height < TARGET - .5) fault('target', e, `${px(r.width)} by ${px(r.height)}`);
       if (e.disabled || style(e).pointerEvents === 'none') continue;
       e.scrollIntoView({ block: 'center', inline: 'center' });
-      r = e.getBoundingClientRect();
-      // its middle, and a point towards each side
-      for (const [across, down] of [[.5, .5], [.2, .5], [.8, .5], [.5, .2], [.5, .8]]) {
+      // a link over two lines is its longest line, not the box around both
+      r = [...e.getClientRects()].reduce((a, b) => b.width > a.width ? b : a);
+      // its middle, and a point towards each side; of a part as tall as the screen only the middle can be there
+      for (const [across, down] of r.height > H / 2 ? [[.5, .5]] : [[.5, .5], [.2, .5], [.8, .5], [.5, .2], [.5, .8]]) {
         const hit = document.elementFromPoint(r.left + r.width * across, r.top + r.height * down);
-        if (hit && e.contains(hit)) continue;
+        if (hit && whole.contains(hit)) continue;
         fault('covered', e, hit ? 'under ' + name(hit) : 'part of it cannot be brought onto the screen');
         break;
       }
@@ -100,10 +116,10 @@ async () => {
     const all = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), out = [];
     for (let n; (n = all.nextNode());) {
       const e = n.parentElement;
-      if (!n.data.trim() || !e || /^(SCRIPT|STYLE)$/.test(e.tagName) || !shown(e) || e.closest('[inert]')) continue;
+      if (!n.data.trim() || !e || /^(SCRIPT|STYLE)$/.test(e.tagName) || !shown(e) || e.closest('[inert]') || unseenByEye(e)) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
-      const holders = [...up(e)].filter(p => p !== document.body && p !== document.documentElement && style(p).overflow !== 'visible');
+      const holders = [e, ...around(e)].filter(p => style(p).overflow !== 'visible');
       const boxes = [];
       for (const q of range.getClientRects()) {
         let [l, t, r, b] = [q.left, q.top, q.right, q.bottom];
@@ -180,6 +196,19 @@ async () => {
     }
   }
 
+  /* the last words of the page come clear of a bar that stays below */
+  function end(root) {
+    scrollTo(0, 1e6);
+    let top = H, bar = null;
+    for (const e of root.querySelectorAll('*')) {
+      if (style(e).position !== 'fixed' || !shown(e) || e.getAttribute('aria-hidden') === 'true' || style(e).pointerEvents === 'none') continue;
+      const r = e.getBoundingClientRect();
+      if (r.width >= W * .6 && r.bottom >= H - 1 && r.top > H / 2 && r.top < top) { top = r.top; bar = e; }
+    }
+    if (bar) for (const { e, boxes, layer } of pieces(root)) if (!layer && boxes.some(b => b[3] > top + 1)) fault('end', e, 'under ' + name(bar) + ' at the end of the page');
+    scrollTo(0, 0);
+  }
+
   /* behind a sheet the page waits: nothing in it takes a tap */
   function behind(sheet) {
     const main = $('#main');
@@ -222,6 +251,7 @@ async () => {
     sideways(root);
     text(root);
     floating(root, !within);
+    if (!within) end(root);
     await drawn();
     const parts = [root, ...root.querySelectorAll('*')], was = parts.map(e => [e.scrollLeft, e.scrollTop]);
     targets(root);

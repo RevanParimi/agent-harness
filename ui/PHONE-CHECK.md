@@ -8,10 +8,10 @@ question: does this page truly work under a thumb? The measuring is done by `pho
 |---|---|---|---|---|
 | Upright | `360x800x3,mobile,touch` | `390x844x3,mobile,touch` | `430x932x3,mobile,touch` | `768x1024x2,mobile,touch` |
 | Sideways | `800x360x3,mobile,touch,landscape` | `844x390x3,mobile,touch,landscape` | `932x430x3,mobile,touch,landscape` | `1024x768x2,mobile,touch,landscape` |
-| Sideways, less the browser's bars | `800x290x3,mobile,touch,landscape` | | | |
+| Sideways, short | `800x290x3,mobile,touch,landscape` | `667x375x2,mobile,touch,landscape` | | |
 
 The tests read this table: a size added here is tested too. The first two rows are whole screens. In a browser tab the
-address bar takes some of that; sideways it matters most, so the last row takes 70 px off the small phone (an allowance).
+address bar takes some of that; sideways it matters most, so the last row takes 70 px off the small phone (an allowance), and adds an old small phone.
 
 ## The steps
 1. No StockAgent suite may be running (the track's rules say how to see it). Start the app on a free port:
@@ -19,7 +19,7 @@ address bar takes some of that; sideways it matters most, so the last row takes 
    (the defaults are for the folder the app is served from, not for a worktree).
 2. `new_page` with the page's address. Tonight takes a night: `?night=2027-03-10`. Choose a full one, then repeat step 3 on an
    empty one and one with a question open (`python3 ui/night.py --db <the log> --night <the date>` tells: `sessions`, `needs_you`).
-3. For each of the nine sizes, with the page's own `pageId`:
+3. For each of the ten sizes, with the page's own `pageId`:
    1. `emulate` with the `viewport` from the table;
    2. `navigate_page`, type `reload` (the page must also start at this size, not only shrink to it);
    3. `evaluate_script` with `sourcePath` set to the full path of `ui/phone_check.js`. Pass: `faults` is empty.
@@ -51,6 +51,7 @@ and names in `must` what has to open when the page is full.
 | keyboard | a field that, while typing, would be behind the keyboard or under a bar |
 | too tall | a part that stays in place, is taller than the screen, and does not scroll by itself |
 | room | bars that stay in place and leave the page less than half of the screen, as it opens and with a filter on |
+| end | on a page scrolled to its end, words still under a bar that stays |
 | collision | words that run into other words |
 | cut | words cut off at the side with no "…", or through their height; a picture or a control past the edge of a box that cuts it |
 
@@ -60,7 +61,8 @@ and names in `must` what has to open when the page is full.
   430 px on a tablet held sideways, 150 px at 800x290 where the bars are already off. These are allowances, not measurements.
 - A bar in the chart can be thinner than 40 px. Every session is also in the list below it, where it is a full target.
 - It does not see a part that takes a tap but has neither a control's tag nor the hand's pointer, text inside an image file,
-  text made small by a CSS `transform`, or an outline or shadow that is cut. Look for these by eye.
+  text made small by a CSS `transform`, an outline or shadow that is cut, a badge lying over words, two controls that
+  overlap a little, or a plain block (not a picture) cut by its box. Look for these by eye.
 - Contrast and names for a screen reader are Lighthouse's part (step 5), in the state the page opens in.
 
 ## Runs
@@ -68,7 +70,7 @@ A row per page. Fixed faults are named, so the next page does not repeat them.
 
 | Date | Page | Nights | Faults found, then fixed | Now | Lighthouse (phone): access, practice |
 |---|---|---|---|---|---|
-| 23 Dec 2026 | Tonight | full, with a question; empty | Small switches 36 px high from 761 px up; search field 15 px there; marks on the chart 12 px; the last choice of a long menu under the tabs at 800x360; sideways, the menus opened below the screen and the open filter with the tabs took more than half of it; the cost chart cut off at 768; the page still live behind an open session | no fault at all nine sizes | 100 (was 98: a heading level was skipped), 100 |
+| 23 Dec 2026 | Tonight | full, with a question; empty | Small switches 36 px high from 761 px up; search field 15 px there; marks on the chart 12 px; the last choice of a long menu under the tabs at 800x360; sideways, the menus opened below the screen and the open filter with the tabs took more than half of it; the cost chart cut off at 768; the page still live behind an open session | no fault at all ten sizes | 100 (was 98: a heading level was skipped), 100 |
 
 Seen by eye in that run and fixed: a phone held sideways got the computer's layout; at 768 px the cost touched its
 chart; the rings filled the sideways screen; a comma could start a line; at 360 the hour

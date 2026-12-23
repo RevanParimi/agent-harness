@@ -143,13 +143,15 @@ async function back(e) {
   if (mine === arrivals && e.state && e.state.y) scrollTo(0, e.state.y);     // once the page is tall again
 }
 
-let entered = 0;
-function arrive() {
-  const mine = ++entered, done = enter();
-  // "busy" until the page has read what it shows, or has said that it could not
+/* "busy" until the page has read what it shows, or has said that it could not. `done` is the promise of that */
+let readings = 0;
+function reading(done) {
+  const mine = ++readings;
   $('#page').setAttribute('aria-busy', true);
-  return Promise.resolve(done).finally(() => { if (mine === entered) $('#page').setAttribute('aria-busy', false); });
+  return Promise.resolve(done).finally(() => { if (mine === readings) $('#page').setAttribute('aria-busy', false); });
 }
+
+const arrive = () => reading(enter());
 
 function enter() {
   const next = Pages.at(location.pathname) || Pages.list[0];
@@ -238,6 +240,6 @@ function start() {
   ready.then(arrive).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
 }
 
-root.Shell = { page: (id, does) => { pages[id] = does; }, go, push, over, filters, title, headline, badge, status, stale };
+root.Shell = { page: (id, does) => { pages[id] = does; }, go, push, over, reading, filters, title, headline, badge, status, stale };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

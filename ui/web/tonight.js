@@ -604,7 +604,7 @@ function forgetNight() {
 /* Tonight has no date in the address, so a page left open moves on to the next night by itself. */
 function go(night) {
   Shell.push(night === shown.tonight ? location.pathname : '?night=' + night);
-  openNight();
+  Shell.reading(openNight());
 }
 
 /* leave the night on screen; an answer still on its way is no longer wanted */

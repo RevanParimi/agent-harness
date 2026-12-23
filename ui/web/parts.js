@@ -221,7 +221,9 @@ function filterBar(root, changed) {
       }
     }
     bar.clear.hidden = !view.filtered;
-    bar.clear.textContent = filter.story ? `Clear ${filter.story}` : 'Clear';
+    // which task: left out of the button where a line has no room for it (page.css)
+    bar.clear.replaceChildren('Clear', ...(filter.story ? [el('span', '', ' ' + filter.story)] : []));
+    bar.clear.setAttribute('aria-label', filter.story ? `Clear ${filter.story}` : 'Clear');
     bar.hours.root.hidden = !view.span;
     if (view.span) {
       bar.hours.ends.forEach(({ input, label }, i) => {
