@@ -309,6 +309,7 @@ async () => {
     { name: 'the notes of the system', open: () => press('[data-k=noted]'), shut: () => press('[data-k=noted]') },
     { name: 'an answer', open: () => press('#asked summary'), shut: () => press('#asked summary') },
   ];
+  const tapBar = sel => { const e = $(sel); if (!shown(e)) return false; const r = [...e.children].find(b => b.firstElementChild && b.querySelector('i').offsetHeight).getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; };
   // the page first: until it has read, a phone's filter button is not there, and the check would take it for a computer
   const here = typeof Pages === 'object' ? Pages.at(location.pathname) : null;
   const reading = () => !!$('#page[aria-busy=true]');
@@ -346,6 +347,14 @@ async () => {
       { name: 'every live check', open: () => press('[data-k=checks]'), shut: () => press('[data-k=checks]') },
       { name: 'what was set aside', open: () => press('[data-k="List:aside"]'), shut: () => press('[data-k="List:plan"]') },
       { name: 'what is done', open: () => press('[data-k="List:done"]'), shut: () => press('[data-k="List:plan"]') },
+    ] },
+    health: /[?&]day=/.test(location.search) ? { full: () => shown($('#day-memory .bars')), must: ['a bar of the chart'], open: [
+      { name: 'a bar of the chart', open: () => tapBar('#day-memory .bars'), shut: () => {} },
+    ] } : { full: () => shown($('#edge .track')), must: ['a bar of the chart', 'the processes', 'the last 24 hours'], open: [
+      { name: 'a bar of the chart', open: () => tapBar('#peaks .bars'), shut: () => tapBar('#peaks .bars') },
+      { name: 'the processes', open: () => press('[data-k="Measure:tasks"]'), shut: () => press('[data-k="Measure:memory"]') },
+      { name: 'the last 24 hours', open: () => press('[data-k="Time:hours"]'), shut: () => press('[data-k="Time:days"]') },
+      { name: 'more pushes', open: () => press('[data-k="more:pushes"]'), shut: () => {} },
     ] },
     sessions: /[?&]session=/.test(location.search)
       ? { full: () => shown($('#grow')), must: ['a bar of the chart', 'the calls of one tool'], open: ONE() }

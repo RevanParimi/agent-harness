@@ -22,10 +22,15 @@ for folder in (HERE, HERE.parent):
     if str(folder) not in sys.path:
         sys.path.append(str(folder))
 
-import box_events  # noqa: E402
-import box_health  # noqa: E402
 import night  # noqa: E402
-import taskguard  # noqa: E402
+
+try:                       # the harness's own readers, beside this folder: without them this page says so, and the others go on
+    import box_events
+    import box_health
+    import taskguard
+    LACKS = None
+except ImportError as exc:
+    LACKS = exc
 
 IST = night.IST
 MB = 1_048_576
@@ -291,6 +296,8 @@ def disk_of(path: Path) -> dict | None:
 
 
 def health_data(places: Places, now: datetime | None = None) -> dict:
+    if LACKS:
+        raise LACKS
     now = now or datetime.now(timezone.utc)
     unread: list[dict] = []
 
