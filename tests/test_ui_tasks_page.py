@@ -34,8 +34,9 @@ PLAN = state(
     task("WEB-15", comes_after=["WEB-1", "API-3"]),
     task("WEB-20", "done", title="The blue menu", production_verification={"status": "verified"}), task("WEB-21", "done", priority=None),
     next_task="WEB-1", next_phase="WEB-1 goes on, then API-3.",
-    pending_production_checks=[{"id": f"{t}-W1", "story": t, "status": "pending", "due_ist": d} for t, d in
-                               (("WEB-20", "deadline Mon 8 Mar 2027"), ("WEB-21", "deadline Wed 17 Mar 2027"), ("WEB-1", "deadline Thu 18 Mar 2027"), ("WEB-2", "any time"))])
+    pending_production_checks=[{"id": f"{t}-W1", "story": t, "status": "pending", "due_ist": d, "check": "Read it."} for t, d in
+                               (("WEB-20", "deadline Mon 8 Mar 2027"), ("WEB-21", "deadline Wed 17 Mar 2027"), ("WEB-1", "deadline Thu 18 Mar 2027"), ("WEB-2", "any time"))]
+    + [{"id": "WEB-20-E1", "story": "WEB-20", "status": "pending", "due_ist": "deadline Tue 9 Mar 2027", "check": "Needs eyes, the owner: the menu."}])
 
 
 def data(of=PLAN):
@@ -59,17 +60,21 @@ class Page(unittest.TestCase):
 class Head(Page):
     def test_what_is_in_progress_what_comes_next_and_what_waits(self):
         got = self.view()
-        self.assertEqual(got["headline"], "WEB-1 is in progress. API-3 should come next. 10 tasks wait, 1 of them for your word.")
-        self.assertEqual(got["subLine"], "15 of 17 tasks are not done, 2 of them set aside. Planning file changed Wed 11:20.")
+        self.assertEqual(got["headline"], "1 task is in progress and 2 can start. 1 waits for your word, and 1 live check needs you.")
+        self.assertEqual(got["subLine"], "17 tasks. Planning file changed Wed 11:20.")
 
     def test_every_other_state_of_the_plan_has_its_own_true_words(self):
         for of, line in (
-            (state(task("A-1", "in_progress"), task("A-2", "review_required")), "A-1 and A-2 are in progress. Nothing else can start now."),
-            (state(*(task(f"A-{i}", "in_progress") for i in range(3))), "3 tasks are in progress. Nothing else can start now."),
-            (state(task("A-1")), "Nothing is in progress. A-1 should come next."),
+            (state(task("A-1", "in_progress"), task("A-2", "review_required")), "2 tasks are in progress. Nothing else can start now. Nothing needs you."),
+            (state(task("A-1", "in_progress"), task("A-2"), task("A-3")), "1 task is in progress and 2 can start. Nothing needs you."),
+            (state(task("A-1")), "Nothing is in progress, and 1 task can start. Nothing needs you."),
+            (state(task("A-1"), task("A-2", "blocked", blocked_reason="Waits for the owner's word.")), "Nothing is in progress, and 1 task can start. 1 waits for your word."),
+            (state(task("A-1"), task("A-2", "blocked", blocked_reason="Waits for the owner's word. The owner deferred it.")), "Nothing is in progress, and 1 task can start. Nothing needs you."),
             (state(task("A-1", "blocked", blocked_reason="Waits for the owner's word.")), "Nothing is in progress and nothing can start now. 1 task waits for your word."),
             (state(task("A-1", "blocked")), "Nothing is in progress and nothing can start now. 1 task waits."),
             (state(task("A-1", "done")), "Every planned task is done."),
+            (state(task("A-1", "done"), pending_production_checks=[{"id": "w", "story": "A-1", "status": "pending", "check": "The owner looks."}] * 2),
+             "Every planned task is done. 2 live checks need you."),
             (state(task("A-1", "done"), task("A-2", scope="paused")), "Every planned task is done."),
             (state(), "The planning file holds no task."),
         ):
@@ -89,9 +94,10 @@ class Head(Page):
 
 
 class Lists(Page):
-    def test_the_one_that_should_come_next_is_first_and_the_rest_keep_the_files_order(self):
+    def test_the_one_that_should_come_next_stands_alone_and_the_rest_keep_the_files_order(self):
         got = self.view()
-        self.assertEqual((self.ids(got["doing"]), self.ids(got["next"])), (["WEB-1"], ["API-3", "WEB-2"]))
+        self.assertEqual((self.ids(got["doing"]), got["comes"]["id"], self.ids(got["others"])), (["WEB-1"], "API-3", ["WEB-2"]))
+        self.assertIsNone(self.view(chosen={"q": "button"})["comes"])
         self.assertEqual((got["expected"], got["named"]), ("API-3", True))
         other = self.view(state(task("A-1"), task("A-2")))
         self.assertEqual((other["expected"], other["named"]), ("A-1", False))
@@ -180,26 +186,50 @@ class Lists(Page):
     def test_a_name_is_shown_without_the_marks_of_code(self):
         got = self.view(state(task("A-1", title="`run.sh` reads `a.toml`")))
         self.assertEqual(got["next"][0]["title"], "run.sh reads a.toml")
+        self.assertEqual(self.call("plain", "`x` is in_progress, then review_required; see docs/in_progress and in_progress_2"),
+                         "x is in progress, then waiting for its review; see docs/in_progress and in_progress_2")
+
+    def test_a_task_held_to_a_day_says_its_reason_too(self):
+        rows = {r["task"]["id"]: r["more"] for g in self.view()["groups"] for r in g["rows"]}
+        self.assertEqual(rows["WEB-4"], "Not before 11 Mar 2027 06:30 IST (the owner).")
+        self.assertEqual({k for k, more in rows.items() if more}, {"WEB-4"})
+
+    def test_what_was_put_off_waits_last_and_is_not_asked(self):
+        got = self.view(state(task("A-1", "blocked", blocked_reason="Waits for the owner's word. The owner deferred it."), task("A-2", "blocked")))
+        self.assertEqual(([g["kind"] for g in got["groups"]], got["yours"]), (["said", "later"], []))
+
+    def test_a_failed_live_check_comes_first_of_what_is_done(self):
+        got = self.view(state(*(task(f"A-{i}", "done", production_verification={"status": s}) for i, s in enumerate(("verified", "failed", "verified", "failed")))), what="done")
+        self.assertEqual(self.ids(got["done"]), ["A-1", "A-3", "A-0", "A-2"])
 
 
 class Checks(Page):
     def test_the_live_checks_by_their_last_day(self):
         got = self.view()["checks"]
-        self.assertEqual([(c["id"], c["when"], c["says"]) for c in got["list"]], [
-            ("WEB-20-W1", "past", "Last day was Mon 8 Mar"), ("WEB-21-W1", "soon", "Last day Wed 17 Mar"),
-            ("WEB-1-W1", "later", "Last day Thu 18 Mar"), ("WEB-2-W1", "none", "No last day recorded")])
-        self.assertEqual((got["past"], got["soon"]), (1, 1))
-        self.assertEqual(got["list"][0]["title"], "The blue menu")
+        self.assertEqual([(g["key"], [(c["id"], c["says"]) for c in g["list"]]) for g in got["groups"]], [
+            ("past", [("WEB-20-W1", "Last day was Mon 8 Mar")]), ("soon", [("WEB-21-W1", "Last day Wed 17 Mar")]),
+            ("later", [("WEB-1-W1", "Last day Thu 18 Mar"), ("WEB-2-W1", "No last day recorded")])])
+        self.assertEqual((got["count"], got["groups"][0]["list"][0]["title"]), (4, "The blue menu"))
 
-    def test_they_follow_the_filter(self):
-        self.assertEqual([c["id"] for c in self.view(chosen={"q": "menu"})["checks"]["list"]], ["WEB-20-W1"])
+    def test_the_owners_own_checks_stand_apart_and_follow_no_filter(self):
+        for chosen in (None, {"q": "button"}):
+            self.assertEqual([(c["id"], c["when"]) for c in self.view(chosen=chosen)["checks"]["yours"]], [("WEB-20-E1", "past")])
+        self.assertNotIn("WEB-20-E1", [c["id"] for g in self.view()["checks"]["groups"] for c in g["list"]])
+
+    def test_the_others_follow_the_filter(self):
+        self.assertEqual([c["id"] for g in self.view(chosen={"q": "menu"})["checks"]["groups"] for c in g["list"]], ["WEB-20-W1"])
 
     def test_a_year_that_is_not_this_one_is_said(self):
         of = state(task("A-1", "done"), pending_production_checks=[{"id": "w", "story": "A-1", "status": "pending", "due_ist": "deadline Mon 3 Jan 2028"}])
-        self.assertEqual(self.view(of)["checks"]["list"][0]["says"], "Last day Mon 3 Jan 2028")
+        self.assertEqual(self.view(of)["checks"]["groups"][0]["list"][0]["says"], "Last day Mon 3 Jan 2028")
 
 
 class Words(Page):
+    def test_a_check_whose_task_is_not_in_the_file_says_what_to_look_at(self):
+        of = state(task("A-1"), pending_production_checks=[{"id": "w", "story": "GONE-1", "status": "pending", "check": "Look at `the list`."}])
+        row = self.view(of)["checks"]["groups"][0]["list"][0]
+        self.assertEqual((row["title"], row["known"]), ("Look at the list.", False))
+
     def test_a_live_check_in_words(self):
         for status, words in (("verified", "Seen working live"), ("passed", "Seen working live"), ("failed", "Live check failed"), ("pending_deployment", "Live check to come"),
                               ("pending_observation", "Live check to come"), ("not_started", "Live check to come"), ("not_applicable", None), ("closed", None), (None, None)):

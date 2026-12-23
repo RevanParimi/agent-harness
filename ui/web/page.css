@@ -482,22 +482,23 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 
 /* ---------- Tasks ---------- */
 #word{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:14px 22px;color:#fff;border:0;background:linear-gradient(112deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%)}
-#word .t{font-size:18px;font-weight:500;line-height:1.2}
-#word .wfeet{flex:1 1 420px;margin:0;gap:10px}
-#word .tk{flex:1 1 260px;width:auto;margin:0;padding:8px 14px;border-radius:9px;background:#fff;color:var(--ink);min-height:44px}
+#word .t{font-size:20px;font-weight:500;line-height:1.2}
+#word .wfeet{flex:1 1 420px;min-width:0;margin:0;gap:10px}
+#word .tk{flex:1 1 260px;width:auto;min-width:0;max-width:100%;margin:0;padding:8px 14px;border-radius:9px;background:#fff;color:var(--ink);min-height:44px}
 #word .tk .name{font-size:15px}
-#word .ident{font-size:13px;font-weight:400;color:var(--ink2)}
+#word .asks{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lists{grid-column:1/-1;display:flex;scroll-margin-top:16px}
 #lists .seg button{padding:0 16px;font-size:15px}
 .plan8{grid-column:span 8;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
 .plan4{grid-column:span 4;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
-.lone .plan4{grid-column:1/-1}
-#now,#ready,#noted,#live,#waiting,.plain{padding:18px 20px 14px}
+.lone .plan8,.lone .plan4{grid-column:1/-1}
+#now,#ready,#noted,#mine,#live,#waiting,.plain{padding:18px 20px 14px}
+#now{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 32px}
+#now>div{min-width:0}
 .tk{position:relative;display:block;width:calc(100% + 16px);margin:0 -8px;padding:10px 8px;min-height:44px;border-radius:9px;overflow-wrap:anywhere;line-height:1.35}
 .tk>span{display:block}
 .tk .name{font-size:16px;font-weight:500}
 .tk .sub{font-size:14px;color:var(--ink2);margin-top:1px}
-.tk .sub.over{color:var(--ink)}
 .tk .why{font-size:15px;margin-top:4px}
 .tk .clamp,.tk .clamp3{display:-webkit-box}
 .tk:not(:disabled):hover{background:#F3F0FB}
@@ -506,16 +507,17 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .big1 .name{font-size:24px;letter-spacing:-.015em;line-height:1.2}
 .big1 .bd{display:inline-block;margin-top:8px}
 .said2{margin-top:8px;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
-.big1 .said2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.big1 .said2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .said2 strong{font-weight:500}
 #now h2+.tk{margin-top:4px}
 .mut+.tk{margin-top:8px}
-.step1{padding-left:44px;border-top:1px solid #EEEBF5;border-radius:0}
-.mut+.step1{border-top:0}
-.step1 .num{position:absolute;left:8px;top:9px;width:24px;height:24px;border-radius:50%;background:#F1EEF8;font-size:14px;font-weight:500;line-height:24px;text-align:center;font-variant-numeric:tabular-nums}
-.step1.first .num{background:var(--violet);color:#fff}
-#ready .step1:not(:has(.num)){padding-left:8px}
-#waiting{grid-column:1/-1;padding-bottom:18px}
+#waiting,#live{grid-column:1/-1;padding-bottom:18px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 32px;margin-top:4px}
+.three .hold{min-width:0}
+.three h3+.tk,.mut+.flat{border-top-color:transparent}
+.hold.day-past h3{border-bottom:2px solid var(--ink)}
+#live .rest{margin:6px 0 0}
+#mine{scroll-margin-top:16px}
 .holds{columns:2;column-gap:36px;margin-top:4px}
 .hold{break-inside:avoid;padding-top:12px}
 .hold h3{padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:4px}
@@ -535,9 +537,12 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .plain{grid-column:span 6;align-self:start}
 .plain.wide{grid-column:1/-1}
 .plain .all{width:100%;margin-top:12px}
+.grid>#mine{grid-column:1/-1}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:8px;align-items:start}
 .flat{border-top:1px solid #EEEBF5;border-radius:0}
 .flat .name{font-size:15px;font-weight:400}
+#ready .name{font-size:16px;font-weight:500}
+.tk .bd{display:inline-block;margin-top:5px}
 .none .rest{margin:0}
 #detail>.bd{align-self:flex-start}
 #detail .words{font-size:16px;line-height:1.5}
@@ -591,7 +596,6 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   .like .is::before{content:'Now';display:block;font-size:13px;font-weight:400;color:var(--ink2)}
   .side1{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
   .plan8,.plan4{grid-column:1/-1}
-  .plan4{order:1}
   #kinds,#made,#for,.sides{grid-column:span 6}
   .range{margin-left:0;max-width:none}
   /* the night above the headline, which keeps the whole width */
@@ -729,12 +733,21 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
   .rate .plot{height:104px}
   .wk b{font-size:14px}
   #when1,#by{padding:16px 16px 14px}
-  #now,#ready,#noted,#live,#waiting,.plain{padding:16px 16px 12px}
-  .plan8,.plan4{gap:12px}
+  #now,#ready,#noted,#mine,#live,#waiting,.plain{padding:16px 16px 12px}
+  #now{grid-template-columns:minmax(0,1fr);gap:4px}
+  #now h2+.tk{margin-top:0;padding:6px 8px}
+  #now .said2{display:none}
+  #word .asks{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  .plan8,.plan4{display:contents}
+  .grid>.plan8>*,.grid>.plan4>*{grid-column:1/-1}
+  #noted{order:1}
   .plain{grid-column:1/-1}
   .two{grid-template-columns:minmax(0,1fr)}
   .holds{columns:1}
-  #word{padding:14px 16px}
+  #word{padding:12px}
+  #word .t{display:none}                     /* the headline has just said it; what comes next is to be read without scrolling */
+  #word .short{display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;gap:0 8px}
+  #word .short .asks{color:var(--ink2)}
   #word .wfeet{flex-basis:100%}
   #word .tk{flex-basis:100%}
   #word .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

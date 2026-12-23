@@ -31,7 +31,11 @@ DAY = r"(\d{1,2}) (" + "|".join(MONTHS) + r")[a-z]*"
 HELD = re.compile(rf"\b(?:not before|no earlier than|not\b[^.()]{{0,60}}\buntil)\s+(?:[a-z]{{3}} )?{DAY} (\d{{4}})(?:,? (\d\d):(\d\d))?", re.I)
 # the reason begins with the owner, not in brackets, not in a later sentence
 OWNERS = re.compile(r"^(?:(?:waits?|starts?|needs?|blocked)\b[^.()]*?\bthe owner\b|(?:the )?owner\b)", re.I)
-LAST = re.compile(rf"\bdeadline (?:[a-z]{{3}} )?{DAY}(?: (\d{{4}}))?", re.I)
+# the owner put it off, so it asks nothing of them now
+PUT_OFF = re.compile(r"\bthe owner (?:deferred|put (?:it|this|them) off)\b|\bdo not ask again\b", re.I)
+LAST = re.compile(rf"(?:\bdeadline |^by )(?:[a-z]{{3}} )?{DAY}(?: (\d{{4}}))?", re.I)
+# a check that begins with the owner is theirs to make: "Needs eyes, the owner: …", "The owner runs …", not "The owner's page shows …"
+THEIRS = re.compile(r"^(?:needs?\b[^.:;(]{0,20}\bthe owner|the owner)\b(?!['’])", re.I)
 
 
 class NotFound(Exception):
@@ -114,7 +118,7 @@ def sorted_out(tasks: list[dict], now: datetime) -> dict[str, dict]:
         elif needs:
             why = "stuck" if any(d not in status or (scope[d] != "planned" and status[d] not in IN_HAND) for d in needs) else "task"
         elif t.get("status") == "blocked" and OWNERS.match(reason):
-            why = "you"
+            why = "later" if PUT_OFF.search(reason) else "you"
         elif (until := held_until(reason)) and (until > now or t.get("status") == "blocked"):
             why = "date" if until > now else "past"
         elif t.get("status") != "todo":
@@ -166,7 +170,8 @@ def comes_next(state: dict, places: dict[str, dict]) -> dict | None:
 
 def checks_of(state: dict, now: datetime) -> list[dict]:
     today = now.astimezone(IST).date()
-    rows = [{"id": c.get("id"), "task": c.get("story"), "last": last_day(c.get("due_ist"), today), "due": c.get("due_ist"), "check": c.get("check")}
+    rows = [{"id": c.get("id"), "task": c.get("story"), "last": last_day(c.get("due_ist"), today), "due": c.get("due_ist"), "check": c.get("check"),
+             "yours": bool(THEIRS.match(c.get("check") or ""))}
             for c in state.get("pending_production_checks") or [] if c.get("status") == "pending"]
     return sorted(rows, key=lambda c: (c["last"] is None, c["last"] or ""))
 
@@ -203,8 +208,10 @@ def rows_of(state: dict, now: datetime) -> list[dict]:
 
 def plan_of(state: dict, now: datetime) -> dict:
     tasks = rows_of(state, now)
+    there = {t["id"] for t in tasks}
     return {"said": state.get("next_phase") or None, "next": comes_next(state, {t["id"]: t for t in tasks}), "tasks": tasks,
-            "checks": [{k: v for k, v in c.items() if k not in ("check", "due")} for c in checks_of(state, now)]}
+            # what to look at is read in the task; a check whose task is not in the file has no other place to say it
+            "checks": [{k: v for k, v in c.items() if k != "due" and (k != "check" or c["task"] not in there)} for c in checks_of(state, now)]}
 
 
 def read(path: Path) -> tuple[dict, float]:

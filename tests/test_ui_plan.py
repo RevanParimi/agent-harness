@@ -62,6 +62,10 @@ class Rules(unittest.TestCase):
             self.assertEqual(self.why("WEB-1", "blocked", blocked_reason=text), ("said", None), text)
         self.assertEqual(self.why("WEB-1", "blocked"), ("said", None))
 
+    def test_what_the_owner_put_off_asks_nothing_of_them(self):
+        for text in ("Waits for the owner's word. The owner deferred it on 3 March.", "Waits for the owner's word: do not ask again until they raise it."):
+            self.assertEqual(self.why("WEB-1", "blocked", blocked_reason=text), ("later", None), text)
+
     def test_a_date_holds_a_task_until_it_has_come(self):
         reason = "Not the autopilot's until 11 Mar 2027 06:30 IST (the owner, 10 Mar, 'yes'): another session has it."
         self.assertEqual(self.why("WEB-1", "blocked", blocked_reason=reason), ("date", "2027-03-11T01:00:00Z"))
@@ -148,8 +152,15 @@ class Checks(unittest.TestCase):
     def test_the_last_day_is_read_from_its_words(self):
         for due, day in (("after the deploy; deadline Mon 15 Mar 2027", "2027-03-15"), ("from Fri; deadline Thu 11 Mar. If the deploy is later, more", "2027-03-11"),
                          ("any time; deadline Wed 31 December 2026 (extended)", "2026-12-31"), ("deadline Thu 30 Dec", "2026-12-30"),
-                         ("after it, deadline 15 sessions after the deploy (Tue 9 Mar if so)", None), ("any morning", None), ("deadline Mon 31 Feb 2027", None), (None, None)):
+                         ("after it, deadline 15 sessions after the deploy (Tue 9 Mar if so)", None), ("any morning", None),
+                         ("by Sat 13 Mar 2027 (8 weeks after it); any time from now", "2027-03-13"), ("By Mon 15 Mar", "2027-03-15"), ("read by Sat 13 Mar 2027", None), ("deadline Mon 31 Feb 2027", None), (None, None)):
             self.assertEqual(self.last(due), day, due)
+
+    def test_a_check_is_the_owners_only_when_it_begins_with_them(self):
+        for text, yours in (("Needs eyes, the owner: guide 1 on a phone.", True), ("The owner runs, from their laptop: a script.", True), ("Needs the owner first: an account.", True),
+                            ("The owner's scorecard has the line.", False), ("Read-only: the rows. Then the owner decides.", False), ("Needs the deploy; the owner knows.", False), (None, False)):
+            got = plan.plan_of(state(task("WEB-1", "done"), pending_production_checks=[{"id": "w", "story": "WEB-1", "status": "pending", "check": text}]), NOW)
+            self.assertEqual(got["checks"][0]["yours"], yours, text)
 
     def test_they_come_by_their_last_day_and_those_without_one_after(self):
         rows = [{"id": i, "story": "WEB-1", "due_ist": d, "status": s} for i, d, s in

@@ -7,9 +7,9 @@
   const DAY = 86400000, IST = 330 * 60000;
   const GROUPS = ['prio', 'lane'];
   const SOON = 7;                          // days
-  const KINDS = ['you', 'date', 'turn', 'run', 'task', 'stuck', 'said'];        // what a task can wait for, in the order it is shown
+  const KINDS = ['you', 'date', 'turn', 'run', 'task', 'stuck', 'said', 'later'];        // what a task can wait for, in the order it is shown
   const SCOPES = { paused: 'Paused', stretch: 'Stretch', removed: 'Dropped' };
-  const WAITS = { you: 'Waits for your word', date: 'Waits for its day', past: 'Marked as blocked', turn: 'Waits for its turn', run: 'Waits for a background run',
+  const WAITS = { you: 'Waits for your word', later: 'You put it off', date: 'Waits for its day', past: 'Marked as blocked', turn: 'Waits for its turn', run: 'Waits for a background run',
     task: 'Waits for another task', stuck: 'Waits for one set aside', said: 'Marked as blocked' };
   const HAND = { in_progress: 'In progress', changes_requested: 'Sent back, being reworked', review_required: 'Waits for its fresh review' };
   const PLACE = { doing: 'plan', next: 'plan', waits: 'plan', aside: 'aside', done: 'done' };
@@ -23,12 +23,14 @@
   const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const wordsOf = q => (q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 
-  const plain = title => title.replace(/`/g, '');              // a name is not code
+  const STATUS = { in_progress: 'in progress', review_required: 'waiting for its review', changes_requested: 'sent back' };
+  /* the file's own words without the marks of code, and a status as this page calls it */
+  const plain = text => (text || '').replace(/`/g, '').replace(/(?<![\w/])(in_progress|review_required|changes_requested)(?![\w/])/g, w => STATUS[w]);
 
   /* a line of the record without the name and the run it opens with, which the page says already */
   const gist = (text, id) => {
     const m = text.startsWith(id + ' ') && text.slice(id.length).match(/^[^:(]{0,40}\(autopilot [^)]*\): (?=\S)/);
-    return begun(m ? text.slice(id.length + m[0].length) : text);
+    return begun(plain(m ? text.slice(id.length + m[0].length) : text));
   };
 
   const scopeName = scope => SCOPES[scope] || 'Not planned';
@@ -51,7 +53,7 @@
       const n = t.needs.length === 1 && of.get(t.needs[0]);
       return `Needs ${and(t.needs)}${n && n.state === 'next' ? ', which can start now' : n && n.state === 'doing' ? ', which is in progress' : ''}.`;
     }
-    return t.reason ? begun(t.reason) : 'It is marked as blocked, with no reason recorded.';
+    return t.reason ? begun(plain(t.reason)) : 'It is marked as blocked, with no reason recorded.';
   }
 
   /* The line beside the rows of one root: `up` it comes from the row above, `down` it goes on below; `past` are the lines further out
@@ -74,7 +76,7 @@
     const walk = (t, level, above, rows, set) => {
       const all = [...t.needs, ...t.after], shown = [...above, t.id];
       // a need that the line above it does not show; the first of a line says all of them in its sentence
-      rows.push({ task: t, level, first: !above.length, set: !!set, why: why(t, of, now), also: above.length ? all.filter(i => !above.includes(i)) : [] });
+      rows.push({ task: t, level, first: !above.length, set: !!set, why: why(t, of, now), more: t.why.kind === 'date' && t.reason ? begun(plain(t.reason)) : null, also: above.length ? all.filter(i => !above.includes(i)) : [] });
       const mine = kids.get(t.id) || [], most = Math.max(...mine.map(k => k.behind));
       const on = mine.filter(k => k.behind === most).length === 1 ? mine.find(k => k.behind === most) : null;
       for (const k of mine) if (k !== on) walk(k, level + 1, shown, rows, true);
@@ -105,12 +107,13 @@
       if (!plan) return `No open task matches, but ${and(more)}.`;
       return `${some(plan, 'open task')} ${plan > 1 ? 'match' : 'matches'}` + (more.length === 1 ? `, and ${more[0]}.` : more.length ? `, ${and(more)}.` : '.');
     }
-    const doing = v.doing.map(t => t.id), n = v.waiting, yours = v.yours.length;
-    if (!doing.length && !v.next.length && !n) return 'Every planned task is done.';
-    const waits = !n ? '' : ` ${some(n, 'task')} ${n > 1 ? 'wait' : 'waits'}${!yours ? '' : n === 1 ? ' for your word' : `, ${yours === n ? 'all' : yours} of them for your word`}.`;
-    if (!doing.length && !v.next.length) return 'Nothing is in progress and nothing can start now.' + waits;
-    return (!doing.length ? 'Nothing is in progress.' : doing.length > 2 ? `${doing.length} tasks are in progress.` : `${and(doing)} ${doing.length > 1 ? 'are' : 'is'} in progress.`)
-      + (v.expected ? ` ${v.expected} should come next.` : ' Nothing else can start now.') + waits;
+    const doing = v.doing.length, next = v.next.length, n = v.waiting, tasks = v.yours.length, checks = v.checks.yours.length;
+    const need = `${some(checks, 'live check')} ${checks > 1 ? 'need' : 'needs'} you`, word = `${tasks} ${tasks > 1 ? 'wait' : 'waits'} for your word`;
+    const yours = tasks && checks ? ` ${word}, and ${need}.` : tasks ? ` ${word}.` : checks ? ` ${need}.` : ' Nothing needs you.';
+    if (!doing && !next && !n) return 'Every planned task is done.' + (checks ? yours : '');
+    if (!doing && !next) return `Nothing is in progress and nothing can start now. ${some(n, 'task')} ${n > 1 ? 'wait' : 'waits'}${!tasks ? '' : n === 1 ? ' for your word' : `, ${tasks} of them for your word`}.` + (checks ? ` ${need[0].toUpperCase() + need.slice(1)}.` : '');
+    if (!doing) return `Nothing is in progress, and ${some(next, 'task')} can start.` + yours;
+    return `${some(doing, 'task')} ${doing > 1 ? 'are' : 'is'} in progress` + (next ? ` and ${next} can start.` : '. Nothing else can start now.') + yours;
   }
 
   /* `what`: the list on screen, 'plan', 'aside' or 'done' */
@@ -135,18 +138,21 @@
     const next = seen.filter(t => t.state === 'next'), waiting = seen.filter(t => t.state === 'waits');
     const v = {
       now: data.now, what, all, facets, filtered: f.on, narrowed: false, words: f.words, said: data.said, expected, named: !!data.next && data.next.named,
-      doing: seen.filter(t => t.state === 'doing'), next: [...next.filter(t => t.id === expected), ...next.filter(t => t.id !== expected)],
+      doing: seen.filter(t => t.state === 'doing'), next, comes: next.find(t => t.id === expected) || null, others: next.filter(t => t.id !== expected),
       waiting: waiting.length, groups: hang(waiting, of, data.now),
       yours: all.filter(t => t.state === 'waits' && t.why.kind === 'you'),       // follows no filter: it is said on every view
-      open: at('plan'), done: at('done'),
+      open: at('plan'), done: [...at('done').filter(t => t.live === 'failed'), ...at('done').filter(t => t.live !== 'failed')],
       aside: [...new Set([...Object.keys(SCOPES), ...at('aside').map(t => t.scope)])].map(s => ({ name: scopeName(s), tasks: at('aside').filter(t => t.scope === s) })).filter(g => g.tasks.length),
       counts: Object.fromEntries(['plan', 'aside', 'done'].map(p => [p, at(p).length])),
     };
-    const list = data.checks.filter(k => of.has(k.task) ? fits(of.get(k.task)) : !f.on).map(k => {
+    const known = data.checks.map(k => {
       const left = k.last && (Date.parse(k.last) - Date.parse(today)) / DAY, when = !k.last ? 'none' : left < 0 ? 'past' : left <= SOON ? 'soon' : 'later';
-      return { ...k, title: of.has(k.task) ? of.get(k.task).title : k.task, when, says: !k.last ? 'No last day recorded' : `Last day ${left < 0 ? 'was ' : ''}${dayName(k.last, today)}` };
+      return { ...k, known: of.has(k.task), title: of.has(k.task) ? of.get(k.task).title : plain(k.check || k.task), when, says: !k.last ? 'No last day recorded' : `Last day ${left < 0 ? 'was ' : ''}${dayName(k.last, today)}` };
     });
-    v.checks = { list, past: list.filter(k => k.when === 'past').length, soon: list.filter(k => k.when === 'soon').length };
+    // the owner's own follow no filter either; the others stand by their last day
+    const list = known.filter(k => !k.yours && (of.has(k.task) ? fits(of.get(k.task)) : !f.on)), when = (...keys) => list.filter(k => keys.includes(k.when));
+    v.checks = { yours: known.filter(k => k.yours), count: list.length,
+      groups: [{ key: 'past', list: when('past') }, { key: 'soon', list: when('soon') }, { key: 'later', list: when('later', 'none') }].filter(g => g.list.length) };
 
     // the filter bar's own words
     const WORD = { plan: ['open task', ''], aside: ['task', ' set aside'], done: ['done task', ''] }, n = v.counts[what];
@@ -157,9 +163,7 @@
     v.elsewhere = n ? null : ['plan', 'aside', 'done'].find(p => v.counts[p]) || null;
 
     v.headline = headline(v, f, all);
-    const open = all.filter(t => t.state !== 'done').length, aside = all.filter(t => t.state === 'aside').length;
-    v.subLine = (all.length ? `${open} of ${some(all.length, 'task')} ${open === 1 ? 'is' : 'are'} not done${aside ? `, ${aside} of them set aside` : ''}. ` : '')
-      + `Planning file changed ${weekday(dayOf(data.changed_at))} ${clock(data.changed_at)}.`;
+    v.subLine = (all.length ? `${some(all.length, 'task')}. ` : '') + `Planning file changed ${weekday(dayOf(data.changed_at))} ${clock(data.changed_at)}.`;
     return v;
   }
 

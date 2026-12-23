@@ -349,22 +349,27 @@ cannot be read is said, never shown as an empty plan. It is the file of the prod
   task: its reason said "no earlier than 23 Dec", which that script leaves to the reader and this page counts as waiting until the day has come.
 - **Why a task waits**, the first that fits: a background run; what it needs (`stuck` when one of those was set aside: it will not come by itself); **your
   word**, only when it is blocked and its reason *begins* with the owner ("Waits for the owner's choice of blue"); a day, only after "not before", "no earlier than" or
-  "not … until", with its year; its turn (`comes_after`, only while one of those can run); else the reason as it is written.
+  "not … until", with its year (its reason is then shown under the sentence); **put off**, when the owner's own reason says the owner deferred it: it asks nothing of them; its turn (`comes_after`, only while one of those can run); else the reason as it is written.
 - **What comes next** is the ready task that the file's own hint (`next_task`) or else its note (`next_phase`) names first, else the first in the file. Read on 260 versions of the
   file: of what started next, the first in the file was right 92 times, this rule 115 times; where they differed 29 against 6. A new request of the owner goes
   before either, so the page says "should".
 - **A task hangs under one** of those it waits for, the last of them to come; `behind` counts all that hang below it. A need the line does not show is said ("also needs").
 - **The record** (`history`) is written newest last in one part of the file and newest first in another: it is put in order by its day and the run it names.
   Under a task in progress stands the newest line that *begins* with its name; one that only mentions it is in the task itself.
-- **A live check's last day** is read from "deadline Fri 18 Dec" (with no year: the nearest); any other wording has "no last day recorded".
+- **A live check's last day** is read from "deadline Fri 18 Dec" or a text that begins "by Fri 18 Dec" (with no year: the nearest); any other wording has "no last day recorded".
+- **A live check is the owner's** (`yours`) only when its text begins with them: "Needs eyes, the owner: …", "The owner runs …".
 
 ## What the page says (`web/tasklogic.js`, `web/tasks.js`; tests `tests/test_ui_tasks_page.py`, `tests/test_ui_tasks_browser.py`)
 - **"In progress" is the file's word, not "running"**: whether a session works on it this minute is the line at the foot of the menu, from the log.
-- **What waits for the owner's word stands above all, whatever the filter**, one line on a computer. A task that the owner put off is in it too: its reason says so.
+- **What needs the owner stands above all, whatever the filter**: each task that waits for their word with what it asks, and the live checks only they can make as one
+  line that leads to a panel of their own. A task they put off is not in it: it stands in what waits, under "You put it off".
+- **The two names the page is for** stand side by side at one size, in progress and what should come next; on a phone both are read without scrolling.
+- **The autopilot's own live checks** stand in three groups with their counts: past their last day, within 7 days, later or no day.
 - **The line** down the left of what waits: the way with the most behind it goes straight on, the others are set in. A chain of eight stays one line on a phone.
 - **Three lists**: open, set aside, done, each with its count under the filter. With nothing in the one on screen, the page names the one that has a match.
 - **The filter** is the shared bar with two groups of its own (Priority, Lane), which no other page offers. A task chosen on another page comes along, to the list it is in.
-- **Done** is in the file's order: the file does not say when each was finished in a form that can be sorted. Trends does, from the log.
+- **Done** has first what failed its check in the live app, then the file's order: the file does not say when each was finished in a form that can be sorted. Trends does, from the log.
 - **One task** opens beside the page, in a phone's sheet, with no address of its own; from it one goes on to what it needs and what waits for it, and to its tokens on Cost.
 - **The page's own reading goes before the menu's** (`shell.js`, every page): the server answers one at a time, and the night took 7 seconds where the plan took half of one.
-- **Left:** this track's own list (`harness-ui/TASKS.md`) is not in the file, so not here. The texts are the autopilot's, not made plainer.
+- **Left:** this track's own list (`harness-ui/TASKS.md`) is not in the file, so not here. The texts are the autopilot's: only its backticks are left out and its state words
+  ("in_progress") said as words.
