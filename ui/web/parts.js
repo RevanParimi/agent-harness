@@ -266,7 +266,7 @@ function filterBar(root, changed, phone) {
       bar.facets[g].wrap.hidden = !view.facets[g];
       if (!view.facets[g]) continue;
       const f = bar.facets[g], picked = filter[g].map(k => label(g, k));
-      f.button.textContent = !picked.length ? GROUPS[g] : picked.length === 1 ? picked[0] : `${picked.length} of ${GROUPS[g].toLowerCase()}`;
+      f.button.textContent = !picked.length ? GROUPS[g] : picked.length === 1 ? picked[0] : g === 'check' ? `${picked.length} answers` : `${picked.length} of ${GROUPS[g].toLowerCase()}`;
       f.button.classList.toggle('on', !!picked.length);
       for (const key in f.options) f.options[key].button.hidden = true;
       for (const o of view.facets[g]) {

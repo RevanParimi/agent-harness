@@ -95,6 +95,15 @@ class Says(Page):
         self.assertEqual((got["level"], got["short"]), ("open", "Proven so far"))
         self.assertIn("only what is committed", got["long"])
 
+    def test_whose_words_what_was_done_are(self):
+        made = {"at": "2027-03-09T14:00:00Z", "by": "build", "whole": True, "of": 3}
+        self.assertEqual(self.calls(["madeBy", made, NOW], ["madeBy", {**made, "whole": False}, NOW]),
+                         ["In the words of the session that built it, 9 Mar.", "3 sessions worked on it, and none sums up the whole. This is from the last one that built it, 9 Mar."])
+
+    def test_only_tests_still_run_before_the_push(self):
+        cells = self.calls(*(["cell", "tests", {"state": "only", "level": "na", "out": out}, NOW] for out in (False, True)))
+        self.assertEqual(["again before the push" in c["long"] for c in cells], [True, False])
+
     def test_every_state_of_every_check_has_its_words(self):
         """A state the page has no words for would show as an empty cell."""
         calls = [["cell", name, {"state": state, "level": level, "files": 1, "left": 1, "at": None, "by": None}, NOW] for name, states in receipts.LEVEL.items() for state, level in states.items()]
@@ -106,7 +115,7 @@ class Says(Page):
         def cell(**push):
             return self.calls(["cell", "push", {"state": "pushed", "level": "good", "left": 0, "at": None, "by": None, **push}, NOW])[0]
         self.assertEqual((cell(at="2027-03-09T19:06:00Z")["short"], cell(at="2027-03-09T19:06:00Z")["long"]), ("10 Mar", "It went out on Wed 10 Mar at 00:36."))
-        self.assertEqual((cell(by="2026-11-12T00:00:00Z")["short"], cell(by="2026-11-12T00:00:00Z")["long"]), ("Pushed", "It was out by Thu 12 Nov 2026. The day is not on record."))
+        self.assertEqual((cell(by="2026-11-12T00:00:00Z")["short"], cell(by="2026-11-12T00:00:00Z")["long"]), ("Pushed", "It was out by Thu 12 Nov 2026. This machine’s push record does not show the day."))
         self.assertEqual(cell(at="2026-12-09T19:06:00Z")["short"], "10 Dec 2026")
 
     def test_what_followed_a_failed_check(self):
@@ -148,11 +157,14 @@ class Lists(Page):
         got = self.view({"check": ["tests:Proven"]})
         self.assertEqual(self.ids(got["seen"]), ["WEB-1", "WEB-2", "WEB-3"])                       # as many as its line counts: what is not finished is not in it
         self.assertEqual([(o["name"], o["on"], o["count"]) for o in got["facets"]["check"]], [("Tests: Proven", True, 3)])
-        self.assertEqual([(p["short"], p["on"]) for p in got["sums"][0]["parts"]], [("Proven", True)])
+        self.assertEqual([(p["short"], p["on"], p["count"]) for p in got["sums"][0]["parts"]], [("Proven", True, 3), ("No code", False, 1), ("Not on record", False, 1), ("No test", False, 1)])    # another can be added
+        self.assertEqual(sum(p["count"] for p in got["sums"][1]["parts"]), 3)
         self.assertEqual(self.ids(self.view({"check": ["tests:Proven", "live:Failed"]})["seen"]), ["WEB-1"])            # two checks: both
         self.assertEqual(self.ids(self.view({"check": ["tests:Not on record", "tests:No test"]})["seen"]), ["WEB-4", "WEB-5"])     # one check: either
         self.assertNotIn("check", self.view()["facets"])
         self.assertEqual(self.view()["sums"][0]["worst"]["short"], "No test")
+        pushed = self.view(rows=[row("A"), row("B", push="nothing"), row("C", push="nothing"), row("D", push="waits")])["sums"][2]
+        self.assertEqual(pushed["worst"]["short"], "Waits")                 # what the headline says is still to go out
 
     def test_the_filters_button_says_what_it_would_show(self):
         self.assertEqual((self.view()["show"], self.view({"q": "nowhere"})["show"]), ("Show 7 receipts", "No receipt matches"))

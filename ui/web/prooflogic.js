@@ -60,6 +60,7 @@
   /* what makes a record thin */
   const THIN = { tests: { earlier: 'its tests are proven only in part', said: 'no run of its tests is on record', nothing: 'no commit names it' }, push: { nothing: 'no commit names it' },
     review: { unknown: 'no review is on record' }, live: { unknown: 'whether it works in the live app is not known' } };
+  const WORST = ['gap', 'open', 'thin', 'na', 'good'];
   const thinOf = r => [...new Set(at(r, 'thin').map(k => THIN[k][r.checks[k].state]))];
 
   const shortOf = (name, got) => SAYS[name][got.state][0];
@@ -69,9 +70,10 @@
     let [short, long] = SAYS[name][got.state];
     if (name === 'push' && got.state === 'pushed') {
       if (got.at) { short = date(got.at, now); long = `It went out on ${dayName(dayOf(got.at), now && dayOf(now))} at ${clock(got.at)}.`; }
-      else if (got.by) long = `It was out by ${dayName(dayOf(got.by), now && dayOf(now))}. The day is not on record.`;
+      else if (got.by) long = `It was out by ${dayName(dayOf(got.by), now && dayOf(now))}. This machine’s push record does not show the day.`;
     }
     if (name === 'review' && got.state === 'accepted' && got.before) long = 'A fresh session that did not build it accepted it, after an earlier review had sent it back.';
+    if (name === 'tests' && got.state === 'only' && !got.out) long += ' Every test runs again before the push.';
     if (got.so_far) { short = { proven: 'Proven so far', run: 'Passed so far' }[got.state] || short; long += ' This covers only what is committed: it is not finished.'; }
     return { level: got.level, short, long };
   }
@@ -99,6 +101,13 @@
     return led.length === 1 ? `It went to ${led[0].id}, which is ${how(led[0])}.` : `It went to ${and(led.map(t => `${t.id} (${how(t)})`))}.`;
   }
 
+  /* whose words "what was done" are */
+  function madeBy(made, now) {
+    const day = date(made.at, now);
+    return made.whole ? `In the words of the session that ${made.by === 'review' ? 'reviewed' : 'built'} it, ${day}.`
+      : `${some(made.of, 'session')} worked on it, and none sums up the whole. This is from the last one that ${made.by === 'review' ? 'reviewed' : 'built'} it, ${day}.`;
+  }
+
   function headline(v, f) {
     if (!v.all.length) return 'No task has a receipt yet.';
     if (f.story && !f.words.length && !GROUPS.some(g => f[g].length)) {
@@ -124,8 +133,8 @@
     const all = data.receipts.map(r => ({ ...r, title: plain(r.title), check: r.state === 'doing' ? [] : Object.keys(CHECKS).map(k => checkKey(k, r.checks[k])), proof: r.state, prio: r.priority || 'unknown', lane: r.lane || 'unknown' }));
     const is = (r, g, key) => g === 'when' ? !!r.at && now - Date.parse(r.at) <= WHEN[key] : r[g] === key;
     // of one check any of the chosen answers will do, but of two checks both must be so
-    const checked = r => Object.keys(CHECKS).every(k => { const of = f.check.filter(x => x.startsWith(k + ':')); return !of.length || of.some(x => r.check.includes(x)); });
-    const fits = (r, skip) => GROUPS.every(g => g === skip || (g === 'check' ? checked(r) : !f[g].length || f[g].some(k => is(r, g, k)))) && (!f.story || r.id === f.story)
+    const checked = (r, skip) => Object.keys(CHECKS).every(k => { if (k === skip) return true; const of = f.check.filter(x => x.startsWith(k + ':')); return !of.length || of.some(x => r.check.includes(x)); });
+    const fits = (r, skip) => GROUPS.every(g => g === skip || (g === 'check' ? checked(r, skip) : !f[g].length || f[g].some(k => is(r, g, k)))) && (!f.story || r.id === f.story)
       && f.words.every(w => `${r.id} ${r.title}`.toLowerCase().includes(w));
     // the choices this page does not know (a time of another page's) hold nothing back
     f.when = f.when.filter(k => WHEN[k]);
@@ -146,13 +155,14 @@
     const done = seen.filter(r => r.state !== 'doing');
     const sums = Object.entries(CHECKS).map(([key, name]) => {
       const parts = new Map();
-      for (const r of done) {
+      // the other answers of a check that was chosen from stay, so that one can be added
+      for (const r of f.check.some(x => x.startsWith(key + ':')) ? all.filter(r => r.state !== 'doing' && fits(r, key)) : done) {
         const got = r.checks[key], short = shortOf(key, got), id = checkKey(key, got);
         if (!parts.has(id)) parts.set(id, { id, level: got.level, short, count: 0, on: f.check.includes(id) });
         parts.get(id).count++;
       }
       const list = [...parts.values()].sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || b.count - a.count);
-      return { key, name, parts: list, worst: list[list.length - 1] };
+      return { key, name, parts: list, worst: WORST.map(l => list.find(p => p.level === l)).find(Boolean) };
     });
 
     const v = { now: data.now, all, seen, facets, filtered: f.on, narrowed: false, sums, done: done.length, doing: seen.length - done.length, gaps: seen.filter(r => r.state === 'gap'),
@@ -165,7 +175,7 @@
     return v;
   }
 
-  const api = { view, cell, says, followed, gapsOf, date, CHECKS };
+  const api = { view, cell, says, followed, madeBy, gapsOf, date, CHECKS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ProofLogic = api;
 })(this);

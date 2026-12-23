@@ -148,6 +148,7 @@ class Tests(Proven):
         self.assertEqual(self.says("tests"), ("nocode", "na"))
         self.product.commit("WEB-41: one test more", "tests/test_menu.py")
         self.assertEqual(self.says("tests"), ("only", "na"))
+        self.assertFalse(self.one()["checks"]["tests"]["out"])
 
     def test_code_without_any_test_is_a_gap(self):
         self.product.commit("WEB-41: blue", "core/menu.py")
@@ -333,6 +334,9 @@ class Pushed(Proven):
         self.product.commit("WEB-41: bluest", "core/menu.py")
         self.product.push("2027-03-11T10:00:00Z", how="fetch origin: fast-forward")
         push = self.one()["checks"]["push"]
+        self.plan_is(task("WEB-41", "done", production_verification={"status": "verified", "deployed": "Pushed on 9 Mar."}))
+        receipts._kept.clear()
+        self.assertEqual(receipts.receipt_data(self.path, self.plan, "WEB-41", NOW)["deployed"], "Pushed on 9 Mar.")
         self.assertEqual((push["at"], push["by"]), (None, "2027-03-11T10:00:00Z"))                    # its last part went out from elsewhere
 
 
@@ -426,10 +430,11 @@ class Made(Proven):
 
     def test_the_newest_session_that_made_something(self):
         self.wrote("p1", "WEB-41 · design · light · in progress", "Wrote the design.")
-        self.wrote("p2", "WEB-41 · implement · light · done", "Box check: clear.", "Built the blue menu.")
+        self.wrote("p2", "WEB-41 · implement · light · done", "Box check: clear.", "Built WEB-41: the menu is blue.")
         self.wrote("p3", "WEB-41 · chat · done", "Checked the note before it was sent.")
         got = self.made()
-        self.assertEqual((got["session"], got["by"], got["items"]), ("p2", "build", ["Built the blue menu.", "Box check: clear."]))
+        self.assertEqual((got["session"], got["by"], got["items"]), ("p2", "build", ["Built WEB-41: the menu is blue.", "Box check: clear."]))
+        self.assertTrue(got["whole"])
 
     def test_with_none_of_them_it_is_the_newest(self):
         self.wrote("p1", "WEB-41 · implement · light · in progress", "Looked at it.")
@@ -446,6 +451,24 @@ class Made(Proven):
         self.wrote("p1", "WEB-41 · implement · decision path · review required", "Built the blue menu.")
         self.wrote("p2", "WEB-41 · fresh review · decision path · accepted", "Reviewed it and accepted it.")
         self.assertEqual(self.made()["by"], "build")
+
+    def test_when_no_session_sums_it_up_it_is_only_what_the_last_one_did(self):
+        self.wrote("p1", "WEB-41 · implement · light · in progress", "Built step A of WEB-41: the frame.")
+        self.wrote("p2", "WEB-41 · implement · light · done", "The suite found a fault of this machine's own.", "Built the page of the map.")
+        got = self.made()
+        self.assertEqual((got["session"], got["whole"], got["of"]), ("p2", False, 2))
+
+    def test_a_line_that_shares_the_words_of_its_title_is_about_it(self):
+        self.wrote("p1", "WEB-41 · implement · light · in progress", "Fixed the side menu that jumps on phones.")
+        self.wrote("p2", "WEB-41 · implement · light · done", "Read it once more.")
+        self.plan_is(task("WEB-41", "done", title="The side menu jumps on small phones"))
+        receipts._kept.clear()
+        got = receipts.receipt_data(self.path, self.plan, "WEB-41", NOW)["made"]
+        self.assertEqual((got["session"], got["whole"]), ("p1", True))
+
+    def test_the_work_of_another_task_is_left_out(self):
+        self.wrote("p1", "WEB-41 · implement · light · done", "Built API-9 (the wrong codes).", "The menu is blue.", "Its shade is that of API-9.")
+        self.assertEqual(self.made()["items"], ["The menu is blue.", "Its shade is that of API-9."])
 
     def test_what_begins_with_the_task_comes_before_other_work(self):
         self.wrote("p1", "WEB-41 · gate 1 · light · done", "Applied the new order: API-9 now comes ahead of WEB-41.", "WEB-41, first step: measured it. The saving is too small, so nothing is built.")

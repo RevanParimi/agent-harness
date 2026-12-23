@@ -46,8 +46,11 @@ SUITE = re.compile(r"push: full suite on ([0-9a-f]{7,40})\b")
 CARD = re.compile(r"^(#+) *(?:acceptance|done when)\b[^\n]*\n(.*?)(?=^#|\Z)", re.I | re.M | re.S)
 # in what a session wrote: what the change does, something made, and what every session does first
 DOES = re.compile(r"What [^:.]{2,90}:")
-MADE = re.compile(r"(?:Built|Rebuilt|Fixed|Added|Wrote|Finished|Found|Measured|Filled|Changed|Moved|Replaced|Removed|Made|Drafted|Now|The fix)\b")
-CHORE = re.compile(r"Box check|Read the (?:whole|(?:phase )?brief)\b|\(?autopilot\b|Merged main|Verified the diff", re.I)
+MADE = re.compile(r"(?:Built|Finished|Fixed|Implemented|Made|Closed)\b")
+PART = re.compile(r"\b(?:step|part|phase) (?:[A-Z]?\d|[A-Z]\b)|self-review|\bevery finding\b|\bfaults?, each\b|not accepted")
+NAMING = 3                 # so many words of a task's title make a line one about it
+COMMON = set("about after again also before from have into more only over that their them then they this what when where which with without your".split())
+CHORE = re.compile(r"Box check|Took |Waited |Resumed |Read the (?:whole|(?:phase )?brief)\b|\(?autopilot\b|Merged main|Verified the diff", re.I)
 LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 
 LEVEL = {
@@ -200,7 +203,8 @@ def tests_of(code: list[dict], every: list[dict], proofs: list[dict]) -> dict:
     kept = [c for p in proofs for c in p["commits"]]
     covered = [any(c["sha"].startswith(k) for k in kept) for c in code]
     # the suite ran on the commit that was pushed, which carried this one
-    suite = bool(code) and all(c["suite"] for c in code)
+    tried = code or [c for c in every if c["tests"]]
+    suite = bool(tried) and all(c["suite"] for c in tried)
     if not every:
         state = "nothing"
     elif not code:
@@ -213,7 +217,7 @@ def tests_of(code: list[dict], every: list[dict], proofs: list[dict]) -> dict:
         state = "run"
     else:
         state = "said" if all(c["where"] == "pushed" for c in code) else "next"
-    return {"state": state, "suite": suite, "files": len(files)}
+    return {"state": state, "suite": suite, "files": len(files), "out": bool(tried) and all(c["where"] == "pushed" for c in tried)}
 
 
 def review_of(task: dict, finished: bool, lane: str | None, verdict: dict, runs: list[dict], code: list[dict]) -> dict:
@@ -326,20 +330,37 @@ class Book:
                 for i in found if i in of or i.startswith("B-")]
 
     def made(self, ident: str) -> dict | None:
-        """What was done, as a session wrote it: the newest build or review that says "What it does: ...", else the newest build that made something, else the newest build."""
+        """What was done, as a session wrote it. `whole`: a line of it sums the task up ("What it does: ...", or something made that names the task or its title), or only one session built it.
+        Else it is what the last session did, and the page says that. What is about another task is left out."""
+        words = {w for w in re.findall(r"[a-z]{4,}", self.tasks[ident].get("title", "").lower())} - COMMON
+        named = re.compile(rf"\b{re.escape(ident)}\b(?![-'’])")
+
+        def other(item: str) -> bool:
+            found = night.STORY_ID.search(item)
+            return bool(found and found[0] != ident and re.fullmatch(r"(?:[A-Z][a-z]+ )?", item[:found.start()]))
+
+        def sums(item: str) -> bool:
+            about = named.search(re.split(r"[.:;]", item)[0]) or len(words & set(re.findall(r"[a-z]{4,}", item.lower()))) >= min(NAMING, len(words) or 1)
+            return bool(MADE.match(item) and about and not PART.search(item))
+
+        def names(item: str) -> bool:
+            return bool(named.match(item) and not PART.search(item))
+
         rows = []
         for s in reversed(self.summaries):
             if night.task_of(s) == ident and (work := night.work_of(None, s["title"])) in ("build", "review"):
-                items = night.bullets(night.section(s["body"], "What I did") or "")
+                items = [i for i in night.bullets(night.section(s["body"], "What I did") or "") if not other(i)]
                 rows += [(s, work, items)] if items else []
-        built = [r for r in rows if r[1] == "build"]
-        found = next((r for r in rows if any(map(DOES.match, r[2]))), None) or next((r for r in built if any(map(MADE.match, r[2]))), None) or next(iter(built or rows), None)
-        if not found:
+        if not rows:
             return None
+        built = [r for r in rows if r[1] == "build"]
+        starts, whole = (DOES.match, sums, names, lambda i: not CHORE.match(i), lambda i: True), True
+        found = next((r for tell, among in ((DOES.match, rows), (sums, built), (names, built)) for r in among if any(map(tell, r[2]))), None)
+        if not found:
+            found, whole = (built or rows)[0], len(built) == 1
         row, work, items = found
-        starts = (DOES.match, re.compile(rf"{re.escape(ident)}\b").match, lambda i: not CHORE.match(i))
-        first = next(n for start in (*starts, lambda i: True) for n, i in enumerate(items) if start(i))
-        return {"at": row["ts"], "by": work, "session": self.phase(row), "items": [sessions.short(i, WORDS) for i in items[first:] + items[:first]]}
+        first = next(n for start in starts for n, i in enumerate(items) if start(i))
+        return {"at": row["ts"], "by": work, "whole": whole, "of": len(rows), "session": self.phase(row), "items": [sessions.short(i, WORDS) for i in items[first:] + items[:first]]}
 
     def phase(self, summary: dict) -> str | None:
         """The session a summary was written in, when it has a page."""
@@ -365,6 +386,7 @@ class Book:
                 "decided": [plan.said(d) for d in (decided if isinstance(decided, list) else [decided])],
                 "proofs": [{"said": self.passed(p["why"]), "tests": p["tests"]} for p in reversed(self.proofs.get(ident, []))], "told": self.told(ident), "made": self.made(ident),
                 "verdict": self.verdict(task)["words"], "live_said": (task.get("production_verification") or {}).get("evidence"),
+                "deployed": sessions.short(told, WORDS) if isinstance(told := (task.get("production_verification") or {}).get("deployed"), str) and told else None,
                 "commits": [{"id": c["sha"][:8], **{k: c[k] for k in ("subject", "where", "at", "files", "repo")}} for c in every[:COMMITS]], "more_commits": max(0, len(every) - COMMITS),
                 "runs": [{k: r[k] for k in ("id", "kind", "start", "end", "model", "step", "work", "result", "tokens")} for r in self.by.get(ident, [])]}
 

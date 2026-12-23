@@ -167,7 +167,7 @@ function some(part, list, few, draw, cls = '') {
   }
   return out;
 }
-const line = text => el('li', '', begun(plain(text)));
+const line = text => el('li', '', whole(begun(plain(text))));
 
 const FILES = { code: ['file with code', 'files with code'], test: ['test file', 'test files'], doc: ['document', 'documents'] };
 const WHERE = { pushed: 'out', main: 'waits', branch: 'on a branch' };
@@ -175,25 +175,26 @@ const WHERE = { pushed: 'out', main: 'waits', branch: 'on a branch' };
 const EVIDENCE = {
   tests(r) {
     const out = [], proof = r.proofs[0], t = r.checks.tests;
-    const more = [proof && proof.said && `The last try: ${proof.said} with it.`, ['proven', 'earlier'].includes(t.state) && t.suite && 'Every test passed again on what was pushed.',
+    const more = [proof && proof.said && `The last try: ${proof.said} with it.`, ['proven', 'earlier', 'only'].includes(t.state) && t.suite && 'Every test passed again on what was pushed.',
       t.files && `${count(t.files, 'test file')} came with it.`].filter(Boolean).join(' ');
     if (more) out.push(el('p', 'mut', more));
-    if (r.told && t.state !== 'nocode') out.push(el('h4', '', 'What the session wrote'), ...some('told', r.told.items, 2, line));
+    if (r.told && t.state !== 'nocode') out.push(el('h4', '', `What the session wrote, ${L.date(r.told.at, got.now)}`), ...some('told', r.told.items, 2, line));
     return out;
   },
   review(r) {
     const out = [], v = r.checks.review;
-    if (r.verdict) out.push(el('h4', '', 'What the reviewer wrote'), el('p', 'words', r.verdict));
+    if (r.verdict) out.push(el('h4', '', 'What the reviewer wrote'), el('p', 'words', whole(r.verdict)));
     if (v.session) out.push(way('review', 'Open the review’s session', session(v.session)));
     return out;
   },
   push(r) {
-    if (!r.commits.length) return [];
+    const says = r.deployed ? [el('h4', '', 'What the planning file says'), el('p', 'words', whole(begun(plain(r.deployed))))] : [];
+    if (!r.commits.length) return says;
     const files = {};
     for (const c of r.commits) for (const k in c.files) files[k] = (files[k] || 0) + c.files[k];
     const changed = Object.keys(FILES).filter(k => files[k]).map(k => `${files[k]} ${FILES[k][files[k] === 1 ? 0 : 1]}`);
     const out = [el('p', 'mut', `${count(r.commits.length + r.more_commits, 'commit')}` + (changed.length && !r.more_commits ? `, with ${TaskLogic.and(changed)}. A file counts once for each commit.` : '.'))];
-    return [...out, ...some('commits', [...r.commits].sort((a, b) => !!b.files.code - !!a.files.code), COMMITS, c => {
+    return [...says, ...out, ...some('commits', [...r.commits].sort((a, b) => !!b.files.code - !!a.files.code), COMMITS, c => {
       const li = el('li');
       li.append(words('clamp', begun(plain(c.subject))), words('sub', `${c.id} · ${L.date(c.at, got.now)} · ${WHERE[c.where]}`));
       return li;
@@ -201,7 +202,7 @@ const EVIDENCE = {
   },
   live(r) {
     const out = [];
-    if (r.live_said) out.push(el('p', 'words', begun(plain(r.live_said))));
+    if (r.live_said) out.push(el('p', 'words', whole(begun(plain(r.live_said)))));
     if (r.checks.live.state === 'failed') {
       for (const t of r.led_to) if (view.all.some(x => x.id === t.id)) out.push(keyed('led:' + t.id, button('rest led', `Open ${t.id}`, () => read(t.id))));
     }
@@ -226,8 +227,8 @@ function sheet() {
   if (!r) { root.append(el('p', 'mut', error || 'Reading the receipt…')); return; }
   root.append(el('span', 'bd ' + ({ gap: 'failed', whole: 'done', doing: 'running' }[r.state] || ''), nameOf('proof', r.state)), el('h2', '', plain(r.title)),
     el('p', 'mut', meta({ ...r, lane: r.lane || 'unknown' }, finished(r))), el('p', 'trust', whole(L.says(r) + (r.checks.live.state === 'failed' ? ' ' + L.followed(r) : ''))));
-  root.append(el('h3', '', r.state === 'doing' ? 'What is done so far' : 'What was done'));
-  if (r.made) root.append(...some('made', r.made.items, 2, line), el('p', 'mut', `In the words of the session that ${r.made.by === 'review' ? 'reviewed' : 'built'} it, ${L.date(r.made.at, got.now)}.`));
+  root.append(el('h3', '', r.made && !r.made.whole ? 'What was done last' : r.state === 'doing' ? 'What is done so far' : 'What was done'));
+  if (r.made) root.append(...some('made', r.made.items, 2, line), el('p', 'mut', L.madeBy(r.made, got.now)));
   else root.append(el('p', 'mut', 'Not on record: no session in the log says it.'));
   if (r.criteria.length) {
     root.append(el('h3', '', 'What it had to do'), ...some('asked', r.criteria, ASKED, line));
@@ -243,7 +244,7 @@ function sheet() {
   const sum = el('section', 'proof total'), head = el('h3');
   head.append(words('', 'Tokens'), el('b', '', r.tokens == null ? 'Not on record' : tokens(r.tokens)));
   sum.append(head, el('p', 'mut', r.shared ? 'One of its sessions worked on several tasks, so its own part is not known.' : !r.sessions ? 'No session of it is in the log.'
-    : `${count(r.sessions, 'session')}, with their helpers.${r.missing ? ` ${r.missing} of them left no figure.` : ''}`));
+    : `${count(r.sessions, 'session')}, with ${r.sessions === 1 ? 'its' : 'their'} helpers.${r.missing ? ` ${r.missing} of them left no figure.` : ''}`));
   sum.append(...some('runs', r.runs, 4, s => {
     const li = el('li'), a = way('run:' + s.id, begun(s.step || nameOf('kind', s.kind)), session(s.id));
     li.append(a, words('sub', [L.date(s.start, got.now), s.model && nameOf('model', s.model), spent(s), s.result && nameOf('result', s.result)].filter(Boolean).join(' · ')));
@@ -252,7 +253,7 @@ function sheet() {
   if (r.sessions) sum.append(way('cost', 'Where its tokens went', 'cost?task=' + encodeURIComponent(r.id)));
   root.append(sum);
   if (r.decided.length) root.append(el('h3', '', 'What you decided'), ...some('decided', r.decided, 3, line));
-  if (r.criteria.length && r.origin) root.append(el('h3', '', 'Where it came from'), el('p', 'words', begun(plain(r.origin))));
+  if (r.criteria.length && r.origin) root.append(el('h3', '', 'Where it came from'), el('p', 'words', whole(begun(plain(r.origin)))));
   root.scrollTop = same ? scrolled : 0;
 }
 
