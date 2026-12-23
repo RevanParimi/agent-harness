@@ -32,7 +32,8 @@ SCRIPT = r"""
 const { chromium } = require('playwright');
 const base = process.argv[1], out = {};
 (async () => {
-  const browser = await chromium.launch();
+  // without a graphics chip the glass takes seconds a page: it is drawn, and checked, on the last page only
+  let browser = await chromium.launch({ args: ['--disable-3d-apis'] });
   const open = async (width, query) => {
     const p = await browser.newPage({ viewport: { width, height: 900 } });
     p.errors = [];
@@ -157,12 +158,16 @@ const base = process.argv[1], out = {};
   await press(p, '#bad button', { hasText: 'more' });
   out.moreFilter = await words(p, '.fbtn.on');
   out.troubleErrors = p.errors;
-  await p.close();
 
   // 8. between a phone and a computer, "Failed" still comes before the cost
+  await p.close();
+  await browser.close();
+  browser = await chromium.launch();
   p = await trouble(1024);
   const y = async s => (await p.locator(s).first().boundingBox()).y;
   out.failedBeforeCost = (await y('#bad')) < (await y('.tile'));
+  out.glass = await p.waitForFunction(() => document.querySelector('#glass').width === innerWidth, null, { timeout: 20000 }).then(() => true, () => false);
+  out.glassErrors = p.errors;
   await browser.close();
   process.stdout.write(JSON.stringify(out));
 })().catch(e => { console.error(e); process.exit(1); });
@@ -279,6 +284,10 @@ class Browser(unittest.TestCase):
 
     def test_the_other_failures_are_one_tap_away(self):
         self.assertEqual(self.got["moreFilter"], "Failed")
+
+    def test_the_glass_is_drawn_behind_the_window(self):
+        self.assertTrue(self.got["glass"])
+        self.assertEqual(self.got["glassErrors"], [])
 
     def test_between_phone_and_computer_failed_comes_before_cost(self):
         self.assertTrue(self.got["failedBeforeCost"])
