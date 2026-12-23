@@ -100,7 +100,7 @@ const base = process.argv[1], out = {};
   p = await open(390, '?night=2025-03-09');
   await p.locator('.pf').click();
   for (const [menu, value] of [[0, 'Build'], [2, 'Sonnet']]) {
-    await p.locator('.facet').nth(menu).locator('.opt', { hasText: value }).click();
+    await p.locator('.facet:not([hidden])').nth(menu).locator('.opt', { hasText: value }).click();
   }
   await p.locator('.fshow').click(); await settle(p);
   const all = p.locator('.chip', { hasText: 'Clear all' });
