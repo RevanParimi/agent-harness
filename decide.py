@@ -274,6 +274,7 @@ class Push(NamedTuple):
     origin_behind: bool              # origin/main is part of main
     docs_wait: bool
     copy_on: bool
+    story_suite: bool = False        # a story's suite runs in its clean copy (HARNESS-31)
     copy_ok: bool | None = None      # None: the clean copy is not made yet
     branch: str = "main"             # these three: the checkout, when the copy is off
     status_read: bool = True
@@ -294,6 +295,8 @@ def push(f: Push) -> Action:
             return Action("hold", why)
     if f.docs_wait:
         return Action("retry_later", "documents only")
+    if f.story_suite:                # it holds the box, and the proof before the push's suite is heavy too
+        return Action("retry_later", "story suite")
     if f.copy_on:
         if f.copy_ok is None:
             return Action("make_copy")

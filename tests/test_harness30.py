@@ -90,7 +90,8 @@ class ProtocolRules(unittest.TestCase):
 
     def test_no_phase_sits_watching_a_background_run(self):
         self.says("Never sit watching a background run", "`waits_for_run`", '"done_file"', '"look_at"',
-                  "end the phase", "You do wait for your own suite, guard and checker", "a file that is not there yet",
+                  "end the phase", "You do wait for your own guard and checker, and for a suite you run in the checkout",
+                  "a file that is not there yet",
                   "point `active_task` and `next_task` at the next ready story", "resume file",
                   "must not hold the suite lock in the push window",
                   "The phase that takes the story up again removes `waits_for_run` first")

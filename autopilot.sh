@@ -21,6 +21,8 @@
 #                            on, off and install are the owner's, a phase cannot run them
 #   autopilot.sh pushcopy [on|off]  main is pushed from the runner's own clean copy (on, the default) or, as
 #                            before HARNESS-16, from the checkout itself (off); holds for the next push, no restart
+#   autopilot.sh suite start COMMIT | result COMMIT | status | stop   a story's full suite on that commit, in a
+#                            clean copy of its own, detached: the checkout stays free (story-suite.sh)
 #   autopilot.sh guard       start the task guard if it is not running, and show its log
 #   autopilot.sh page        start the phone's status page and the Tonight page if missing, and say where
 set -u
@@ -109,6 +111,8 @@ else CFG_ERR=${cfg:-"harness.toml was not read: config.py could not run"}; fi
 # and the push run in it, so unfinished files or another branch in $REPO hold no push. Made new for each push.
 OWNER_LOG=${AUTOPILOT_OWNER_LOG:-$CFG_OWNER_LOG}
 PUSH_COPY=${AUTOPILOT_PUSH_COPY:-$CFG_PUSH_COPY}
+# A story's suite has a copy of its own (HARNESS-31), so a push can make its copy anew whatever runs there.
+STORY_COPY=$(dirname "$PUSH_COPY")/story/$(basename "$PUSH_COPY")
 LOG=$CFG_STATE_DIR/autopilot.log
 FLAGS=$CFG_STATE_DIR/flags
 mkdir -p "$CFG_STATE_DIR/runs" "$FLAGS"
@@ -237,8 +241,8 @@ sys.exit(0 if any(t["id"] == sys.argv[1] and t["status"] == "done" for t in task
 ' "$CFG_HOLD_STORY" 2>/dev/null
 }
 copy_on() { [ ! -e "$FLAGS/push_copy_off" ]; }
-push_copy() {  # $1 commit: make $PUSH_COPY a clean checkout of exactly it; else fail, with the reason on stdout
-  local said d tools
+push_copy() {  # $1 commit, $2 folder (the push's own, else): make it a clean checkout of exactly $1; else fail, with the reason on stdout
+  local said d tools PUSH_COPY=${2:-$PUSH_COPY}
   # Never a folder with a repository of its own, nor one that holds $REPO: what is there gets replaced.
   case "$(readlink -f "$REPO")/" in "$(readlink -m "$PUSH_COPY")"/*) echo "$PUSH_COPY holds the repository itself"; return 1 ;; esac
   [ ! -d "$PUSH_COPY/.git" ] || { echo "$PUSH_COPY is a repository of its own"; return 1; }
@@ -275,6 +279,12 @@ left_behind() {  # one line: what the checkout holds that a push of main does no
   fi
   echo "${out:-nothing}"
 }
+# HARNESS-31: is a story's suite running in its clean copy? The run holds that lock for its whole life.
+story_busy() { [ -e "$CFG_STATE_DIR/runs/suite/lock" ] && ! flock -n -s "$CFG_STATE_DIR/runs/suite/lock" true 2>/dev/null; }
+story_note() {  # for a phase that starts beside one
+  story_busy || return 0
+  printf '\n# A story suite is running\n\n%s. Until it ends: no test, proof, packet or second suite on this box, and install no package in the checkout. Light work only (protocol: a story'"'"'s suite runs in a clean copy).\n' "$("$AP/story-suite.sh" status)"
+}
 # HARNESS-30 (owner, 23 Dec 2026): commits that hold only documents wait and go out with the next code
 # push. They go out alone from CFG_DOCS_LATE (push.docs_alone_from; StockAgent's 04:45, so the suite, about 45 min,
 # ends before the window closes at 06:20), or at any hour of the window once one is DOCS_STALE old: the
@@ -295,6 +305,7 @@ docs_wait() {  # $1 commit: true while its documents wait
 }
 maybe_push() {  # fast-forward pushes of main only, inside a window; never forces. Every hold writes a log line.
   local a sha at=$REPO why left rc=0
+  rm -f "$FLAGS/push_held"      # set again below if this attempt, too, waits for a story's suite
   git -C "$REPO" fetch -q origin main 2>/dev/null || { log "push: fetch failed"; return 0; }
   sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}' 2>/dev/null) && a=$(ahead) ||
     { log "push: main could not be read in $REPO; next time"; return 0; }
@@ -306,6 +317,11 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   if docs_wait "$sha"; then        # 6: not now, so push_wait goes on waiting
     [ "${DOCS_SAID:-}" = "$sha" ] || log "push: $a commit(s) of documents only wait for the next code push; alone from $(printf '%02d:%02d' $((CFG_DOCS_LATE / 60)) $((CFG_DOCS_LATE % 60))) $(TZ="$CFG_ZONE" date +%Z) or once one is 20 h old"
     DOCS_SAID=$sha; return 6
+  fi
+  if story_busy; then      # 6: not now. It holds the box, and the proof before ours would run beside it (HARNESS-31)
+    touch "$FLAGS/push_held"
+    [ "${STORY_SAID:-}" = "$sha" ] || log "push: $a commit(s) wait: a story's suite holds the box"
+    STORY_SAID=$sha; return 6
   fi
   if copy_on; then
     why=$(push_copy "$sha") || { log "push: the clean copy could not be made ($why); not pushed, next time"
@@ -470,6 +486,7 @@ run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty
       sed -e "s#{P0_FILE}#$CFG_STATE_DIR/runs/$id.p0#g" "$AP/protocol-triage.md" >> "$CFG_STATE_DIR/runs/$id.prompt" ;;
     p0) printf '\n# This phase: %s\n\nThe evening triage filed %s at P0 (owner, 10 Dec 2026): continue with that story, ahead of the queue, whatever STATE names next.\n' "$P0" "$P0" >> "$CFG_STATE_DIR/runs/$id.prompt" ;;
   esac
+  story_note >> "$CFG_STATE_DIR/runs/$id.prompt"
   secret_hooks
   local lean settings=$AP/settings.json lean_args=""
   lean=$(lean_side)
@@ -638,6 +655,7 @@ case "${1:-}" in
     echo "autopilot started on account $acct (at most $max phases). Watch it: tmux attach -t $SES" ;;
   stop)
     if [ "${2:-}" = now ]; then
+      if story_busy; then "$AP/story-suite.sh" stop; fi       # first: what follows may kill us
       if tmux has-session -t "$SES" 2>/dev/null; then
         i=$(ls -t "$AP"/runs/*.sh 2>/dev/null | head -n 1); i=${i##*/}; i=${i%.sh}   # the phase running now
         [ -n "$i" ] && [ ! -e "$CFG_STATE_DIR/runs/$i.exited" ] && mark_stopped "$i"           # first: this may kill us
@@ -657,6 +675,7 @@ case "${1:-}" in
     [ -z "$CFG_ERR" ] && [ "$(ahead)" -gt 0 ] && ! push_clear main && echo "push: $(ahead) commit(s) held until $CFG_HOLD_STORY is done"
     echo "--- push: $(copy_on && echo "from the runner's clean copy" || echo "from the checkout (pushcopy is off)") · last: $(cat "$CFG_STATE_DIR/runs/last_push" 2>/dev/null || echo "none recorded")"
     echo "    now: $(ahead) commit(s) on main wait · only in the checkout: $(left_behind)"
+    [ ! -d "$CFG_STATE_DIR/runs/suite" ] || echo "--- $("$AP/story-suite.sh" status)"
     echo "--- box"; python3 -I "$AP/box_events.py" status 2>&1
     if [ -f "$GUARD" ]; then
       guard_running && g=running || g='NOT RUNNING (autopilot.sh guard starts it)'
@@ -712,6 +731,16 @@ case "${1:-}" in
     esac
     if copy_on; then echo "pushcopy: on. Main is pushed from the runner's clean copy, $PUSH_COPY"
     else echo "pushcopy: OFF. Main is pushed from the checkout, only when it is on main with no unfinished file"; fi ;;
+  suite)
+    # HARNESS-31. A push that waited for the box goes first, or suites back to back could hold it all night.
+    if [ "${2:-}" = start ] && [ -f "$FLAGS/push_held" ] && tmux has-session -t "$SES" 2>/dev/null && in_window && [ "$(ahead)" -gt 0 ]; then
+      echo "suite not started: $(ahead) commit(s) have waited for the box to be pushed; the runner pushes them between phases, first. Record the next step and end the phase."; exit 1
+    fi
+    AUTOPILOT_REPO="$REPO" exec "$AP/story-suite.sh" "${@:2}" ;;
+  _storycopy)                  # story-suite.sh: the story's clean copy, made as the push's is
+    [ -z "$CFG_ERR" ] || { echo "$CFG_ERR"; exit 1; }
+    push_copy "$2" "$STORY_COPY" || exit 1
+    echo "$STORY_COPY" ;;
   guard)
     ensure_guard
     guard_running && echo "task guard: running" || echo "task guard: NOT RUNNING"
