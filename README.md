@@ -42,6 +42,27 @@ What it does:
 - **Lean start, lever A (TOKEN-3):** `LEAN_START` at the top of `autopilot.sh`: `off` (as now, since 7 Dec 2026: the replay did not prove parity, so every phase starts full; TOKEN-3 closed on it), `on`, or `ab` (each story gets a side when its first phase starts, lean then full by turns, in `lean-ab.tsv`). `on` and `ab` need a new proof of parity and the owner's word. The value in the file counts, read when a runner starts: a runner already running keeps the one it loaded. A lean phase starts with `--strict-mcp-config`, the `engineering@synced` plugin off and the Artifact tools disallowed. `token_report.py --ab` shows both sides (re-read per file changed, the median context at call 2, missing-tool errors by name, tests added) and whether each side has 4 accepted stories.
 - **Replay pilot (TOKEN-5, 7 Dec 2026):** `python3 -I replay.py order|next [--max N]|run STORY SIDE K [--check]|report`. One run is one fresh interactive `claude` session in tmux (its own server, `tmux -L replay`; Sonnet, high; account b only) in a scratch clone under `~/replay-scratch` at the story's parent commit (no remote, later commits pruned, `git push`, `railway` and `gh` refused, no Railway or Claude Code session variables), lean or full; afterwards its measures (n, S, W, R, warm or cold), the held-back tests and the guards go, as counts, into `replay/results.jsonl` (`checks.jsonl` for the trial) and the clone is deleted. One at a time (`replay/lock`); a phase runs `next --max 4` in the background and never with a suite or a push. Closed 7 Dec: 3 of 12 counted, parity not proven, the full start is kept; run no more without a new plan. The plan and pass rule: StockAgent `docs/planning/PI-2026-09/evidence/TOKEN-5.md`; tests `tests/test_token5.py`.
 
+## The product's settings: `harness.toml` (HARNESS-10, 23 Dec 2026)
+
+What is the product's own sits in `harness.toml` at the root of its repository, read by `config.py` (standard
+library); `harness.toml.example` is a commented example. The runner finds the repository by `AUTOPILOT_REPO`
+(default: the first product's) and reads everything else from the file: the time zone, the workspace, the
+state folder, the owner log, the push copy and what is linked into it, the tracker, the suite command with its
+log and time limit, the push window with its exceptions, the documents-only hour and the hold story.
+
+- It is read **as committed on `main`**: an unfinished edit or another branch in the checkout changes nothing.
+  A runner keeps what it read until its next start; `prepush-suite.sh` reads the suite command afresh from the
+  commit it is about to test.
+- Every setting is required and no other is accepted, so a mistyped name cannot silently drop a rule.
+- Missing or bad: `start` says why and starts nothing; the push gate exits 9; `status` shows the reason;
+  `stop`, `check` and the pages still work.
+- The state folder must still be the harness's own: the hooks and tools write beside their code.
+- **The push gate's command is now the product's:** a commit that changes `harness.toml` changes what gates the next
+  push. Bare pytest is refused when it is named as a program or module; that catches the plain mistake and no more.
+- Not yet read from it: the other tools' own paths (`prod_triage.py`, `proof.py`, `evening.py`, the hooks,
+  `settings.json`), the prompts, and the account folders. `agentlog.py` still reads only log lines stamped `IST`, so
+  a product in another zone, and a refusal for a bad file (stamped `UTC`), do not reach the harness log.
+
 ## The status page (TOKEN-1, 3 Dec 2026)
 
 `status_page.py` serves `autopilot.sh status` as a small page on `127.0.0.1:8766`. Open it at

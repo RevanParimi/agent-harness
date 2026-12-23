@@ -5,12 +5,16 @@
 # autopilot.sh runs this file afresh each time, so a change here also reaches a runner that is
 # already going. First and last it asks whether the box's events allow a push (OPS-004): a restart,
 # an out-of-memory kill or a memory anomaly the owner has not seen exits 90, and the reason is above.
-# The run is StockAgent's memory guard (scripts/ci/guarded_suite.py): the tests in two steps,
-# stopped over 2,400 MB anon. `timeout` is only the backstop behind the guard's own 5,400 s limit.
+# The run is the product's suite command, from the harness.toml of the commit being tested (HARNESS-10).
+# StockAgent's is its memory guard (scripts/ci/guarded_suite.py): the tests in two steps, stopped over
+# 2,400 MB anon, and its timeout_s is only the backstop behind the guard's own 5,400 s limit.
 # One guarded run at a time on the box (HARNESS-1): exit 6 means another held it and nothing ran.
 AP=$(dirname "$(readlink -f "$0")")
 "$AP/autopilot.sh" check || exit 90
 SHA=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "no commit is checked out in $PWD; push held" >&2; exit 1; }
+# Exit 9: harness.toml of this commit is missing or bad, so there is no suite to run.
+CFG=$(python3 -I "$AP/config.py" "$PWD" "$AP" "$SHA") || { printf '%s\npush held\n' "$CFG" >&2; exit 9; }
+eval "$CFG"
 # No fix or story change goes out without a test that fails without it (owner, 10 Dec 2026; HARNESS-6; proof.py). Exit 7 holds
 # the push, and the owner's inbox then asks the next phase for the missing test.
 if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox "origin/main..$SHA" || exit 7; fi
@@ -32,7 +36,8 @@ elif [ -d "$AP/githooks" ] || git -C "$AP" cat-file -e HEAD:scan_secrets.py 2>/d
 fi
 # The guard's log stays the repository's own, wherever the suite runs: the copy is made new for each push.
 MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-timeout -k 60 5700 .stockai/bin/python scripts/ci/guarded_suite.py --log "$MAIN/analysis_data/test-guard/guard.log"
+[ -z "$CFG_SUITE_LOG" ] || CFG_SUITE+=(--log "$MAIN/$CFG_SUITE_LOG")
+timeout -k 60 "$CFG_SUITE_TIMEOUT" "${CFG_SUITE[@]}"
 rc=$?
 "$AP/autopilot.sh" check || exit 90
 exit "$rc"

@@ -109,7 +109,7 @@ class Expiry(unittest.TestCase):
         self.assertEqual(len(r.stdout.splitlines()), 1)
         script = (AP / "autopilot.sh").read_text()
         status = script[script.index("\n  status)"):script.index("\n  check)")]
-        self.assertIn('"$REPO/.stockai/bin/python" -I "$AP/expiry.py"', status)
+        self.assertIn('"$REPO/$CFG_PYTHON" -I "$AP/expiry.py"', status)
 
 
 if __name__ == "__main__":
