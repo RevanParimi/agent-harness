@@ -148,9 +148,9 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 7. a phone: the open questions in a sheet, shut by Back; the filter's button in this page's words
   p = await open('decisions', 390, 844);
-  out.phoneCards = await p.locator('#waits .ask1').count();
+  out.phoneCards = await p.locator('#waits .ask1:visible').count();
   await click(p, '[data-k=waits]');
-  out.sheet = [await p.locator('#detail .ask1').count(), await p.locator('#waits .ask1').count(), await p.evaluate(() => document.querySelector('#main').inert)];
+  out.sheet = [await p.locator('#detail .ask1').count(), await p.locator('#waits .ask1:visible').count(), await p.evaluate(() => document.querySelector('#main').inert)];
   await p.goBack();
   await p.waitForTimeout(200);
   out.shut = [await p.locator('#detail').isHidden(), at(p), await p.evaluate(() => document.activeElement.dataset.k)];
@@ -165,6 +165,10 @@ const base = process.argv[1], out = {}, errors = [];
   // another page's search is for a task again
   await click(p, '#tabs a[data-page=sessions]');
   out.placeholder = await p.locator('.find').getAttribute('placeholder');
+  await p.context().close();
+
+  p = await open('decisions', 768, 1024);
+  out.tablet = await p.locator('#waits .ask1:visible').count();
   await p.context().close();
 
   // 8. nothing waits; an empty log; a log that cannot be read
@@ -208,7 +212,7 @@ class Browser(unittest.TestCase):
 
     def test_the_open_questions_come_first_newest_first_and_as_text(self):
         self.assertEqual(self.got["head"], "3 questions are open. 66 decisions were taken for you since 1 March.")
-        self.assertEqual(self.got["cards"], ["the login asked Sun 30 Mar 20:30 May I sign in again?",
+        self.assertEqual(self.got["cards"], ["The login asked Sun 30 Mar 20:30 May I sign in again?",
                                              "WEB-28 asked Fri 28 Mar 20:00 May <i>it</i> go live? And when? Open the session",
                                              "WEB-27 asked Thu 27 Mar 20:00 Shall the blue one stay? Open the session"])
         self.assertEqual(self.got["html"], 0)
@@ -252,7 +256,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["carried"], "decisions?night=2025-03-28")
 
     def test_on_a_phone_the_open_questions_are_a_sheet_that_back_shuts(self):
-        self.assertEqual(self.got["phoneCards"], 1)
+        self.assertEqual((self.got["phoneCards"], self.got["tablet"]), (1, 2))
         self.assertEqual(self.got["sheet"], [3, 1, True])
         self.assertEqual(self.got["shut"], [True, "decisions", "waits"])
         self.assertEqual(self.got["show"], ["Show 66 decisions", "Find a word"])

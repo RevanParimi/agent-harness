@@ -48,11 +48,11 @@ function toSession(id, key, cls, ...inside) {
 
 /* ---------- what waits ---------- */
 
-const first = () => Shell.phone() ? 1 : 3;
+const FIRST = 3;                            // on a narrower screen page.css shows two of them, on a phone one
 
 function question(e, whole) {
   const card = el('article', 'ask1'), said = el('div', whole ? 'said1' : 'said1 clamp4');
-  card.append(el('h3', 'clamp', e.name), el('p', 'mut', 'asked ' + L.moment(e.at)));
+  card.append(el('h3', 'clamp', L.begun(e.name)), el('p', 'mut', 'asked ' + L.moment(e.at)));
   for (const item of e.asks.items) said.append(el('p', '', L.begun(item)));
   card.append(said);
   if (e.session) card.append(toSession(e.session, 'ask:' + e.id, 'go', 'Open the session'));
@@ -74,8 +74,8 @@ function waits() {
   p.append(head);
   const feet = el('div', 'wfeet'), wide = all && !Shell.phone();
   if (n) {
-    const cards = el('div', 'asks3');
-    cards.append(...(wide ? open : open.slice(0, first())).map(e => question(e, wide)));
+    const cards = el('div', 'asks3' + (wide ? '' : ' few'));
+    cards.append(...(wide ? open : open.slice(0, FIRST)).map(e => question(e, wide)));
     p.append(cards);
     const more = keyed('waits', button('', wide ? 'Show fewer' : n > 1 ? `Read all ${n} in full` : 'Read it in full', () => showAll(!all)));
     more.setAttribute('aria-expanded', all);
@@ -121,7 +121,7 @@ function decided(text) {
 function row(e) {
   const card = el('article', 'dec'), title = el('h3'), who = el('p', 'who'), when = el('p', 'when');
   card.style.setProperty('--c', colour('work', e.work));
-  const name = words(el('span'), e.name + (e.step ? ', ' + e.step : ''));
+  const name = words(el('span'), L.begun(e.name) + (e.step ? ', ' + e.step : ''));
   title.append(e.session ? toSession(e.session, 'open:' + e.id, 'open', name) : name);
   when.append(el('strong', '', time(e.at)), el('span', '', ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' })));
   if (view.what === 'asks') who.append(el('span', 'bd ' + (e.asks.state === 'open' ? 'you' : e.asks.state), STATE[e.asks.state]));
@@ -248,7 +248,7 @@ function tasks() {
     meter.setAttribute('aria-hidden', 'true');
     bar.style.width = t.count / v.tasks[0].count * 100 + '%';
     meter.append(bar);
-    b.append(el('span', 'name', t.story), el('b', '', t.count), meter);
+    b.append(el('span', 'name', L.begun(t.story)), el('b', '', t.count), meter);
     p.append(b);
   }
   if (n > TASKS) {
@@ -264,7 +264,7 @@ function tasks() {
 function draw() {
   const n = night();
   view = L.view(log, filter, n, chosen.what, chosen.what === 'asks' ? chosen.state : 'all');
-  Shell.headline(view.headline, view.subLine);
+  Shell.headline(view.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0'), view.subLine);        // a number stays with its word
   Shell.behind(view.behind);
   ways = { earlier: view.earlier, later: view.later || (n && 'every') };       // after the newest night comes every night
   Shell.away(!!n);

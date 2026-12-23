@@ -452,7 +452,7 @@ mark{background:#FFE9A8;color:inherit;border-radius:3px}
   h1:not(.bare){min-height:0}
 }
 /* beside the menu there is no room for a figure and its chart, two in a row */
-@media(max-width:920px){.asks3{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
+@media(max-width:920px){.asks3{grid-template-columns:repeat(2,minmax(0,1fr))}.asks3.few>:nth-child(n+3){display:none}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
@@ -572,6 +572,7 @@ mark{background:#FFE9A8;color:inherit;border-radius:3px}
   .grid{gap:12px}
   #waits{padding:16px}
   .asks3{grid-template-columns:minmax(0,1fr);margin-top:12px}
+  .asks3.few>:nth-child(n+2){display:none}
   .side1{grid-template-columns:minmax(0,1fr);gap:12px;order:1}
   #when1,#by{padding:16px 16px 14px}
   #took .seg button{flex:1;text-align:center;padding:0 8px;white-space:nowrap}
