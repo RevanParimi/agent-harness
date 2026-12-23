@@ -50,8 +50,14 @@ def full_log(folder: Path) -> Path:
     add("sessions", session_id="sbig.h", kind="subagent", parent_id="sbig", started=at(5), ended=at(9), model="claude-haiku-5-5",
         context_peak=70000, tool_calls=4, input=5000)
     add("tools", session_id="sbig", tool_use_id="ta", call_n=5, ts=at(5), name="Agent", out_chars=0, note="Fresh review")
-    # by day, so on no night: forty chats, of 90K and one of 250K
-    for n in range(40):
+    # a phase by day with no summary, and a last answer with a space at the end of its lines
+    add("phases", run_id="mute", session_id="smute", started="2025-02-02T06:00:00Z", ended="2025-02-02T07:00:00Z", status="DONE", model="opus", kind="story")
+    add("sessions", session_id="smute", kind="phase", run_id="mute", started="2025-02-02T06:00:00Z", ended="2025-02-02T07:00:00Z",
+        model="claude-opus-5-6", context_peak=80000, input=1000, tool_calls=1, cost_usd=1)
+    add("qa", session_id="smute", n=1, asked_at="2025-02-02T06:00:00Z", asked_by="runner", question="continue", calls=1,
+        answer="### What I did\n\n" + "- A thing that is told in as many words as it takes to fill two lines and more.                              \n" * 12)
+    # by day, so on no night: 39 chats, of 90K and one of 250K
+    for n in range(39):
         add("sessions", session_id=f"chat{n}", kind="manual", started=f"2025-02-{1 + n % 20:02}T06:{n:02}:00Z", ended=f"2025-02-{1 + n % 20:02}T07:{n:02}:00Z",
             model="claude-opus-5-6", context_peak=250000 if n == 3 else 90000, input=1000, tool_calls=1, cost_usd=1)
         add("qa", session_id=f"chat{n}", n=1, asked_at="2025-02-01T06:00:00Z", asked_by="owner", question=f"Question {n}?", answer="Yes.", calls=1)
@@ -115,6 +121,16 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 3. one session: what it says, its parts, choosing a tool, the failed calls
   await click(p, '#list .open');
+  const mute = await open('sessions?session=mute');
+  out.last = [await text(mute, '#did h2'), await text(mute, '#did .last'), await mute.evaluate(() => {
+    // its words, line by line, against the box that cuts them
+    const box = document.querySelector('#did .last'), range = document.createRange(), right = box.getBoundingClientRect().right;
+    range.selectNodeContents(box);
+    return Math.max(...[...range.getClientRects()].map(r => r.right)) <= right + 1;
+  }), await mute.locator('#did .last').evaluate(e => e.offsetHeight)];
+  await mute.locator('#did [data-k="fold:last"]').click();
+  out.last.push(await mute.locator('#did .last').evaluate(e => e.offsetHeight));
+  await mute.context().close();
   out.one = [at(p), await text(p, 'h1'), await text(p, '#sub')];
   out.panels = await p.locator('#page .p').evaluateAll(all => all.map(e => e.id));
   out.fill = await text(p, '#fill');
@@ -293,8 +309,14 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["answer"], "Because it read much. Then more.")
         self.assertEqual(self.got["stillOpen"], 1)
 
+    def test_a_phase_with_no_summary_shows_its_last_answer(self):
+        head, words, inside, folded, whole = self.got["last"]
+        self.assertEqual((head, inside), ("Its last answer", True))
+        self.assertTrue(words.startswith("What I did - A thing that is told"), words)
+        self.assertGreater(whole, folded * 2)
+
     def test_a_bar_of_the_growth_tells_what_came_in(self):
-        self.assertRegex(self.got["told"], r"^Calls? 6[45].*: 360K\. Most came from ")
+        self.assertRegex(self.got["told"], r"^Calls? 6[45].*: 360K, up \d+K\. .* added (most of it|the largest part): \d+K\. The biggest single call: ")
 
     def test_a_helper_is_a_session_and_leads_to_the_one_that_started_it(self):
         self.assertIn("This helper stayed within the budget, at 70K.", self.got["helper"][0])

@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 LOGIC = Path(__file__).resolve().parents[1] / "ui" / "web" / "sessionlogic.js"
@@ -110,6 +111,10 @@ class Choosing(Page):
         data = log(session("a", peak=800000), session("b", peak=50000, model="sonnet"))
         self.assertEqual([self.view(data, f)["scale"] for f in (None, {"model": ["sonnet"]})], [500000, 500000])
 
+    def test_in_the_order_of_size_the_longest_bar_is_the_scale(self):
+        data = log(session("a", peak=830000), session("b", peak=50000, model="sonnet"))
+        self.assertEqual([self.view(data, f, order="peak")["scale"] for f in (None, {"model": ["sonnet"]})], [830000, 500000])
+
 
 class Nights(Page):
     def test_a_night_is_six_in_the_evening_to_eight_in_the_morning(self):
@@ -181,6 +186,36 @@ class One(Page):
         self.assertEqual(pick(None, 9), [5, 9, 2])
         self.assertEqual(pick("Bash", 9), [9, 2, 1])
         self.assertEqual(pick("failed calls", 9), [2, 9])
+
+    def test_a_bar_says_what_brought_the_most_and_not_only_the_biggest_call(self):
+        bar = {"n": 193, "last": 198, "at": "2027-03-10T14:11:00Z", "size": 335000, "added": 21000, "cut": False,
+               "lead": {"key": "own", "tokens": 9000}, "top": {"tool": "Bash", "what": "List", "tokens": 2000}}
+        say = lambda **more: self.call("told", {**session("p1"), "now": "2027-03-11T04:00:00Z"}, {**bar, **more})
+        self.assertEqual(say(), "Calls 193 to 198, 19:41: 335K, up 21K. Its own writing added the largest part: 9K."
+                                " The biggest single call: Bash (List), 2K.")
+        self.assertIn("Its own writing added most of it: 11K.", say(lead={"key": "own", "tokens": 11000}))
+        self.assertIn("335K, and it was cut back here.", say(cut=True))
+        self.assertEqual(say(n=1, last=1, added=0, lead=None, top=None), "Call 1, 19:41: 335K.")
+
+    def test_a_session_over_more_than_one_day_names_the_day_of_every_moment(self):
+        at = lambda **more: self.call("moment", {**session("p1"), "now": "2027-03-11T04:00:00Z", **more}, "2027-03-10T18:31:00Z")
+        self.assertEqual(at(end="2027-03-10T19:00:00Z", start="2027-03-10T18:31:00Z"), "00:01")
+        self.assertEqual(at(end="2027-03-10T19:00:00Z", start="2027-03-10T18:29:00Z"), "11 Mar 00:01")      # past midnight
+        self.assertEqual(at(end=None, start="2027-03-10T18:31:00Z"), "00:01")                             # it runs, since today
+        self.assertEqual(at(end=None, start="2027-03-09T18:31:00Z"), "11 Mar 00:01")
+
+    def test_a_session_is_as_long_here_as_on_the_tonight_page(self):
+        start, end = "2027-03-10T14:22:50Z", "2027-03-10T14:36:10Z"                      # 13 minutes 20 seconds, over 14 minutes of the clock
+        here = self.call("view", log(session("a", start, end)), None, None, "late")["sessions"][0]["minutes"]
+        begun = datetime.strptime("2027-03-10T12:30:00Z", "%Y-%m-%dT%H:%M:%SZ")
+        there = [int((datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ") - begun).total_seconds() // 60) for t in (start, end)]      # night.sessions_of
+        self.assertEqual((here, there[1] - there[0]), (14, 14))
+
+    def test_a_file_that_took_ten_minutes_to_read_was_waiting(self):
+        tool = {"tool": "Read", "calls": 5, "failed": 1, "seconds": 25030, "longest": 25020}
+        self.assertEqual(self.call("toolLine", tool), "5 calls · 1 failed · one call took 6h 57m, probably waiting")
+        self.assertEqual(self.call("toolLine", {**tool, "tool": "Bash", "failed": 0}), "5 calls · 6h 57m")
+        self.assertEqual(self.call("toolLine", {**tool, "failed": 0, "seconds": 599, "longest": 590}), "5 calls · 10m")
 
     def test_a_call_is_named_by_its_note_or_by_its_file(self):
         for step, told in (({"note": "Read the plan", "target": "cat plan.md"}, ["Read the plan", "cat plan.md"]),

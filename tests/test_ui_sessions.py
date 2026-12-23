@@ -88,6 +88,33 @@ class List(Log):
         self.add("bench", session_id="trial", run="fault-1 a1", step="review 1")
         self.assertEqual([s["text"] for s in self.all()], ["Why is it slow?", "fault-1 a1 · review 1"])
 
+    def test_a_phase_with_no_summary_shows_its_last_answer_and_never_a_guessed_task(self):
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:30:00Z")
+        self.ask("s-p1", 1, "runner", "continue", answer="### **WEB-9** is `built`.\nIt waits.")
+        self.ask("s-p1", 2, "system", "<note>", answer=None)
+        listed, one = self.all()[0], self.one("p1")
+        self.assertEqual((listed["story"], listed["text"]), (None, "WEB-9 is built. It waits."))
+        self.assertEqual((one["story"], one["last_answer"], one["last_answer_cut"]), (None, "WEB-9 is built.\nIt waits.", 0))
+        self.summary("p1", "2027-03-10T14:29:00Z", "WEB-41 · implement · light · done", "WEB-41")
+        self.assertEqual((self.all()[0]["text"], self.one("p1")["last_answer"]), ("Did the thing.", None))
+
+    def test_a_summary_with_no_run_id_is_read_by_its_heading(self):
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:30:00Z")
+        self.summary(None, "2027-03-10T14:29:00Z", "WEB-41 · implement · light · waits for you", "WEB-41", needs="- Choose one.")
+        self.ask("s-p1", 1, "runner", "continue", answer="### 2027-03-10 19:59 IST · WEB-41 · implement · light · waits for you\n\nMore.")
+        listed, one = self.all()[0], self.one("p1")
+        self.assertEqual([listed[k] for k in ("story", "result", "asks", "text")], ["WEB-41", "you", "open", "Did the thing."])
+        self.assertEqual((one["story"], one["done_items"], one["last_answer"], one["needs_items"]),
+                         ("WEB-41", ["Did the thing.", "A second thing."], None, ["Choose one."]))
+
+    def test_a_trial_with_no_run_yet_is_known_by_its_folder(self):
+        self.session("a", kind="bench")
+        self.add("bench", session_id="a", folder="r0123456789")
+        self.session("b", kind="bench", start="2027-03-09T14:00:00Z", project="-home-x-work-rabcdef0123-Repo")
+        self.session("c", kind="bench", start="2027-03-08T14:00:00Z", project="-home-x-Repo")
+        self.assertEqual([s["text"] for s in self.all()], ["Trial r0123456789", "Trial rabcdef0123", None])
+        self.assertEqual([self.one(i)["text"] for i in "abc"], ["Trial r0123456789", "Trial rabcdef0123", None])
+
     def test_the_model_is_the_one_that_ran(self):
         self.session("chat", model="claude-haiku-5-5")
         self.assertEqual(self.all()[0]["model"], "haiku")
@@ -175,6 +202,14 @@ class Filled(Log):
             self.assertEqual(sessions.group_of(tool), group)
         self.assertEqual(sessions.tool_name("mcp__chrome-devtools__take_screenshot"), "chrome-devtools: take screenshot")
 
+    def test_a_bar_counts_all_that_came_in_and_its_largest_group(self):
+        self.grown((30000, 0), (40000, 6000), (41000, 0), (20000, 0))
+        with mock.patch.object(sessions, "BARS", 1), mock.patch.object(sessions, "CUT", 20000):
+            self.tool("s", 1, "Read", 3000)
+            self.tool("s", 1, "Bash", 2000)
+            bar = self.one("s")["bars"][0]
+        self.assertEqual((bar["added"], bar["lead"], bar["cut"]), (11000, {"key": "read", "tokens": 6000}, True))
+
     def test_a_long_session_is_drawn_with_few_bars_that_keep_every_peak(self):
         self.session("s", context_peak=99000)
         for n in range(1, 60):
@@ -190,6 +225,8 @@ class Filled(Log):
         self.grown((30000, 0), (40000, 0), (45000, 0))
         self.tool("s", 1, "Read", 10, target="/a/b.py")
         self.tool("s", 2, "Bash", 10, note="List the files", target="ls")
+        self.assertEqual([(b["added"], b["lead"]) for b in self.one("s")["bars"]], [
+            (0, None), (10000, {"key": "read", "tokens": 10000}), (5000, {"key": "command", "tokens": 5000})])
         self.assertEqual([b["top"] for b in self.one("s")["bars"]], [
             None, {"tool": "Read", "what": "/a/b.py", "tokens": 10000}, {"tool": "Bash", "what": "List the files", "tokens": 5000}])
 
@@ -203,8 +240,8 @@ class Detail(Log):
         self.tool("s", 2, "Read", 10, seconds=3, error=1)
         self.tool("s", 3, "Bash", 10, seconds=4)                      # its answer was never read by a later call
         got = self.one("s")
-        self.assertEqual(got["by_tool"], [{"tool": "Read", "calls": 2, "failed": 1, "seconds": 5, "tokens": 10000},
-                                          {"tool": "Bash", "calls": 1, "failed": 0, "seconds": 4, "tokens": 0}])
+        self.assertEqual(got["by_tool"], [{"tool": "Read", "calls": 2, "failed": 1, "seconds": 5, "longest": 3, "tokens": 10000},
+                                          {"tool": "Bash", "calls": 1, "failed": 0, "seconds": 4, "longest": 4, "tokens": 0}])
         self.assertEqual([(s["n"], s["tokens"], s["failed"]) for s in got["steps"]], [(1, 6000, False), (2, 4000, True), (3, 0, False)])
 
     def test_the_biggest_calls_of_each_tool_are_kept_and_every_early_failure(self):

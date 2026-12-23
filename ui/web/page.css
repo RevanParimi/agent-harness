@@ -212,7 +212,8 @@ h2,h3{font-size:16px;font-weight:500}
 .ses .when,.ses .sum{grid-row:1/span 3;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums;line-height:1.35}
 .when strong,.sum strong{display:block;color:var(--ink);font-size:15px}
 .ses .when{grid-column:1}
-.when .on{display:block}
+.when strong{white-space:nowrap}
+.dated .ses{grid-template-columns:104px minmax(0,1fr) 160px 104px}
 .ses .sum{grid-column:4;text-align:right}
 .ses .size{grid-column:3;grid-row:1/span 3;display:flex;gap:10px;align-items:center;font-size:15px;font-variant-numeric:tabular-nums;min-height:20px}
 .size strong{min-width:44px;text-align:right}
@@ -234,6 +235,9 @@ h2,h3{font-size:16px;font-weight:500}
 .said{margin-top:6px;font-size:18px;line-height:1.4;overflow-wrap:anywhere}
 .points{padding-left:18px;margin-top:6px;line-height:1.45;font-size:16px;overflow-wrap:anywhere}
 .points li+li{margin-top:6px}
+.last{margin-top:6px;font-size:16px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere}
+.clamp7{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:7}
+.daytalk{padding:14px 0 6px;font-size:15px}
 .clamp3{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .pile .rest{margin:4px 18px 0 0;display:inline-block}
 #figures dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 20px}
@@ -322,7 +326,7 @@ h2,h3{font-size:16px;font-weight:500}
   h1:not(.bare){min-height:0}
 }
 /* beside the menu there is no room for a figure and its chart, two in a row */
-@media(max-width:920px){.tile{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}}
+@media(max-width:920px){.tile{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
@@ -420,7 +424,7 @@ h2,h3{font-size:16px;font-weight:500}
   #sizes{padding:14px 14px 8px}
   .pole{height:84px}
   /* a session as a card: when and how much, what, how big */
-  .ses{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:14px 2px 14px 16px}
+  .ses,.dated .ses{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:14px 2px 14px 16px}
   .ses::before{left:2px}
   .ses .when,.ses .sum{grid-row:1;display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
   .ses .sum{grid-column:2;text-align:left}

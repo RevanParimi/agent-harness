@@ -71,8 +71,7 @@ function row(s) {
   });
   const title = el('h3'), when = el('p', 'when'), said = el('p', 'who'), size = el('p', 'size');
   title.append(link);
-  when.append(el('strong', '', time(s.start)), el('span', '', s.result === 'running' ? 'running' : s.minutes == null ? '' : L.long(s.minutes)));
-  if (chosen.order !== 'late') when.prepend(el('span', 'on', day(s.start)));
+  when.append(el('strong', '', (chosen.order === 'late' ? '' : ist(s.start, { day: 'numeric', month: 'short' }) + ', ') + time(s.start)), el('span', '', s.result === 'running' ? 'running' : s.minutes == null ? '' : L.long(s.minutes)));
   if (s.result !== 'none') said.append(badgeOf(s));
   said.append(el('span', '', byWhom(s)));
   size.append(level(s.peak, view.scale), el('strong', '', s.peak == null ? 'Not recorded' : L.tokens(s.peak)));
@@ -107,7 +106,7 @@ function sizes() {
 }
 
 function list() {
-  const box = el('section');
+  const box = el('section', chosen.order === 'late' ? '' : 'dated');
   box.id = 'list';
   const head = el('div', 'ph');
   head.append(el('h2', '', count(view.sessions.length, 'session')), Parts.segmented({ late: 'Latest', peak: 'Highest context', tokens: 'Most tokens' },
@@ -202,9 +201,15 @@ function did() {
     const said = { open: 'Needs you', settled: 'It needed you · settled', again: 'It needed you · asked again' }[data.asks];
     p.append(el('h2', data.asks === 'open' ? 'open-ask' : '', said), ...points(data.needs_items, 'needs').filter(Boolean));
   }
-  p.append(el('h2', '', data.result === 'running' ? 'So far' : 'What it did'));
+  if (!data.done_items.length && data.last_answer) {
+    const text = data.last_answer, whole = one.last || text.length < 500, more = keyed('fold:last', button('rest', whole ? 'Show less' : 'Read in full', () => { one.last = !one.last; render(); }));
+    more.hidden = text.length < 500;
+    p.append(el('h2', '', 'Its last answer'), el('p', 'mut', data.result === 'running' ? 'Its summary comes when it ends.' : 'It left no summary, so this is all that is recorded of what it did.'),
+      el('p', 'last' + (whole ? '' : ' clamp7'), text), more);
+    if (whole && data.last_answer_cut) p.append(el('p', 'mut', `${data.last_answer_cut.toLocaleString('en-GB')} more characters are in the log.`));
+  } else p.append(el('h2', '', data.result === 'running' ? 'So far' : 'What it did'));
   if (data.done_items.length) p.append(...points(data.done_items, 'did').filter(Boolean));
-  else p.append(el('p', 'mut', 'No summary was recorded for this session.'));
+  else if (!data.last_answer) p.append(el('p', 'mut', 'No summary was recorded for this session.'));
   const same = data.story && log ? log.sessions.filter(s => s.story === data.story).length : 0;
   if (same > 1) p.append(keyed('same', button('rest', `See all ${same} sessions of ${data.story}`, () => {
     filters.clear();
@@ -238,9 +243,7 @@ function figures(v) {
   return p;
 }
 
-/* what one bar holds, in words */
-const calls = b => b.n === b.last ? `Call ${b.n}` : `Calls ${b.n} to ${b.last}`;
-const barWords = b => `${calls(b)}, ${time(b.at)}: ${L.tokens(b.size)}.` + (b.top ? ` Most came from ${b.top.tool}${b.top.what ? ` (${b.top.what})` : ''}: ${L.tokens(b.top.tokens)}.` : '');
+const at = text => L.moment(data, text);      // with its day when the session lies on more than one
 
 function growthPanel(v) {
   const n = v.bars.length, each = n ? v.bars[0].last - v.bars[0].n + 1 : 0;
@@ -266,22 +269,22 @@ function growthPanel(v) {
   }
   plot.append(axis, bars, budget);
   const ends = el('p', 'ends');
-  ends.append(el('span', '', `${time(v.bars[0].at)}`), el('span', '', `${data.calls} calls`), el('span', '', `${time(v.bars[n - 1].at)}`));
+  ends.append(el('span', '', at(v.bars[0].at)), el('span', '', `${data.calls} calls`), el('span', '', at(v.bars[n - 1].at)));
   const said = el('p', 'told', '');
   said.setAttribute('aria-live', 'polite');
   const show = i => {
     [...bars.children].forEach((b, k) => b.classList.toggle('on', k === i));
     bars.classList.toggle('picked', i != null);
-    said.textContent = i == null ? hint : barWords(v.bars[i]);
+    said.textContent = i == null ? hint : L.told(data, v.bars[i]);
   };
-  const top = v.bars.reduce((a, b) => b.size > a.size ? b : a), hint = `${Shell.phone() ? 'Tap' : 'Point at'} a bar to see what came in. Highest: ${L.tokens(top.size)} at ${time(top.at)}.`;
+  const top = v.bars.reduce((a, b) => b.size > a.size ? b : a), hint = `${Shell.phone() ? 'Tap' : 'Point at'} a bar to see what came in. Highest: ${L.tokens(top.size)} at ${at(top.at)}.`;
   const under = e => { const r = bars.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n))); };
   bars.onpointermove = e => { if (e.pointerType === 'mouse') show(under(e)); };
   bars.onpointerleave = e => { if (e.pointerType === 'mouse') show(null); };
   bars.onclick = e => show(under(e));
   p.append(plot, ends, said);
   show(null);
-  for (const c of data.cuts) p.append(el('p', 'mut', `At ${time(c.at)} it was cut back from ${L.tokens(c.from)} to ${L.tokens(c.to)}.`));
+  for (const c of data.cuts) p.append(el('p', 'mut', `At ${at(c.at)} it was cut back from ${L.tokens(c.from)} to ${L.tokens(c.to)}.`));
   return p;
 }
 
@@ -308,7 +311,7 @@ function toolsPanel() {
   for (const t of one.tools ? all : all.slice(0, ROWS)) {
     const on = one.tool === t.tool, b = keyed('tool:' + t.tool, button('tool' + (on ? ' on' : ''), null, () => { one.tool = on ? null : t.tool; render(); toSteps(); }));
     b.setAttribute('aria-pressed', on);
-    b.append(el('strong', '', t.tool), el('b', '', L.tokens(t.tokens)), el('span', '', [count(t.calls, 'call'), t.failed ? `${t.failed} failed` : '', t.seconds >= 60 ? L.long(t.seconds / 60) : t.seconds + 's'].filter(Boolean).join(' · ')));
+    b.append(el('strong', '', t.tool), el('b', '', L.tokens(t.tokens)), el('span', '', L.toolLine(t)));
     p.append(b);
   }
   const more = fold('tools', all.length, ROWS);
@@ -334,7 +337,7 @@ function stepsPanel() {
     const [first, then] = L.about(s);
     what.append(el('p', 'clamp', first));
     if (then) what.append(el('p', 'mut one-line', then));
-    what.append(el('p', 'mut', [s.tool, `call ${s.n}`, time(s.at), s.seconds == null ? '' : s.seconds < 1 ? 'under 1s' : s.seconds < 60 ? Math.round(s.seconds) + 's' : L.long(s.seconds / 60), s.failed && one.tool !== L.FAILED ? 'failed' : ''].filter(Boolean).join(' · ')));
+    what.append(el('p', 'mut', [s.tool, `call ${s.n}`, at(s.at), s.seconds == null ? '' : s.seconds < 1 ? 'under 1s' : s.seconds < 60 ? Math.round(s.seconds) + 's' : L.long(s.seconds / 60), s.failed && one.tool !== L.FAILED ? 'failed' : ''].filter(Boolean).join(' · ')));
     li.append(el('strong', '', '+' + L.tokens(s.tokens)), what);
     ol.append(li);
   }
@@ -361,7 +364,13 @@ function askedPanel(v) {
     el('p', 'mut', 'The figure on the right is what the context grew by until the next one. Open one to read the answer.'));
   const list = one.noted ? data.questions : v.asked, shown = one.asked ? list : list.slice(0, TALK);
   if (!list.length) p.append(el('p', 'mut', 'Nothing but notes of the system.'));
-  for (const q of shown) p.append(talk(q, data.questions.indexOf(q)));
+  // over more than one day, each day has its heading
+  let last = data.end && L.dayOf(data.start) === L.dayOf(data.end) ? L.dayOf(data.start) : null;
+  for (const q of shown) {
+    if (L.dayOf(q.at) !== last) p.append(el('h3', 'daytalk', day(q.at)));
+    last = L.dayOf(q.at);
+    p.append(talk(q, data.questions.indexOf(q)));
+  }
   const feet = el('p', 'feet'), more = fold('asked', list.length, TALK);
   if (more) feet.append(more);
   if (v.noted.length) feet.append(keyed('noted', button('rest', one.noted ? 'Hide the notes of the system' : `With ${count(v.noted.length, 'note')} of the system`, () => { one.noted = !one.noted; render(); })));

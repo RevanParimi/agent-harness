@@ -65,6 +65,52 @@ def when(text: str) -> datetime:
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
+class Unlinked(Base):
+    """A summary filed with no run id belongs to the phase that closed with the same heading."""
+    TITLE = "WEB-41 · implement · light · waits for you"
+
+    def setUp(self):
+        super().setUp()
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:32:00Z")
+        self.summary(None, "2027-03-10T14:29:00Z", self.TITLE, "WEB-41", needs="- Choose one.")
+
+    def closes(self, text, run="p1", n=1):
+        self.add("qa", session_id=f"s-{run}", n=n, asked_at="2027-03-10T14:00:00Z", asked_by="runner", question="continue", answer=text)
+
+    def told(self):
+        return [(s["story"], s["result"]) for s in self.read()["sessions"]]
+
+    def test_the_same_minute_and_title_link_them(self):
+        self.closes(f"### 2027-03-10 19:59 IST · {self.TITLE}\n\n**What I did**\n- Did the thing.")
+        got = self.read()
+        self.assertEqual([(s["story"], s["step"], s["work"], s["result"], s["note"]) for s in got["sessions"]],
+                         [("WEB-41", "implement", "build", "you", "Did the thing.")])
+        self.assertEqual([(q["story"], q["id"], q["items"]) for q in got["needs_you"]], [("WEB-41", "p1", ["Choose one."])])
+
+    def test_a_closing_text_that_is_not_the_last_answer_counts_too(self):
+        self.closes(f"### 2027-03-10 19:59 IST · {self.TITLE}")
+        self.closes("The background run ended.", n=2)
+        self.assertEqual(self.told(), [("WEB-41", "you")])
+
+    def test_another_minute_another_title_or_a_mention_link_nothing(self):
+        for text in (f"### 2027-03-10 19:58 IST · {self.TITLE}", "### 2027-03-10 19:59 IST · WEB-41 · implement · light · done",
+                     f"I wrote this:\n### 2027-03-10 19:59 IST · {self.TITLE}", "WEB-41 is built."):
+            with self.subTest(text):
+                self.closes(text, n=hash(text))
+                self.assertEqual(self.told(), [(None, "done")])
+
+    def test_two_phases_with_the_same_heading_get_none(self):
+        self.phase("p2", "2027-03-10T14:40:00Z", "2027-03-10T14:50:00Z")
+        for run in ("p1", "p2"):
+            self.closes(f"### 2027-03-10 19:59 IST · {self.TITLE}", run)
+        self.assertEqual(self.told(), [(None, "done"), (None, "done")])
+
+    def test_a_phase_with_a_summary_of_its_own_keeps_it(self):
+        self.closes(f"### 2027-03-10 19:59 IST · {self.TITLE}")
+        self.summary("p1", "2027-03-10T14:20:00Z", "API-9 · implement · light · done", "API-9")
+        self.assertEqual(self.told(), [("API-9", "done")])
+
+
 class Window(Base):
     def test_a_night_runs_from_six_in_the_evening_to_eight_in_the_morning_ist(self):
         self.phase("early", "2027-03-10T12:29:00Z", "2027-03-10T12:50:00Z")   # 17:59 IST

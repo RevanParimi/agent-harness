@@ -32,6 +32,8 @@ QUESTION, ANSWER = 1200, 3000
 TOKENS = ("coalesce(input,0) + coalesce(cache_write_5m,0) + coalesce(cache_write_1h,0) + coalesce(cache_read,0)"
           " + coalesce(output,0)")
 FAMILY = re.compile(r"claude-([a-z]+)-?([\d-]*)")
+MARKS = re.compile(r"\*\*|`|^#+ +", re.M)      # how a text is laid out, not what it says
+FOLDER = re.compile(r"\br[0-9a-f]{10}\b")      # a trial's scratch copy
 IMAGE = re.compile(r"\[image\]\s*")
 
 # what a tool's answer is to a reader: the group it fills the context with
@@ -87,6 +89,21 @@ def opening(text: str | None) -> str | None:
     return short(words, FIRST) if words else "A picture" if text else None
 
 
+def last_answers(db: sqlite3.Connection, session_id: str | None = None) -> dict[str, str]:
+    """Per session, the last answer on record: all that is known of a phase that wrote no summary."""
+    rows = db.execute("SELECT session_id, answer FROM qa WHERE coalesce(answer, '') != '' AND (? IS NULL OR session_id = ?)"
+                      " ORDER BY n", (session_id, session_id))
+    return {row["session_id"]: MARKS.sub("", row["answer"]) for row in rows}
+
+
+def trial_name(run: str | None, step: str | None, folder: str | None, project: str | None) -> str | None:
+    """A trial by its run and step; while the log has none, by the code of the folder it ran in."""
+    if run:
+        return short(" · ".join(p for p in (run, step) if p), FIRST)
+    code = folder or next(iter(FOLDER.findall(project or "")), None)
+    return f"Trial {code}" if code else None
+
+
 def last_reading(db: sqlite3.Connection) -> str | None:
     found = db.execute("SELECT value FROM meta WHERE key = 'last_collect'").fetchone()
     return found[0] if found else None
@@ -99,7 +116,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
         helpers[parent][0] += 1
         helpers[parent][1] += tokens
     own = {row["session_id"]: row for row in db.execute(
-        f"SELECT session_id, kind, started, ended, model, context_peak, tool_calls, cost_usd, {TOKENS} AS tokens"
+        f"SELECT session_id, kind, project, started, ended, model, context_peak, tool_calls, cost_usd, {TOKENS} AS tokens"
         " FROM sessions WHERE kind != 'subagent'")}
     began = db.execute("SELECT min(started) FROM phases").fetchone()[0]
     became = night.needs_you(db, parse(began))[1] if began else {}
@@ -112,7 +129,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
         return {"peak": row["context_peak"], "tokens": row["tokens"] + more, "tools": row["tool_calls"],
                 "cost_usd": row["cost_usd"], "helpers": number}
 
-    out, seen = [], set()
+    out, seen, answers = [], set(), last_answers(db)
     for row, told in (night.phases_of(db, parse(began), now + timedelta(days=1)) if began else []):
         seen.add(row["session_id"])
         real = own.get(row["session_id"])
@@ -121,10 +138,10 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
             "end": row["ended"] or (real["ended"] if real else None),
             "model": model_of(real["model"])[0] if real and real["model"] else row["model"],
             "story": told["story"], "step": told["step"], "work": told["work"], "result": told["result"],
-            "finished": told["finished"], "asks": became.get(row["run_id"]), "text": short(told["note"], NOTE),
+            "finished": told["finished"], "asks": became.get(row["run_id"]), "text": short(told["note"] or answers.get(row["session_id"]), NOTE),
             **figures(row["session_id"])})
     first = dict(db.execute("SELECT session_id, question FROM qa WHERE asked_by = 'owner' ORDER BY n DESC").fetchall())
-    trial = {row["session_id"]: row for row in db.execute("SELECT session_id, run, step FROM bench")}
+    trial = {row["session_id"]: row for row in db.execute("SELECT session_id, folder, run, step FROM bench")}
     for ident, row in own.items():
         if ident in seen or not row["started"]:
             continue
@@ -133,7 +150,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
             "id": ident, "kind": row["kind"], "start": row["started"], "end": row["ended"], "model": model_of(row["model"])[0],
             "story": None, "step": None, "work": None, "finished": False, "asks": None,
             "result": "running" if still_open(row["cost_usd"], row["ended"], collected) else None,
-            "text": short(" · ".join(p for p in (bench["run"], bench["step"]) if p), FIRST) if bench
+            "text": trial_name(*(bench[k] if bench else None for k in ("run", "step", "folder")), row["project"]) if row["kind"] == "bench"
             else opening(first.get(ident)), **figures(ident)})
     return sorted(out, key=lambda s: (s["start"], s["id"]), reverse=True)
 
@@ -198,7 +215,15 @@ def growth(calls: list[tuple], tools: dict[int, list[sqlite3.Row]]) -> dict:
         part = range(a, min(a + size, len(calls)))
         top = max(part, key=lambda i: calls[i][2])
         most = max((best[i] for i in part if best[i]), key=lambda b: b[1], default=None)
+        came: dict[str, float] = defaultdict(float)
+        for i in part:
+            for key, tokens in adds[i].items():
+                came[key] += tokens
+        lead = max(came, key=came.get, default=None)
         bars.append({"n": calls[a][0], "last": calls[part[-1]][0], "at": calls[top][1], "size": calls[top][2],
+                     # what came in with these calls, and the group that brought the most of it
+                     "added": round(sum(came.values())), "cut": any(c["i"] in part for c in cuts),
+                     "lead": {"key": lead, "tokens": round(came[lead])} if lead and came[lead] >= 1 else None,
                      "top": {"tool": tool_name(most[0]["name"]), "what": short(most[0]["note"] or most[0]["target"], 90),
                              "tokens": round(most[1])} if most else None})
     return {
@@ -216,7 +241,7 @@ def tools_of(rows: list[sqlite3.Row], brought: dict[str, float]) -> tuple[list[d
     for row in rows:
         by_tool[row["name"]].append(row)
     tools = [{"tool": tool_name(name), "calls": len(mine), "failed": sum(bool(r["error"]) for r in mine),
-              "seconds": round(sum(r["seconds"] or 0 for r in mine)),
+              "seconds": round(sum(r["seconds"] or 0 for r in mine)), "longest": round(max(r["seconds"] or 0 for r in mine)),
               "tokens": round(sum(brought.get(r["tool_use_id"], 0) for r in mine))} for name, mine in by_tool.items()]
     keep = {r["tool_use_id"]: r for mine in by_tool.values()
             for r in sorted(mine, key=lambda r: -brought.get(r["tool_use_id"], 0))[:STEPS]}
@@ -283,6 +308,7 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
             "account": (row["account"] if row else None) or (phase["account"] if phase else None),
             "has_session": row is not None, "story": None, "step": None, "work": None, "result": None, "finished": False,
             "asks": None, "done_items": [], "needs_items": [], "text": None, "parent": None,
+            "last_answer": None, "last_answer_cut": 0,
         }
         if phase:
             began = parse(phase["started"])
@@ -290,6 +316,8 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
             out.update({k: told[k] for k in ("story", "step", "work", "result", "finished", "done_items", "to_opus")})
             out["asks"] = night.needs_you(db, began)[1].get(phase["run_id"])
             out["needs_items"] = asked_by_it(db, phase["run_id"]) if out["asks"] else []
+            if row and not out["done_items"]:
+                out["last_answer"], out["last_answer_cut"] = capped(last_answers(db, row["session_id"]).get(row["session_id"]), ANSWER)
         elif still_open(row["cost_usd"], row["ended"], collected) and row["kind"] != "subagent":
             out["result"] = "running"
         if not row:
@@ -314,8 +342,8 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
             **grew, "by_tool": tools, "steps": steps, "questions": questions_of(asked, calls), "helpers": helpers,
         })
         if row["kind"] == "bench":
-            trial = db.execute("SELECT run, step FROM bench WHERE session_id = ?", (row["session_id"],)).fetchone()
-            out["text"] = " · ".join(p for p in (trial["run"], trial["step"]) if p) if trial else None
+            trial = db.execute("SELECT run, step, folder FROM bench WHERE session_id = ?", (row["session_id"],)).fetchone()
+            out["text"] = trial_name(*(trial or (None, None, None)), row["project"])
         elif row["kind"] == "subagent" and row["parent_id"]:
             run = db.execute("SELECT run_id FROM phases WHERE session_id = ?", (row["parent_id"],)).fetchone()
             out["parent"] = run["run_id"] if run else row["parent_id"]
@@ -326,7 +354,7 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
 
 
 def asked_by_it(db: sqlite3.Connection, run: str) -> list[str]:
-    for row in db.execute("SELECT title, body FROM summaries WHERE run_id = ? ORDER BY ts DESC, rowid DESC", (run,)):
+    for row in reversed([r for r in night.summaries_of(db) if r["run_id"] == run]):
         items = night.bullets(night.section(row["body"], "Needs you") or "")
         if not night.is_manual(row["title"]) and not night.is_nothing(items):
             return items

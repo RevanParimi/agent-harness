@@ -43,6 +43,7 @@ PART = re.compile(r"\b(?:slice|stage|step|part|phase) (\d+|(?-i:[A-Z])\b)(?: of 
 HOUSEKEEPING = re.compile(r"(?:ran the )?(?:box check|phase brief)\b", re.I)
 # a phase that wrote its summary by hand puts its run's name before the task
 RUN_NAME = re.compile(r"autopilot \d{4}-\d{4}-p\w+", re.I)
+HEADING = re.compile(r"#* *(\d{4}-\d\d-\d\d \d\d:\d\d) IST · (.+)")      # of a summary, as a phase closes with it
 LANES = ("light", "decision path")
 ONE_WAY = re.compile(r"\d{4}-\d\d-\d\d")
 
@@ -107,7 +108,7 @@ def story_key(story: str) -> str:
     return named.pop() if len(named) == 1 else (story or "").strip()
 
 
-def task_of(summary: sqlite3.Row) -> str:
+def task_of(summary: dict) -> str:
     """The task a summary is about. The log's own column holds the title's first part, also when that is
     only the run's name."""
     story = summary["story"] or ""
@@ -195,6 +196,25 @@ def thin(points: list[tuple[int, int]]) -> list[list[int]]:
     return [list(max(head[a:b], key=lambda p: p[1])) for a, b in zip(cuts, cuts[1:])] + [list(points[-1])]
 
 
+def summaries_of(db: sqlite3.Connection) -> list[dict]:
+    """Every summary in time. One filed with no run id gets that of the phase that closed with the same heading,
+    to the minute and the letter; a phase that has a summary of its own, or shares the heading, gets none."""
+    rows = [dict(r) for r in db.execute("SELECT ts, title, story, run_id, body FROM summaries ORDER BY ts, rowid")]
+    has = {r["run_id"] for r in rows if r["run_id"]}
+    closed: dict[tuple[str, str], set[str]] = {}
+    for run, answer in db.execute("SELECT p.run_id, substr(q.answer, 1, 1000) FROM phases p JOIN qa q ON q.session_id = p.session_id"
+                                  " WHERE q.answer LIKE '%20__-__-__ __:__ IST%'"):
+        found = HEADING.match(answer)
+        if found and run not in has:
+            at = datetime.strptime(found.group(1), "%Y-%m-%d %H:%M").replace(tzinfo=IST)
+            closed.setdefault((stamp(at.astimezone(timezone.utc)), found.group(2).strip()), set()).add(run)
+    for row in rows:
+        runs = closed.get((row["ts"], (row["title"] or "").strip()), ())
+        if not row["run_id"] and len(runs) == 1:
+            row["run_id"] = next(iter(runs))
+    return rows
+
+
 def phases_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[tuple[sqlite3.Row, dict]]:
     """Every phase that started in this time, each with what its summary and status say of it."""
     # past the end too, for the one an 07:59 handover to Opus points to
@@ -203,8 +223,8 @@ def phases_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[tu
         " s.context_peak, s.tool_calls FROM phases p LEFT JOIN sessions s ON s.session_id = p.session_id"
         " WHERE p.started >= ? AND p.started < ? ORDER BY p.started, p.run_id",
         (stamp(start), stamp(end + timedelta(minutes=OPUS_GAP_MIN)))).fetchall()
-    summaries: dict[str, sqlite3.Row | None] = {row["run_id"]: None for row in rows}
-    for found in db.execute("SELECT run_id, title, story, body FROM summaries WHERE run_id IS NOT NULL ORDER BY ts, rowid"):
+    summaries: dict[str, dict | None] = {row["run_id"]: None for row in rows}
+    for found in summaries_of(db):
         if found["run_id"] in summaries and not is_manual(found["title"]):
             summaries[found["run_id"]] = found
     last = db.execute("SELECT max(started) FROM phases").fetchone()[0]
@@ -294,8 +314,7 @@ def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict
         became.update({run: how for run in runs})
         return runs
 
-    for row in db.execute("SELECT ts, title, story, run_id, body FROM summaries WHERE ts >= ? ORDER BY ts, rowid",
-                          (stamp(start),)):
+    for row in (r for r in summaries_of(db) if r["ts"] >= stamp(start)):
         named = set(SETTLED_ID.findall((section(row["body"], "Settles") or "").split("\n")[0]))
         # a task whose name holds several ids ("two watches (...)") needs all of them named
         for key in [k for k in newest if (ids := set(SETTLED_ID.findall(k))) and ids <= named]:

@@ -81,6 +81,9 @@ The newest `summaries` row with the phase's run id, leaving out hand-written one
 or just `autopilot`). A title reads `TASK · step · lane · state`. A phase that wrote it by hand puts its run's name first
 ("Autopilot 0310-2100-p1 · WEB-41 · …"): that name is dropped, and a lane is never taken for a step. The note is the first bullet of "What I did"
 that does not open with "Box check" or "Phase brief" (unless there is no other).
+Most summaries before 5 Dec 2026 were filed with no run id. Such a one belongs to the phase that closed with the same heading, to the
+minute and the letter (`night.summaries_of`; 122 phases on 23 Dec). Two phases with one heading, or a heading worded otherwise, get none:
+a link is read, never guessed.
 
 ## Kind of work (first that fits)
 | Kind | When |
@@ -108,8 +111,7 @@ mentions no review. A build that waits for its review is a completed session of 
 part of a task: a task or step naming a slice, stage, step, part or phase with a number or a capital letter
 ("step B") finishes nothing, unless it is the last ("slice 4 of 4").
 
-A phase with no summary shows what its status word says (`DONE` is "completed") and no task or kind. That is
-every phase before 5 Dec 2026, when summaries began to carry the run id.
+A phase with no summary shows what its status word says (`DONE` is "completed") and no task or kind.
 
 A `NEEDS_OPUS` session writes no summary. It takes the task and kind of the session that started within 10
 minutes after it ended (the runner restarts the same phase on Opus), and carries `to_opus: true`.
@@ -191,7 +193,8 @@ is not in the list: it is counted in the session that started it, and opens from
 (new, cache written, cache read, output), **with** the helpers'; `peak`, `tools` and `cost_usd` are the session's own row (its cost
 already includes them). Task, step, work, result and question come from the same rules as Tonight's (`night.phases_of`). A chat and a
 trial have no result ("No result"), except **running**: no cost yet, and a call within 45 minutes of the log's last reading.
-A chat is called by the owner's first words in it, a trial by its run and step.
+A chat is called by the owner's first words in it, a trial by its run and step, or by the code of its folder ("Trial r0123456789") while the
+log has none. A phase with no summary shows its **last answer** instead, under that name: all that is known of it, not a task read into it.
 The page keeps the list and asks each minute with `?seen=<the last reading>`; a log that is no newer answers only that.
 
 ## What filled a session
@@ -205,13 +208,18 @@ length is a fair measure. A context that shrinks by more than 20K at once **was 
 against its own writing. "What filled it" runs from the start, or the last cut, up to the highest point, and adds up to it exactly.
 "What each tool brought in" is over the whole session, so it can be more. A picture has no length of its own: with other
 answers beside it, it is counted too low.
-`growth` has 60 bars at most, each the highest of its calls. Kept per tool: its 8 biggest calls, and the first 12 that failed.
+`growth` has 60 bars at most, each the highest of its calls, with all that came in (`added`) and the group that brought the most (`lead`). Kept per tool: its 8 biggest calls, and the first 12 that failed.
 A question's growth is given only when the calls of all questions add up to the session's. Texts are cut at 1,200 and 3,000 characters, and say so.
 
 ## What the page says (`web/sessionlogic.js`, `web/sessions.js`; tests `tests/test_ui_sessions_page.py`, `tests/test_ui_sessions_browser.py`)
 - **Past the budget** is more than 200,000 tokens of context, counted unrounded. Red is that part, nothing else.
 - **The sizes** (under 100K, to 200K, to 300K, over) are bars and a filter in one. Their counts follow the other filters.
-- **The bars in the list** share one scale of 500K; the few longer ones are drawn cut off at the right, with their figure beside them.
+- **The bars in the list** share one scale of 500K; the few longer ones are drawn cut off at the right, with their figure beside them. In the
+  order "Highest context" the longest is the scale, for there it is what one compares.
+- **A length** counts from the minute it began in to the minute it ended in, as Tonight does and as the times beside it say.
+- **A session over more than one day** names the day at every moment, and its questions stand under the day they were asked.
+- **A bar of the growth** says how much came in and which group brought the most of it, and only then the biggest single call.
+- **A Read, Edit or Write that took ten minutes** did not work that long: it reads "probably waiting", for the log does not say on what.
 - **Every night, or one**: the arrow left of "Every night" leads to the newest; right of the newest night comes every night again. On one
   night "Time" is not offered. The hours chosen on Tonight are not applied here, and are not shown as if they were.
 - **One session** answers in this order: how big and what filled most of it (the headline), what it did, how it grew, what filled it,

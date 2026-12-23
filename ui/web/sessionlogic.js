@@ -36,7 +36,13 @@
   /* past the budget by a rounded thousand or not at all: 200,000 is inside it */
   const sizeOf = peak => peak == null ? 'unknown' : [...SIZES].reverse().find(([, from]) => from ? peak > from : true)[0];
 
-  const minutes = s => s.end ? Math.max(0, (Date.parse(s.end) - Date.parse(s.start)) / 60000) : null;
+  /* From the minute it began in to the minute it ended in, as Tonight counts it: so it agrees with the times written */
+  const minute = text => Math.floor(Date.parse(text) / 60000);
+  const minutes = s => s.end ? Math.max(0, minute(s.end) - minute(s.start)) : null;
+
+  /* a moment of a session: "09:11", and "1 Dec 09:11" when the session lies on more than one day */
+  const moment = (d, text) => (d.end && dayOf(d.start) === dayOf(d.end) || !d.end && dayOf(d.start) === dayOf(d.now) ? '' : `${+dayOf(text).slice(8)} ${MONTHS[+dayOf(text).slice(5, 7) - 1].slice(0, 3)} `)
+    + local(text).toISOString().slice(11, 16);
 
   /* "2h 5m", and in days once it lay open longer than one */
   const long = m => m < 1440 ? dur(m) : some(Math.round(m / 1440), 'day');
@@ -103,7 +109,8 @@
       earlier: (night ? nights.filter(n => n < night) : nights).pop() || null,
       later: night ? nights.find(n => n > night) || null : null,
       // the scale of every bar in the list, whatever the filter; a bar longer than it is drawn as cut off
-      scale: data.budget * SCALE,
+      // (except in the order of size itself, where the longest is what one looks for)
+      scale: Math.max(data.budget * SCALE, ...(order === 'peak' ? sessions.map(s => s.peak || 0) : [])),
       sizes: facets.size.filter(o => o.key !== 'unknown' || o.count),
     };
     for (const [key] of SIZES) if (!v.sizes.some(o => o.key === key)) v.sizes.push({ key, on: false, count: 0 });
@@ -166,6 +173,26 @@
     return `${who} ${grew}.${by}`;
   }
 
+  /* What one bar of the growth holds, in words: how high, how much came in, and what brought the most of it. */
+  function told(d, b) {
+    const which = b.n === b.last ? `Call ${b.n}` : `Calls ${b.n} to ${b.last}`;
+    const up = b.cut ? ', and it was cut back here' : b.added >= 500 ? `, up ${tokens(b.added)}` : '';
+    const out = [`${which}, ${moment(d, b.at)}: ${tokens(b.size)}${up}.`];
+    if (b.lead && b.added >= 500) {
+      const what = FILL[b.lead.key][1];
+      out.push(b.lead.tokens > b.added / 2 ? `${what} added most of it: ${tokens(b.lead.tokens)}.` : `${what} added the largest part: ${tokens(b.lead.tokens)}.`);
+    }
+    if (b.top && b.top.tokens >= 500) out.push(`The biggest single call: ${b.top.tool}${b.top.what ? ` (${b.top.what})` : ''}, ${tokens(b.top.tokens)}.`);
+    return out.join(' ');
+  }
+
+  /* A tool's calls, failures and time. One that reads or writes a file has no work of ten minutes: it waited, and the log does not say for what. */
+  function toolLine(t) {
+    const time = s => s < 60 ? s + 's' : long(s / 60);
+    const waited = /^(Read|Edit|Write)$/.test(t.tool) && t.longest >= 600;
+    return [some(t.calls, 'call'), t.failed ? `${t.failed} failed` : '', waited ? `one call took ${time(t.longest)}, probably waiting` : time(t.seconds)].filter(Boolean).join(' · ');
+  }
+
   /* the parts, largest first; those under one part in a hundred are one line together, so the sum still holds */
   function parts(d) {
     const all = (d.filled || []).map(f => ({ ...f, name: FILL[f.key][0], share: f.tokens / d.peak }));
@@ -202,7 +229,7 @@
     return path ? [s.target.slice(s.target.lastIndexOf('/') + 1), s.target.slice(0, s.target.lastIndexOf('/'))] : [s.target || s.tool, null];
   }
 
-  const api = { about, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED };
+  const api = { about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SessionLogic = api;
 })(this);
