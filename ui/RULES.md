@@ -417,7 +417,7 @@ is and which events hold the autopilot is the harness's own rule: `box_events.py
 - **A day's highest** is the highest of every reading there is: the monitor's, the guard's and the daily line. So it can lie a little above the daily line (on 18 Dec 1,634 MB
   against 1,616), as the guard reads between the monitor's minutes. The monitor's log reaches back about five days, the guard's to 30 Nov; before that only the daily line is left.
 - **A day is the clock's day in India**, as in the daily line, not a night.
-- **What was largest at the peak**: the four largest processes of that sample; one name counts once. Only as long as the monitor's log holds that minute. A name can be cut (the log cuts at 110 characters).
+- **What was largest at the peak**: of the largest processes the sample names, one name counts once and three are shown. Only as long as the monitor's log holds that minute. A name can be cut (the log cuts at 110 characters).
 - **An event** is a line of the two events logs, a restart once however often it is told of. **Not seen** is `box-events.json`, by the runner's own rule.
 - **A push** (`night.runs_of`, the same rule as Tonight's): it begins with its tests and ends with the runner's next word on it. With no such word within 90 minutes: how it ended is not recorded.
   "Not started" is a push the runner would not begin (unfinished files, a hold). Waiting for its hour is no try; what waits is the newest word since the last push.

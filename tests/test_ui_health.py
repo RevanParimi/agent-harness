@@ -141,6 +141,7 @@ class Health(unittest.TestCase):
         self.assertEqual({i: v for i, v in enumerate(q["2027-03-09"]["memory"]) if v is not None}, {42: 900, 54: 1400, 95: 1500})
         self.assertEqual({i: v for i, v in enumerate(q["2027-03-09"]["tasks"]) if v is not None}, {54: 700})
         self.assertEqual(len(q["2027-03-09"]["memory"]), 96)
+        self.assertEqual((q["2027-03-08"]["memory"][40], q["2027-03-08"]["tasks"][40]), (1300, 160))      # the highest of a quarter, not its last
 
     def test_restarts_and_kills_by_day_and_unknown_before_the_log_begins(self):
         self.read()
@@ -195,6 +196,12 @@ class Health(unittest.TestCase):
 
     def test_a_commit_goes_before_a_time(self):
         self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- The 01:10 push (bbbbbbb) deployed.")), {"b": ("The 01:10 push (bbbbbbb) deployed.", True)})
+
+    def test_a_commit_of_an_older_push_is_not_taken_for_the_push_of_that_time(self):
+        self.assertEqual(self.deploy(("2027-03-09T20:30:00Z", "- The 02:40 deploy of aaaaaaa succeeded.")), {})
+
+    def test_a_word_of_success_that_is_denied_is_not_good(self):
+        self.assertFalse(self.deploy(("2027-03-08T03:00:00Z", "- The deploy of aaaaaaa did not end in success."))["a"][1])
 
     def test_a_word_that_names_no_push_or_comes_days_later_or_before_counts_for_nothing(self):
         self.assertEqual(self.deploy(("2027-03-08T03:00:00Z", "- Last night's deploy succeeded, /health 200.\n- After the deploy: read the page at 01:10."),
