@@ -248,6 +248,9 @@ function filterBar(root, changed, phone) {
     root.append(bar.chips, bar.sheet);
   }
 
+  /* a choice's own name on this page, else the usual one */
+  const label = (g, key) => ((view.facets[g] || []).find(o => o.key === key) || {}).name || nameOf(g, key);
+
   /* `whole` says what is in view when nothing is chosen */
   function draw(v, whole) {
     view = v;
@@ -255,7 +258,7 @@ function filterBar(root, changed, phone) {
     for (const g in GROUPS) {
       bar.facets[g].wrap.hidden = !view.facets[g];
       if (!view.facets[g]) continue;
-      const f = bar.facets[g], picked = filter[g].map(k => nameOf(g, k));
+      const f = bar.facets[g], picked = filter[g].map(k => label(g, k));
       f.button.textContent = !picked.length ? GROUPS[g] : picked.length === 1 ? picked[0] : `${picked.length} of ${GROUPS[g].toLowerCase()}`;
       f.button.classList.toggle('on', !!picked.length);
       for (const key in f.options) f.options[key].button.hidden = true;
@@ -264,12 +267,13 @@ function filterBar(root, changed, phone) {
           const b = button('opt', null, () => toggle(g, o.key)), mark = el('i'), n = el('b');
           mark.style.background = g === 'result' ? paint(o.key) : colour(g, o.key);
           mark.hidden = !COLOUR[g];          // only what has a colour of its own shows one
-          b.append(mark, el('span', '', nameOf(g, o.key)), n);
+          b.append(mark, el('span'), n);
           f.pop.append(b);
           f.options[o.key] = { button: b, count: n };
         }
         const { button: b, count: n } = f.options[o.key];
         b.hidden = false;
+        b.querySelector('span').textContent = label(g, o.key);
         n.textContent = o.count;
         b.setAttribute('aria-pressed', o.on);
         b.disabled = !o.count && !o.on;
@@ -299,7 +303,7 @@ function filterBar(root, changed, phone) {
       c.setAttribute('aria-label', 'Remove ' + text);
       bar.chips.append(c);
     };
-    for (const g in GROUPS) for (const k of view.facets[g] ? filter[g] : []) chip(nameOf(g, k), () => filter[g] = filter[g].filter(x => x !== k));
+    for (const g in GROUPS) for (const k of view.facets[g] ? filter[g] : []) chip(label(g, k), () => filter[g] = filter[g].filter(x => x !== k));
     if (filter.story) chip(filter.story, () => filter.story = null);
     if (filter.q.trim()) chip(`“${filter.q.trim()}”`, () => { filter.q = ''; bar.find.value = ''; });
     if (view.narrowed) chip(`${hm(view.a)} to ${hm(view.b)}`, () => { filter.a = 0; filter.b = null; });

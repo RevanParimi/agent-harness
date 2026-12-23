@@ -10,6 +10,7 @@
   const SIZES = [['s', 0], ['m', 100000], ['l', 200000], ['x', 300000]];
   const SCALE = 2.5;                       // budgets: one session of 830K would make all the others look alike
   const WHEN = { d1: DAY, d7: 7 * DAY, d30: 30 * DAY };
+  const NO_TASK = 'Chats, trials, no task'; // the work of what has none: more than "not recorded" says
   const FAILED = 'failed calls';          // chosen in place of a tool
 
   const some = (n, word, many) => `${n} ${n === 1 ? word : many || word + 's'}`;
@@ -97,7 +98,7 @@
       if (g === 'when' && night) continue;
       const there = new Set(all.map(s => s[g]));
       const keys = g === 'when' ? KEYS.when : [...new Set([...KEYS[g].filter(k => there.has(k) || f[g].includes(k)), ...there, ...f[g]])];
-      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), count: all.filter(s => (g === 'when' ? s.age <= WHEN[key] : s[g] === key) && matches(s, f, g)).length }));
+      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), ...(g === 'work' && key === 'unknown' ? { name: NO_TASK } : {}), count: all.filter(s => (g === 'when' ? s.age <= WHEN[key] : s[g] === key) && matches(s, f, g)).length }));
     }
 
     const over = sessions.filter(s => s.peak > data.budget).length;
@@ -229,7 +230,7 @@
     return path ? [s.target.slice(s.target.lastIndexOf('/') + 1), s.target.slice(0, s.target.lastIndexOf('/'))] : [s.target || s.tool, null];
   }
 
-  const api = { about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED };
+  const api = { about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SessionLogic = api;
 })(this);

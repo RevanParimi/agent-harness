@@ -249,16 +249,19 @@ hour its call was made, so a session over midnight is on both days, each with it
 ## What the page says (`web/costlogic.js`, `web/cost.js`; tests `tests/test_ui_cost_page.py`, `tests/test_ui_cost_browser.py`)
 - **The headline**: how many tokens, since when, and what took the most of them. With a filter on: how many match, and their share of all in that time.
   "The last 7 days" is a time, not a filter: it says where the tokens of that time went.
-- **Tokens first, dollars after**, in every line. A share is never rounded to nothing or to all ("under 1%", "over 99%").
+- **Tokens first, dollars after**, in every line; a bar of dollars is grey. In the last list a bar is measured against the largest, and says so; elsewhere a full bar is all. A share is never rounded to nothing or to all ("under 1%", "over 99%").
 - **The last 7 and 30 days** are whole days, today the last; the last 24 hours are clock hours. So on the Sessions page, which counts back from this minute
   by when a session began, the same choice can hold a few sessions more or less.
 - **The bars**: by the hour for one day or 24 hours, by the day up to 62 days, then by the week from Monday. A day with nothing keeps its place, and the
-  bars do not move under a filter. They are split by model or by work, in colours that mean the same everywhere; chats, trials and phases with no task are grey.
+  bars do not move under a filter. They are split by work (first, as the headline speaks of it) or by model; the lists below wear the same colours, the
+  autopilot's bar being its kinds of work one after the other. Chats, trials and phases with no task are grey, and the Work menu names them so here and on Sessions.
 - **One day** has an address (`cost?day=2027-03-10`). The arrows go by days that have a call; right of the newest comes every day. With a mouse a click
   on a bar opens its day; a finger's tap says what the bar is and offers the day under it.
 - **"What for"** is who started it and, for the autopilot, which work; its last lines add up to all. In this list, the models and the accounts, choosing
   a line is the shared filter; the other lines stay, with what they would give. A second tap takes it off.
-- **A task** in the last list narrows the page to it, and then its sessions are listed. Chats, trials and phases with no task are said as one line under it.
+- **A task** in the last list has an address too (`cost?task=WEB-41`, with `day` if one is chosen): Back returns to the list, a new load keeps it. Its
+  choice is the shared filter; taking it off takes it out of the address. A task chosen on another page is only the filter. Then its sessions are listed,
+  each with every model in its tokens, its helpers' too. Chats, trials and phases with no task are said as one line under it.
 - **A phase with no session on record** (25 on 23 Dec, all before 5 Dec) has no tokens; the page says how many are missing, except under a model or an
   account, which are not known of it.
 - **For SCR-5:** tokens per finished task and week against week are not here. **For the harness itself:** output of commands is the largest part of

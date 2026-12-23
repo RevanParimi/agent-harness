@@ -93,16 +93,24 @@ const base = process.argv[1], out = {}, errors = [];
   const at = p => new URL(p.url()).pathname.slice(1) + new URL(p.url()).search;
   const at_bar = async (p, i) => { const r = await p.locator('#days .bars i').nth(i).evaluate(e => { const a = e.getBoundingClientRect(), b = e.parentNode.getBoundingClientRect(); return [(a.left + a.right) / 2, b.bottom - 6]; }); return r; };
 
+  const drawn = p => p.locator('#days .bars > i').evaluateAll(all => all.map(b => [b.getBoundingClientRect().height, ...[...b.children].map(u => u.getBoundingClientRect().height)]));
+
   // 1. a computer: what it says, and the bars as high as their figures
   let p = await open('cost');
   out.head = [await text(p, 'h1'), await text(p, '#sub')];
-  out.bars = await p.locator('#days .bars > i').evaluateAll(all => all.map(b => [b.getBoundingClientRect().height, ...[...b.children].map(u => u.getBoundingClientRect().height)]));
   out.order = await p.locator('#page h2:visible').evaluateAll(all => all.map(h => h.innerText));
-  out.key = await text(p, '#days .key');
-  await click(p, '[data-k="Split by:work"]');
   out.keyWork = await text(p, '#days .key');
+  await click(p, '[data-k="Split by:model"]');
+  out.key = await text(p, '#days .key');
+  out.bars = await drawn(p);
+  // one meaning for a colour: the lists wear the chart's
+  const ink = (s, of = p) => of.locator(s).evaluateAll(all => all.map(e => getComputedStyle(e).backgroundColor));
+  out.inks = [await ink('#days .key i'), await ink('#models .meter i')];
+  await click(p, '[data-k="Split by:work"]');
+  out.inks.push(await ink('#days .key i'), await ink('#for .leaf .meter i'), await ink('#for [data-k="for:phase"] .meter i'), await ink('#for [data-k="for:manual"] .meter i'));
+  out.tracks = [...new Set(await p.locator('#for .meter').evaluateAll(all => all.map(e => Math.round(e.getBoundingClientRect().width))))].length;
   out.kinds = await p.locator('.kind').evaluateAll(all => all.map(k => k.innerText.replace(/\s+/g, ' ')));
-  out.meters = await p.locator('#for .part').evaluateAll(all => all.map(e => [e.querySelector('.name').innerText, e.querySelector('.meter i').getBoundingClientRect().width / e.querySelector('.meter').getBoundingClientRect().width]));
+  out.meters = await p.locator('#for .part').evaluateAll(all => all.map(e => [e.querySelector('.name').innerText, [...e.querySelectorAll('.meter i')].reduce((a, i) => a + i.getBoundingClientRect().width, 0) / e.querySelector('.meter').getBoundingClientRect().width]));
   out.markup = await p.locator('#page b b, #page i i:not(.bars i), #page h3 b').count();
 
   // 2. a mouse reads a bar, and its click opens the day; the arrows and Back
@@ -138,23 +146,35 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 4. a task narrows the page to it; its sessions, and one of them; Back brings the page as it was
   await click(p, '#most .part');
+  out.taskAt = [at(p), await p.evaluate(() => scrollY)];
   out.task = [await text(p, 'h1'), await text(p, '#most h2'), await see(p, '#most .part'), await see(p, '#most .seg')];
   await click(p, '[data-k=same]');
   out.sessions = [at(p), await see(p, '#list .ses')];
   await p.goBack(); await ready(p);
+  out.taskAgain = [at(p), await text(p, 'h1')];
+  await p.goBack(); await ready(p);
+  out.taskLeft = [at(p), await text(p, 'h1'), await p.evaluate(() => scrollY) > 100];
+  await click(p, '#most .part');
+  await p.reload(); await ready(p);
+  out.taskLoaded = await text(p, 'h1');
+  await click(p, '#earlier');
+  out.taskDay = [at(p), await text(p, 'h1')];
   await click(p, '.clear');
+  out.taskOff = [at(p), await text(p, 'h1')];
+  await p.goto(base + 'cost'); await ready(p);
   await click(p, '[data-k="List:sessions"]');
   out.rows = [await see(p, '#most .part')];
   await click(p, '[data-k=more]');
   out.rows.push(await see(p, '#most .part'));
   out.first = await p.locator('#most .name').evaluateAll(all => all.map(e => e.innerText).find(t => t.includes('slow')));
+  out.models = await p.locator('#most .part', { hasText: 'WEB-1, review' }).innerText();
   await click(p, '#most .part');
   out.opened = [at(p), await text(p, '#leave')];
   await click(p, '#leave');
   out.asLeft = [at(p), await see(p, '#most .part'), await p.locator('[data-k="List:sessions"]').getAttribute('aria-pressed')];
   await p.context().close();
 
-  // 5. a phone: a tap tells the bar and offers its day; the arrows are at the foot
+  // 5. a phone: a row's detail has a line of its own;  a tap tells the bar and offers its day; the arrows are at the foot
   p = await open('cost', 390, 844);
   [x, y] = await at_bar(p, 3);
   await p.locator('#days .bars').scrollIntoViewIfNeeded();
@@ -164,6 +184,7 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '[data-k=open-day]');
   out.tapDay = [at(p), await p.locator('#dock #night span').innerText()];
   out.tabs = await p.locator('#tabs a.on').innerText();
+  out.more = await p.locator('#most .part').first().evaluate(e => { const r = s => e.querySelector(s).getBoundingClientRect(); return r('.more').top >= r('b').bottom - 1 && r('.more').width > e.clientWidth * .8; });
   await p.context().close();
 
   // 6. nothing to show, and a log that cannot be read
@@ -272,13 +293,33 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["task"], ["WEB-9 used 10.0M tokens, 20% of all.", "The sessions that took the most", 2, 0])
         self.assertEqual(self.got["sessions"], ["sessions", 2])
 
+    def test_a_task_has_an_address_so_back_and_a_new_load_keep_the_place(self):
+        self.assertEqual(self.got["taskAt"], ["cost?task=WEB-9", 0])
+        self.assertEqual(self.got["taskAgain"], ["cost?task=WEB-9", "WEB-9 used 10.0M tokens, 20% of all."])
+        self.assertEqual(self.got["taskLeft"], ["cost", self.got["head"][0], True])
+        self.assertEqual(self.got["taskLoaded"], "WEB-9 used 10.0M tokens, 20% of all.")
+        self.assertEqual(self.got["taskDay"], ["cost?day=2025-03-09&task=WEB-9", "WEB-9 used 10.0M tokens on 9 March, 83% of all in that time."])
+        self.assertEqual(self.got["taskOff"], ["cost?day=2025-03-09", "12.1M tokens on 9 March. 74% went to building."])
+
+    def test_a_colour_means_the_same_in_the_chart_and_in_the_lists(self):
+        models, in_list, works, leaves, autopilot, chats = self.got["inks"]
+        self.assertEqual(models, in_list)
+        self.assertEqual(works[:2], leaves)
+        self.assertEqual(autopilot, leaves)
+        self.assertEqual(chats, works[2:])
+        self.assertEqual(self.got["tracks"], 1, "every bar of a list has the same length to fill")
+
+    def test_a_session_names_every_model_in_its_tokens(self):
+        self.assertIn("Sonnet\u00a0600K · Opus\u00a0400K", self.got["models"])
+        self.assertTrue(self.got["more"])
+
     def test_a_session_opens_and_back_brings_the_page_as_it_was(self):
         self.assertEqual(self.got["rows"], [8, 17])
         self.assertEqual(self.got["opened"], ["sessions?session=b9", "Back"])
         self.assertEqual(self.got["asLeft"], ["cost", 17, "true"])
 
     def test_on_a_phone_a_tap_tells_the_bar_and_offers_its_day(self):
-        self.assertEqual(self.got["tap"], ["cost", "Tue 4 March: 5.0M tokens, $0.94. Opus 4.4M, Sonnet 600K.", 1])
+        self.assertEqual(self.got["tap"], ["cost", "Tue 4 March: 5.0M tokens, $0.94. Build 4.0M, Review 1.0M.", 1])
         self.assertEqual(self.got["tapDay"][0], "cost?day=2025-03-04")
         self.assertIn("4 March", self.got["tapDay"][1])
         self.assertEqual(self.got["tabs"], "Cost")

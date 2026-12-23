@@ -135,7 +135,8 @@ class Sums(Page):
     def test_small_parts_of_the_context_are_one_line(self):
         data = log([BUILD], [use("b", again=100_000, made=[99_000, 500, 500])])
         self.assertEqual([(m["key"], m["name"], m["tokens"]) for m in self.view(data)["made"]],
-                         [("start", "What they began with", 99_000), ("rest", "2 smaller parts", 1000)])
+                         [("start", "Loaded at the start: instructions, tools", 99_000), ("rest", "2 smaller parts", 1000)])
+        self.assertEqual([p["name"] for p in self.view(data)["made"][1]["parts"]], ["Files they read", "Output of commands"])
 
     def test_tasks_and_sessions_are_by_tokens_and_the_rest_is_said(self):
         got = self.view()
@@ -144,6 +145,8 @@ class Sums(Page):
         self.assertEqual(got["untasked"], 2_500_000)
         self.assertEqual([s["id"] for s in got["sessions"]], ["b", "r", "c", "t", "n"])
         self.assertEqual(sum(s["tokens"] for s in got["sessions"]), got["total"])
+        self.assertEqual(got["sessions"][1]["models"], [{"key": "opus", "tokens": 2_000_000}, {"key": "haiku", "tokens": 500_000}],
+                         "its helpers' model too: their tokens are in the row")
 
     def test_a_phase_with_no_record_is_said_and_counts_nowhere(self):
         lost = session("x", recorded=False, story="WEB-8", at="2027-03-10T20")
@@ -165,6 +168,9 @@ class Filters(Page):
         self.assertEqual(self.counts("account"), {"a": 4, "b": 1})
         self.assertEqual(self.counts("when"), {"d1": 2, "d7": 3, "d30": 4})
         self.assertEqual(self.counts("work", chosen={"model": ["haiku"]}), {"build": 0, "review": 1, "unknown": 0})
+
+    def test_the_choice_of_what_has_no_work_is_named_for_what_it_holds(self):
+        self.assertEqual([o.get("name") for o in self.view()["facets"]["work"]], [None, None, "Chats, trials, no task"])
 
     def test_a_model_chosen_leaves_only_its_own_tokens_of_a_session_with_two(self):
         self.assertEqual(self.view(chosen={"model": ["haiku"]})["total"], 500_000)

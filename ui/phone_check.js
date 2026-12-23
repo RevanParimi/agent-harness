@@ -320,9 +320,10 @@ async () => {
       { name: 'one session', within: '#detail', sheet: true, open: () => press('#late .open'), shut: () => press('#detail .dx') },
     ] },
     // a list, and one session at an address of its own: opened from the list here, or asked for directly
-    cost: { full: () => shown($('#days')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Account menu']), 'a filter on', 'a bar of the chart', 'the bars by work', 'the sessions that took the most'], open: [
+    cost: { full: () => shown($('#days')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Account menu']), 'a filter on', 'a bar of the chart', 'the bars by model', 'the sessions that took the most'], open: [
       { name: 'a bar of the chart', open: () => { const e = $('#days .bars'), all = [...e.children], i = all.findIndex(b => b.children.length), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
-      { name: 'the bars by work', open: () => press('[data-k="Split by:work"]'), shut: () => press('[data-k="Split by:model"]') },
+      { name: 'the bars by model', open: () => press('[data-k="Split by:model"]'), shut: () => press('[data-k="Split by:work"]') },
+      { name: 'the smaller parts', open: () => press('[data-k=parts]'), shut: () => press('[data-k=parts]') },
       { name: 'the sessions that took the most', open: () => press('[data-k="List:sessions"]'), shut: () => press('[data-k="List:tasks"]') },
       { name: 'one task', open: () => press('#most .part'), shut: () => $('.clear').click() },
     ] },

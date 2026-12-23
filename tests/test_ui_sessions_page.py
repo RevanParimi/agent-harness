@@ -102,6 +102,10 @@ class Choosing(Page):
         got = self.view(log(session("a", peak=350000), session("b", peak=None)))["sizes"]
         self.assertEqual([(o["key"], o["count"]) for o in got], [("s", 0), ("m", 0), ("l", 0), ("x", 1), ("unknown", 1)])
 
+    def test_the_choice_of_what_has_no_work_is_named_for_what_it_holds(self):
+        got = self.view(log(session("a"), session("b", kind="manual", work=None)))["facets"]["work"]
+        self.assertEqual([(o["key"], o.get("name")) for o in got], [("build", None), ("unknown", "Chats, trials, no task")])
+
     def test_the_order_puts_what_was_not_recorded_last(self):
         data = log(session("a", peak=None, tokens=None), session("b", peak=5, tokens=9), session("c", peak=7, tokens=8))
         self.assertEqual(self.ids(data, order="peak"), ["c", "b", "a"])

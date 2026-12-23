@@ -11,11 +11,11 @@
   const SMALL = .01;
   const KEYS = { result: ['done', 'you', 'failed', 'back', 'handed', 'running', 'none'], work: ['build', 'review', 'care', 'unknown'],
     model: ['opus', 'sonnet', 'haiku'], kind: ['phase', 'manual', 'bench', 'subagent'], account: [], when: ['d1', 'd7', 'd30'] };
-  const NAME = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', build: 'Build', review: 'Review', care: 'Upkeep', unknown: 'Chats, trials, no task' };
+  const NAME = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', build: 'Build', review: 'Review', care: 'Upkeep', unknown: S.NO_TASK };
   const WENT = { 'phase/build': 'building', 'phase/review': 'reviews', 'phase/care': 'upkeep', 'phase/unknown': 'phases with no task recorded',
     manual: 'chats', bench: 'bench trials', subagent: 'helpers whose session is gone' };
   const MADE = {
-    start: 'What they began with', kept: 'What was left after a cut', read: 'Files they read', command: 'Output of commands', search: 'Searches',
+    start: 'Loaded at the start: instructions, tools', kept: 'Kept after a session was shortened', read: 'Files they read', command: 'Output of commands', search: 'Searches',
     web: 'Web pages', helper: 'Answers of helpers', edit: 'Answers to edits', guide: 'Guides and tools they loaded', browser: 'The browser',
     service: 'Connected services', other: 'Other tools', own: 'Their own writing: thinking, commands, files', message: 'Messages to them',
   };
@@ -129,7 +129,7 @@
       const pool = g === 'when' ? left([], rows) : left([g]);
       const of = g === 'model' ? r => r.model : r => r.s[g];
       const there = [...new Set((g === 'when' ? [] : timed).map(of))];
-      facets[g] = (g === 'when' ? KEYS.when : inOrder([...new Set([...there, ...f[g]])], KEYS[g])).map(key => ({ key, on: f[g].includes(key),
+      facets[g] = (g === 'when' ? KEYS.when : inOrder([...new Set([...there, ...f[g]])], KEYS[g])).map(key => ({ key, on: f[g].includes(key), ...(g === 'work' && key === 'unknown' ? { name: S.NO_TASK } : {}),
         count: new Set(pool.filter(r => g === 'when' ? r.hour >= since(key, data.now) : of(r) === key).map(r => r.s)).size }));
     }
 
@@ -142,7 +142,7 @@
     const parts = data.groups.map((key, i) => ({ key, name: MADE[key] || key, tokens: sum(seen, r => r.made[i]) }))
       .filter(m => m.tokens).map(m => ({ ...m, share: m.tokens / context })).sort((a, b) => b.tokens - a.tokens);
     const small = parts.filter(m => m.share < SMALL);
-    const made = small.length < 2 ? parts : [...parts.filter(m => m.share >= SMALL), { key: 'rest', name: `${small.length} smaller parts`,
+    const made = small.length < 2 ? parts : [...parts.filter(m => m.share >= SMALL), { key: 'rest', name: `${small.length} smaller parts`, parts: small,
       tokens: sum(small, m => m.tokens), share: sum(small, m => m.tokens) / context }];
 
     // what for: who started it, and for the autopilot which work. Whatever of it is chosen, the others stay beside it
@@ -174,7 +174,9 @@
         parts: inOrder([...sorts.keys()], KEYS[split === 'work' ? 'work' : 'model']).map(k => ({ key: k, name: NAME[k] || k, tokens: sum(sorts.get(k), r => r.tokens) })) };
     });
 
-    const own = by(seen, r => r.s), entry = ([s, mine]) => ({ ...s, tokens: sum(mine, r => r.tokens), usd: costOf(mine), models: [...new Set(mine.filter(r => !r.helper).map(r => r.model))] });
+    const own = by(seen, r => r.s), entry = ([s, mine]) => ({ ...s, tokens: sum(mine, r => r.tokens), usd: costOf(mine),
+      // with its helpers', as the tokens are
+      models: [...by(mine, r => r.model)].map(([key, some]) => ({ key, tokens: sum(some, r => r.tokens) })).sort((a, b) => b.tokens - a.tokens) });
     const busiest = [...own].map(entry).sort((a, b) => b.tokens - a.tokens);
     const tasks = [...by(busiest.filter(s => s.story), s => s.story)].map(([story, mine]) => ({ story, sessions: mine.length,
       works: inOrder([...new Set(mine.map(s => s.work))], KEYS.work).map(k => ({ key: k, tokens: sum(mine.filter(s => s.work === k), s => s.tokens) })),
