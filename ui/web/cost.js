@@ -282,10 +282,12 @@ function leave() {
 
 function open(was) {
   leave();
-  // a task in the address is chosen; back on an address without one, that choice goes again. One chosen on another page stays
+  // a task in the address is chosen; back on an address without one, that choice goes again
   const task = param('task');
   if (task) filter.story = task; else if (named && filter.story === named) filter.story = null;
-  named = task;
+  named = filter.story;
+  // one chosen on another page comes into the address too, so a new load keeps it
+  if (!task && filter.story) Shell.move(addressOf(day(), filter.story), () => {}, { instead: true });
   if (was) Object.assign(chosen, was); else chosen.shown = FEW;
   if (log) render();
   else {

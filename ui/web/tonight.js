@@ -696,7 +696,8 @@ async function load() {
 
 Shell.page('tonight', {
   open: openNight,
-  close: leave,
+  // a chosen task goes along to the other pages, as every filter does; another night drops it
+  close() { const task = filter.story; leave(); filter.story = task; },
   changed: render,
   tick: load,
   stays: () => stays(shown.tonight),

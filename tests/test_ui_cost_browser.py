@@ -59,6 +59,9 @@ def cost_log(folder: Path) -> Path:
     add("calls", session_id="chat", call_id="c", n=1, ts="2025-03-09T10:00:00Z", model="claude-opus-5-6", input=0, cache_write_5m=0, cache_write_1h=0,
         cache_read=2_000_000, output=100_000)
     add("qa", session_id="chat", n=1, asked_at="2025-03-09T10:00:00Z", asked_by="owner", question="<i>Why</i> is it slow?", answer="It is.", calls=1)
+    # one by night, whose session was not found: Tonight names its task, and it adds no token here
+    add("phases", run_id="n9", started="2025-03-09T13:00:00Z", ended="2025-03-09T13:30:00Z", status="DONE", model="opus", kind="story")
+    add("summaries", id="n9", ts="2025-03-09T13:30:00Z", title="WEB-9 · build · light · done", story="WEB-9", run_id="n9", body="**What I did**\n- More.\n")
     add("meta", key="last_collect", value="2025-03-09T11:00:00Z")
     db.commit()
     db.close()
@@ -172,6 +175,20 @@ const base = process.argv[1], out = {}, errors = [];
   out.opened = [at(p), await text(p, '#leave')];
   await click(p, '#leave');
   out.asLeft = [at(p), await see(p, '#most .part'), await p.locator('[data-k="List:sessions"]').getAttribute('aria-pressed')];
+  await p.context().close();
+
+  // a task chosen on Tonight comes along by way of Sessions, and into the address, so a new load keeps it
+  p = await open('?night=2025-03-09');
+  await click(p, '#names button', { hasText: 'WEB-9' });
+  await click(p, '#side a[data-page=sessions]');
+  out.brought = [await see(p, '#list .ses')];
+  await click(p, '#side a[data-page=cost]');
+  out.brought.push(at(p), await text(p, 'h1'));
+  await p.goBack(); await ready(p);
+  out.brought.push(at(p));
+  await p.goForward(); await ready(p);
+  await click(p, '#side a[data-page=cost]');
+  out.brought.push(at(p), await text(p, 'h1'));
   await p.context().close();
 
   // 5. a phone: a row's detail has a line of its own;  a tap tells the bar and offers its day; the arrows are at the foot
@@ -291,7 +308,7 @@ class Browser(unittest.TestCase):
 
     def test_a_task_narrows_the_page_and_leads_to_its_sessions(self):
         self.assertEqual(self.got["task"], ["WEB-9 used 10.0M tokens, 20% of all.", "The sessions that took the most", 2, 0])
-        self.assertEqual(self.got["sessions"], ["sessions", 2])
+        self.assertEqual(self.got["sessions"], ["sessions", 3])
 
     def test_a_task_has_an_address_so_back_and_a_new_load_keep_the_place(self):
         self.assertEqual(self.got["taskAt"], ["cost?task=WEB-9", 0])
@@ -300,6 +317,10 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["taskLoaded"], "WEB-9 used 10.0M tokens, 20% of all.")
         self.assertEqual(self.got["taskDay"], ["cost?day=2025-03-09&task=WEB-9", "WEB-9 used 10.0M tokens on 9 March, 83% of all in that time."])
         self.assertEqual(self.got["taskOff"], ["cost?day=2025-03-09", "12.1M tokens on 9 March. 74% went to building."])
+
+    def test_a_task_chosen_on_another_page_comes_along_into_the_address(self):
+        self.assertEqual(self.got["brought"], [1, "cost?task=WEB-9", "WEB-9 used 10.0M tokens, 20% of all.", "sessions?night=2025-03-09",
+                                               "cost", self.got["head"][0]])
 
     def test_a_colour_means_the_same_in_the_chart_and_in_the_lists(self):
         models, in_list, works, leaves, autopilot, chats = self.got["inks"]

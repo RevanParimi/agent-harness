@@ -344,7 +344,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .part.on{background:#E7E0F8}
 .part.on .meter,.part:hover .meter{background:#fff}
 #models .part small{display:inline;margin-left:7px;white-space:nowrap}
-#most .rows{margin-top:8px}
+#most .rows,#most .ph+.mut{margin-top:8px}
 #most .part{grid-template-columns:minmax(0,5fr) minmax(0,4fr) 62px 66px 66px;gap:0 16px;align-items:center;border-top:1px solid #EEEBF5;border-radius:0;padding:9px 8px}
 #most .part:first-child{border-top-color:transparent}
 #most .part>*{grid-row:1/span 2}

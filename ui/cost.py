@@ -70,7 +70,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> dic
                     "account": row["account"] if row else None, "at": hour_of(s["start"]), "recorded": row is not None})
 
     for s in listed:
-        enter(record[s["id"]] if s["kind"] == "phase" else s["id"], s)
+        enter(record.get(s["id"], s["id"]), s)      # a phase is listed by its run; one whose row is not written yet, by its session
 
     tools: dict[str, dict[int, list[sqlite3.Row]]] = defaultdict(lambda: defaultdict(list))
     for t in db.execute("SELECT session_id, call_n, tool_use_id, name, out_chars FROM tools ORDER BY ts, call_n"):

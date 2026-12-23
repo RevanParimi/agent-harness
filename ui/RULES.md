@@ -260,7 +260,7 @@ hour its call was made, so a session over midnight is on both days, each with it
 - **"What for"** is who started it and, for the autopilot, which work; its last lines add up to all. In this list, the models and the accounts, choosing
   a line is the shared filter; the other lines stay, with what they would give. A second tap takes it off.
 - **A task** in the last list has an address too (`cost?task=WEB-41`, with `day` if one is chosen): Back returns to the list, a new load keeps it. Its
-  choice is the shared filter; taking it off takes it out of the address. A task chosen on another page is only the filter. Then its sessions are listed,
+  choice is the shared filter; taking it off takes it out of the address. A task chosen on Tonight or Sessions comes along and into the address. Then its sessions are listed,
   each with every model in its tokens, its helpers' too. Chats, trials and phases with no task are said as one line under it.
 - **A phase with no session on record** (25 on 23 Dec, all before 5 Dec) has no tokens; the page says how many are missing, except under a model or an
   account, which are not known of it.

@@ -103,6 +103,15 @@ class Rows(Cost):
         self.phase("p2", "2027-03-10T15:00:00Z", "2027-03-10T15:30:00Z")
         self.assertEqual({s["id"]: s["recorded"] for s in self.got()["sessions"]}, {"p1": False, "p2": True})
 
+    def test_a_phase_read_before_its_own_row_is_written_does_not_break_the_page(self):
+        """The collector writes sessions and phases one after the other; a reading between the two finds only the first."""
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:30:00Z")
+        self.session("s-new", kind="phase", start="2027-03-10T15:00:00Z")
+        self.use("s-new", 1, "2027-03-10T15:01:00Z", again=9)
+        data = self.got()
+        self.assertEqual([(r["session"], r["again"]) for r in self.rows(data)], [("s-new", 9)])
+        self.assertTrue(next(s for s in data["sessions"] if s["id"] == "s-new")["recorded"])
+
     def test_a_helper_whose_session_is_gone_is_still_counted(self):
         self.session("lost", kind="subagent", parent_id="gone")
         self.use("lost", 1, "2027-03-10T14:01:00Z", again=9)
