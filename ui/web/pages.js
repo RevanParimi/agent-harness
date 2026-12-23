@@ -1,0 +1,43 @@
+/* The app's pages: the one list that the menu, the phone's bar, the addresses and the titles are made
+   from. A page is in the menu as a link only when `ready` is true; the others are named as not built.
+   Its address is its id, always relative: behind code-server the app lives at /proxy/<port>/.
+   server.py answers the same ids (tests/test_ui_shell.py holds the two together). */
+(function (root) {
+  'use strict';
+
+  const list = [
+    { id: 'tonight', name: 'Tonight', ready: true, question: 'What happened last night, and what needs me?',
+      icon: 'M20 14.5A8 8 0 1 1 10 4a6.5 6.5 0 0 0 10 10.5z' },
+    { id: 'sessions', name: 'Sessions', question: 'What did this session do, and why was it big?',
+      icon: 'M4 6h10M4 12h16M9 18h11' },
+    { id: 'cost', name: 'Cost', question: 'Where do the tokens go?', icon: 'M5 20V11M12 20V4M19 20V8' },
+    { id: 'decisions', name: 'Decisions', question: 'What was decided for me, and what waits?',
+      icon: 'M4 5h16v11h-8l-4 4v-4H4z' },
+    { id: 'trends', name: 'Trends', question: 'Is it getting better?', icon: 'M3 17l6-6 4 4 8-9' },
+    { id: 'tasks', name: 'Tasks', question: 'What comes next?', icon: 'M4 7l2 2 3-4M4 17l2 2 3-4M13 7h7M13 17h7' },
+    { id: 'proof', name: 'Proof', question: 'Can I trust this change?',
+      icon: 'M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5' },
+    { id: 'health', name: 'Health', question: 'Is the machine all right?', icon: 'M3 12h4l3-7 4 14 3-7h4' },
+    { id: 'alerts', name: 'Alerts', question: 'What broke, and is it fixed?',
+      icon: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4' },
+    { id: 'rules', name: 'Rules', question: 'What is it allowed to do?', icon: 'M4 8h9M19 8h1M16 5v6M4 16h1M11 16h9M8 13v6' },
+  ];
+  const TABS = 4;            // what fits beside "All pages" on the narrowest phone
+
+  const find = id => list.find(p => p.id === id) || null;
+
+  /* The page of an address: its last part, whatever stands before it. */
+  function at(pathname) {
+    const last = pathname.slice(pathname.lastIndexOf('/') + 1);
+    return last === '' || last === 'index.html' ? list[0] : find(last);
+  }
+
+  const href = id => id === list[0].id ? './' : id;
+
+  /* The pages in a phone's bar: the first ones that work. */
+  const tabs = (pages = list) => pages.filter(p => p.ready).slice(0, TABS).map(p => p.id);
+
+  const api = { list, find, at, href, tabs };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Pages = api;
+})(this);

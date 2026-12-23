@@ -1,0 +1,265 @@
+/* The parts every page is made of: the colours with their meaning, text as text, the badge, the small
+   charts, the hover card and the one filter bar. Everything from the log is put on the page as text
+   (textContent), never as HTML. */
+(function (root) {
+'use strict';
+const { hm } = Logic;
+const HOUR_STEP = 10;                      // the hours move in tens of minutes
+
+const RESULT = { done: 'Completed', you: 'Needs you', failed: 'Failed', back: 'Sent back', handed: 'Handed over', running: 'Running' };
+const MARK = { you: '?', failed: '✕' };
+const NAMES = {
+  work: { build: 'Build', review: 'Review', care: 'Upkeep', unknown: 'Not recorded' },
+  result: RESULT,
+  model: { opus: 'Opus', sonnet: 'Sonnet', unknown: 'Not recorded' },
+};
+const GREY = '#C9C5D8';
+const COLOUR = {
+  work: { build: '#6D44C9', review: '#2A8FCB', care: '#CF5A9A' },
+  result: { done: '#12A594', you: '#EDB11E', failed: '#D2334C', back: '#4D4670', handed: '#8E86A8', running: '#655F80' },
+  model: { opus: '#3A2670', sonnet: '#A08BE0' },
+};
+const colour = (group, key) => COLOUR[group][key] || GREY;
+const nameOf = (group, key) => NAMES[group][key] || key;
+const STRIPES = 'repeating-linear-gradient(45deg,#655F80 0 2px,#fff 2px 5px)';
+const paint = result => result === 'running' ? STRIPES : colour('result', result);
+
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+const SVG = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs, parent) => {
+  const e = document.createElementNS(SVG, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.append(e);
+  return e;
+};
+const money = v => '$' + v.toFixed(2);
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const ist = (text, options) => new Date(text).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', ...options });
+const button = (cls, text, click) => {
+  const b = el('button', cls, text);
+  b.type = 'button';
+  b.onclick = click;
+  return b;
+};
+const badge = result => el('span', 'bd ' + result, RESULT[result] || result);
+
+/* a small choice of which exactly one is on; `pick` gets its key */
+function segmented(options, current, pick, label) {
+  const s = el('div', 'seg');
+  s.setAttribute('role', 'group');
+  s.setAttribute('aria-label', label);
+  for (const key in options) {
+    const b = button('', options[key], () => pick(key));
+    b.setAttribute('aria-pressed', key === current);
+    b.dataset.k = `${label}:${key}`;
+    s.append(b);
+  }
+  return s;
+}
+
+/* the card beside the pointer: a name and one line; no name hides it */
+function tip(title, text, x, y) {
+  const t = $('#tip');
+  if (!title) { t.hidden = true; return; }
+  t.textContent = '';
+  t.append(el('strong', '', title), el('span', '', text));
+  t.hidden = false;
+  t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, x + 14)) + 'px';
+  t.style.top = Math.max(8, Math.min(innerHeight - t.offsetHeight - 8, y - t.offsetHeight - 12)) + 'px';
+}
+
+function spark(values, id) {
+  const s = svg('svg', { viewBox: '0 0 160 146', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+  const max = Math.max(...values, 1), n = values.length - 1 || 1;
+  const points = values.map((v, i) => [i / n * 160, 124 - v / max * 84]);
+  let d = `M${points[0]}`;
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = points[i - 1], [c, e] = points[i], h = (a + c) / 2;
+    d += `C${h} ${b} ${h} ${e} ${c} ${e}`;
+  }
+  const g = svg('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, svg('defs', {}, s));
+  svg('stop', { 'stop-color': '#6D44C9', 'stop-opacity': .28 }, g);
+  svg('stop', { offset: 1, 'stop-color': '#6D44C9', 'stop-opacity': 0 }, g);
+  svg('path', { d: d + 'L160 146L0 146Z', fill: `url(#${id})` }, s);
+  svg('path', { d, fill: 'none', stroke: '#6D44C9', 'stroke-width': 2.4, 'vector-effect': 'non-scaling-stroke' }, s);
+  return s;
+}
+
+function tile(title, big, sub, line) {
+  const p = el('section', 'p tile'), d = el('div');
+  d.append(el('h3', '', title), el('p', 'big', big), el('p', 'mut', sub));
+  p.append(d, line);
+  return p;
+}
+
+/* a round step that gives at most five lines */
+function stepFor(top) {
+  for (let ten = 0.1; ; ten *= 10) {
+    for (const k of [1, 2, 5]) if (top / (k * ten) <= 5) return +(k * ten).toFixed(2);
+  }
+}
+
+/* ---------- the filter bar: built once, so a slider being dragged or a word being typed stays ----------
+   One bar and one filter for the whole app: what is chosen on a page is still chosen on the next.
+   `changed` is called after every choice. `draw` takes a page's view: `facets` (its choices with their
+   counts), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no span has no hours. */
+const GROUPS = { work: 'Work', result: 'Result', model: 'Model' };
+
+function filterBar(root, changed) {
+  const filter = { work: [], result: [], model: [], story: null, q: '', a: 0, b: null };
+  const bar = { facets: {} };
+  let view = null;
+
+  function clear() {
+    Object.assign(filter, { work: [], result: [], model: [], story: null, q: '', a: 0, b: null });
+    bar.find.value = '';
+  }
+
+  function toggle(group, key) {
+    filter[group] = filter[group].includes(key) ? filter[group].filter(k => k !== key) : [...filter[group], key];
+    changed();
+  }
+
+  /* shuts an open menu and gives its button back */
+  function closeMenus() {
+    let was = null;
+    for (const g in bar.facets) {
+      const f = bar.facets[g];
+      if (!f.pop.hidden) was = f.button;
+      f.pop.hidden = true;
+      f.button.setAttribute('aria-expanded', false);
+    }
+    return was;
+  }
+
+  function build() {
+    const phone = button('pf', 'Filter', () => {
+      const open = root.classList.toggle('open');
+      phone.setAttribute('aria-expanded', open);
+      phone.textContent = open ? 'Done' : 'Filter';
+      if (!open) closeMenus();
+    });
+    phone.setAttribute('aria-expanded', false);
+    bar.chips = el('div', 'chips');
+    const facets = el('div', 'facets');
+    for (const g in GROUPS) {
+      const wrap = el('div', 'facet'), pop = el('div', 'pop');
+      const b = button('fbtn', GROUPS[g], () => {
+        const open = pop.hidden;
+        closeMenus();
+        pop.hidden = !open;
+        b.setAttribute('aria-expanded', open);
+      });
+      b.setAttribute('aria-expanded', false);
+      pop.hidden = true;
+      pop.setAttribute('role', 'group');
+      pop.setAttribute('aria-label', GROUPS[g]);
+      wrap.append(b, pop);
+      facets.append(wrap);
+      bar.facets[g] = { button: b, pop, options: {} };
+    }
+    bar.find = el('input', 'find');
+    bar.find.type = 'search';
+    bar.find.name = 'find';
+    bar.find.placeholder = 'Find a task';
+    bar.find.setAttribute('aria-label', 'Find a task');
+    bar.find.oninput = () => { filter.q = bar.find.value; changed(); };
+    // the button hides itself, so the focus goes to the search box beside it
+    bar.clear = button('clear', 'Clear', () => { clear(); changed(); bar.find.focus({ preventScroll: true }); });
+    bar.phone = phone;
+    facets.append(bar.find, bar.clear);
+
+    const hours = el('div', 'range'), track = el('div', 'rt');
+    const ends = ['From', 'Until'].map((name, i) => {
+      const input = el('input');
+      input.type = 'range';
+      input.name = name.toLowerCase();
+      input.min = 0;
+      input.step = HOUR_STEP;
+      input.setAttribute('aria-label', name);
+      input.oninput = () => {
+        Object.assign(filter, Logic.hours(filter, i ? 'b' : 'a', +input.value, view.span));
+        changed();
+      };
+      track.append(input);
+      return { input, label: el('output') };
+    });
+    hours.append(ends[0].label, track, ends[1].label);
+    bar.hours = { root: hours, track, ends };
+    root.append(phone, bar.chips, facets, hours);
+  }
+
+  /* `whole` says what is in view when nothing is chosen */
+  function draw(v, whole) {
+    view = v;
+    root.hidden = false;
+    for (const g in GROUPS) {
+      const f = bar.facets[g], picked = filter[g].map(k => nameOf(g, k));
+      f.button.textContent = !picked.length ? GROUPS[g] : picked.length === 1 ? picked[0] : `${picked.length} of ${GROUPS[g].toLowerCase()}`;
+      f.button.classList.toggle('on', !!picked.length);
+      for (const key in f.options) f.options[key].button.hidden = true;
+      for (const o of view.facets[g]) {
+        if (!f.options[o.key]) {
+          const b = button('opt', null, () => toggle(g, o.key)), mark = el('i'), n = el('b');
+          mark.style.background = g === 'result' ? paint(o.key) : colour(g, o.key);
+          b.append(mark, el('span', '', nameOf(g, o.key)), n);
+          f.pop.append(b);
+          f.options[o.key] = { button: b, count: n };
+        }
+        const { button: b, count: n } = f.options[o.key];
+        b.hidden = false;
+        n.textContent = o.count;
+        b.setAttribute('aria-pressed', o.on);
+        b.disabled = !o.count && !o.on;
+      }
+    }
+    bar.clear.hidden = !view.filtered;
+    bar.clear.textContent = filter.story ? `Clear ${filter.story}` : 'Clear';
+    bar.hours.root.hidden = !view.span;
+    if (view.span) {
+      bar.hours.ends.forEach(({ input, label }, i) => {
+        const t = i ? view.b : view.a;
+        input.max = view.span;
+        input.value = t;
+        input.setAttribute('aria-valuetext', hm(t));
+        label.textContent = hm(t);
+      });
+      bar.hours.track.style.setProperty('--a', view.a / view.span);
+      bar.hours.track.style.setProperty('--b', view.b / view.span);
+    }
+
+    /* on a phone the bar is shut: say what is chosen, each removable with one tap */
+    bar.chips.textContent = '';
+    const chip = (text, remove) => {
+      const c = button('chip', text + ' ×', () => { remove(); changed(); bar.phone.focus({ preventScroll: true }); });
+      c.setAttribute('aria-label', 'Remove ' + text);
+      bar.chips.append(c);
+    };
+    for (const g in GROUPS) for (const k of filter[g]) chip(nameOf(g, k), () => filter[g] = filter[g].filter(x => x !== k));
+    if (filter.story) chip(filter.story, () => filter.story = null);
+    if (filter.q.trim()) chip(`“${filter.q.trim()}”`, () => { filter.q = ''; bar.find.value = ''; });
+    if (view.narrowed) chip(`${hm(view.a)} to ${hm(view.b)}`, () => { filter.a = 0; filter.b = null; });
+    if (bar.chips.children.length > 1) {
+      bar.chips.prepend(button('chip', 'Clear all', () => { clear(); changed(); bar.phone.focus({ preventScroll: true }); }));
+    }
+    if (!view.filtered) bar.chips.append(el('span', 'mut', whole));
+  }
+
+  function hide() {
+    closeMenus();
+    root.hidden = true;
+  }
+
+  build();
+  return { filter, clear, closeMenus, draw, hide };
+}
+
+root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist,
+  RESULT, MARK, NAMES, colour, nameOf, paint };
+})(this);

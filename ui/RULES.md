@@ -1,3 +1,20 @@
+# The app's rules
+
+## The shell (`web/pages.js`, `web/shell.js`, `web/parts.js`; tests `tests/test_ui_shell.py`)
+- **One list of pages**, `pages.js`: name, question, icon, address. The menu, the phone's bar, the titles and the
+  addresses come from it; `server.py` answers the same ids. A page becomes a link the day `ready: true` is set.
+  Until then the menu names it under "Not built yet", as plain text: no entry leads nowhere. Its address says so.
+- **An address** is the page's id (`sessions`), Tonight's is the bare one. All are relative, because behind
+  code-server the app lives at `/proxy/<port>/`. Moving between pages keeps the app loaded; Back works; a click for
+  a new tab is the browser's.
+- **One filter** for the whole app (`Shell.filters`): it stays on from page to page and is drawn by the same bar. A
+  page gives it its choices with counts (`draw(view, whole)`); a view with no `span` has no hours.
+- **The menu's badge and "running" line** are true on every page: away from Tonight the shell reads them itself.
+- A page is one script that calls `Shell.page(id, { open, close, changed, tick, key, resize })`; what it was still
+  reading when it is left never draws over the next page. Shared parts are in `parts.js`: use them, add to them.
+- **On a phone** the first four built pages sit in the bar below, and "All pages" lifts the menu as a sheet (shut by
+  Escape, a tap outside, or going to a page).
+
 # The Tonight page's data: how a row becomes what the page shows
 
 `night.py` reads the harness log (`../logs/harness.db`, see `../LOGGING.md`) read-only and prints one night:
@@ -82,7 +99,7 @@ A session's `end` and its context minutes can pass 840 (it ran past 08:00): the 
 and for "time worked", and says the real length and end in words. A session that began before 18:00 is on no
 night, even if it ran into one.
 
-## What the page says (`web/logic.js`, tests `tests/test_ui_page.py`)
+## What the page says (`web/logic.js`, drawn by `web/tonight.js`; tests `tests/test_ui_page.py`)
 - **A task** is every session of one task id on this night. It is **finished** if one of them finished it and no
   later one was sent back, failed or needs the owner. A session with no task recorded counts as a session only.
 - **Headline:** tasks finished, sessions failed, questions waiting. "New question" and "Nothing new needs you":

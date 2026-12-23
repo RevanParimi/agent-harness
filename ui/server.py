@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The harness's Tonight page (HARNESS-UI-1): the last night of the autopilot, from the harness log.
+"""The harness's own pages, from the harness log: Tonight, and the shell the others move into.
 
     python3 ui/server.py [--port 8768]
 
@@ -33,8 +33,14 @@ FILES = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/page.css": ("page.css", "text/css; charset=utf-8"),
     "/logic.js": ("logic.js", "text/javascript; charset=utf-8"),
-    "/page.js": ("page.js", "text/javascript; charset=utf-8"),
+    "/pages.js": ("pages.js", "text/javascript; charset=utf-8"),
+    "/parts.js": ("parts.js", "text/javascript; charset=utf-8"),
+    "/shell.js": ("shell.js", "text/javascript; charset=utf-8"),
+    "/tonight.js": ("tonight.js", "text/javascript; charset=utf-8"),
 }
+# every page's address brings the same shell, which then shows the page (web/pages.js holds the list)
+PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules")
+FILES.update({"/" + page: FILES["/"] for page in PAGES})
 HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'self'",

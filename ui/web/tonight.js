@@ -1,68 +1,24 @@
-/* The Tonight page. It draws what logic.js worked out from night.json. Everything from the log is
-   put on the page as text (textContent), never as HTML. */
+/* The Tonight page. It draws what logic.js worked out from night.json, with the parts of parts.js,
+   inside the shell (shell.js). Everything from the log is put on the page as text, never as HTML. */
 (function () {
 'use strict';
 const { hm, dur, barOf, BUDGET } = Logic;
-const RELOAD_MS = 60000;
-const HOUR_STEP = 10;                      // the hours move in tens of minutes
+const { $, el, svg, button, badge, spark, tile, stepFor, money, count, ist, RESULT, MARK, NAMES, colour, nameOf, paint } = Parts;
+const { filters } = Shell, { filter } = filters;       // the filter is the whole app's
 const NAMED = 6;                           // task names listed under the headline, per group
-
-const RESULT = { done: 'Completed', you: 'Needs you', failed: 'Failed', back: 'Sent back', handed: 'Handed over', running: 'Running' };
-const MARK = { you: '?', failed: '✕' };
-const NAMES = {
-  work: { build: 'Build', review: 'Review', care: 'Upkeep', unknown: 'Not recorded' },
-  result: RESULT,
-  model: { opus: 'Opus', sonnet: 'Sonnet', unknown: 'Not recorded' },
-};
-const GREY = '#C9C5D8';
-const COLOUR = {
-  work: { build: '#6D44C9', review: '#2A8FCB', care: '#CF5A9A' },
-  result: { done: '#12A594', you: '#EDB11E', failed: '#D2334C', back: '#4D4670', handed: '#8E86A8', running: '#655F80' },
-  model: { opus: '#3A2670', sonnet: '#A08BE0' },
-};
-const colour = (group, key) => COLOUR[group][key] || GREY;
-const nameOf = (group, key) => NAMES[group][key] || key;
-const STRIPES = 'repeating-linear-gradient(45deg,#655F80 0 2px,#fff 2px 5px)';
-const paint = result => result === 'running' ? STRIPES : colour('result', result);
 
 /* what the viewer chose; it survives the reload every minute */
 const chosen = { measure: 'ctx', by: 'work', sort: 'late', allSessions: false, allQuestions: false, open: null };
-const filter = { work: [], result: [], model: [], story: null, q: '', a: 0, b: null };
-const GROUPS = { work: 'Work', result: 'Result', model: 'Model' };
 let data = null, view = null, drawChart = null, opener = null;
 
-const $ = s => document.querySelector(s);
-const el = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-};
-const SVG = 'http://www.w3.org/2000/svg';
-const svg = (tag, attrs, parent) => {
-  const e = document.createElementNS(SVG, tag);
-  for (const k in attrs) e.setAttribute(k, attrs[k]);
-  if (parent) parent.append(e);
-  return e;
-};
-const money = v => '$' + v.toFixed(2);
-const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const ist = (text, options) => new Date(text).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', ...options });
 const taskName = s => s.story || 'Task not recorded';
 const sessionName = s => s.step ? `${taskName(s)}, ${s.step}` : taskName(s);
-const button = (cls, text, click) => {
-  const b = el('button', cls, text);
-  b.type = 'button';
-  b.onclick = click;
-  return b;
-};
 /* "Review by Opus", or what of it the log holds */
 const whoDid = s => {
   const model = s.model === 'unknown' ? '' : nameOf('model', s.model);
   if (s.work !== 'unknown') return NAMES.work[s.work] + (model ? ' by ' + model : '');
   return model ? `${model}, kind of work not recorded` : 'Kind of work not recorded';
 };
-const badge = result => el('span', 'bd ' + result, RESULT[result] || result);
 const CLOSED = { settled: 'settled', again: 'asked again' };
 const closed = s => s.result === 'you' && CLOSED[s.asks];       // what became of its question
 const badgeOf = s => closed(s) ? el('span', 'bd', `${RESULT.you} · ${closed(s)}`) : badge(s.result);
@@ -70,162 +26,15 @@ const marked = s => !closed(s) && MARK[s.result];
 const askedWhen = q => 'asked ' + ist(q.asked_at, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
   + (q.since ? ` · ${count(q.since, 'session')} ${q.since === 1 ? 'has' : 'have'} run since` : '');
 
-function segmented(options, current, pick, label) {
-  const s = el('div', 'seg');
-  s.setAttribute('role', 'group');
-  s.setAttribute('aria-label', label);
-  for (const key in options) {
-    const b = button('', options[key], () => { pick(key); render(); });
-    b.setAttribute('aria-pressed', key === current);
-    b.dataset.k = `${label}:${key}`;
-    s.append(b);
-  }
-  return s;
-}
+/* a choice that redraws the page */
+const segmented = (options, current, pick, label) => Parts.segmented(options, current, key => { pick(key); render(); }, label);
 
 function tip(session, x, y) {
-  const t = $('#tip');
-  if (!session) { t.hidden = true; return; }
+  if (!session) { Parts.tip(null); return; }
   const parts = [hm(session.t0), dur(session.ran), (RESULT[session.result] || session.result).toLowerCase()];
   if (session.cost != null) parts.push(Logic.costText(session) + (session.part ? ' in these hours' : ''));
   if (session.peak != null) parts.push(session.peak + 'K context');
-  t.textContent = '';
-  t.append(el('strong', '', sessionName(session)), el('span', '', parts.join(', ')));
-  t.hidden = false;
-  t.style.left = Math.max(8, Math.min(innerWidth - t.offsetWidth - 8, x + 14)) + 'px';
-  t.style.top = Math.max(8, Math.min(innerHeight - t.offsetHeight - 8, y - t.offsetHeight - 12)) + 'px';
-}
-
-/* ---------- the filter bar: built once, so a slider being dragged or a word being typed stays ---------- */
-
-const bar = { facets: {} };
-
-function clearAll() {
-  Object.assign(filter, { work: [], result: [], model: [], story: null, q: '', a: 0, b: null });
-  bar.find.value = '';
-}
-
-function toggle(group, key) {
-  filter[group] = filter[group].includes(key) ? filter[group].filter(k => k !== key) : [...filter[group], key];
-  render();
-}
-
-function closeMenus() {
-  let was = false;
-  for (const g in bar.facets) {
-    const f = bar.facets[g];
-    if (!f.pop.hidden) was = f.button;
-    f.pop.hidden = true;
-    f.button.setAttribute('aria-expanded', false);
-  }
-  return was;
-}
-
-function buildBar() {
-  const root = $('#bar');
-  const phone = button('pf', 'Filter', () => {
-    const open = root.classList.toggle('open');
-    phone.setAttribute('aria-expanded', open);
-    phone.textContent = open ? 'Done' : 'Filter';
-    if (!open) closeMenus();
-  });
-  phone.setAttribute('aria-expanded', false);
-  bar.chips = el('div', 'chips');
-  const facets = el('div', 'facets');
-  for (const g in GROUPS) {
-    const wrap = el('div', 'facet'), pop = el('div', 'pop');
-    const b = button('fbtn', GROUPS[g], () => {
-      const open = pop.hidden;
-      closeMenus();
-      pop.hidden = !open;
-      b.setAttribute('aria-expanded', open);
-    });
-    b.setAttribute('aria-expanded', false);
-    pop.hidden = true;
-    pop.setAttribute('role', 'group');
-    pop.setAttribute('aria-label', GROUPS[g]);
-    wrap.append(b, pop);
-    facets.append(wrap);
-    bar.facets[g] = { button: b, pop, options: {} };
-  }
-  bar.find = el('input', 'find');
-  bar.find.type = 'search';
-  bar.find.placeholder = 'Find a task';
-  bar.find.setAttribute('aria-label', 'Find a task');
-  bar.find.oninput = () => { filter.q = bar.find.value; render(); };
-  // the button hides itself, so the focus goes to the search box beside it
-  bar.clear = button('clear', 'Clear', () => { clearAll(); render(); bar.find.focus({ preventScroll: true }); });
-  bar.phone = phone;
-  facets.append(bar.find, bar.clear);
-
-  const hours = el('div', 'range'), track = el('div', 'rt');
-  const ends = ['From', 'Until'].map((name, i) => {
-    const input = el('input');
-    input.type = 'range';
-    input.min = 0;
-    input.step = HOUR_STEP;
-    input.setAttribute('aria-label', name);
-    input.oninput = () => {
-      Object.assign(filter, Logic.hours(filter, i ? 'b' : 'a', +input.value, view.span));
-      render();
-    };
-    track.append(input);
-    return { input, label: el('output') };
-  });
-  hours.append(ends[0].label, track, ends[1].label);
-  bar.hours = { track, ends };
-  root.append(phone, bar.chips, facets, hours);
-}
-
-function drawBar() {
-  $('#bar').hidden = !view.all.length;
-  for (const g in GROUPS) {
-    const f = bar.facets[g], picked = filter[g].map(k => nameOf(g, k));
-    f.button.textContent = !picked.length ? GROUPS[g] : picked.length === 1 ? picked[0] : `${picked.length} of ${GROUPS[g].toLowerCase()}`;
-    f.button.classList.toggle('on', !!picked.length);
-    for (const key in f.options) f.options[key].button.hidden = true;
-    for (const o of view.facets[g]) {
-      if (!f.options[o.key]) {
-        const b = button('opt', null, () => toggle(g, o.key)), mark = el('i'), n = el('b');
-        mark.style.background = g === 'result' ? paint(o.key) : colour(g, o.key);
-        b.append(mark, el('span', '', nameOf(g, o.key)), n);
-        f.pop.append(b);
-        f.options[o.key] = { button: b, count: n };
-      }
-      const { button: b, count: n } = f.options[o.key];
-      b.hidden = false;
-      n.textContent = o.count;
-      b.setAttribute('aria-pressed', o.on);
-      b.disabled = !o.count && !o.on;
-    }
-  }
-  bar.clear.hidden = !view.filtered;
-  bar.clear.textContent = filter.story ? `Clear ${filter.story}` : 'Clear';
-  bar.hours.ends.forEach(({ input, label }, i) => {
-    const t = i ? view.b : view.a;
-    input.max = view.span;
-    input.value = t;
-    input.setAttribute('aria-valuetext', hm(t));
-    label.textContent = hm(t);
-  });
-  bar.hours.track.style.setProperty('--a', view.a / view.span);
-  bar.hours.track.style.setProperty('--b', view.b / view.span);
-
-  /* on a phone the bar is shut: say what is chosen, each removable with one tap */
-  bar.chips.textContent = '';
-  const chip = (text, remove) => {
-    const c = button('chip', text + ' ×', () => { remove(); render(); bar.phone.focus({ preventScroll: true }); });
-    c.setAttribute('aria-label', 'Remove ' + text);
-    bar.chips.append(c);
-  };
-  for (const g in GROUPS) for (const k of filter[g]) chip(nameOf(g, k), () => filter[g] = filter[g].filter(x => x !== k));
-  if (filter.story) chip(filter.story, () => filter.story = null);
-  if (filter.q.trim()) chip(`“${filter.q.trim()}”`, () => { filter.q = ''; bar.find.value = ''; });
-  if (view.narrowed) chip(`${hm(view.a)} to ${hm(view.b)}`, () => { filter.a = 0; filter.b = null; });
-  if (bar.chips.children.length > 1) {
-    bar.chips.prepend(button('chip', 'Clear all', () => { clearAll(); render(); bar.phone.focus({ preventScroll: true }); }));
-  }
-  if (!view.filtered) bar.chips.append(el('span', 'mut', 'Whole night, all work'));
+  Parts.tip(sessionName(session), parts.join(', '), x, y);
 }
 
 /* ---------- one session in detail ---------- */
@@ -300,7 +109,7 @@ function detail() {
   const siblings = view.all.filter(x => s.story && x.story === s.story).length;
   if (siblings > 1 && filter.story !== s.story) {
     const all = button('dall', `Show all ${siblings} sessions of ${s.story}`, () => {
-      clearAll();
+      filters.clear();
       filter.story = s.story;
       chosen.allSessions = true;
       closeSession();
@@ -364,7 +173,7 @@ function failed() {
   if (f.length > 1) {
     const rest = button('rest', `and ${f.length - 1} more`, e => {
       e.stopPropagation();                        // the card around it opens the first one
-      clearAll();
+      filters.clear();
       filter.result = ['failed'];
       chosen.allSessions = true;
       render();
@@ -383,30 +192,6 @@ function opens(tag, s, where) {
   b.dataset.k = `open:${where}:${s.id}`;
   title.append(b);
   return title;
-}
-
-function spark(values, id) {
-  const s = svg('svg', { viewBox: '0 0 160 146', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-  const max = Math.max(...values, 1), n = values.length - 1 || 1;
-  const points = values.map((v, i) => [i / n * 160, 124 - v / max * 84]);
-  let d = `M${points[0]}`;
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = points[i - 1], [c, e] = points[i], h = (a + c) / 2;
-    d += `C${h} ${b} ${h} ${e} ${c} ${e}`;
-  }
-  const g = svg('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, svg('defs', {}, s));
-  svg('stop', { 'stop-color': '#6D44C9', 'stop-opacity': .28 }, g);
-  svg('stop', { offset: 1, 'stop-color': '#6D44C9', 'stop-opacity': 0 }, g);
-  svg('path', { d: d + 'L160 146L0 146Z', fill: `url(#${id})` }, s);
-  svg('path', { d, fill: 'none', stroke: '#6D44C9', 'stroke-width': 2.4, 'vector-effect': 'non-scaling-stroke' }, s);
-  return s;
-}
-
-function tile(title, big, sub, line) {
-  const p = el('section', 'p tile'), d = el('div');
-  d.append(el('h3', '', title), el('p', 'big', big), el('p', 'mut', sub));
-  p.append(d, line);
-  return p;
 }
 
 function costTile() {
@@ -459,13 +244,6 @@ const MEASURE = {
   cost: { name: 'Cost', lead: 'One bar per session. Taller means it cost more, wider means longer.', write: money, axis: v => '$' + v },
   tools: { name: 'Tool calls', lead: 'One bar per session. Taller means more tool calls, wider means longer.', write: v => String(v), axis: v => String(v) },
 };
-
-/* a round step that gives at most five lines */
-function stepFor(top) {
-  for (let ten = 0.1; ; ten *= 10) {
-    for (const k of [1, 2, 5]) if (top / (k * ten) <= 5) return +(k * ten).toFixed(2);
-  }
-}
 
 function chartPanel() {
   const p = el('section', 'p');
@@ -746,7 +524,7 @@ function names() {
     const group = el('span', 'ng');
     group.append(title + ': ');
     list.slice(0, NAMED).forEach((story, i) => {
-      const b = button('', story, () => { clearAll(); filter.story = story; chosen.allSessions = true; render(); });
+      const b = button('', story, () => { filters.clear(); filter.story = story; chosen.allSessions = true; render(); });
       b.dataset.k = 'name:' + story;
       group.append(i ? ', ' : '', b);
     });
@@ -762,19 +540,14 @@ function render() {
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
   drawChart = null;
-  const q = view.questions.length, badgeEl = $('#tonight b');
-  badgeEl.textContent = data.tonight_asks || 0;         // the badge is Tonight's, whichever night is shown
-  badgeEl.hidden = !data.tonight_asks;
-  const h1 = $('h1');
-  if (h1.textContent !== view.headline) h1.textContent = view.headline;   // else a screen reader repeats it every minute
-  $('#sub').textContent = view.subLine;
+  const q = view.questions.length;
+  Shell.badge('tonight', data.tonight_asks);            // the badge is Tonight's, whichever night is shown
+  Shell.headline(view.headline, view.subLine);
+  Shell.status(view.runLine);
   names();
   shown = { night: view.night, tonight: view.tonight };
   drawNight(view.night, view);
-  drawBar();
-  const run = $('#run');
-  run.textContent = '';
-  run.append(el('strong', '', view.runLine));
+  if (view.all.length) filters.draw(view, 'Whole night, all work'); else filters.hide();
 
   const page = $('#page'), grid = el('div', 'grid');
   page.textContent = '';
@@ -827,33 +600,38 @@ function forgetNight() {
 /* Tonight has no date in the address, so a page left open moves on to the next night by itself. */
 function go(night) {
   history.pushState(null, '', night === shown.tonight ? location.pathname : '?night=' + night);
-  changeNight();
+  openNight();
 }
 
-function changeNight() {
-  data = view = null;
+/* leave the night on screen; an answer still on its way is no longer wanted */
+function leave() {
+  reads++;
+  data = view = drawChart = null;
   lastRead = '';
   forgetNight();
   tip(null);
-  drawNight(asked() || shown.tonight);
   $('#detail').hidden = true;
   $('#page').textContent = '';
-  $('#bar').hidden = true;
-  $('#sub').textContent = '';
+  filters.hide();
   $('#names').hidden = true;
-  $('h1').textContent = 'Reading the night…';
-  load();
+}
+
+function openNight() {
+  leave();
+  drawNight(asked() || shown.tonight);
+  Shell.headline('Reading the night…');
+  return load();
 }
 
 let lastRead = '', reads = 0;
 async function load() {
-  const stale = $('#stale'), mine = ++reads;
+  const mine = ++reads;
   try {
     const reply = await fetch('night.json' + location.search, { cache: 'no-store' });
     const got = await reply.json().catch(() => ({}));
     if (mine !== reads) return;          // an answer about a night since left
     if (!reply.ok) throw new Error(got.error || `The server answered ${reply.status}.`);
-    stale.hidden = true;
+    Shell.stale();
     // redraw only when something changed, so an open page does not jump while it is read
     const seen = JSON.stringify({ ...got, now: null });
     if (view && seen === lastRead && !view.going) return;
@@ -864,54 +642,31 @@ async function load() {
   } catch (error) {
     if (mine !== reads) return;
     // never let an old or empty page pass for the night: say what failed
-    stale.textContent = `Could not read the night: ${error.message}` + (view ? ' What you see is the last good reading.' : '');
-    stale.hidden = false;
+    Shell.stale(`Could not read the night: ${error.message}` + (view ? ' What you see is the last good reading.' : ''));
     if (!view) {
-      $('h1').textContent = 'The night cannot be shown.';
+      Shell.headline('The night cannot be shown.');
       drawLostNight();
     }
   }
 }
 
-/* The glass behind the window, from the locked design word for word: drawn once, then a still image. */
-function glass(){const out=$('#glass'),c=document.createElement('canvas'),q=Math.min(1.5,devicePixelRatio||1),gl=c.getContext('webgl',{preserveDrawingBuffer:true});if(!gl)return;c.width=innerWidth*q;c.height=innerHeight*q;
- const fs=`precision highp float;uniform vec2 r;mat2 R(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
- float tor(vec3 p,float a,float b,float fl,float tw){float an=atan(p.z,p.x);vec2 q=vec2(length(p.xz)-a,p.y);q*=R(an*tw);q.x/=fl;float d=pow(pow(abs(q.x),2.6)+pow(abs(q.y),2.6),1./2.6)-b;return d*.5;}
- float map(vec3 p){vec3 a=p-vec3(.55,.62,0.);a.yz*=R(1.12);a.xy*=R(.35);float d=tor(a,1.18,.13,3.4,1.);vec3 b=p-vec3(-2.05,-.75,.2);b.yz*=R(.85);b.xy*=R(-.6);d=min(d,tor(b,1.05,.12,3.8,1.5));vec3 e=p-vec3(2.35,-.7,-.3);e.yz*=R(1.3);e.xy*=R(.9);return min(d,tor(e,.95,.12,3.6,1.));}
- vec3 nrm(vec3 p){vec2 e=vec2(.0015,0);return normalize(vec3(map(p+e.xyy)-map(p-e.xyy),map(p+e.yxy)-map(p-e.yxy),map(p+e.yyx)-map(p-e.yyx)));}
- vec3 bg(vec2 u){vec3 a=mix(vec3(.74,.50,.86),vec3(.66,.74,.93),smoothstep(-1.5,.5,u.x+u.y*.25));return mix(a,vec3(.75,.91,.90),smoothstep(.3,1.9,u.x-u.y*.3));}
- vec3 env(vec3 d){float t=d.y*.5+.5;vec3 c=mix(vec3(.40,.28,.88),vec3(.66,.48,.98),smoothstep(0.,.45,t));c=mix(c,vec3(.28,.84,.83),smoothstep(.38,.62,t+.16*sin(d.x*4.)));c=mix(c,vec3(.93,.80,.98),smoothstep(.66,.95,t));c+=smoothstep(.82,.97,sin(d.x*5.+d.y*7.+1.))*.45;return c;}
- void main(){vec3 s=vec3(0);for(int k=0;k<2;k++){vec2 f=gl_FragCoord.xy+vec2(float(k)*.5);vec2 u=(f*2.-r)/r.y;if(r.x<r.y)u=u*1.55+vec2(.86,-.50);vec3 ro=vec3(0,0,4.2),rd=normalize(vec3(u,-3.2));float t=2.,h=1.;for(int i=0;i<110;i++){h=map(ro+rd*t);if(h<.0012||t>7.5)break;t+=h;}vec3 c=bg(u);if(t<7.5){vec3 p=ro+rd*t,n=nrm(p),v=-rd;float fr=pow(1.-max(0.,dot(n,v)),2.4);vec3 e=env(reflect(rd,n));vec3 th=.5+.5*cos(6.283*(vec3(.80,.48,.22)+dot(n,v)*.85+p.x*.10));vec3 tr=bg(u+n.xy*.55);c=mix(tr*vec3(.88,.88,1.04),e,.46+.4*fr);c=mix(c,th*vec3(.86,.92,1.12)+.06,.24);vec3 l=normalize(vec3(-.4,.9,.7));c+=pow(max(0.,dot(reflect(-l,n),v)),48.)*.75;c+=fr*.30;c*=.90+.12*smoothstep(-.6,.7,n.y);}s+=c;}gl_FragColor=vec4(s/2.,1);}`;
- const sh=(t,x)=>{const o=gl.createShader(t);gl.shaderSource(o,x);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o},P=gl.createProgram();gl.attachShader(P,sh(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0,1);}'));gl.attachShader(P,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(P);gl.useProgram(P);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);const l=gl.getAttribLocation(P,'p');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);gl.viewport(0,0,c.width,c.height);gl.uniform2f(gl.getUniformLocation(P,'r'),c.width,c.height);gl.drawArrays(gl.TRIANGLES,0,3);out.width=c.width;out.height=c.height;out.getContext('2d').drawImage(c,0,0);const x=gl.getExtension('WEBGL_lose_context');x&&x.loseContext()}
-
-buildBar();
 $('#earlier').onclick = () => ways.earlier && go(ways.earlier);
 $('#later').onclick = () => ways.later && go(ways.later);
 $('#today').onclick = () => go(shown.tonight);
-addEventListener('popstate', changeNight);
-// a click anywhere else shuts an open menu
-document.addEventListener('click', e => { if (!e.target.closest('.facet')) closeMenus(); });
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    const menu = closeMenus();
-    if (menu) menu.focus();
-    else if (chosen.open) closeSession();
-  } else if (chosen.open && !(e.altKey || e.ctrlKey || e.metaKey) && !e.target.closest('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    e.preventDefault();
-    stepSession(e.key === 'ArrowLeft' ? -1 : 1);
-  }
-});
 
-let width = innerWidth, again = 0;
-addEventListener('resize', () => {
-  if (drawChart) drawChart();
-  // the glass is costly to draw: once, when the width has stopped changing
-  if (innerWidth !== width) { width = innerWidth; clearTimeout(again); again = setTimeout(glass, 250); }
+Shell.page('tonight', {
+  open: openNight,
+  close: leave,
+  changed: render,
+  tick: load,
+  resize() { if (drawChart) drawChart(); },
+  key(e) {
+    if (!chosen.open) return;
+    if (e.key === 'Escape') closeSession();
+    else if (!(e.altKey || e.ctrlKey || e.metaKey) && !e.target.closest('input') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      stepSession(e.key === 'ArrowLeft' ? -1 : 1);
+    }
+  },
 });
-addEventListener('scroll', () => tip(null), { passive: true });
-const ready = document.fonts.load('500 14px F').catch(() => {});
-// the night first, then the glass behind it: drawing the glass can take a second without a graphics chip
-ready.then(load).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
-setInterval(() => { if (!document.hidden) load(); }, RELOAD_MS);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 })();

@@ -12,21 +12,34 @@ body{font-family:'F',system-ui,sans-serif;color:var(--ink);background:#B9B4E6;-w
 #app{position:relative;margin:54px auto 0;width:min(1340px,calc(100vw - 88px));min-height:calc(100vh - 54px);background:#fff;border-radius:20px 20px 0 0;display:grid;grid-template-columns:212px minmax(0,1fr);box-shadow:0 30px 90px rgba(36,18,96,.34),0 0 0 1px rgba(255,255,255,.6)}
 #side{padding:30px 16px;border-radius:20px 0 0 0;background:linear-gradient(170deg,#EFEAFC 0,#F8F6FE 34%,#fff 70%);display:flex;flex-direction:column;gap:4px;font-size:16px}
 #logo{display:flex;align-items:center;gap:11px;font-size:20px;font-weight:600;padding:0 12px 28px;letter-spacing:-.01em}
-#tonight{display:flex;align-items:center;gap:13px;min-height:46px;padding:0 12px;border-radius:10px;background:#E7E0F8;font-weight:500;color:inherit;text-decoration:none}
-#tonight svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-#tonight b{margin-left:auto;background:var(--you);font-size:13px;font-weight:600;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center}
+#menu,#later-pages ul{display:flex;flex-direction:column;gap:4px;list-style:none;padding:0}
+.pl,.soon{display:flex;align-items:center;gap:13px;min-height:46px;padding:0 12px;border-radius:10px;color:inherit;text-decoration:none}
+.pl:hover{background:#F3F0FB}
+.pl.on{background:#E7E0F8;font-weight:500}
+.pl svg,.soon svg,#more svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.pl b{margin-left:auto;background:var(--you);font-size:13px;font-weight:600;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center}
+/* named, so the owner sees what is to come; quiet, and no link, because there is nothing there yet */
+#later-pages{margin-top:18px}
+#later-pages p{padding:0 12px 6px}
+.soon{min-height:36px;font-size:15px;color:var(--ink2)}
+.soon.on{background:#E7E0F8;color:var(--ink)}
+.soon-page{padding:26px 28px;max-width:560px}
+.soon-page .all{margin-top:18px;padding:0 20px}
+#tabs,#scrim{display:none}
+#more svg{stroke-width:3.4}
 #run{margin-top:auto;padding:14px 12px 0;font-size:14px;color:var(--ink2);line-height:1.45}
 #run strong{display:block;color:var(--ink);font-weight:500;font-size:15px}
 
 #main{padding:30px 36px 40px;min-width:0}
 header{display:grid;grid-template-columns:1fr auto;gap:8px 24px;align-items:start;margin-bottom:24px}
 h1{font-size:34px;font-weight:500;letter-spacing:-.022em;line-height:1.14;text-wrap:balance}
+h1:focus{outline:none}
 #sub{color:var(--ink2);font-size:16px;margin-top:8px}
 #names{display:flex;flex-wrap:wrap;column-gap:22px;font-size:15px;margin:2px 0 -8px}
 #names button{display:inline-block;min-width:40px;min-height:40px;padding:0;text-decoration:underline;text-underline-offset:4px;font-weight:500}
 #when{display:flex;gap:8px;align-items:center}
 #today{min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;font-weight:500}
-@media(min-width:761px){h1{min-height:2.28em}}      /* the filters below stay put when the headline shortens */
+@media(min-width:761px){h1:not(.bare){min-height:2.28em}}      /* the filters below stay put when the headline shortens */
 #night{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;font-size:15px;white-space:nowrap}
 #night span{padding:0 4px}
 #night button{width:40px;height:40px;text-align:center;font-size:19px;line-height:1;border-radius:9px}
@@ -180,7 +193,17 @@ h3{font-size:16px;font-weight:500}
 }
 @media(max-width:760px){
   #app{display:block;width:auto;margin:0;border-radius:0;background:none;box-shadow:none}
+  /* the pages sit below, under the thumb; "All pages" lifts the whole menu */
   #side{display:none}
+  #side.open{display:flex;position:fixed;z-index:36;left:0;right:0;bottom:65px;max-height:calc(100vh - 130px);overflow:auto;overscroll-behavior:contain;padding:18px 16px 14px;border-radius:22px 22px 0 0;background:#fff}
+  #side.open #logo{display:none}
+  #side.open #later-pages ul{display:grid;grid-template-columns:1fr 1fr}
+  .pl,.soon{min-height:44px}
+  #scrim{display:block;position:fixed;inset:0;z-index:35;background:rgba(29,23,56,.42)}
+  #tabs{display:flex;position:fixed;z-index:36;left:0;right:0;bottom:0;height:65px;padding:6px;gap:4px;background:#fff;border-top:1px solid var(--line)}
+  #tabs>*{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0;min-height:52px;border-radius:10px;font-size:13px;font-weight:500;text-align:center;color:var(--ink2)}
+  #tabs>.on{background:#E7E0F8;color:var(--ink)}
+  #tabs b{position:absolute;top:2px;left:calc(50% + 6px);margin:0;color:var(--ink)}
   #main{padding:0}
   header{grid-template-columns:1fr;background:linear-gradient(180deg,rgba(226,232,252,.12),rgba(226,232,252,.58) 45%);padding:20px 18px 46px;margin-bottom:-22px;min-height:206px;align-content:space-between}
   #when{order:-1;justify-self:start}
@@ -199,7 +222,7 @@ h3{font-size:16px;font-weight:500}
   .chip{min-height:40px;padding:0 13px;border-radius:10px;background:#E7E0F8;font-size:15px;flex:none}
   .facet:nth-child(3) .pop{left:auto;right:0}
   .find{flex:1;min-width:130px;font-size:16px}
-  #page{position:relative;background:#fff;border-radius:22px 22px 0 0;padding:16px 16px 40px;min-height:70vh}
+  #page{position:relative;background:#fff;border-radius:22px 22px 0 0;padding:16px 16px 105px;min-height:calc(100vh - 150px)}
   #bar:not([hidden])+#page{border-radius:0;padding-top:4px}
   #detail{top:auto;left:0;width:auto;max-height:86vh;border-radius:22px 22px 0 0;padding:18px 20px 28px}
   .dtop{margin-bottom:14px}

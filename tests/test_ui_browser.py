@@ -147,7 +147,7 @@ const base = process.argv[1], out = {};
   p = await trouble(1440);
   out.loud = await count(p, '#you:not(.calm)');
   out.asked = await words(p, '#you');
-  out.sideBadge = await words(p, '#tonight b:visible');
+  out.sideBadge = await words(p, '#side [data-page=tonight] b:visible');
   await press(p, '.all');
   out.settledBadges = await count(p, '#late .bd', { hasText: 'settled' });
   await press(p, '#you button');
@@ -173,41 +173,45 @@ def playwright_here() -> bool:
     return bool(shutil.which("node")) and (MODULES / "playwright").is_dir()
 
 
+def invented_log(folder: Path) -> Path:
+    path = folder / "harness.db"
+    db = sqlite3.connect(path)
+    db.executescript(agentlog.TABLES)
+
+    def add(table, **row):
+        db.execute(f"INSERT INTO {table}({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
+
+    # two nights, three sessions each: 18:10, 19:10 and 20:10 IST
+    for day in (8, 9):
+        for n, task in enumerate(("WEB-1", "WEB-1", "WEB-2")):
+            run = f"{day}-{n}"
+            start = f"2025-03-0{day}T{12 + n}:40:00Z"
+            end = f"2025-03-0{day}T{13 + n}:10:00Z"
+            add("phases", run_id=run, session_id="s" + run, started=start, ended=end, status="DONE",
+                model="sonnet", kind="story")
+            add("sessions", session_id="s" + run, kind="phase", run_id=run, cost_usd=2.0, context_peak=90000,
+                tool_calls=10)
+            add("summaries", id=run, ts=end, title=f"{task} · implement · light · done", story=task, run_id=run,
+                body="**What I did**\n- Did the thing.\n\n**Needs you**\n- Nothing.\n")
+    # tonight, whenever this runs: two questions wait
+    began = night.window(night.night_of(datetime.now(timezone.utc)))[0]
+    for n, task in enumerate(("API-1", "API-2")):
+        run, at = f"now-{n}", night.stamp(began + timedelta(minutes=n))
+        add("phases", run_id=run, started=at, ended=at, status="DONE", model="sonnet", kind="story")
+        add("summaries", id=run, ts=at, title=f"{task} · implement · light · done", story=task, run_id=run,
+            body="**Needs you**\n- Choose one.\n")
+    db.commit()
+    db.close()
+    return path
+
+
 @unittest.skipUnless(playwright_here(), "node with Playwright is not installed")
 class Browser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
-        path = Path(cls.tmp.name) / "harness.db"
-        db = sqlite3.connect(path)
-        db.executescript(agentlog.TABLES)
-
-        def add(table, **row):
-            db.execute(f"INSERT INTO {table}({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
-
-        # two nights, three sessions each: 18:10, 19:10 and 20:10 IST
-        for day in (8, 9):
-            for n, task in enumerate(("WEB-1", "WEB-1", "WEB-2")):
-                run = f"{day}-{n}"
-                start = f"2025-03-0{day}T{12 + n}:40:00Z"
-                end = f"2025-03-0{day}T{13 + n}:10:00Z"
-                add("phases", run_id=run, session_id="s" + run, started=start, ended=end, status="DONE",
-                    model="sonnet", kind="story")
-                add("sessions", session_id="s" + run, kind="phase", run_id=run, cost_usd=2.0, context_peak=90000,
-                    tool_calls=10)
-                add("summaries", id=run, ts=end, title=f"{task} · implement · light · done", story=task, run_id=run,
-                    body="**What I did**\n- Did the thing.\n\n**Needs you**\n- Nothing.\n")
-        # tonight, whenever this runs: two questions wait
-        began = night.window(night.night_of(datetime.now(timezone.utc)))[0]
-        for n, task in enumerate(("API-1", "API-2")):
-            run, at = f"now-{n}", night.stamp(began + timedelta(minutes=n))
-            add("phases", run_id=run, started=at, ended=at, status="DONE", model="sonnet", kind="story")
-            add("summaries", id=run, ts=at, title=f"{task} · implement · light · done", story=task, run_id=run,
-                body="**Needs you**\n- Choose one.\n")
-        db.commit()
-        db.close()
-
+        path = invented_log(Path(cls.tmp.name))
         httpd = server.make_server(0, db=path, font=Path(cls.tmp.name) / "no-font")
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()

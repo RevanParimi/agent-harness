@@ -1,0 +1,303 @@
+"""The app's shell (SCR-1): the list of pages, their addresses, the menu, the shared filter bar.
+
+The list (ui/web/pages.js) is run in node; the menu and the addresses are driven in a browser, on an
+invented log, where Playwright is installed.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ui"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import server  # noqa: E402
+from test_ui_browser import MODULES, invented_log, playwright_here  # noqa: E402
+
+PAGES = ROOT / "ui" / "web" / "pages.js"
+RUN = ("const P = require(process.argv[1]);"
+       "const [name, ...args] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+       "const got = typeof P[name] === 'function' ? P[name](...args) : P[name];"
+       "process.stdout.write(JSON.stringify(got === undefined ? null : got))")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Pages(unittest.TestCase):
+    def call(self, name, *args):
+        run = subprocess.run(["node", "-e", RUN, str(PAGES)], input=json.dumps([name, *args]), capture_output=True,
+                             text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def test_every_page_has_a_name_a_question_and_an_address_of_its_own(self):
+        pages = self.call("list")
+        self.assertEqual(pages[0]["id"], "tonight")
+        self.assertEqual(len({p["id"] for p in pages}), len(pages))
+        for p in pages:
+            self.assertRegex(p["id"], r"^[a-z]+$")
+            self.assertTrue(p["name"] and p["icon"], p["id"])
+            self.assertTrue(p["question"].endswith("?"), p["id"])
+
+    def test_an_address_names_its_page_also_behind_code_servers_proxy(self):
+        for path, page in (("/", "tonight"), ("/proxy/8768/", "tonight"), ("/index.html", "tonight"),
+                           ("/sessions", "sessions"), ("/proxy/8768/sessions", "sessions")):
+            self.assertEqual(self.call("at", path)["id"], page, path)
+        for path in ("/nothing", "/proxy/8768/night.py"):
+            self.assertIsNone(self.call("at", path), path)
+
+    def test_every_address_is_relative(self):
+        self.assertEqual(self.call("href", "tonight"), "./")
+        self.assertEqual(self.call("href", "sessions"), "sessions")
+
+    def test_the_server_answers_exactly_the_listed_pages(self):
+        self.assertEqual(set(server.PAGES), {p["id"] for p in self.call("list")} - {"tonight"})
+
+    def test_a_phone_shows_the_first_four_and_keeps_the_rest_one_tap_away(self):
+        pages = [{"id": n, "ready": n != "c"} for n in "abcdefg"]
+        self.assertEqual(self.call("tabs", pages), ["a", "b", "d", "e"])
+        self.assertEqual(self.call("tabs", pages[:2]), ["a", "b"])
+
+
+class Addresses(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.httpd = server.make_server(0, db=Path(tmp.name) / "none.db", font=Path(tmp.name) / "none")
+        thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(self.httpd.shutdown)
+
+    def get(self, path):
+        conn = HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=10)
+        try:
+            conn.request("GET", path)
+            reply = conn.getresponse()
+            return reply.status, reply.read()
+        finally:
+            conn.close()
+
+    def test_every_page_address_brings_the_shell(self):
+        home = self.get("/")[1]
+        for page in server.PAGES:
+            self.assertEqual(self.get("/" + page), (200, home), page)
+        self.assertEqual(self.get("/sessions?night=2027-03-10"), (200, home))
+
+    def test_an_address_that_is_no_page_is_not_found(self):
+        for path in ("/nothing", "/sessions/", "/sessions/x", "/Sessions"):
+            self.assertEqual(self.get(path)[0], 404, path)
+
+
+SCRIPT = r"""
+const { chromium } = require('playwright');
+const base = process.argv[1], out = {}, errors = [];
+(async () => {
+  // the glass is drawn (slowly, without a graphics chip) in test_ui_browser; here it is left out
+  const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
+  const settle = p => p.waitForTimeout(350);
+  const open = async (width, path) => {
+    const p = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width < 700 });
+    p.on('pageerror', e => errors.push(String(e)));
+    p.on('console', m => m.type() === 'error' && !m.location().url.endsWith('outfit.woff2') && errors.push(m.text()));
+    await p.goto(base + path);
+    await p.waitForFunction(() => !['', 'Reading the night…'].includes(document.querySelector('h1').textContent));
+    return p;
+  };
+  const text = async (p, s) => (await p.locator(s).count()) ? p.locator(s).first().innerText() : '';
+  const see = (p, s) => p.locator(s + ':visible').count();
+  const current = p => p.locator('#side [aria-current=page]').evaluateAll(all => all.map(a => a.textContent.replace(/\d+$/, '')));
+  const back = async p => { await p.goBack(); await settle(p); };
+
+  // 1. a computer: the menu says where you are, and what is not built is said and is no link
+  let p = await open(1440, '?night=2025-03-09');
+  out.here = await current(p);
+  out.links = await p.locator('#side a').evaluateAll(all => all.map(a => a.textContent.replace(/\d+$/, '')));
+  out.later = await text(p, '#later-pages');
+  out.laterLinks = await p.locator('#later-pages a, #later-pages button').count();
+  out.tabsOnPc = await see(p, '#tabs');
+
+  // 2. an address of a page that is not built yet: it says so, and leads back without a new load
+  await p.close();
+  p = await open(1440, 'sessions?night=2025-03-09');
+  out.unbuilt = await text(p, 'h1');
+  out.unbuiltTitle = await p.title();
+  out.unbuiltSub = await text(p, '#sub');
+  out.unbuiltBar = await see(p, '#bar');
+  out.unbuiltNight = await see(p, '#night');
+  out.unbuiltHere = await p.locator('#side .soon.on').innerText();
+  await p.evaluate(() => { window.sameLoad = true; });
+  await p.locator('#side a').first().click(); await settle(p);
+  out.sameLoad = await p.evaluate(() => window.sameLoad === true);
+  out.home = [new URL(p.url()).pathname + new URL(p.url()).search, await p.title(), (await current(p))[0]];
+  out.homeFocus = await p.evaluate(() => document.activeElement.tagName);
+  await back(p);
+  out.backTo = await text(p, 'h1');
+  out.backSame = await p.evaluate(() => window.sameLoad === true);
+
+  // 3. a night still being read when its page is left does not come back over the next page
+  let free; const held = new Promise(r => { free = r; });
+  await p.route('**/night.json*', async r => { await held; await r.continue().catch(() => {}); });
+  await p.locator('#side a').first().click();
+  await p.waitForTimeout(100);
+  await back(p);
+  free(); await settle(p); await settle(p);
+  out.late = [await text(p, 'h1'), await see(p, '#page .tile'), await see(p, '#bar')];
+  await p.close();
+
+  // 4. the filter is the app's, not one page's: it is still on after a visit to another page
+  p = await open(1440, '?night=2025-03-09');
+  await p.locator('.find').fill('web-2'); await settle(p);
+  out.filtered = await text(p, '#sub');
+  await p.locator('#late .s').first().click(); await settle(p);
+  out.sheetOpen = await see(p, '#detail');
+  await p.evaluate(() => Shell.go('sessions')); await settle(p);
+  out.sheetLeft = await see(p, '#detail');
+  await back(p);
+  out.stillFiltered = [await text(p, '#sub'), await p.locator('.find').inputValue()];
+  // a click meant for a new tab stays the browser's
+  out.newTab = await p.evaluate(() => {
+    const e = new MouseEvent('click', { ctrlKey: true, bubbles: true, cancelable: true });
+    let taken; addEventListener('click', x => { taken = x.defaultPrevented; x.preventDefault(); }, { once: true });
+    document.querySelector('#side a').dispatchEvent(e);
+    return taken;
+  });
+  await p.close();
+
+  // 5. a phone: the bar below, every page one tap away, nothing hidden behind it
+  p = await open(390, '?night=2025-03-09');
+  out.sideOnPhone = await see(p, '#side');
+  out.tabs = await p.locator('#tabs > *').evaluateAll(all => all.map(a => a.textContent.replace(/\d+$/, '')));
+  out.tabSizes = await p.locator('#tabs > *').evaluateAll(all => all.map(a => { const r = a.getBoundingClientRect(); return [r.width, r.height]; }));
+  out.tabHere = await p.locator('#tabs [aria-current=page]').count();
+  await p.evaluate(() => scrollTo(0, 1e6)); await settle(p);
+  out.endClear = await p.evaluate(() => {
+    const last = document.querySelector('#page .grid').getBoundingClientRect().bottom;
+    return last <= document.querySelector('#tabs').getBoundingClientRect().top;
+  });
+  await p.locator('#more').click(); await settle(p);
+  out.sheet = await text(p, '#side');
+  out.sheetFocus = await p.evaluate(() => !!document.activeElement.closest('#side'));
+  out.expanded = await p.locator('#more').getAttribute('aria-expanded');
+  await p.keyboard.press('Escape'); await settle(p);
+  out.sheetShut = [await see(p, '#side'), await p.evaluate(() => document.activeElement.id)];
+  await p.locator('#more').click(); await settle(p);
+  await p.mouse.click(200, 60); await settle(p);
+  out.sheetShutOutside = await see(p, '#side');
+  await p.locator('#more').click(); await settle(p);
+  await p.locator('#side a').first().click(); await settle(p);
+  out.sheetShutByGoing = await see(p, '#side');
+  out.sideways = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  // a session's own sheet covers the bar, so the two never fight for the thumb
+  await p.locator('#late .s').first().click(); await settle(p);
+  out.detailOnTop = await p.evaluate(() => {
+    const r = document.querySelector('#tabs').getBoundingClientRect();
+    return !!document.elementFromPoint(r.left + 20, r.top + 20).closest('#detail');
+  });
+  await p.close();
+  p = await open(390, 'sessions');
+  out.shortPageFills = await p.evaluate(() => document.querySelector('#page').getBoundingClientRect().bottom >= document.querySelector('#tabs').getBoundingClientRect().top);
+  await p.close();
+  out.errors = errors;
+  await browser.close();
+  process.stdout.write(JSON.stringify(out));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+@unittest.skipUnless(playwright_here(), "node with Playwright is not installed")
+class Browser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        httpd = server.make_server(0, db=invented_log(Path(tmp.name)), font=server.FONT)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            run = subprocess.run(["node", "-e", SCRIPT, f"http://127.0.0.1:{httpd.server_address[1]}/"],
+                                 capture_output=True, text=True, timeout=120,
+                                 env={**os.environ, "NODE_PATH": str(MODULES)})
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+        if run.returncode:
+            raise AssertionError(run.stderr[-2000:])
+        cls.got = json.loads(run.stdout)
+
+    def test_the_menu_says_where_you_are(self):
+        self.assertEqual(self.got["here"], ["Tonight"])
+        self.assertEqual(self.got["home"], ["/", "Harness · Tonight", "Tonight"])
+
+    def test_the_menu_links_only_to_pages_that_work_and_names_the_rest(self):
+        self.assertEqual(self.got["links"], ["Tonight"])
+        self.assertIn("Not built yet", self.got["later"])
+        self.assertIn("Sessions", self.got["later"])
+        self.assertEqual(self.got["laterLinks"], 0)
+
+    def test_an_unbuilt_page_says_so_and_shows_no_figure(self):
+        self.assertEqual(self.got["unbuilt"], "The Sessions page is not built yet.")
+        self.assertEqual(self.got["unbuiltTitle"], "Harness · Sessions")
+        self.assertIn("What did this session do", self.got["unbuiltSub"])
+        self.assertEqual((self.got["unbuiltBar"], self.got["unbuiltNight"]), (0, 0))
+        self.assertIn("Sessions", self.got["unbuiltHere"])
+
+    def test_going_to_a_page_and_back_does_not_load_the_app_again(self):
+        self.assertTrue(self.got["sameLoad"])
+        self.assertTrue(self.got["backSame"])
+        self.assertEqual(self.got["backTo"], "The Sessions page is not built yet.")
+
+    def test_the_focus_goes_to_the_new_pages_headline(self):
+        self.assertEqual(self.got["homeFocus"], "H1")
+
+    def test_a_late_answer_does_not_draw_over_the_next_page(self):
+        self.assertEqual(self.got["late"], ["The Sessions page is not built yet.", 0, 0])
+
+    def test_the_filter_stays_from_page_to_page(self):
+        self.assertIn("filtered", self.got["filtered"])
+        self.assertIn("filtered", self.got["stillFiltered"][0])
+        self.assertEqual(self.got["stillFiltered"][1], "web-2")
+
+    def test_an_open_session_closes_with_its_page(self):
+        self.assertEqual((self.got["sheetOpen"], self.got["sheetLeft"]), (1, 0))
+
+    def test_a_click_for_a_new_tab_is_left_to_the_browser(self):
+        self.assertFalse(self.got["newTab"])
+
+    def test_a_phone_has_its_pages_below_and_a_computer_beside(self):
+        self.assertEqual((self.got["tabsOnPc"], self.got["sideOnPhone"]), (0, 0))
+        self.assertEqual(self.got["tabs"], ["Tonight", "All pages"])
+        self.assertEqual(self.got["tabHere"], 1)
+        for width, height in self.got["tabSizes"]:
+            self.assertGreaterEqual(min(width, height), 44)
+
+    def test_the_bar_below_hides_nothing_and_nothing_scrolls_sideways(self):
+        self.assertTrue(self.got["endClear"])
+        self.assertTrue(self.got["shortPageFills"])
+        self.assertLessEqual(self.got["sideways"], 0)
+
+    def test_all_pages_opens_the_menu_and_shuts_three_ways(self):
+        self.assertIn("Not built yet", self.got["sheet"])
+        self.assertTrue(self.got["sheetFocus"])
+        self.assertEqual(self.got["expanded"], "true")
+        self.assertEqual(self.got["sheetShut"], [0, "more"])
+        self.assertEqual((self.got["sheetShutOutside"], self.got["sheetShutByGoing"]), (0, 0))
+
+    def test_an_open_session_covers_the_bar(self):
+        self.assertTrue(self.got["detailOnTop"])
+
+    def test_no_error_was_raised(self):
+        self.assertEqual(self.got["errors"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

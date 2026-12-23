@@ -47,7 +47,8 @@ class Served(Base):
 
     def test_the_page_and_its_files(self):
         for path, kind in (("/", "text/html"), ("/page.css", "text/css"), ("/logic.js", "text/javascript"),
-                           ("/page.js", "text/javascript"), ("/outfit.woff2", "font/woff2")):
+                           ("/pages.js", "text/javascript"), ("/parts.js", "text/javascript"),
+                           ("/shell.js", "text/javascript"), ("/tonight.js", "text/javascript"), ("/outfit.woff2", "font/woff2")):
             status, headers, body = self.get(path)
             self.assertEqual(status, 200, path)
             self.assertTrue(headers["Content-Type"].startswith(kind), path)
@@ -62,7 +63,7 @@ class Served(Base):
         for name in named:
             self.assertFalse(name.startswith(("/", "http")), name)
             self.assertEqual(self.get("/" + name)[0], 200, name)
-        for name in ("page.css", "page.js"):
+        for name in ("page.css", "parts.js", "shell.js", "tonight.js"):
             text = self.get("/" + name)[2].decode()
             self.assertNotRegex(text, r"url\(['\"]?(/|http)|fetch\(['\"`](/|http)", name)
 
@@ -104,7 +105,7 @@ class Served(Base):
         self.assertFalse(missing.exists())
 
     def test_nothing_else_is_served(self):
-        for path in ("/night.py", "/../night.py", "/%2e%2e/night.py", "/web/page.js", "/etc/passwd", "/logs/harness.db"):
+        for path in ("/night.py", "/../night.py", "/%2e%2e/night.py", "/web/shell.js", "/etc/passwd", "/logs/harness.db"):
             self.assertEqual(self.get(path)[0], 404, path)
 
     def test_it_only_reads(self):
