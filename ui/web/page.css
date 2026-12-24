@@ -1318,7 +1318,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .es-list li{display:grid;grid-template-columns:minmax(0,1fr) 72px 88px 154px;gap:4px 14px;align-items:center;padding:11px 0;border-top:1px solid #EEEBF5;line-height:1.35}
 .es-list li:first-child{border-top-color:transparent}
 .es-list .name{display:block;font-size:16px;font-weight:500}
-.es-list .sub{display:block;font-size:14px;color:var(--ink2)}
+.es-list .sub{display:block;white-space:pre-line;font-size:14px;color:var(--ink2)}
 .es-list .fig{text-align:right}
 .es-list .fig b{display:block;font-size:16px;font-weight:500}
 .es-bar{height:10px;border-radius:5px;background:#F1EEF8}

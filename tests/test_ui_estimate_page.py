@@ -263,7 +263,7 @@ class Figures(Page):
         got = self.view(estimate())["jobs"]
         self.assertEqual([(j["name"], j["units"], j["hours"]) for j in got], [("Planning", "3.0", "24 min"), ("Building", "7.0", "5.0 h"), ("Fixing", "4.0", "3.0 h"), ("Shared work", "1.0", "1.0 h")])
         self.assertAlmostEqual(sum(j["share"] for j in got), 1)
-        self.assertEqual(got[1]["sub"], "In the past: Opus 5.6 56%, Sonnet 5.6 32%, Opus 5.5 12%")
+        self.assertEqual(got[1]["sub"], "Opus 5.6 56%, 5.5 12%\nSonnet 5.6 32%")          # one line for a family of models
         self.assertEqual((got[3]["key"], got[3]["choice"]), (None, None))
 
     def test_the_choices_of_a_job(self):
@@ -274,8 +274,8 @@ class Figures(Page):
         self.assertEqual(self.view(estimate(), {"models": {j: SONNET for j in ("start", "plan", "build", "check", "fix", "review")}})["every"], SONNET)
 
     def test_no_comparison_yet_is_said_before_a_model_is_chosen(self):
-        self.assertEqual(self.view(estimate())["note"], "No two models have been compared on the same job yet. Choose another model and its job reads “Not measured”.")
-        self.assertEqual(self.view(estimate(compared=True, same_as=[[OLD, OPUS]]))["note"], "Opus 5.5 counts as Opus 5.6.")
+        self.assertEqual(self.view(estimate())["note"], "No two models have been compared on the same job yet. Choose another model and its job reads “Not measured”. Under each job: the models of the past.")
+        self.assertEqual(self.view(estimate(compared=True, same_as=[[OLD, OPUS]]))["note"], "Opus 5.5 counts as Opus 5.6. Under each job: the models of the past.")
 
     def test_a_factor_from_few_tasks_and_a_job_few_stories_had_are_marked(self):
         got = self.view(estimate(compared=True, jobs=[job("build", 7, 5, model=SONNET, cases=4), job("review", 1, 1, stories=6)]), {"models": {"build": SONNET}})["jobs"]
@@ -294,9 +294,9 @@ class Trust(Page):
 
     def test_a_failed_test_is_told_with_its_reason_and_this_estimates_own_width(self):
         self.assertEqual(self.view(estimate())["trust"][0], {"head": "Its test failed: the range is too wide.",
-                         "text": "Here the upper end is 1.9 times the middle; the line we set is 1.5. On 135 past runs of 10 stories it was up to 1.7 times for units and 2.5 times for hours. The real units never passed it, nor did the real hours."})
+                         "text": "Here the upper end is 1.9 times the middle for units and 1.8 times for hours; the line we set is 1.5. On 135 past runs of 10 stories it was up to 1.7 times for units and 2.5 times for hours. The real units never passed it, nor did the real hours."})
         t = {"units": span(1.9, 8.5, 40), "hours": span(1, 4, 20)}
-        self.assertTrue(self.view(estimate(1, total=t, past_total=t))["trust"][0]["text"].startswith("Here the upper end is 4.7 times the middle; the line we set is 1.5."))
+        self.assertTrue(self.view(estimate(1, total=t, past_total=t))["trust"][0]["text"].startswith("Here the upper end is 4.7 times the middle for units and 5.0 times for hours; the line we set is 1.5."))
 
     def test_a_test_that_failed_as_the_real_use_passed_the_end(self):
         t = [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": .8, "widest": 1.4, "verdict": "failed"}, {"of": 10, "measure": "hours", "runs": 135, "separate": 14, "under": 1, "widest": 1.4, "verdict": "passed"}]
@@ -322,6 +322,10 @@ class Trust(Page):
 
     def test_which_facts_of_a_story_count(self):
         self.assertIn("A story’s points count, its lane does not: that made the estimates of the older stories better. Whether it holds for the newer ones is on the Points page.", " ".join(self.texts(estimate())))
+        for units, hours, says in (("unsure", "unsure", "points were no proven help"), ("better", "better", "points helped"), ("worse", "worse", "points made it worse"),
+                                   ("worse", "unsure", "points made it worse by tokens and were no proven help by working time")):
+            newer = {"tokens": {"newest": 50, "says": units}, "hours": {"newest": 50, "says": hours}}
+            self.assertIn(f"made the estimates of the older stories better. On the newest 50 stories, {says}.", " ".join(self.texts(estimate(newer=newer))))
         self.assertNotIn("lower the estimate", " ".join(self.texts(estimate())))
         self.assertIn("The points do not count here: with a story picked that has none, all count the same.", " ".join(self.texts(estimate(use=None))))
         q = queue(queue=[waits("WEB-1")])

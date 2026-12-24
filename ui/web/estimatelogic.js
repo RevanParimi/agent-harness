@@ -145,7 +145,7 @@
   }
 
   function trust(q, s, e) {
-    const out = [], now = (e.total || e.past_total).units, own = now.up == null ? '' : `Here the upper end is ${(now.up / now.mid).toFixed(1)} times the middle; the line we set is ${WIDE}. `;
+    const out = [], now = e.total || e.past_total, far = r => (r.up / r.mid).toFixed(1), own = now.units.up == null ? '' : `Here the upper end is ${far(now.units)} times the middle for units${now.hours.up == null ? '' : ` and ${far(now.hours)} times for hours`}; the line we set is ${WIDE}. `;
     const u = e.tested.find(t => t.measure === 'units'), h = u && e.tested.find(t => t.measure === 'hours' && t.of === u.of), both = [u, h].filter(Boolean);
     if (!u) out.push({ head: 'This way of estimating was never tested here.', text: own + 'Nothing says how far off it is.' });
     else {
@@ -159,13 +159,21 @@
     if (e.planned) out.push({ head: e.planned.passed ? 'How many stories it becomes is the largest unknown.' : 'The number of stories failed its test' + (out[0].head.startsWith('Its test failed') ? ' too.' : '.'), text: `One planned story became ${num(e.planned.middle)} real ones in ${e.planned.cases} past requirements, from ${num(e.planned.low)} to ${num(e.planned.high)}. The range holds both bad cases together, so it is wide. Each planned story counts the same.` });
     else {
       const has = new Set(e.ids), unsized = (q.queue || []).some(x => has.has(x.id) && x.size == null);
-      const less = upside(e.sizes), text = e.use === 'size' ? 'A story’s points count, its lane does not: that made the estimates of the older stories better. Whether it holds for the newer ones is on the Points page.' + (less ? ` Past stories of ${sized(less.b.size)} took less than those of ${sized(less.a.size)} (${num(less.b.units)} against ${num(less.a.units)} units), so a larger story can lower the estimate.` : '') : e.use === 'lane' ? 'A story’s lane counts, its points do not.'
+      const less = upside(e.sizes), text = e.use === 'size' ? 'A story’s points count, its lane does not: that made the estimates of the older stories better. ' + newer(e.newer) + (less ? ` Past stories of ${sized(less.b.size)} took less than those of ${sized(less.a.size)} (${num(less.b.units)} against ${num(less.a.units)} units), so a larger story can lower the estimate.` : '') : e.use === 'lane' ? 'A story’s lane counts, its points do not.'
         : unsized ? 'The points do not count here: with a story picked that has none, all count the same.' : 'Every story counts the same: on past stories neither points nor lane made the estimate better.';
       out.push({ head: 'What of a story counts', text: text + (e.thin.length ? ` There are too few past stories of ${and(e.thin.map(sized))}, so those count as any story.` : ''), ...(e.use === 'size' && { href: 'points' }) });
     }
     if (e.gone.length) out.push({ head: 'Left out', text: `${and(e.gone)} no longer wait${e.gone.length === 1 ? 's, so it is' : ', so they are'} not in it.` });
     if (e.shared.chats || e.shared.bench) out.push({ head: 'Not in it', text: `Chats that belong to no story took another ${percent(e.shared.chats)} lately, and test runs of models ${percent(e.shared.bench)}.` });
     return out;
+  }
+
+  /* the harder question, the Points page's: do the newest stories bear it out? */
+  const NEWER = { better: 'helped', worse: 'made it worse', unsure: 'were no proven help' };
+  function newer(n) {
+    if (!n || !n.tokens || !n.hours) return 'Whether it holds for the newer ones is on the Points page.';
+    const [a, b] = [NEWER[n.tokens.says], NEWER[n.hours.says]];
+    return `On the newest ${n.tokens.newest} stories, points ${a === b ? a : `${a} by tokens and ${b} by working time`}.`;
   }
 
   function held(e, r) {
@@ -184,11 +192,16 @@
     return { title, big: say(r.mid), top, mid: r.mid / top, low: r.low == null ? null : r.low / top, up: r.up == null ? null : r.up / top, from: r.low == null ? '' : bare(r.low), to: r.up == null ? '' : bare(r.up) };
   }
 
+  /* a line for each family of models: "Opus 5.6 56%, 5.5 12%" */
   function mixed(past) {
-    const by = {};
-    for (const [id, share] of Object.entries(past)) { const f = modelName(id); by[f] = (by[f] || 0) + share; }
-    const list = Object.entries(by).sort((a, b) => b[1] - a[1]), all = list.reduce((n, x) => n + x[1], 0);
-    return list.length === 1 ? `only ${list[0][0]}` : list.map(([f, share]) => `${f} ${percent(share / all)}`).join(', ');
+    const by = {}, all = Object.values(past).reduce((n, x) => n + x, 0);
+    for (const [id, share] of Object.entries(past)) {
+      const [family, ...version] = modelName(id).split(' '), v = version.join(' ');
+      by[family] = by[family] || {};
+      by[family][v] = (by[family][v] || 0) + share;
+    }
+    const sum = o => Object.values(o).reduce((n, x) => n + x, 0);
+    return Object.entries(by).sort((a, b) => sum(b[1]) - sum(a[1])).map(([family, o]) => `${family} ` + Object.entries(o).sort((a, b) => b[1] - a[1]).map(([v, x]) => `${v} ${percent(x / all)}`.trim()).join(', '));
   }
   function jobsOf(e, s) {
     const total = e.past_total.units.mid, rows = e.jobs.map(j => {
@@ -196,7 +209,7 @@
       if (measured && j.cases != null && j.cases < FEW) few.push(j.cases ? `Measured on ${some(j.cases, 'task')}: too few to lean on` : 'Measured on too few tasks to lean on');
       if (j.past_stories < FEW) few.push(`Only ${j.past_stories} past ${j.past_stories === 1 ? 'story' : 'stories'} had it`);
       return { key: j.job, name: JOB[j.job], measured, value: j.past_units, units: measured ? num(j.units) : 'Not measured', hours: measured ? brief(j.hours) : '', choice: s.models[j.job] || '',
-        sub: measured ? [`In the past: ${mixed(j.past_models)}`, ...few].join('. ') : `${units(j.past_units)} and ${hours(j.past_hours)} with the models of the past` };
+        sub: measured ? [...mixed(j.past_models), ...few].join('\n') : `${units(j.past_units)} and ${hours(j.past_hours)} with the models of the past` };
     });
     if (e.shared.units) rows.push({ key: null, name: 'Shared work', measured: true, value: e.shared.units, units: num(e.shared.units), hours: brief(e.shared.hours), choice: null, sub: 'Reading errors, watching, stories never finished' });
     return rows.map(({ value, ...r }) => ({ ...r, share: value / total }));
@@ -241,7 +254,7 @@
       subLine: named + (past ? `With the models of the past: ${about}${wide ? ', ' + wide : ''}. An estimate, not proven. ${from}` : `An estimate, not proven${wide ? ': ' + wide : ''}. ${from}`),
       ranges, short: ranges.map((r, i) => (i ? '' : 'About ') + r.big + (r.from ? ` (${r.from} to ${r.to})` : '')), yard: yardOf(q, e, t), title: 'What it would take' + (past ? ' with the models of the past' : ''),
       held: held(e, t.units), jobs: jobsOf(e, s), trust: trust(q, s, e), money: moneyOf(e, past),
-      note: [!e.compared && 'No two models have been compared on the same job yet. Choose another model and its job reads “Not measured”.', ...e.same_as.map(([a, b]) => `${modelName(a)} counts as ${modelName(b)}.`)].filter(Boolean).join(' '),
+      note: [!e.compared && 'No two models have been compared on the same job yet. Choose another model and its job reads “Not measured”.', ...e.same_as.map(([a, b]) => `${modelName(a)} counts as ${modelName(b)}.`), 'Under each job: the models of the past.'].filter(Boolean).join(' '),
     };
   }
 

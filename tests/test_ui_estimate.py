@@ -20,6 +20,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "ui"), str(ROOT / "tests")]
 import est_split  # noqa: E402
 import estimate as M  # noqa: E402
 import estimates  # noqa: E402
+import points as P  # noqa: E402
 import server  # noqa: E402
 from test_ui_points import Estimator  # noqa: E402
 
@@ -251,6 +252,7 @@ class Figures(Data):
         # what one story of each size took, for the sizes with enough stories, as the estimator weighs them
         with self.box.est.db() as db:
             known = M.load(db)
+        self.assertEqual(got["newer"], P.points_data(self.box.est.path)["foretell"])       # the Points page's own verdict
         self.assertEqual([(x["size"], round(x["units"], 6)) for x in got["sizes"]], [(n, round(M.base(known, [{"size": n}], "size"), 6)) for n in (1, 3)])
 
     def test_a_planned_story_has_no_size_also_when_sizes_count(self):
@@ -262,7 +264,7 @@ class Figures(Data):
         self.box.tested("10 units", **{"worst upper/middle": 9})
         self.box.tested("20 units, plain count", method="older")
         got = self.estimate("WEB-90")
-        self.assertEqual((got["use"], got["sizes"]), (None, []))
+        self.assertEqual((got["use"], got["sizes"], got["newer"]), (None, [], None))
         self.assertEqual(got["tested"], [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.66, "verdict": "failed"}])
 
     def test_a_planned_split_counts_each_story_alike_and_takes_the_measured_ratio(self):
