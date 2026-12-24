@@ -105,7 +105,8 @@ li .may i{position:absolute;right:0;top:0;bottom:0;background:var(--violet)}
 .later{border:1.5px dashed var(--ink2);font-weight:400}
 .later:hover{background:var(--pale)}
 /* needs you: the one gradient there is */
-.asks{margin:0 -8px;padding:16px 18px 18px;border-radius:16px;color:#fff;background:linear-gradient(118deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%)}
+.in>.asks{margin:0 -8px;max-width:none}
+.asks{padding:16px 18px 18px;border-radius:16px;color:#fff;background:linear-gradient(118deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%)}
 .asks p{font-size:15px;margin-bottom:5px}
 .asks h2{font-size:22px}
 blockquote{margin:0;padding:10px 14px;border-radius:12px;background:var(--pale);overflow-wrap:anywhere}

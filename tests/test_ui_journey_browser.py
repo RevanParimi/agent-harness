@@ -152,7 +152,12 @@ const out = { asked: [] }, errors = [];
     await tap(p, 'later'); await wide();
   }
   out.both = await p.locator('.marks li', { hasText: 'after your words' }).count();
+  const sides = () => p.evaluate(() => { const r = document.querySelector('#screen .asks').getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; });
+  out.sides = await sides();
   await tap(p, 'Put it live'); await tap(p, 'later'); await wide();
+  out.after = [await p.locator('.else').count()];
+  await tap(p, 'Undo this change');
+  out.after.push(await p.locator('.else').count());
   await p.context().close();
 
   // 9. the phone check, on the path and on every screen, at every size
@@ -267,6 +272,12 @@ class Browser(unittest.TestCase):
         self.assertEqual([w[0] for w in self.got["wide"]], ["working", "approve", "working", "approve", "receipt"])
         for step, page, right in self.got["wide"]:
             self.assertEqual((page, right <= 360), (360, True), (step, right))
+
+    def test_the_panel_that_waits_has_even_sides(self):
+        self.assertEqual(self.got["sides"], [14, 14])
+
+    def test_undo_is_offered_only_where_something_is_live(self):
+        self.assertEqual(self.got["after"], [1, 0])
 
     def test_every_sending_back_keeps_its_words(self):
         self.assertEqual(self.got["both"], 2)

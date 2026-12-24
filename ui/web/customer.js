@@ -261,7 +261,7 @@ function drawScreen() {
   box.replaceChildren(head, inside, add(el('div', 'foot'), ...foot));
   const step = J.find(now.step);
   // the example's own words, on a phone only: beside the path they stand in the row
-  if (step && step.ifNot) inside.append(add(el('div', 'else'), el('b', '', notGoing(step)), p('', step.ifNot)));
+  if (step && step.ifNot && (step.decides || now.state.end === 'live')) inside.append(add(el('div', 'else'), el('b', '', notGoing(step)), p('', step.ifNot)));
 
   const at = J.steps.findIndex(s => s.id === (now.step === 'limit' ? 'working' : now.step)), here = J.steps[at];
   const move = (to, text, d) => {
