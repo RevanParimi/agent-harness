@@ -579,7 +579,7 @@ Can I trust the estimate. Read-only. Which estimate counts, which stories are ju
 - **An estimate never judged is in no figure of the judged**, though its use is shown when the story is opened.
 - **Left:** a chart over time waits for more judged stories; the record is filled by hand; shared work is in no single story's estimate, so nothing here speaks of it.
 
-# The customer's screens (`web/customer.html`, `customer.css`, `customer.js`, `journey.js`; tests `tests/test_ui_journey.py`, `tests/test_ui_journey_browser.py`)
+# The customer's screens (`web/customer.html`, `customer.css`, `customer.js`, `journey.js`; tests `tests/test_ui_journey.py`, `tests/test_ui_journey_browser.py`, `tests/test_ui_home.py`, `tests/test_ui_home_browser.py`)
 A product of its own at the address `customer`: an invented bakery with an ordering app. It is not in `pages.js`: the menu names it apart ("Customer screens, an invented example").
 It asks for nothing but its own files, reads nothing of the log and sends nothing; a test holds that. Never put a name, a number or a sentence of a real product in it.
 - **CUS-1 is the path**: seven screens (sign in, connect, first scan, first goal, budget, approve, receipt) and three stretches in which the harness works alone. A first,
@@ -592,6 +592,15 @@ It asks for nothing but its own files, reads nothing of the log and sends nothin
 - **What to choose at GitHub or Railway is said on Connect**, before the customer leaves: their pages are not ours to write on. The stand-in repeats it for the example only.
 - **The rights have one list** (`rights` in `journey.js`): what each allows, what not, its name at GitHub or Railway, and how it ends. Four groups: now, once you connect it, later if you say so, never. A right moves as it is given or taken.
   Let into every repository, "your other repositories" stands under *now*, not *never*: GitHub would let it in, and the page says so.
+- **Home (CUS-3) stands after the path, not on it** (`HOME`): seven screens lead to the first proven change, and home is where the customer lands every time after. The receipt leads there, "Home" at the top of every screen from the scan on, and signing in again.
+  Its first sentence is `homeSays`: what waits for the customer, else what it is doing, else how the app is. "Your app works" is said only with the cloud account connected; without it, only what the code shows. What is broken comes before the field for a new goal.
+  The numbers on the map are those of the lists. The counts of the last hour follow what is mended.
+- **One goal is at work at a time.** The goal's fields are `RUN`; while a second one is written the first lies in `under`, and every way out brings it back. What waits is in `kept` and starts only at a tap; work that stopped at its limit waits there too, with what it used. A goal is on one list only.
+  Leaving by "Home" keeps a goal that was changed and forgets one that was only looked at (`touched`).
+- **Their own words** (`write`): the example knows its four goals by a few words (`ABOUT`). One fits: understood, and the words stay theirs. None or several: one question with the goals that are left, and "none of these". The answer turns into a goal that can be checked, with what they wrote above it. A real one reads the sentence; the note says so.
+  A wish the scan did not find (`own`) is never listed as found.
+- **Budget and limits**: a limit for this goal, one for the month (`MONTH`, all goals together, also undone ones), and what stops it. A limit the month has no room for cannot be tapped; at the limit it can go up only by what is left; with nothing left nothing starts. What "done" means and what it leaves alone can each get up to five lines of the customer's; both come back at Approve.
+- **For CUS-4**: the lines the customer added stand at Approve as "Also checked, as you asked" and under "Left alone"; a past receipt has no undo, as the right to write has ended. **For CUS-5**: the month's limit is set in the settings, which are not there yet; so are the connections.
 - **What the documentation allows** (24 Dec 2026): a GitHub App has one set of rights for all its customers, so "read first, write at Approve" takes two apps, or one with the right to write from the first day (the page lists the choice). A key can be made
   for one repository and fewer rights, and lives an hour; the app can remove itself at GitHub. Railway's `project:viewer` lets the customer pick projects, and a Viewer sees no variables: so "the names of settings" of CUS-1 is gone. That a Viewer
   can read logs and counts is written nowhere: try it before anything is built on it. How a customer takes Railway's access back at Railway is not written either.
@@ -601,7 +610,7 @@ It asks for nothing but its own files, reads nothing of the log and sends nothin
 - **For CUS-4**: the right to write is asked for at Approve, on GitHub's own page. That page is not there yet: `approve` goes straight to live, or by way of Railway when it is not connected.
   Undo is one tap only while it watches: after the 30 minutes GitHub has to ask again, so Approve's "One tap" and the receipt's "Undo this change" must say so.
 - **After signing out or deleting the account, Back opens Sign in**, never a screen from before (`era` in `customer.js`).
-- **On a computer** (`size=full`, "On a computer" under the screen): the screen is a window of its own on the glass, without the path. A screen that gives a `side` has two columns there (sign in and connect);
+- **On a computer** (`size=full`, "On a computer" under the screen): the screen is a window of its own on the glass, without the path. A screen that gives a `side` has two columns there (sign in, connect, a goal, its budget, home);
   the others stay one column until their task gives them one. On a phone the `side` stands under the body.
 - **The state is in the browser's history**, one entry a step, so Back takes back a choice and a new load keeps it. `opened` gives an address that is opened by itself a state that can be
   (the receipt of a change that went live; a limit that was reached).
@@ -611,7 +620,7 @@ It asks for nothing but its own files, reads nothing of the log and sends nothin
 - **The dashed button is the example's, not the product's**: in it, time passes. A real screen will change by itself and send a message.
 - **Red is only for what is broken**, the gradient only for what waits for the customer, violet for what one taps and the small charts, a green tick on the map for what was mended.
 - **A phone shows one thing at a time**: the path, or one screen with its button at the foot. `NARROW` in `customer.js` and the query in `customer.css` hold the same words.
-- **For PROD-1**: a customer, a sign-in, a connection with its rights and their end, a scan and its findings, a goal (words, done when, leaves alone), a limit and each time it was raised, a run, a change with its checks and its reading, an approval or a sending back with its words, a release, its watching, an undo, a receipt.
+- **For PROD-1**: a customer, a sign-in, a connection with its rights and their end, a scan and its findings, a goal (words, what was asked and answered, done when, leaves alone, which lines are the customer's, waiting or not), a limit and each time it was raised, a limit for the month, a run, a change with its checks and its reading, an approval or a sending back with its words, a release, its watching, an undo, a receipt.
 - **What was used never gets less** (`leg`): after a raised limit or a sending back the work goes on from there, for the time that is left. A step tapped on the path goes through `opened` too.
 - **The example keeps the promises of Connect**: it reads counts and errors, never who ordered what, nor a setting; a fix that needed a password would need a screen for it.
 - **Not decided** (the page says so, with what was taken here): who signs in first, who pays for the first scan (taken since CUS-2: we do, as no card is asked for), repository and cloud account on one screen, and when the customer pays (no screen asks for it yet).

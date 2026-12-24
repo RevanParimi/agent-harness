@@ -202,13 +202,13 @@ class Journey(unittest.TestCase):
             self.assertEqual((seen, state["end"]), (["receipt"], "undone"), step)
 
     def test_the_next_goal_leaves_out_what_is_done_and_starts_clean(self):
-        _, state = self.walk(("later",), ("again",), step="watching", state={**self.call("start"), "words": "Mine", "sent": 1, "said": ["x"]})
+        _, state = self.walk(("later",), ("home",), step="watching", state={**self.call("start"), "words": "Mine", "sent": 1, "said": ["x"]})
         self.assertEqual(state["done"], ["mail"])
         self.assertEqual([g["id"] for g in self.call("found", state)], ["backup", "speed"])
         self.assertEqual((state["goal"], state["words"], state["sent"], state["said"], state["end"]), ("backup", None, 0, [], None))
         # what was undone or stopped is not done: it can be chosen again
         for end in ("undone", "stopped"):
-            _, state = self.walk(("again",), step="receipt", state={**self.call("start"), "end": end})
+            _, state = self.walk(("home",), step="receipt", state={**self.call("start"), "end": end})
             self.assertEqual(state["done"], [], end)
 
     def test_an_act_that_a_step_does_not_know_changes_nothing(self):
@@ -222,7 +222,7 @@ class Journey(unittest.TestCase):
         low = {**start, "limit": 10}
         self.assertGreater(self.call("opened", "approve", low)["state"]["limit"], self.call("used", low))
         self.assertEqual(self.call("opened", "nothing", None), None)
-        there = {**start, "by": "github", "code": "one", "repo": "crumb-orders", "cloud": True}          # past Connect both are connected
+        there = {**start, "by": "github", "code": "one", "repo": "crumb-orders", "cloud": True, "scanned": True}          # past Connect both are connected
         self.assertEqual(self.call("opened", "goal", None), {"step": "goal", "state": there})
         # a broken history of the browser is no state
         self.assertEqual(self.call("opened", "goal", {"layer": True}), {"step": "goal", "state": there})
@@ -326,7 +326,7 @@ class Journey(unittest.TestCase):
     def test_every_screen_between_belongs_to_a_step(self):
         ids = {s["id"] for s in self.call("steps")}
         subs = self.call("subs")
-        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "account", "limit"})
+        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "account", "own", "ask", "limit"})
         for name, sub in subs.items():
             self.assertIn(sub["of"], ids)
             self.assertEqual(self.call("stepOf", name)["id"], sub["of"])

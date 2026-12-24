@@ -1,0 +1,308 @@
+"""The customer's home and "give it a goal" (CUS-3): what a goal in their own words becomes, the limits, what waits, and what home says.
+
+ui/web/journey.js is run in node, as in tests/test_ui_journey.py. The screens are driven in tests/test_ui_home_browser.py.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+
+from test_ui_journey import RUN, WEB  # noqa: E402
+
+MINE = "Let people choose when they pick up their cakes"
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Home(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.node = subprocess.Popen(["node", "-e", RUN, str(WEB / "journey.js")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        cls.addClassCleanup(cls.node.communicate, timeout=10)
+
+    def call(self, name, *args):
+        self.node.stdin.write(json.dumps([name, *args]) + "\n")
+        self.node.stdin.flush()
+        line = self.node.stdout.readline()
+        self.assertTrue(line, f"{name} ended node")
+        return json.loads(line)
+
+    def walk(self, state, step, *acts):
+        """The last step and state; an act is a name, or a name and what is given with it."""
+        for act in acts:
+            got = self.call("act", step, state, *([act] if isinstance(act, str) else act))
+            step, state = got["step"], got["state"]
+        return step, state
+
+    def home(self, **more):
+        """Home as one finds it the first time: one change is live."""
+        return {**self.call("opened", "home", None)["state"], **more}
+
+    def read(self, **more):
+        """The app is read, nothing is done yet."""
+        return {**self.call("opened", "scan", None)["state"], **more}
+
+    # ---- a goal in their own words ----
+
+    def test_words_that_fit_one_goal_are_understood_and_stay_theirs(self):
+        for words, goal in ((MINE, "pickup"), ("The page is so slow on my phone", "speed"), ("back up my orders", "backup"), ("No EMAIL reaches my customers", "mail")):
+            step, state = self.walk(self.read(), "own", ["write", f"  {words} "])
+            self.assertEqual((step, state["goal"], state["words"], state["wrote"]), ("goal", goal, words, None), words)
+
+    def test_words_that_fit_none_or_several_are_asked_about_once(self):
+        for words in ("Make it better", "xyz", "Faster emails", "<b>please</b>"):
+            step, state = self.walk(self.read(), "own", ["write", words])
+            self.assertEqual((step, state["typed"]), ("ask", words))
+            step, state = self.walk(state, step, ["pick", "pickup"])
+            # what is written down is a goal that can be checked; what they wrote is still shown
+            self.assertEqual((step, state["goal"], state["words"], state["wrote"], state["typed"]), ("goal", "pickup", None, words, ""))
+
+    def test_a_word_inside_another_is_not_that_word(self):
+        for words in ("Send a female voice", "The breakfast menu", "A collection of recipes"):
+            self.assertEqual(self.walk(self.read(), "own", ["write", words])[0], "ask", words)
+
+    def test_nothing_written_goes_nowhere(self):
+        for step in ("own", "home"):
+            for words in ("", "   \n"):
+                got, state = self.walk(self.home(), step, ["write", words])
+                self.assertEqual((got, state["told"]), (step, "empty"))
+
+    def test_only_what_can_still_be_done_is_offered(self):
+        ids = lambda state: [g["id"] for g in self.call("choices", state)]
+        self.assertEqual(ids(self.read()), ["mail", "backup", "speed", "pickup"])
+        self.assertEqual(ids(self.home()), ["backup", "speed", "pickup"])
+        self.assertEqual(ids(self.read(cloud=False)), ["backup", "speed", "pickup"])
+        _, waits = self.walk(self.home(), "home", ["pick", "speed"], "next", "keep")
+        self.assertEqual(ids(waits), ["backup", "pickup"])
+        # a goal that is done is not begun again by naming it
+        self.assertEqual(self.walk(self.home(), "home", ["write", "Fix my emails"])[0], "ask")
+
+    def test_a_goal_the_scan_did_not_find_is_not_shown_as_found(self):
+        self.assertNotIn("pickup", [g["id"] for g in self.call("found", self.read())])
+
+    def test_what_they_add_is_carried_and_a_new_goal_begins_without_it(self):
+        _, state = self.walk(self.home(), "home", ["pick", "backup"], ["more", ["  I get a message each Monday ", "", " "]], ["leave", ["The order page"]])
+        self.assertEqual((state["more"], state["leave"]), (["I get a message each Monday"], ["The order page"]))
+        _, state = self.walk(state, "goal", "next", "start", "later", "live", "later", "home", ["pick", "speed"])
+        self.assertEqual((state["more"], state["leave"], state["words"], state["wrote"]), ([], [], None, None))
+
+    # ---- budget and limits ----
+
+    def test_the_month_adds_up_every_goal(self):
+        home = self.home()
+        self.assertEqual((self.call("MONTH"), self.call("monthUsed", home), self.call("left", home)), (60, 13.2, 46.8))
+        # a goal under way counts with what it has used so far, one undone with all of it
+        _, working = self.walk(home, "home", ["pick", "backup"], "next", "start", "home")
+        self.assertAlmostEqual(self.call("monthUsed", working), 13.2 + self.call("leg", working)["now"], places=1)
+        _, undone = self.walk(working, "home", "later", "open", "live", "undo", "home")
+        self.assertEqual(self.call("monthUsed", undone), 24.6)
+        self.assertEqual([(e["goal"], e["end"], e["used"]) for e in undone["log"]], [("mail", "live", 13.2), ("backup", "undone", 11.4)])
+        self.assertEqual(undone["done"], ["mail"])
+
+    def test_a_limit_never_goes_past_what_the_month_has_left(self):
+        home = self.home()
+        entry = home["log"][0]
+        tight = {**home, "log": [{**entry, "used": 45}]}          # 15M left
+        self.assertEqual(self.call("limits", tight), [[10, True], [20, False], [30, False]])
+        step, state = self.walk(tight, "home", ["pick", "backup"], "next")
+        self.assertEqual((step, state["limit"]), ("budget", 10))
+        self.assertEqual(self.walk(state, "budget", ["limit", 20])[1]["limit"], 10)
+        self.assertIn("15M left this month", self.call("limitSays", state))
+        # at the limit it can go up by what is left, no further
+        step, state = self.walk(state, "budget", "start", "later")
+        self.assertEqual((step, self.call("raised", state)), ("limit", 15))
+        step, state = self.walk(state, "limit", "more", "later")
+        self.assertEqual((step, state["limit"]), ("approve", 15))
+        # and with nothing left nothing starts
+        none = {**home, "log": [{**entry, "used": 52}]}
+        self.assertEqual([ok for _, ok in self.call("limits", none)], [False] * 3)
+        self.assertEqual(self.walk(none, "home", ["pick", "backup"], "next", "start")[0], "budget")
+        self.assertIn("Nothing can start", self.call("limitSays", self.walk(none, "home", ["pick", "backup"], "next")[1]))
+
+    def test_at_the_limit_with_an_empty_month_it_can_only_stop(self):
+        home = self.home()
+        full = {**home, "log": [{**home["log"][0], "used": 50}]}
+        _, state = self.walk(full, "home", ["pick", "backup"], "next", "start", "later")
+        self.assertEqual(self.call("raised", state), 10)
+        self.assertEqual(self.walk(state, "limit", "more"), ("limit", {**state, "told": None}))
+
+    def test_the_first_limit_holds_the_whole_guess(self):
+        for goal in self.call("goals"):
+            _, state = self.walk(self.read(), "scan", ["pick", goal["id"]])
+            self.assertGreaterEqual(state["limit"], goal["guess"][1], goal["id"])
+
+    def test_how_long_it_may_take_holds_how_long_it_took(self):
+        for goal in self.call("goals"):
+            low, high = self.call("hours", {**self.read(), "goal": goal["id"]})
+            self.assertTrue(0 < low < high and low <= goal["minutes"] / 60 <= high, goal["id"])
+
+    # ---- what waits, and one goal at a time ----
+
+    def test_a_goal_kept_for_later_waits_as_it_was_and_starts_only_at_a_tap(self):
+        step, state = self.walk(self.home(), "home", ["write", MINE], ["leave", ["The emails"]], "next", ["limit", 30], "keep")
+        self.assertEqual((step, state["told"], len(state["kept"])), ("home", "kept", 1))
+        self.assertIsNone(state["stands"])
+        self.assertEqual(self.call("monthUsed", state), 13.2)          # nothing is used until it starts
+        step, state = self.walk(state, "home", ["wait", 0])
+        self.assertEqual((step, state["words"], state["leave"], state["limit"], state["kept"]), ("budget", MINE, ["The emails"], 30, []))
+        step, state = self.walk(state, "budget", "start")
+        self.assertEqual((step, state["goal"], state["words"]), ("working", "pickup", MINE))
+
+    def test_leaving_by_home_keeps_what_was_written_and_nothing_that_was_only_looked_at(self):
+        _, looked = self.walk(self.home(), "home", ["pick", "speed"], "home")
+        self.assertEqual((looked["kept"], [g["id"] for g in self.call("found", looked)]), ([], ["backup", "speed"]))
+        for acts in ([["pick", "speed"], ["words", "Faster, please"]], [["pick", "speed"], ["more", ["x"]]], [["write", MINE]], [["write", "hm"], ["pick", "backup"]], [["pick", "speed"], "next", ["limit", 10]]):
+            step, state = self.walk(self.home(), "home", *acts, "home")
+            self.assertEqual((step, len(state["kept"]), state["told"]), ("home", 1, "kept"), acts)
+
+    def test_a_goal_that_waited_is_still_there_after_a_look(self):
+        _, state = self.walk(self.home(), "home", ["pick", "speed"], "next", "keep", ["wait", 0], "home")
+        self.assertEqual([k["goal"] for k in state["kept"]], ["speed"])
+        _, state = self.walk(state, "home", ["drop", 0])
+        self.assertEqual((state["kept"], state["told"]), ([], "dropped"))
+
+    def test_home_and_back_changes_nothing_in_the_work(self):
+        _, working = self.walk(self.home(), "home", ["pick", "backup"], "next", "start")
+        step, again = self.walk(working, "working", "home", "open")
+        self.assertEqual((step, again), ("working", working))
+        for step in ("limit", "approve", "watching"):
+            self.assertEqual(self.walk({**working, "limit": 10} if step == "limit" else working, step, "home", "open")[0], step)
+
+    def test_a_second_goal_waits_while_one_is_under_way(self):
+        _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
+        step, second = self.walk(state, "home", "new", ["write", MINE], "next")
+        self.assertEqual((step, second["goal"], second["under"]["goal"], second["under"]["stands"]), ("budget", "pickup", "backup", "working"))
+        step, both = self.walk(second, "budget", "start")
+        self.assertEqual((step, both["stands"], both["goal"], both["under"], both["told"]), ("home", "working", "backup", None, "next"))
+        self.assertEqual([k["goal"] for k in both["kept"]], ["pickup"])
+        # the first one is as it was, and goes on
+        self.assertEqual({**both, "kept": [], "told": None}, {**state, "told": None})
+        step, end = self.walk(both, "home", "later", "open", "live", "home", "later")
+        self.assertEqual((step, end["stands"], end["done"], [k["goal"] for k in end["kept"]]), ("home", None, ["mail", "backup"], ["pickup"]))
+        # nothing starts by itself
+        self.assertEqual(self.call("monthUsed", end), 24.6)
+
+    def test_every_way_out_of_a_second_goal_leads_back_to_the_first(self):
+        _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
+        for acts in (["new", "home"], ["new", ["write", "hm"], "home"], [["pick", "speed"], "home"], ["new", ["write", MINE], "home"]):
+            step, after = self.walk(state, "home", *acts)
+            self.assertEqual((step, after["stands"], after["goal"], after["under"]), ("home", "working", "backup", None), acts)
+
+    def test_work_that_stopped_at_its_limit_waits_and_can_go_on(self):
+        _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", ["limit", 10], "start", "later", "stop", "home")
+        self.assertEqual((state["done"], [(k["goal"], k["stopped"]) for k in state["kept"]], self.call("monthUsed", state)), (["mail"], [("backup", True)], 23.2))
+        step, on = self.walk(state, "home", ["wait", 0], "more", "later")
+        self.assertEqual((step, on["from"], on["limit"], on["stopped"]), ("approve", 10, 20, False))
+        # not beside another goal
+        _, busy = self.walk(state, "home", ["pick", "speed"], "next", "start", "home")
+        self.assertEqual(self.walk(busy, "home", ["wait", 0])[0], "home")
+        # taken off the list, what it used still counts
+        _, gone = self.walk(state, "home", ["drop", 0])
+        self.assertEqual((gone["kept"], self.call("monthUsed", gone), gone["log"][-1]["end"]), ([], 23.2, "stopped"))
+
+    # ---- home ----
+
+    def test_home_opened_by_itself_is_the_day_after_the_first_change(self):
+        state = self.home()
+        self.assertEqual((state["done"], [e["goal"] for e in state["log"]], state["stands"], state["cloud"]), (["mail"], ["mail"], None, True))
+        # a new load keeps what was there, also when nothing is done yet
+        _, busy = self.walk(state, "home", ["pick", "speed"], "next", "start", "home", "account")
+        self.assertEqual(self.call("opened", "account", busy)["state"], busy)
+        for kept in (self.walk(self.read(), "scan", "home")[1], self.walk(state, "home", ["pick", "speed"], "next", "start", "home")[1]):
+            self.assertEqual(self.call("opened", "home", kept)["state"], kept)
+
+    def test_the_first_sentence_of_home_is_true(self):
+        says = lambda state: self.call("homeSays", state)
+        home = self.home()
+        self.assertEqual(says(self.walk(self.read(), "scan", "home")[1])["title"], "Orders come in, but their emails do not go out.")
+        self.assertEqual(says(home)["title"], "Your app works. Two things could be better.")
+        self.assertEqual(says({**home, "done": ["mail", "backup"]})["title"], "Your app works. One thing could be better.")
+        self.assertEqual(says({**home, "done": ["mail", "backup", "speed"]})["title"], "Your app works, and nothing stands out.")
+        self.assertNotIn("works", says({**home, "done": [], "log": [], "cloud": False})["title"])          # it cannot know
+        _, state = self.walk(home, "home", ["pick", "backup"], "next", ["limit", 10], "start", "home")
+        self.assertEqual((says(state)["title"], says(state).get("asks")), ("It is working on your goal", None))
+        _, state = self.walk(state, "home", "later")
+        self.assertEqual((says(state)["title"], says(state)["asks"]), ("May it go on?", "It stopped at your limit, 10M"))
+        _, state = self.walk(state, "home", "open", "more", "home", "later")
+        self.assertEqual((says(state)["title"], says(state)["asks"]), (self.call("wordsOf", state), "Ready. It waits for you."))
+        _, state = self.walk(state, "home", "open", "live", "home")
+        self.assertIsNone(says(state).get("asks"))
+        self.assertIn("live", says(state)["title"])
+
+    def test_the_counts_on_home_follow_what_is_mended(self):
+        self.assertIn("9 emails", self.call("liveSays", self.home()))
+        self.assertIn("no email", self.call("liveSays", self.home(done=[], log=[])))
+        self.assertIsNone(self.call("liveSays", self.home(cloud=False)))
+        _, undone = self.walk(self.read(), "watching", "undo", "home")
+        self.assertIn("no email", self.call("liveSays", undone))
+
+    def test_a_past_receipt_opens_and_leads_back_to_the_same_home(self):
+        _, busy = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
+        step, state = self.walk(busy, "home", ["look", 0])
+        shown = self.call("shown", state)
+        self.assertEqual((step, shown["goal"], shown["end"]), ("receipt", "mail", "live"))
+        self.assertEqual(self.call("opened", "receipt", state)["state"]["look"], 0)          # a new load too
+        self.assertEqual(self.walk(state, "receipt", "home"), ("home", {**busy, "told": None}))
+
+    def test_a_jump_on_the_path_puts_no_goal_on_two_lists(self):
+        _, state = self.walk(self.home(), "home", ["pick", "speed"], "next", "keep")
+        everything = self.home(done=["mail", "backup", "speed", "pickup"])
+        for before in (state, everything, self.home(), self.home(kept=[{**state["kept"][0], "goal": "mail"}], done=[], log=[])):
+            for step in ("limit", "approve", "receipt"):
+                there = self.call("opened", step, before)["state"]
+                for acts in (["home"], ["stop", "home"] if step == "limit" else ["home"]):
+                    _, after = self.walk(there, step, *acts)
+                    ids = [k["goal"] for k in after["kept"]] + after["done"] + ([after["goal"]] if after["stands"] else [])
+                    self.assertEqual(len(ids), len(set(ids)), (step, acts, ids))
+
+    def test_home_tells_when_a_change_has_proved_itself(self):
+        _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "home", "later")
+        self.assertEqual(state["told"], "proved")
+        self.assertIn("First copy restored", self.call("toldOf", state))
+        self.assertEqual([e["goal"] for e in state["log"]], ["mail", "backup"])
+
+    def test_who_signs_in_again_comes_home(self):
+        step, state = self.walk(self.home(), "home", "account", "out", "github", "yes")
+        self.assertEqual((step, state["done"]), ("home", ["mail"]))
+        self.assertEqual(self.walk(self.home(), "home", "account", "out", "email", ["send", "a@crumb.example"], "open")[0], "home")
+        self.assertEqual(self.walk(self.home(), "home", "account", "back")[0], "home")
+        self.assertEqual(self.walk(self.home(), "home", "account", "gone", "github", "yes")[0], "connect")
+
+    def test_railway_from_home_leads_to_a_new_reading_or_back(self):
+        alone = self.home(cloud=False, done=["backup"], log=[])
+        self.assertEqual(self.walk(alone, "home", "cloud", "no")[0], "home")
+        step, state = self.walk(alone, "home", ["pick", "speed"], "next", "start", "home", "cloud", "yes", "later", "home")
+        self.assertEqual((step, state["cloud"], state["stands"], state["goal"]), ("home", True, "working", "speed"))
+        self.assertIn("mail", [g["id"] for g in self.call("found", state)])
+
+    def test_every_state_that_home_leads_to_can_be(self):
+        """Every tap from home, seven deep: never a goal twice, never more than the month, never two at work."""
+        texts, seen, edge = [MINE, "hm"], 0, [("home", self.home()), ("home", self.read())]
+        taps = {"home": ["open", "later", "new", ["write", MINE], ["write", "hm"], ["pick", "speed"], ["wait", 0], ["drop", 0], ["look", 0]], "own": [["write", t] for t in texts] + ["home"],
+                "ask": [["pick", "backup"], "home"], "goal": ["next", "home"], "budget": [["limit", 10], "start", "keep", "home"], "working": ["later", "home"], "limit": ["more", "stop", "home"],
+                "approve": ["live", "home"], "watching": ["later", "undo", "home"], "receipt": ["home", "undo"]}
+        for _ in range(7):
+            after = {}
+            for step, state in edge:
+                for tap in taps[step]:
+                    to, got = self.walk(state, step, tap)
+                    seen += 1
+                    ids = [k["goal"] for k in got["kept"]] + got["done"] + ([got["under"]["goal"]] if got["under"] else []) + ([got["goal"]] if got["stands"] or to in ("budget", "working", "limit", "approve", "watching") else [])
+                    self.assertEqual(len(ids), len(set(ids)), (step, tap, ids))
+                    self.assertLessEqual(self.call("monthUsed", got), 60)
+                    self.assertTrue(to == "home" or not got["stands"] or got["look"] is not None, (step, tap, to))
+                    self.assertTrue(not got["under"] or to in ("own", "ask", "goal", "budget"), (step, tap, to))
+                    self.assertIn(to, taps)
+                    after[to + json.dumps(got, sort_keys=True)] = (to, got)
+            edge = list(after.values())
+        self.assertGreater(seen, 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()

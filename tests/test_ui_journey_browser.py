@@ -92,12 +92,12 @@ const out = { asked: [] }, errors = [];
   out.again = [await text(p, '.asks'), await text(p, '.marks'), await text(p, '#note')];
   await tap(p, 'Put it live'); await tap(p, 'Undo now');
   out.undone = await text(p, '#screen .in');
-  await tap(p, 'Back to what it found');
-  out.foundAgain = await p.locator('.find').count();
+  await tap(p, 'Back to your app');
+  out.foundAgain = [(await at(p))[0], await p.locator('.picks .find').count()];
   // 5. a mended part stays mended on the map, and what is left is offered
   await p.goto(base + 'customer?step=receipt');
   await tap(p, 'Choose what is next');
-  out.next = [await text(p, '#screen h2'), await p.locator('.find').count(), await p.locator('.dot.mended').count()];
+  out.next = [await text(p, '#screen h2'), await p.locator('.picks .find').count(), await p.locator('.dot.mended').count()];
   // 6. without the cloud account
   await p.goto(base + 'customer?step=connect');
   await tap(p, 'Choose a repository'); await tap(p, 'you pick');
@@ -295,7 +295,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(g["head"][0], "Seven screens and six decisions, from sign-in to a first change that is proven")
         for words in ("needed for 12 min", "2 h 47 min alone", "made up, not measured"):
             self.assertIn(words, g["head"][1])
-        self.assertEqual(g["first"][0], ["signin", 10])
+        self.assertEqual(g["first"][0], ["signin", 11])          # the ten steps, and home after them
 
     def test_the_screens_own_buttons_lead_the_whole_way(self):
         self.assertEqual(self.got["way"], [[s, s, OF.get(s, s)] for s in SEEN])
@@ -329,10 +329,10 @@ class Browser(unittest.TestCase):
 
     def test_undo_brings_the_app_back_and_nothing_counts_as_done(self):
         self.assertIn("Undone. Your app is as it was.", self.got["undone"])
-        self.assertEqual(self.got["foundAgain"], 3)
+        self.assertEqual(self.got["foundAgain"], ["home", 3])
 
     def test_after_a_receipt_the_rest_is_offered(self):
-        self.assertEqual(self.got["next"], ["Two things need care.", 2, 1])
+        self.assertEqual(self.got["next"], ["Your app works. Two things could be better.", 2, 1])
 
     def test_without_the_cloud_it_says_what_it_could_not_see(self):
         g = self.got
@@ -410,7 +410,7 @@ class Browser(unittest.TestCase):
                     self.assertTrue(f["seen"], "the button is on the first screen")
 
     def test_the_path_names_every_decision(self):
-        self.assertEqual(len(self.got["decides"]), 7)
+        self.assertEqual(len(self.got["decides"]), 8)
         self.assertEqual([d for d in self.got["decides"] if not d.startswith("Decides: ")], ["Nothing to decide."])
 
     def test_a_tap_on_the_path_shows_what_can_be(self):

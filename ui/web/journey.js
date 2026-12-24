@@ -2,7 +2,7 @@
    each takes, and where every choice leads. Nothing here reads the harness's log, and nothing is sent anywhere.
 
    A state is a small plain object, kept in the browser's history, so that Back brings each choice again:
-     { by, mail, code, repo, cloud, told, back, goal, words, limit, from, sent, said, end, done }
+     { by, mail, code, repo, cloud, scanned, told, back, goal, words, wrote, more, leave, limit, from, sent, said, held, stopped, end, done, stands, under, kept, log, look, typed }
    by     how the customer signed in          mail   the address the link went to
    code   GitHub let it into 'one' repository or 'all' of them, or has 'asked' the owner; null: not connected
    repo   the repository that is the app      cloud  the cloud account is connected; false: left out, null: not yet
@@ -11,6 +11,12 @@
    limit  in millions of tokens               sent   how often they sent the change back, said: with which words, one for each
    from   what was used when the work went on: after the limit was raised, or after a sending back
    end    'live', 'undone' or 'stopped'       done   the goals finished before this one
+   wrote  what they wrote when it had to ask  typed  what stands in the field and is no goal yet
+   more   what must also be true at the end   leave  what else it leaves alone, both in their words
+   stands at home: where the goal is that is under way ('working', 'limit', 'approve', 'watching'); null: none
+   under  the goal under way while another one is written        kept   goals that wait for their start, or that stopped at a limit
+   log    what was done, with what it used    look   the past receipt that is open
+   held   it waited before                    stopped  it stopped at its limit, and what it did is kept
    ui/RULES.md, "The customer's screens"; tests/test_ui_journey.py. */
 (function (root) {
 'use strict';
@@ -19,6 +25,8 @@ const BEGINS = 19 * 60;                    // the example begins at 19:00
 const RATE = 0.43;                         // dollars for a million tokens in the example
 const AGAIN = { tokens: 2.1, minutes: 25 };           // what one sending back costs
 const LIMITS = [10, 20, 30];
+const MONTH = 60;                          // the customer's limit for all goals of a month, in millions
+const DAYS = ['Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday'];          // each goal of the example has an evening of its own
 
 /* may: 0 nothing, 1 read, 2 change its own copy, 3 put this one change live */
 const MAY = ['Nothing', 'Read only', 'Change its own copy', 'Put this one change live'];
@@ -52,6 +60,9 @@ const steps = [
     ifNot: 'They can still undo it here. The receipt also says what was not done.' },
 ];
 
+/* where the customer lands every time after the first: it stands after the path, and takes none of its time */
+const HOME = { id: 'home', who: 'you', name: 'Home', asks: 'Is my app all right, and does anything wait for me?', may: 1, decides: 'the next goal' };
+
 /* screens between: they belong to a step, have an address of their own, and stand on no line of the path */
 const subs = {
   'github-in': { of: 'signin', name: 'At GitHub' },
@@ -60,6 +71,8 @@ const subs = {
   'github-code': { of: 'connect', name: 'At GitHub' },
   railway: { of: 'connect', name: 'At Railway' },
   account: { of: 'connect', name: 'Your account' },
+  own: { of: 'goal', name: 'A goal of your own' },
+  ask: { of: 'goal', name: 'One question' },
   limit: { of: 'working', name: 'At the limit' },
 };
 
@@ -96,7 +109,29 @@ const goals = [
     risk: 'Medium', why: 'Every customer sees this page. It was checked on four phone sizes.',
     live: ['The shop answers as before', 'No new errors', 'The page opens in 2.4 seconds'],
     proof: 'Opens in 2.4 seconds, before 9.1', left: 'The page for past orders is still slow. That would be another goal.' },
+  // a wish, not a finding: the scan never shows it
+  { id: 'pickup', part: 'order', own: true, cloud: false, title: 'Customers cannot choose when to pick up',
+    seen: 'An order has no time today. People come when they like.',
+    words: 'Let customers choose when they pick up their order.',
+    doneWhen: ['A customer can choose a half hour between 08:00 and 18:00', 'You see the time beside each order'],
+    leaves: 'Prices, payments and the emails',
+    guess: [12, 18], uses: 14.9, minutes: 142, files: 7, checks: [221, 11],
+    changes: ['The order page asks for a pick-up time', 'The time is kept with the order', 'Orders from before stay as they are'],
+    risk: 'Medium', why: 'Every customer sees the new question. An order without a time still goes through.',
+    live: ['The shop answers as before', 'No new errors', '2 orders so far, both with a time'],
+    proof: '9 orders since, 8 with a pick-up time', left: 'It does not limit how many people choose the same half hour. That would be another goal.' },
 ];
+
+/* What a customer's words are about. The example knows its four goals by a few words; a real one reads the sentence.
+   One goal: it is understood. None or several: it asks one question before it guesses. */
+const ABOUT = {
+  mail: /\b(e-?)?mails?\b/i,
+  backup: /\bback(ed|ing)?[- ]?ups?\b|\b(lost|lose|restore)\b/i,
+  speed: /\b(slow(er|ly)?|fast(er)?|quick(er|ly)?|speed|seconds?|loads?|loading)\b/i,
+  pickup: /\bpick(ed|s|ing)?[- ]?(it |them )?up\b|\bcollect(s|ing)?\b/i,
+};
+/* the same goals as answers to that question */
+const WISH = { mail: 'Order emails arrive again', backup: 'No order can get lost', speed: 'The order page opens faster', pickup: 'Customers choose when they pick up' };
 
 /* ---------- signing in and connecting ---------- */
 
@@ -133,7 +168,12 @@ const TOLD = {
   owner: `The owner said yes. It can read ${REPO} now.`,
   'off-code': 'GitHub is disconnected. It can no longer read your code, and what it had read is deleted.',
   'off-cloud': 'Railway is disconnected. It can no longer see your errors, and what it had read is deleted.',
+  empty: 'Write what it should do first. One sentence is enough.',
+  kept: 'Kept for later. Nothing has started and nothing is used.',
+  next: 'Kept as the next one. It does one goal at a time; you start this one when you are ready.',
+  dropped: 'Taken off your list.',
 };
+const toldOf = state => state.told === 'proved' ? `Done, and it works. ${goals.find(g => g.id === state.log.at(-1).goal).proof}.` : TOLD[state.told];
 
 const mailOk = mail => /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(mail);
 const ready = state => (state.code === 'one' || state.code === 'all') && !!state.repo;
@@ -165,14 +205,19 @@ function rights(state) {
   ];
 }
 
-const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null, told: null, back: null, goal: 'mail', words: null, limit: 20, from: 0, sent: 0, said: [], end: null, done: [] });
+const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null, scanned: false, told: null, back: null,
+  goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], held: false, stopped: false, stands: null,
+  end: null, done: [], under: null, kept: [], log: [], look: null, typed: '' });
 
 /* the step of the path that a screen belongs to */
-const stepOf = id => find(subs[id] ? subs[id].of : id);
+const stepOf = id => id === 'home' ? HOME : find(subs[id] ? subs[id].of : id);
 const find = id => steps.find(s => s.id === id) || null;
 const goalOf = state => goals.find(g => g.id === state.goal);
-/* what the scan shows: what is broken while the app runs needs the cloud account */
-const found = state => goals.filter(g => !state.done.includes(g.id) && (state.cloud !== false || !g.cloud));
+/* the goals that can be chosen: not done, not waiting, not under way. What is broken while the app runs needs the cloud account */
+const choices = state => goals.filter(g => !state.done.includes(g.id) && (state.cloud !== false || !g.cloud) && !state.kept.some(k => k.goal === g.id)
+  && !(state.under && state.under.goal === g.id) && !(state.stands && state.goal === g.id));
+/* what the scan found of them */
+const found = state => choices(state).filter(g => !g.own);
 const wordsOf = state => state.words || goalOf(state).words;
 
 /* millions of tokens: what the whole work takes; at the limit it is the limit itself */
@@ -214,22 +259,109 @@ function sums(state) {
 }
 
 const lasts = n => [n >= 60 && `${Math.floor(n / 60)} h`, n % 60 && `${n % 60} min`].filter(Boolean).join(' ');
-const tokens = n => `${+n.toFixed(1)}M`;
+const tokens = n => n ? `${+n.toFixed(1)}M` : '0';
 const dollars = n => Math.round(n * RATE) < 1 ? 'under $1' : `about $${Math.round(n * RATE)}`;
-const limitSays = state => (goalOf(state).guess[1] > state.limit
+const limitSays = state => !fits(state) ? `Nothing can start: you have ${tokens(left(state))} left this month. You can keep this goal for later.` : (goalOf(state).guess[1] > state.limit
   ? `That is less than it may need: it will probably stop at ${tokens(state.limit)} and ask you.`
-  : `At ${tokens(state.limit)} it stops and asks you.`) + ' What is done by then is kept.';
+  : `At ${tokens(state.limit)} it stops and asks you.`) + ' What is done by then is kept.' + (LIMITS.at(-1) > left(state) ? ` You have ${tokens(left(state))} left this month.` : '');
 
-/* what was chosen must be something that was found */
-const chosen = state => found(state).some(g => g.id === state.goal) || !found(state).length ? state : { ...state, goal: found(state)[0].id, words: null, ...FRESH };
+/* ---------- one goal after the other, and the month ---------- */
+
+/* what belongs to one goal; the rest of the state belongs to the customer */
+const RUN = ['goal', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'held', 'stopped', 'stands'];
+const packed = state => Object.fromEntries(RUN.map(k => [k, state[k]]));
+
+/* millions used by a goal that stands there */
+const spent = (run, stands) => !stands ? 0 : stands === 'working' ? leg(run).now : used(run, stands);
+const monthUsed = state => +([...state.log.map(e => e.used), ...state.kept.filter(k => k.stopped).map(k => k.limit)].reduce((a, b) => a + b, 0)
+  + (state.under ? spent(state.under, state.under.stands) : 0) + spent(state, state.stands)).toFixed(1);
+const left = state => Math.max(0, +(MONTH - monthUsed(state)).toFixed(1));
+
+/* the limits, and whether the month still has room for each */
+const limits = state => LIMITS.map(n => [n, n <= left(state)]);
+const firstLimit = state => {
+  const can = LIMITS.filter(n => n <= left(state));
+  return can.find(n => n >= goalOf(state).guess[1]) || can.at(-1) || LIMITS[0];
+};
+const fits = state => state.limit <= left(state);
+/* at the limit: how far it can go up */
+const raised = state => Math.max(state.limit, Math.min(state.limit + 10, Math.floor(left(state))));
+
+/* a goal from its beginning */
+function begin(state, goal, more) {
+  const next = { ...state, goal, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, stands: null, end: null, typed: '', ...more };
+  return { ...next, limit: firstLimit(next) };
+}
+const clear = state => { const [first] = [...found(state), ...choices(state)]; return begin(state, first ? first.id : state.goal); };
+/* what was chosen must be something that can be */
+const chosen = state => choices(state).some(g => g.id === state.goal) || !choices(state).length ? state : clear(state);
+
+/* another goal is written: the one under way is put under it, and comes back after */
+const aside = state => state.stands ? clear({ ...state, under: packed(state), stands: null }) : state;
+const restored = state => state.under ? { ...state, ...state.under, under: null, typed: '', end: null } : clear({ ...state, stands: null });
+/* more than looked at */
+const touched = s => !!(s.words || s.wrote || s.more.length || s.leave.length || s.held || s.limit !== firstLimit(s));
+const keep = (state, told = 'kept') => ({ ...restored({ ...state, kept: [...state.kept, { ...packed(state), held: true, stands: null }] }), told });
+const away = state => touched(state) ? keep(state) : restored(state);
+
+/* a goal that ended goes to what was done; one that stopped at its limit waits, with what it did */
+function ended(state) {
+  if (state.end === 'stopped') return restored({ ...state, kept: [...state.kept, { ...packed(state), stopped: true, stands: null }] });
+  return restored({ ...state, done: state.end === 'live' ? [...state.done, state.goal] : state.done, log: [...state.log, entry(state, state.end, used(state))] });
+}
+const entry = (state, end, n) => ({ ...packed(state), stands: null, end, used: n, day: DAYS[state.log.length % DAYS.length] });
+/* what a receipt shows: the goal that just ended, or a past one */
+const shown = state => state.look == null ? state : { ...state, ...state.log[state.look] };
+
+const without = (list, i) => list.filter((_, n) => n !== i);
+/* a goal in the customer's own words */
+function write(state, text, step) {
+  const words = (text || '').trim();
+  if (!words) return [step, { ...state, told: 'empty' }];
+  const next = aside(state), about = goals.filter(g => ABOUT[g.id].test(words));
+  return about.length === 1 && choices(next).includes(about[0]) ? ['goal', begin(next, about[0].id, { words })] : ['ask', { ...next, typed: words }];
+}
+const lines = list => list.map(t => t.trim()).filter(Boolean).slice(0, 5);
+
+/* hours it may take, from the guess and how fast it works */
+function hours(state) {
+  const { guess, uses, minutes } = goalOf(state), [low, high] = guess.map(n => n / uses * minutes / 60);
+  return [Math.max(1, Math.floor(low)), Math.ceil(high)];
+}
+
+/* ---------- what home says ---------- */
+
+const working = state => state.stands && state.goal;
+/* what still needs care, in the order of the scan: the same numbers on the map and in the lists */
+const open = state => goals.filter(g => !g.own && !state.done.includes(g.id) && g.id !== working(state) && (state.cloud !== false || !g.cloud));
+const COUNT = ['No', 'One', 'Two', 'Three'];
+function homeSays(state) {
+  if (state.stands === 'approve') return { asks: state.sent ? 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.', title: wordsOf(state) };
+  if (state.stands === 'limit') return { asks: `It stopped at your limit, ${tokens(state.limit)}`, title: 'May it go on?' };
+  if (state.stands === 'working') return { title: 'It is working on your goal' };
+  if (state.stands === 'watching') return { title: 'Your change is live, and it is being watched' };
+  const all = open(state), n = all.length;
+  if (state.cloud === false) return { title: n ? `${COUNT[n]} thing${n === 1 ? '' : 's'} in the code need${n === 1 ? 's' : ''} care.` : 'Nothing in the code stands out.' };
+  if (all.some(g => g.id === 'mail')) return { title: 'Orders come in, but their emails do not go out.' };
+  return { title: n ? `Your app works. ${COUNT[n]} thing${n === 1 ? '' : 's'} could be better.` : 'Your app works, and nothing stands out.' };
+}
+/* counts of the live app; without the cloud account there are none */
+function liveSays(state) {
+  if (state.cloud === false) return null;
+  const mended = state.done.includes('mail') || (state.stands === 'watching' && state.goal === 'mail');
+  return `Last hour: 9 orders, ${mended ? '9 emails sent, no new errors' : 'and no email sent'}`;
+}
+
+/* who signs in again and has something here comes home */
+const landed = s => [ready(s) && (s.stands || s.log.length || s.kept.length) ? 'home' : 'connect', s];
 
 /* where an act of the customer leads: { step, state }. 'later' is the example's own: time has passed */
 const ways = {
   signin: { github: s => ['github-in', s], email: s => ['email', s] },
-  'github-in': { yes: s => ['connect', { ...s, by: 'github' }], no: s => ['signin', { ...s, told: 'no-in' }] },
+  'github-in': { yes: s => landed({ ...s, by: 'github' }), no: s => ['signin', { ...s, told: 'no-in' }] },
   email: { send: (s, mail) => mailOk(mail.trim()) ? ['mailed', { ...s, mail: mail.trim() }] : ['email', { ...s, told: 'bad' }] },
   mailed: {
-    open: s => ['connect', { ...s, by: 'email' }],
+    open: s => landed({ ...s, by: 'email' }),
     old: s => ['mailed', { ...s, told: 'old' }],
     again: s => ['mailed', { ...s, told: 'again' }],
     other: s => ['email', s],
@@ -242,11 +374,11 @@ const ways = {
     account: s => ['account', s],
     offCode: s => ['connect', { ...s, code: null, repo: null, told: 'off-code' }],
     offCloud: s => ['connect', { ...s, cloud: null, told: 'off-cloud' }],
-    read: s => ready(s) ? ['reading', chosen({ ...s, cloud: !!s.cloud })] : ['connect', s],
+    read: s => ready(s) ? ['reading', chosen(aside({ ...s, cloud: !!s.cloud }))] : ['connect', s],
   },
   account: {
-    back: s => ['connect', s],
-    out: s => ['signin', { ...s, by: null, told: 'out' }],
+    back: s => [s.back === 'home' ? 'home' : 'connect', { ...s, back: null }],
+    out: s => ['signin', { ...s, by: null, back: null, told: 'out' }],
     gone: () => ['signin', { ...start(), told: 'gone' }],
   },
   'github-code': {
@@ -256,30 +388,78 @@ const ways = {
     no: s => ['connect', { ...s, told: 'no-code' }],
   },
   railway: {
-    yes: s => [s.back === 'scan' ? 'reading' : s.back || 'connect', { ...s, cloud: true, back: null }],
-    no: s => [s.back || 'connect', { ...s, told: 'no-cloud', back: null }],
+    yes: s => [['scan', 'home'].includes(s.back) ? 'reading' : s.back || 'connect', { ...s, cloud: true, back: null }],
+    no: s => [s.back || 'connect', { ...(s.back === 'home' ? restored(s) : s), told: 'no-cloud', back: null }],
   },
-  reading: { later: s => ['scan', chosen(s)] },
+  reading: { later: s => ['scan', { ...chosen(s), scanned: true }] },
   scan: {
-    pick: (s, goal) => ['scan', goal === s.goal ? s : { ...s, goal, words: null, ...FRESH }],
+    pick: (s, goal) => ['scan', goal === s.goal ? s : begin(s, goal)],
     cloud: s => ['railway', { ...s, back: 'scan' }],
     choose: s => ['goal', s],
+    own: s => ['own', s],
+    home: s => ['home', restored(s)],
   },
-  goal: { words: (s, words) => ['goal', { ...s, words: words.trim() && words !== goalOf(s).words ? words : null }], next: s => ['budget', s] },
-  budget: { limit: (s, limit) => ['budget', { ...s, limit }], start: s => ['working', { ...s, ...FRESH }] },
-  working: { later: s => [over(s) ? 'limit' : 'approve', s] },
-  limit: { more: s => ['working', { ...s, limit: s.limit + 10, from: s.limit }], stop: s => ['receipt', { ...s, end: 'stopped' }] },
+  own: { write: (s, text) => write(s, text, 'own'), typing: (s, typed) => ['own', { ...s, typed }], home: s => ['home', restored(s)] },
+  ask: {
+    pick: (s, goal) => choices(s).some(g => g.id === goal) ? ['goal', begin(s, goal, { wrote: s.typed })] : ['ask', s],
+    own: s => ['own', s],
+    home: s => ['home', restored(s)],
+  },
+  goal: {
+    words: (s, words) => ['goal', { ...s, words: words.trim() && words !== goalOf(s).words ? words : null }],
+    more: (s, list) => ['goal', { ...s, more: lines(list) }],
+    leave: (s, list) => ['goal', { ...s, leave: lines(list) }],
+    next: s => ['budget', s],
+    home: s => ['home', away(s)],
+  },
+  budget: {
+    limit: (s, limit) => ['budget', limit <= left(s) ? { ...s, limit } : s],
+    start: s => s.under ? ['home', keep(s, 'next')] : fits(s) ? ['working', { ...s, ...FRESH }] : ['budget', s],          // one goal at a time
+    keep: s => ['home', keep(s)],
+    home: s => ['home', away(s)],
+  },
+  working: { later: s => [over(s) ? 'limit' : 'approve', s], home: s => ['home', { ...s, stands: 'working' }] },
+  limit: {
+    more: s => raised(s) > s.limit ? ['working', { ...s, limit: raised(s), from: s.limit }] : ['limit', s],
+    stop: s => ['receipt', { ...s, end: 'stopped' }],
+    home: s => ['home', { ...s, stands: 'limit' }],
+  },
   approve: {
     live: s => s.cloud === false ? ['railway', { ...s, back: 'approve' }] : ['watching', s],          // it cannot watch what it cannot see
     back: (s, say) => ['working', { ...s, from: needs(s), sent: s.sent + 1, said: [...s.said, say] }],
+    home: s => ['home', { ...s, stands: 'approve' }],
   },
-  watching: { later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['receipt', { ...s, end: 'undone' }] },
+  watching: { later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['receipt', { ...s, end: 'undone' }], home: s => ['home', { ...s, stands: 'watching' }] },
   receipt: {
-    undo: s => ['receipt', { ...s, end: 'undone' }],
+    undo: s => ['receipt', s.look == null ? { ...s, end: 'undone' } : s],
     on: s => s.end === 'stopped' ? ['limit', { ...s, end: null }] : ['receipt', s],           // the work that stopped is still there
-    again: s => ['scan', chosen({ ...start(), by: s.by, mail: s.mail, code: s.code, repo: s.repo, cloud: s.cloud, done: s.end === 'live' ? [...s.done, s.goal] : s.done })],
+    home: s => ['home', s.look == null ? ended(s) : { ...s, look: null }],
+  },
+  home: {
+    open: s => s.stands ? [s.stands, { ...s, stands: null }] : ['home', s],
+    later: s => ['home', s.stands === 'working' ? { ...s, stands: over(s) ? 'limit' : 'approve' } : s.stands === 'watching' ? { ...ended({ ...s, end: 'live', stands: null }), told: 'proved' } : s],
+    typing: (s, typed) => ['home', { ...s, typed }],
+    write: (s, text) => write(s, text, 'home'),
+    new: s => ['own', aside(s)],
+    pick: (s, goal) => choices(s).some(g => g.id === goal) ? ['goal', begin(aside(s), goal)] : ['home', s],
+    wait: (s, i) => {
+      const goal = s.kept[i];
+      if (!goal || (goal.stopped && s.stands)) return ['home', s];
+      const next = { ...aside(s), ...goal, kept: without(s.kept, i) };
+      if (goal.stopped) return ['limit', { ...next, stopped: false }];
+      return ['budget', fits(next) ? next : { ...next, limit: firstLimit(next) }];
+    },
+    drop: (s, i) => {
+      const goal = s.kept[i];
+      if (!goal) return ['home', s];
+      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', goal.limit) }] : s.log, told: 'dropped' }];
+    },
+    look: (s, i) => s.log[i] ? ['receipt', { ...s, look: i }] : ['home', s],
+    cloud: s => ['railway', { ...aside(s), back: 'home' }],
+    account: s => ['account', { ...s, back: 'home' }],
   },
 };
+const leads = (step, name) => !!(ways[step] || {})[name];
 function act(step, state, name, given) {
   const way = (ways[step] || {})[name];
   if (!way) return { step, state };
@@ -290,20 +470,32 @@ function act(step, state, name, given) {
 /* An address opened by itself, or a step chosen on the path: the state it is shown in must be one that can be. */
 function opened(step, kept) {
   if (!ways[step]) return null;
-  const state = { ...start(), ...(kept && kept.goal && kept.done && kept.said ? kept : {}) };
-  const past = steps.indexOf(stepOf(step)) > 1;
+  const state = { ...start(), ...(kept && kept.goal && kept.done && kept.said && kept.log ? kept : {}) };
+  const past = step === 'home' || steps.indexOf(stepOf(step)) > 1;
   if (past || stepOf(step).id === 'connect') state.by = state.by || 'github';
   if (past && !ready(state)) Object.assign(state, { code: 'one', repo: REPO });
   if (past && state.cloud === null) state.cloud = true;
-  if (step === 'mailed') state.mail = state.mail || MAIL;
+  // home as it is found the first time: one change is live
+  if (step === 'home') return { step, state: state.scanned ? { ...state, look: null } : { ...ended({ ...state, end: 'live' }), scanned: true } };
+  if (past && step !== 'reading') state.scanned = true;
+  if (step === 'receipt' && state.log[state.look]) return { step, state };
+  if (past) Object.assign(state, { look: null, stands: null });
+  if (['working', 'limit', 'approve', 'watching', 'receipt'].includes(step)) state.under = null;          // never two at work
+  // the goal shown is not done yet and waits on no list, so that it can end only once
   if (step === 'limit' && !over(state)) Object.assign(state, FRESH, { goal: 'mail', limit: LIMITS[0] });
+  if (past && !['reading', 'scan'].includes(step)) {
+    const other = g => g !== state.goal && g.goal !== state.goal;
+    Object.assign(state, { done: state.done.filter(other), log: state.log.filter(other), kept: state.kept.filter(other) });
+  }
+  if (step === 'ask') state.typed = state.typed || 'Make it better';
+  if (step === 'mailed') state.mail = state.mail || MAIL;
   state.end = step === 'receipt' ? state.end || 'live' : null;
   if (['approve', 'watching', 'receipt'].includes(step) && state.end !== 'stopped') while (over(state)) state.limit += 10;
   if (state.from >= Math.min(needs(state), state.limit)) state.from = 0;
   return { step, state };
 }
 
-const api = { steps, subs, goals, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, lasts, tokens, dollars, limitSays, act, opened };
+const api = { leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, shown, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);

@@ -42,6 +42,10 @@ li.st{isolation:isolate}
 li.st::before{content:'';position:absolute;left:81px;top:0;bottom:0;width:2px;background:#8E86A8}
 li.st:first-child::before{top:26px}
 li.st:last-child::before{bottom:auto;height:23px}
+/* home: after the path, not a part of it */
+li.after::before{width:0;background:none;border-left:2px dashed #8E86A8}
+li.after .rail i{border-style:dashed}
+li.after .rail .ic{width:18px;height:18px}
 li.harness::before{left:81px;width:75px;border:2px solid #8E86A8;border-left:0;background:none;border-radius:0 14px 14px 0;top:-1px;bottom:-1px}
 li .rail{position:relative}
 .you .rail i{position:absolute;left:14px;top:7px;width:32px;height:32px;border-radius:50%;border:2px solid var(--ink);background:#fff;display:grid;place-items:center;font-style:normal;font-weight:500;font-size:15px}
@@ -130,6 +134,36 @@ label.pick:hover{background:#FAF8FE}
 .hint{padding:12px 14px 4px;border-radius:14px;background:var(--pale);font-size:15px}
 .hint .quiet{text-align:left;padding:0;text-decoration:underline;text-underline-offset:4px}
 
+/* ---------- a goal, and home ---------- */
+button.pick{width:100%}
+button.pick:hover{background:#FAF8FE}
+.to .ic:last-child{color:var(--ink2);align-self:center}
+.find.to{align-items:center}
+.wrong{font-size:15px;margin-top:8px;padding-left:11px;border-left:3px solid #D2334C}
+.marks .own{align-items:center;margin:-6px 0}
+.marks .own span{flex:1}
+.drop{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:10px;margin:0 -10px 0 0}
+.drop:hover{background:var(--pale)}
+.marks .drop .ic{color:var(--ink2);width:17px;height:17px;margin:0}
+[data-add]{margin-top:4px}
+.adder{display:flex;gap:8px;margin-top:10px}
+.adder input{flex:1;min-width:0;height:46px;font:inherit;font-size:16px;color:inherit;padding:0 12px;border:1px solid #8E86A8;border-radius:12px;background:#fff}
+.adder input:focus{outline:2px solid var(--violet);outline-offset:0}
+.put{flex:none;min-width:64px;height:46px;border-radius:12px;text-align:center;font-weight:500;background:var(--pale)}
+.waiting{display:flex;gap:11px;align-items:flex-start}
+.waiting b{font-weight:500;line-height:1.3;min-width:0}
+.waiting i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:600;color:#fff;background:#4D4670}
+.waiting i.bad{background:#D2334C}
+.for-goal{color:var(--ink2);margin-top:-8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.live{text-align:center;font-size:15px;color:var(--ink2);margin-top:8px}
+.did{border-top:1px solid var(--line)}
+.did .pick{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0}
+.did .live{margin:0;color:#0B7D70}
+.did .undone,.did .stopped{color:var(--ink2)}
+.track{display:flex}
+.track .may{background:#C9BCEC;border-radius:0 6px 6px 0}
+.track i:has(+.may){border-radius:6px 0 0 6px}
+
 /* ---------- signing in and connecting ---------- */
 .top .me{margin:-10px 0 -10px auto;padding-left:12px;min-width:40px;min-height:40px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#8E86A8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .told-once{padding:11px 14px;border-radius:12px;background:var(--pale);font-size:15px;line-height:1.38}
@@ -145,8 +179,8 @@ input[type=email]:focus{outline:2px solid var(--violet);outline-offset:0}
 input[type=email][aria-invalid]{border-color:#D2334C}
 ::placeholder{color:var(--ink2);opacity:1}
 .row{display:flex;flex-wrap:wrap;gap:0 20px}
-.a .quiet{width:auto;min-width:0;padding:0;text-align:left;font-weight:400;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#8E86A8}
-.a .quiet:hover{background:none;text-decoration-color:currentColor}
+.a .quiet,.b .quiet{width:auto;min-width:40px;padding:0;text-align:left;font-weight:400;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#8E86A8}
+.a .quiet:hover,.b .quiet:hover{background:none;text-decoration-color:currentColor}
 .links{display:grid;gap:10px}
 .link-to{border:1px solid var(--line);border-radius:14px;padding:12px 14px 13px}
 .link-to:has(.quiet){padding-bottom:3px}
