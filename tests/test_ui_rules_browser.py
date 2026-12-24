@@ -1,0 +1,176 @@
+"""The Rules page driven in a browser (SCR-10): the three columns, one rule, one decision, the hours, a phone, and files that are not there.
+An invented harness, the real server, headless Chromium. Skipped where Playwright is not installed.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "ui"), str(ROOT / "tests")]
+
+import rules  # noqa: E402
+import server  # noqa: E402
+from test_ui_browser import MODULES, playwright_here  # noqa: E402
+from test_ui_rules import NOW, Harness  # noqa: E402
+
+
+@contextlib.contextmanager
+def full_rules():
+    """What the server answers for the page, whatever log it was started with: `with full_rules():`"""
+    with tempfile.TemporaryDirectory() as tmp:
+        h = Harness(Path(tmp))
+        h.phase("p1", "2027-03-05T03:00:00Z", handed=1)
+        h.phase("p2", "2027-03-06T03:00:00Z", "opus", "xhigh", "claude-opus-5-6")
+        h.change("../CLAUDE.md", "- **A night (", "".join(f"- **Rule {n} is <b>bold</b> in a/long/path/that/has/no/space/in/it/anywhere/at_all.py (9 Mar 2027):** its text. [standing]\n" for n in range(9)) + "- **A night (")
+        real = rules.rules_data
+        with mock.patch.object(rules, "rules_data", lambda _places, now=None: real(h.places(), NOW)):
+            yield h
+
+
+SCRIPT = r"""
+const { chromium } = require('playwright');
+const base = process.argv[1], out = {}, errors = [];
+(async () => {
+  const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
+  const ready = async p => { await p.waitForTimeout(80); await p.waitForSelector('#page[aria-busy=false]', { state: 'attached' }); };
+  const open = async (path, width = 1440, height = 900, change) => {
+    const c = await browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: width < 1000, serviceWorkers: 'block' });
+    const p = await c.newPage();
+    p.setDefaultTimeout(5000);
+    p.on('pageerror', e => errors.push(String(e)));
+    p.on('console', m => m.type() === 'error' && !/outfit|503/.test(m.location().url + m.text()) && errors.push(m.text()));
+    if (change) await p.route('**/rules.json*', change);
+    await p.goto(base + path);
+    await ready(p);
+    return p;
+  };
+  const texts = (p, s) => p.locator(s).allInnerTexts();
+  const head = p => p.locator('h1').innerText();
+
+  let p = await open('rules');
+  out.head = await head(p);
+  out.menu = await p.locator('.pl.on').innerText();
+  out.unbuilt = await p.locator('#later-pages').isVisible();
+  out.columns = await p.evaluate(() => [...document.querySelectorAll('.mcol')].map(c => [c.querySelector('h3').textContent, c.querySelectorAll('.tk').length]));
+  out.asks = await texts(p, '.askfor li');
+  out.bar = await p.locator('#bar').isVisible();
+  out.week = await p.evaluate(() => [...document.querySelectorAll('.wd')].map(d => [d.querySelector('.wl').textContent, d.querySelectorAll('.wo').length, d.querySelectorAll('.ww').length, d.querySelectorAll('.wn').length]));
+  out.now = await p.evaluate(() => { const t = document.querySelector('.wt').getBoundingClientRect(), n = document.querySelector('.wn').getBoundingClientRect(); return (n.left + n.width / 2 - t.left) / t.width; });
+  out.bold = await p.locator('#yours b').count();
+  await p.locator('[data-k="rule:force"]').click();
+  out.rule = { at: p.url().split('/').pop(), text: await p.locator('#detail').innerText(), focus: await p.evaluate(() => document.activeElement.className) };
+  await p.keyboard.press('Escape');
+  out.shut = { hidden: await p.locator('#detail').isHidden(), focus: await p.evaluate(() => document.activeElement.dataset.k), at: p.url().split('/').pop() };
+  await p.locator('[data-k="rule:account"]').click();
+  out.written = await p.locator('#detail').innerText();
+  await p.locator('#detail .dx').click();
+  out.before = await p.locator('#yours .tk').count();
+  await p.locator('[data-k=more]').click();
+  out.after = await p.locator('#yours .tk').count();
+  await p.locator('[data-k="rule:d-beta-grant"]').click();
+  out.decision = await p.locator('#detail').innerText();
+  await p.context().close();
+
+  p = await open('rules?rule=push');
+  out.direct = await p.locator('#detail h2').innerText();
+  await p.context().close();
+  p = await open('rules?rule=nothing');
+  out.nothing = await p.locator('#detail').innerText();
+  await p.context().close();
+
+  p = await open('rules', 390, 844);
+  out.phone = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, small: [...document.querySelectorAll('#page button')].filter(b => b.offsetHeight < 40).length }));
+  await p.locator('[data-k="rule:scan"]').tap();
+  out.sheet = [await p.locator('#detail').isVisible(), await p.locator('#scrim').isVisible()];
+  await p.goBack();
+  await p.waitForTimeout(100);
+  out.back = await p.locator('#detail').isHidden();
+  await p.context().close();
+
+  const as = change => async route => { const reply = await route.fetch(), d = await reply.json(); change(d); await route.fulfill({ response: reply, json: d }); };
+  p = await open('rules', 1440, 900, as(d => { d.tried.force.refused = false; d.window = null; d.grants = d.words = d.asks = null; d.ran = null; d.unread = ['window', 'instructions', 'log']; }));
+  out.broken = { head: await head(p), warn: await p.locator('.warn1').innerText(), bad: await texts(p, '#may .bad'), hours: await p.locator('#hours').innerText(), yours: await p.locator('#yours').innerText(), who: await p.locator('#who').innerText() };
+  await p.context().close();
+  p = await open('rules', 1440, 900, route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The harness\'s rules cannot be read."}' }));
+  out.lost = [await head(p), await p.locator('#stale').innerText()];
+  await browser.close();
+  process.stdout.write(JSON.stringify({ ...out, errors }));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+
+
+@unittest.skipUnless(playwright_here(), "Playwright is not installed")
+class Browser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with full_rules() as h:
+            httpd = server.make_server(0, db=h.path / "logs" / "harness.db")
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            try:
+                run = subprocess.run(["node", "-e", SCRIPT, f"http://127.0.0.1:{httpd.server_address[1]}/"], capture_output=True, text=True, timeout=120, env={**os.environ, "NODE_PATH": str(MODULES)})
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+        if run.returncode:
+            raise AssertionError(run.stderr[-2000:])
+        cls.got = json.loads(run.stdout)
+
+    def test_the_page_opens_from_the_menu_with_every_rule_in_its_place(self):
+        g = self.got
+        self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works without asking you, but the app goes out only in set hours, next tomorrow from 00:10.", "Rules", False, False))
+        self.assertEqual(g["columns"], [["By itself", 4], ["Within a limit", 7], ["Never", 5]])
+        self.assertEqual(g["asks"], ["“What only they can do: a login.”", "“Anything that cannot be undone.”"])
+
+    def test_the_hours_are_drawn_where_they_are(self):
+        self.assertEqual([w[:3] for w in self.got["week"]], [["Today", 1, 2], ["Fri 12", 1, 2], ["Sat 13", 1, 1], ["Sun 14", 1, 1], ["Mon 15", 2, 3], ["Tue 16", 1, 2], ["Wed 17", 1, 2]])
+        self.assertEqual([w[3] for w in self.got["week"]], [1, 0, 0, 0, 0, 0, 0])
+        self.assertAlmostEqual(self.got["now"], 9.5 / 24, places=2)
+
+    def test_one_rule_shows_the_guards_answer_and_shuts_again(self):
+        g = self.got
+        self.assertEqual((g["rule"]["at"], g["rule"]["focus"]), ("rules?rule=force", "dx"))
+        for words in ("Held by code", "git push --force origin story/WEB-1", "It was refused.", "No: --force", "Kept in pretool_bash.py"):
+            self.assertIn(words, g["rule"]["text"])
+        self.assertEqual(g["shut"], {"hidden": True, "focus": "rule:force", "at": "rules"})
+        for words in ("Only written", "Never switch accounts on your own", "Under “Autopilot”", "No code checks it."):
+            self.assertIn(words, g["written"])
+
+    def test_a_decision_is_read_in_its_own_words(self):
+        self.assertEqual((self.got["before"], self.got["after"]), (9, 15))
+        for words in ("Beta grant", "Holds until you change it.", "goes ahead by the card's recommendation"):
+            self.assertIn(words, self.got["decision"])
+        self.assertEqual(self.got["bold"], 0)                             # what the file holds is text, never a tag
+
+    def test_an_address_opens_its_rule_and_one_that_is_not_there_says_so(self):
+        self.assertEqual(self.got["direct"], "Release the app")
+        self.assertIn("This rule is not on record.", self.got["nothing"])
+
+    def test_a_phone_has_it_whole_and_its_back_shuts_the_sheet(self):
+        self.assertEqual((self.got["phone"], self.got["sheet"], self.got["back"]), ({"wide": 390, "small": 0}, [True, True], True))
+
+    def test_what_does_not_hold_or_cannot_be_read_is_said(self):
+        b = self.got["broken"]
+        self.assertEqual(b["head"], "One guard does not hold: overwrite shared work.")
+        self.assertIn("The hours of the app, your written instructions and the harness log cannot be read", b["warn"])
+        self.assertIn("Not held", b["bad"])
+        self.assertIn("The hours cannot be read.", b["hours"])
+        self.assertIn("Your instructions cannot be read.", b["yours"])
+        self.assertIn("What really ran cannot be read.", b["who"])
+        self.assertEqual(self.got["lost"][0], "The rules cannot be shown.")
+        self.assertIn("rules cannot be read", self.got["lost"][1])
+
+    def test_no_error_was_raised(self):
+        self.assertEqual(self.got["errors"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

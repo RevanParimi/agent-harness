@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import health  # noqa: E402
 import server  # noqa: E402
 from test_ui_alerts_browser import full_triage  # noqa: E402
+from test_ui_rules_browser import full_rules  # noqa: E402
 from test_ui_browser import MODULES, playwright_here  # noqa: E402
 from test_ui_sessions_browser import full_log  # noqa: E402
 from test_ui_health import NOW  # noqa: E402
@@ -267,7 +268,7 @@ class Browser(unittest.TestCase):
                  "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "tasks", "proof", "health", "health?day=2027-03-08", "alerts", "alerts?day=2027-03-10", "sessions", "sessions?session=big"],
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         try:
-            with mock.patch.object(health, "health_data", functools.partial(health.health_data, now=NOW)), full_triage():       # its logs are of that day
+            with mock.patch.object(health, "health_data", functools.partial(health.health_data, now=NOW)), full_triage(), full_rules():       # its logs are of that day
                 run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,
                                      timeout=240, env={**os.environ, "NODE_PATH": str(MODULES)})
         finally:
@@ -291,7 +292,7 @@ class Browser(unittest.TestCase):
         for one in self.got["pages"]:
             with self.subTest(size=one["size"], page=one["at"] or "tonight"):
                 self.assertEqual(one["got"]["faults"], [])
-                if one["at"].startswith(("health", "alerts")):
+                if one["at"].startswith(("health", "alerts", "rules")):
                     self.assertTrue(one["got"]["full"])
 
     def test_a_page_still_reading_or_unable_to_read_does_not_pass(self):

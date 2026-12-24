@@ -41,11 +41,11 @@ function row(id, inside) {
 /* ---------- what it may do ---------- */
 
 function may() {
-  const p = panel('may', 'What it may do'), key = el('p', 'rkey'), box = el('div', 'three'), there = new Set(view.rules.map(r => r.mark));
+  const p = panel('may', 'What it may do'), key = el('p', 'rkey'), box = el('div', 'mays'), there = new Set(view.rules.map(r => r.mark));
   for (const [kind, text] of [['lock', 'Held by code'], ['note', 'Only written'], ['gap', 'Not held'], ['thin', 'Cannot be told']]) if (there.has(kind)) { const s = words('', text); s.prepend(mark(kind)); key.append(s); }
   p.firstChild.append(key);
   for (const place of view.places) {
-    const col = el('section', 'col ' + place.key), list = el('ul');
+    const col = el('section', 'mcol ' + place.key), list = el('ul');
     for (const r of place.list) {
       const li = el('li'), what = words('what');
       what.append(words('name', r.name), words('sub', r.say));
@@ -56,10 +56,10 @@ function may() {
       list.append(li);
     }
     col.append(el('h3', '', place.name), list);
-    if (place.key === 'never' && view.asks && view.asks.length) {
+    if (place.key === 'free' && view.asks && view.asks.length) {
       const ask = el('div', 'askfor'), ul = el('ul');
-      for (const a of view.asks) ul.append(el('li', '', a[0].toUpperCase() + a.slice(1) + '.'));
-      ask.append(el('h3', '', 'It has to ask you for'), ul, el('p', 'mut', 'As your instructions put it.'));
+      for (const a of view.asks) ul.append(el('li', '', `“${a[0].toUpperCase()}${a.slice(1)}.”`));
+      ask.append(el('h3', '', 'It has to ask you for'), ul, el('p', 'mut', 'In the words of your instructions.'));
       col.append(ask);
     }
     box.append(col);
@@ -84,7 +84,7 @@ function hours() {
   axis.setAttribute('aria-hidden', 'true');
   for (const at of [0, 6, 12, 18, 24]) { const s = words('', String(at).padStart(2, '0')); s.style.left = at / 24 * 100 + '%'; axis.append(s); }
   for (const d of h.week) {
-    const line = el('div', 'wd'), track = words('wt');
+    const line = el('div', 'wd'), track = words('wt' + (h.other ? ' both' : ''));
     track.setAttribute('role', 'img');
     track.setAttribute('aria-label', `${d.name}: ${d.says}`);
     for (const [cls, list] of [['wo', d.open], ['ww', d.written]]) for (const x of list) { const i = el('i', cls); i.style.left = x.left + '%'; i.style.width = x.width + '%'; track.append(i); }
@@ -102,7 +102,7 @@ function hours() {
 /* ---------- which model does which work ---------- */
 
 function models() {
-  const m = view.models, p = panel('models', 'Which model does what', view.account ? `Account ${view.account}` : null), dl = el('dl');
+  const m = view.models, p = panel('who', 'Which model does what', view.account ? `Account ${view.account}` : null), dl = el('dl');
   for (const r of m.rows) {
     const dd = el('dd'), dot = el('i');
     dot.style.background = colour('model', r.family);
@@ -131,8 +131,8 @@ function models() {
 /* ---------- waiting, and the owner's decisions ---------- */
 
 function waits() {
-  const p = panel('waits', 'When it waits or gets stuck'), dl = el('dl');
-  for (const x of view.waits.list) dl.append(el('dt', '', x.value), el('dd', '', x.text));
+  const p = panel('halts', 'How long it goes on, and when it calls you'), dl = el('dl');
+  for (const x of view.waits.list) { const one = el('div'); one.append(el('dt', '', x.value), el('dd', '', x.text)); dl.append(one); }
   p.append(dl);
   return p;
 }
@@ -140,15 +140,19 @@ function waits() {
 function decisions() {
   const d = view.decisions, p = panel('yours', 'What you decided', d && `${d.all.length} on record`);
   if (!d) { p.append(el('p', 'mut', 'Your instructions cannot be read.')); return p; }
+  const sides = el('div', 'halves');
   for (const g of d.groups) {
-    const list = g.key === 'standing' && !chosen.more ? g.list.slice(0, FEW) : g.list;
-    p.append(el('h3', '', g.name), ...list.map(x => {
+    const list = chosen.more ? g.list : g.list.slice(0, FEW), side = el('section');
+    side.append(el('h3', '', g.name), ...list.map(x => {
       const what = words('what');
       what.append(words('name', x.name), ...(g.key === 'now' ? [words('sub', x.says)] : []));
       return row(x.id, [what, words('since', x.day || '')]);
     }));
-    if (list.length < g.list.length) p.append(keyed('more', button('all', `Show the other ${g.list.length - list.length}`, () => { chosen.more = true; render(); })));
+    sides.append(side);
   }
+  p.append(sides);
+  const left = d.groups.reduce((n, g) => n + (chosen.more ? 0 : Math.max(0, g.list.length - FEW)), 0);
+  if (left) p.append(keyed('more', button('all', `Show the other ${left}`, () => { chosen.more = true; render(); })));
   return p;
 }
 

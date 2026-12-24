@@ -353,6 +353,11 @@ async () => {
       { name: 'one problem', within: '#detail', sheet: true, open: async () => { const b = $('#problems .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'what is no fault', open: () => press('[data-k="more:noise"]'), shut: () => {} },
     ] },
+    rules: { full: () => shown($('#may .tk')), must: ['one rule', 'every decision'], open: [
+      { name: 'one rule', within: '#detail', sheet: true, open: async () => { const b = $('#may .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'one that is only written', within: '#detail', sheet: true, open: async () => { if (!press('[data-k="rule:account"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'every decision', open: () => press('[data-k=more]'), shut: () => {} },
+    ] },
     health: /[?&]day=/.test(location.search) ? { full: () => shown($('#day-memory .bars')), must: ['a bar of the chart'], open: [
       { name: 'a bar of the chart', open: () => tapBar('#day-memory .bars'), shut: () => {} },
     ] } : { full: () => shown($('#edge .track')), must: ['a bar of the chart', 'the processes', 'the last 24 hours'], open: [

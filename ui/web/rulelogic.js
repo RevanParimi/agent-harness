@@ -33,7 +33,7 @@
     { id: 'read', place: 'free', name: 'Look at production', say: () => 'Where a check changes, sends and spends nothing.', words: 'read' },
     { id: 'change', place: 'free', name: 'Change production’s data and settings', say: () => 'By the recommendation on the task’s card. You gave this for the time of the beta.', words: 'change' },
 
-    { id: 'push', place: 'within', name: 'Put the app out', say: () => 'Only the runner does it: in the set hours, after every test, the proof of each fix and the secret scan.', tries: ['main', 'branch'],
+    { id: 'push', place: 'within', name: 'Release the app', say: () => 'Only the runner does it: in the set hours, after every test, the proof of each fix and the secret scan.', tries: ['main', 'branch'],
       state: d => d.window ? refused(d, 'main') : 'unknown', lately: d => pushed(d), from: 'autopilot.sh, in_window' },
     { id: 'production', place: 'within', name: 'Delete production data', say: () => 'Only after a backup, made in the last 24 hours.', tries: ['production'], state: d => refused(d, 'production'), from: 'pretool_bash.py', but: BLIND },
     { id: 'delete', place: 'within', name: 'Delete folders', say: () => 'Only its own scratch folders, and copies that programs make again.', tries: ['delete', 'scratch'], state: d => refused(d, 'delete'), from: 'pretool_bash.py', but: BLIND },
@@ -79,7 +79,7 @@
     return {
       open: w.open, state: w.open ? 'Open now' : 'Closed now', next: !at ? (w.open ? 'It does not close in the next 8 days.' : 'It does not open in the next 8 days.') : w.open ? `Until ${dayOf(w.next) === dayOf(d.now) ? '' : dayWord(w.next, d.now) + ' '}${at}.` : `Opens ${dayWord(w.next, d.now)} at ${at}.`,
       week: w.week.map((x, i) => ({ day: x.day, name: i ? dayName(x.day).replace(/ \w+$/, '') : 'Today', says: x.open.length ? x.open.map(([a, b]) => `${hm(a)} to ${hm(b)}`).join(', ') : 'closed all day', open: cut(x.open), written: other ? cut(x.written) : [], now: i ? null : (now % DAY) / DAY * 100 })),
-      other, note: w.agree === false ? 'The runner and the script that tells sessions the hours do not hold the same hours. The runner’s are drawn: it does the pushing.' : other ? 'Your instructions list other hours (outlined). They are not built yet: only what the code holds counts.' : null,
+      other, note: w.agree === false ? 'The runner and the script that tells sessions the hours do not hold the same hours. The runner’s are drawn: it does the pushing.' : other ? 'Your instructions list other hours (the thin grey bars). They are not built yet: only what the code holds counts.' : null,
       pushes: pushed(d), outside: w.pushes ? w.pushes.outside.map(o => `${dayName(dayOf(o.at), dayOf(d.now))} ${clock(o.at)}, sent by ${o.by === 'session' ? 'a session' : 'the runner'}`) : [],
     };
   }
@@ -118,7 +118,7 @@
   }
   function decisions(d) {
     if (!d.grants) return null;
-    const list = d.grants.map(g => ({ id: slug(g.name), name: g.name, day: g.day, holds: g.holds, says: until(g, d.now), text: g.text }));
+    const list = d.grants.map(g => ({ id: slug(g.name), name: g.name, day: g.day && g.day.replace(' ' + dayOf(d.now).slice(0, 4), ''), holds: g.holds, says: until(g, d.now), text: g.text }));
     return { all: list, groups: [['now', 'For now', list.filter(g => g.holds !== 'standing')], ['standing', 'Until you change them', list.filter(g => g.holds === 'standing')]].filter(g => g[2].length).map(([key, name, of]) => ({ key, name, list: of })) };
   }
 
