@@ -500,6 +500,31 @@ What the harness may do. All read-only, and **no rule is told from memory**: eac
 - **One rule or decision** has an address (`rules?rule=push`). **No filter**: none of the shared groups fits a rule.
 - **Left:** how often a command guard refused something is in no log. The product's own rules (`AGENTS.md`) are not here. Nothing can be changed on this page.
 
+# The Story points page's data (`points.py`; tests `tests/test_ui_points.py`)
+    python3 ui/points.py --estimator /path/to/estimator.db
+
+Do our points mean anything. Read-only, from the estimator's own database (`docs/ESTIMATOR.md`): what a story took is `est_data.py`'s, how an estimate is made and tested is `est_points.py`'s;
+neither is written again. The server takes `--estimator`; without that file this page alone fails.
+- **A story** is a finished task that had points before its work began. Finished ones without are counted, not shown (on 24 Dec 149 shown, 16 never had points, 12 got them late).
+- **Its size** is the one on its card when the work began (`est2_cards`), else the first recorded. One changed later says so.
+- **Tokens** are all read and written, its helpers' too, as on Cost. The work unit (`units`) only gives the one "weighed by price" line. **Working time** is the estimator's, and rough: the page says so.
+- **As fresh as the estimator's last filling**, which nothing does by itself yet. So the line under the headline names the time of the log it was filled from.
+- **The written rule's sizes** count only when both raters sized the card as it now reads; of two that differ the larger counts, as in the estimator's report.
+- **Do they help to estimate**: the newest third of the stories estimated from the older ones, with and without the points (`est_points.held_out`, `drawn`), from 60 stories on. "Helps" or "made it worse" only when it is so in 95 of 100 draws.
+  In work units this gives the estimator report's figure (40% and 35% on 149 stories, 41% and 35% on its 144); in plain tokens both are higher.
+
+## What the page says (`web/pointlogic.js`, `web/points.js`; tests `tests/test_ui_points_page.py`, `tests/test_ui_points_browser.py`)
+- **Typical** is the middle story, **the middle half** a quarter to three quarters. A size with fewer than 5 stories is named and not drawn, unless every size is so small: then only the dots stand.
+- **Told apart**: of one story of each size, how often the larger took more; a tie is half. "Clearly" only when chance would do it less than once in twenty times (`TrendLogic.rank`), else "no clear difference". Not proven different is never called "the same".
+- **The headline** names the sizes in a row that cannot be told from the next. When the first and the last of such a row do differ, it says "only far sizes apart".
+- **The dashed line** is what the points promise: so many times the typical story of the smallest size drawn.
+- **The scale** holds 95 of 100 stories and those up to 1.3 times past them; the rest are counted at the right edge ("+5"), never pressed in.
+- **Broke the pattern** is more than twice, or less than half, of what is typical of its size among **all** stories: a filter picks among them and does not move the line.
+- **Why** names the job that lies furthest from the usual one of its size (the middle story's, with none as 0). It says where the tokens went, not whose fault it was.
+- **A size is chosen on its row** or in the filter; the other sizes stay drawn, to compare. "Do they help" and "stricter rule" follow no filter, and say so.
+- **One story** has an address (`points?story=WEB-41`). A dot is too small for a thumb: a tap on the row takes the nearest, names it and offers it.
+- **Left:** the last 24 hours are not offered as a time; which stories share a cause beyond the job is not looked into. Points of this track's own tasks do not exist, so none of them is here.
+
 # The customer's screens (`web/customer.html`, `customer.css`, `customer.js`, `journey.js`; tests `tests/test_ui_journey.py`, `tests/test_ui_journey_browser.py`)
 A product of its own at the address `customer`: an invented bakery with an ordering app. It is not in `pages.js`: the menu names it apart ("Customer screens, an invented example").
 It asks for nothing but its own files, reads nothing of the log and sends nothing; a test holds that. Never put a name, a number or a sentence of a real product in it.

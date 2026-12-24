@@ -353,6 +353,13 @@ async () => {
       { name: 'one problem', within: '#detail', sheet: true, open: async () => { const b = $('#problems .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'what is no fault', open: () => press('[data-k="more:noise"]'), shut: () => {} },
     ] },
+    points: { full: () => shown($('#pt-broke .tk')), must: [...(phone() ? ['the filter'] : ['Points menu', 'Model menu']), 'a filter on', 'the working time', 'a dot of the chart', 'one story'], open: [
+      { name: 'the working time', open: () => press('[data-k="Measure:hours"]'), shut: () => press('[data-k="Measure:tokens"]') },
+      { name: 'a dot of the chart', open: () => { const e = $('.pt-track'); if (!shown(e)) return false; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width / 4, clientY: r.top + 20 })); return shown($('[data-k="open:dot"]')); }, shut: () => {} },
+      { name: 'one story', within: '#detail', sheet: true, open: async () => { const b = $('#pt-broke .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'those that took far less', open: () => press('[data-k="List:under"]'), shut: () => press('[data-k="List:over"]') },
+      { name: 'more stories', open: () => press('[data-k="more:broke"]'), shut: () => {} },
+    ] },
     rules: { full: () => shown($('#may .tk')), must: ['one rule', 'every decision'], open: [
       { name: 'one rule', within: '#detail', sheet: true, open: async () => { const b = $('#may .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'one that is only written', within: '#detail', sheet: true, open: async () => { if (!press('[data-k="rule:account"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },

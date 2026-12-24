@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; from the files that hold the rules: Rules. The customer's screens (web/customer.html) are an invented example.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; from the files that hold the rules: Rules; from the estimator's database: Story points. The customer's screens (web/customer.html) are an invented example.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py), and writes nothing. The
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py) and the estimator's database (points.py), and writes nothing. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
@@ -31,6 +31,7 @@ import decisions  # noqa: E402
 import health  # noqa: E402
 import night  # noqa: E402
 import plan  # noqa: E402
+import points  # noqa: E402
 import receipts  # noqa: E402
 import rules  # noqa: E402
 import sessions  # noqa: E402
@@ -66,6 +67,8 @@ FILES = {
     "/alerts.js": ("alerts.js", "text/javascript; charset=utf-8"),
     "/rulelogic.js": ("rulelogic.js", "text/javascript; charset=utf-8"),
     "/rules.js": ("rules.js", "text/javascript; charset=utf-8"),
+    "/pointlogic.js": ("pointlogic.js", "text/javascript; charset=utf-8"),
+    "/points.js": ("points.js", "text/javascript; charset=utf-8"),
     # the customer's screens, on an invented example: a page of their own, which reads nothing
     "/customer": ("customer.html", "text/html; charset=utf-8"),
     "/customer.css": ("customer.css", "text/css; charset=utf-8"),
@@ -80,7 +83,7 @@ FILES = {
     "/icon-512-full.png": ("icon-512-full.png", "image/png"),
 }
 # every page's address brings the same shell, which then shows the page (web/pages.js holds the list)
-PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules")
+PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules", "points")
 FILES.update({"/" + page: FILES["/"] for page in PAGES})
 NO_PLAN = "The planning file cannot be read."
 HEADERS = {
@@ -100,7 +103,7 @@ def version() -> str:
     return found.hexdigest()[:12]
 
 
-def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None) -> HTTPServer:
+def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None, estimator: Path = points.DB) -> HTTPServer:
     places = places or health.Places(db.parent.parent, product=receipts.root_of(plan_file))      # the harness's own logs lie beside its database
 
     class Handler(BaseHTTPRequestHandler):
@@ -158,6 +161,9 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.answer(lambda: alerts.alerts_data(alerts.Places(db.parent.parent, plan_file, db), seen=seen), "The daily reading of production cannot be read.")
             elif url.path == "/rules.json":
                 self.answer(lambda: rules.rules_data(rules.Places(db.parent.parent, receipts.root_of(plan_file))), "The harness's rules cannot be read.")
+            elif url.path == "/points.json":
+                seen = parse_qs(url.query).get("seen", [None])[0]
+                self.answer(lambda: points.points_data(estimator, seen), "The estimator’s data cannot be read.")
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")
@@ -215,8 +221,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--db", type=Path, default=night.DB)
     ap.add_argument("--font", type=Path, default=FONT)
     ap.add_argument("--plan", type=Path, default=plan.STATE)
+    ap.add_argument("--estimator", type=Path, default=points.DB)
     args = ap.parse_args(argv)
-    httpd = make_server(args.port, db=args.db, font=args.font, plan_file=args.plan)
+    httpd = make_server(args.port, db=args.db, font=args.font, plan_file=args.plan, estimator=args.estimator)
     print(f"Tonight page on http://127.0.0.1:{httpd.server_address[1]}/", flush=True)
     try:
         httpd.serve_forever()
