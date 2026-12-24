@@ -100,15 +100,15 @@ model is asked (zero tokens); capitals and a closing `?` or `.` do not matter:
 
 | Say | Answer |
 |---|---|
-| `autopilot status`, or `status` before the session's first reply | what `autopilot.sh status` prints, without the harness log's bench costs |
+| `autopilot status`, or `status` before the session's first reply | `autopilot.sh status` in a few short lines: phase and task, what needs a look, the last phase, the waiting push. The Claude app cuts an answer after some 550 characters; the whole text is on the status page |
 | `push window`, or `is the push window open` | the last line of the product's own `push.check` |
 
 Anything else goes to the model, also a longer sentence with those words and a later `status`, which
 asks Claude how its own work stands. So does every failure: the installed command ends in `|| true`.
 Closing old sessions stays with a session: only its `archive_session` tool can archive one.
 
-**It is off** until the owner has seen an answer in the Claude app: a terminal shows it, what a phone shows cannot
-be read from the box, and an answer that is not shown would be a request lost (StockAgent's `evidence/HARNESS-25.md`).
+**It is on** since 24 Dec 2026: the owner saw both answers in the Claude app, which frames them as "Claude Code
+stopped a message".
 `python3 -I answer.py on|off|show` adds, removes or shows the `UserPromptSubmit` hook in each
 `~/.claude*/settings.json` (a linked one once); Claude Code reloads hooks, so running sessions get the
 change too. A prompt with a file or picture goes to the model. A product with a fixed push window and

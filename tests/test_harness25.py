@@ -17,12 +17,34 @@ AP = Path(__file__).resolve().parents[1]
 
 STUB = """#!/usr/bin/env bash
 echo "$*" >> "$(dirname "$0")/calls"
-echo "RUNNING: runner p3"
-echo "tmux: ${TMUX:-none} ${TMUX_PANE:-none}"
+echo "tmux: ${TMUX:-none} ${TMUX_PANE:-none}" > "$(dirname "$0")/tmux"
 [ -e "$(dirname "$0")/broken" ] && exit 1
-echo "--- harness log: 12 sessions; bench: 9 sessions in 2 runs, $4.20 (1 calls unpriced); 1 file(s) FAILED"
-echo "--- log"
+cat "$(dirname "$0")/said"
 """
+
+# What `autopilot.sh status` printed on 24 Dec 2026, shortened: the owner's phone cut it after some 550 characters.
+SAID = """RUNNING: runner p3
+account: a (a = claude, b = claude-b)
+--- push: from the runner's clean copy · last: 2026-12-24 06:08 IST, 3 commit(s) up to 00999d5; stayed behind: nothing
+    now: 28 commit(s) on main wait · only in the checkout: branch story/FIX-1 (2 commit(s) not on main)
+--- story suite: none running; last: passed on 93ff40c
+--- Claude sessions on this box: 3
+  Claude sign-in in ~/.claude:
+    working · acme-0f · task not known · by hand, from the Claude app · last write 0 min ago
+    waiting for a test run · Autopilot 3 · 1224-2225-p3 · sonnet · a · task FIX-1 · branch story/FIX-1 · the autopilot · last write 12 min ago
+    idle · Harness UI 2 · 1224-214754-u2 · b · task CUS-3 · another track (ui) · last write 2 min ago
+--- box
+box memory now: anon 1,460 MB, file 3,128 MB
+--- task guard: running; tasks 284 of 1000
+--- expiries: nothing within 7 days · next: a sign-in ends in 11 days
+--- harness log: 12 sessions; bench: 9 sessions in 2 runs, $4.20 (1 calls unpriced); collected 1 min ago
+--- last phases
+  1224-2225-p3: running · 32 calls · peak context 142K
+  1224-2016-p2: DONE · 53 calls · peak context 240K
+--- log
+2026-12-24 21:05 IST  phase 2 ended: DONE
+"""
+APP_SHOWS = 540
 
 CHECK = """import pathlib, sys
 print("push window: closed, an invented job runs; opens at 20:10")
@@ -69,12 +91,16 @@ class Made(unittest.TestCase):
         stub = self.harness / "autopilot.sh"
         stub.write_text(STUB)
         stub.chmod(0o755)
+        self.say(SAID)
         (self.repo / "window.py").write_text(CHECK)
         (self.repo / "harness.toml").write_text(TOML.format(work=self.work, harness=self.harness, root=self.root))
         for args in (("init", "-q", "-b", "main"), ("add", "."),
                      ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "made")):
             subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
         self.env = {**os.environ, "AUTOPILOT_REPO": str(self.repo), "HOME": str(self.home)}
+
+    def say(self, text):
+        (self.harness / "said").write_text(text)
 
     def event(self, prompt, **fields):
         return json.dumps({"hook_event_name": "UserPromptSubmit", "cwd": str(self.repo), "prompt": prompt,
@@ -92,19 +118,59 @@ class Made(unittest.TestCase):
 
 
 class Answered(Made):
-    def test_autopilot_status_is_the_scripts_own_output_and_no_model_is_asked(self):
+    def test_autopilot_status_is_a_few_short_lines_and_no_model_is_asked(self):
         said = self.ask("Autopilot  status?")
         self.assertEqual(said["decision"], "block")
-        self.assertIn("RUNNING: runner p3", said["reason"])
-        self.assertIn("no model was asked", said["reason"])
-        self.assertNotIn("$4.20", said["reason"])            # dollar figures stay in the logs
-        self.assertIn("--- harness log: 12 sessions; 1 file(s) FAILED", said["reason"])
+        self.assertEqual(said["reason"].splitlines(), [
+            "Autopilot is on phase 3 · account a",
+            "Now: FIX-1, waiting for a test run (last write 12 min ago)",
+            "Also: Harness UI 2, CUS-3, idle",
+            "Last ended: phase 2, DONE",
+            "Push: 28 commits wait, window opens 20:10",
+            "Alerts: none",
+            "",
+            "(Answered by a script: no model was asked.)"])
         self.assertTrue(said["hookSpecificOutput"]["suppressOriginalPrompt"])
         self.assertEqual(self.calls(), ["status"])
 
+    def test_what_needs_a_look_comes_second_and_the_answer_still_fits(self):
+        self.say("CANNOT START OR PUSH: " + "x" * 300 + "\n" + SAID.replace(
+            "task guard: running", "task guard: NOT RUNNING (autopilot.sh guard starts it)").replace(
+            "nothing within 7 days", "a sign-in ends in 2 days").replace(
+            "box memory now", "3 event(s) not seen: the autopilot starts nothing\nbox memory now"))
+        said = self.ask("autopilot status")["reason"]
+        self.assertLess(len("UserPromptSubmit operation blocked by hook: " + said), APP_SHOWS)
+        lines = said.splitlines()
+        self.assertTrue(lines[1].startswith("LOOK: CANNOT START OR PUSH"), said)
+        self.assertEqual(lines[2], "LOOK: 3 event(s) not seen: the autopilot starts nothing")
+        self.assertEqual(lines[3], "LOOK: 2 more on the status page")
+        self.assertNotIn("Alerts: none", said)
+
+    def test_no_phase_and_not_running_are_told_apart(self):
+        self.say(SAID.replace("runner p3", "runner ").replace("28 commit", "0 commit"))
+        said = self.ask("autopilot status")["reason"]
+        self.assertIn("Autopilot: no phase now, its runner is still up · account a", said)
+        self.assertIn("Push: nothing waits", said)
+        self.assertNotIn("Now:", said)
+        self.say(SAID.replace("RUNNING: runner p3", "NOT RUNNING"))
+        said = self.ask("autopilot status")["reason"]
+        self.assertTrue(said.startswith("Autopilot is not running · account a"), said)
+        self.assertIn("Alerts: none", said)
+
+    def test_a_push_check_that_fails_costs_only_the_window(self):
+        (self.repo / "broken").touch()
+        self.assertIn("Push: 28 commits wait\n", self.ask("autopilot status")["reason"])
+
+    def test_a_status_it_does_not_understand_is_shown_as_it_is_without_dollars(self):
+        self.say("a new layout\n--- harness log: 12 sessions; bench: $4.20 (1 calls unpriced); 1 file(s) FAILED\n")
+        said = self.ask("autopilot status")["reason"]
+        self.assertIn("a new layout\n--- harness log: 12 sessions; 1 file(s) FAILED", said)
+        self.assertNotIn("$4.20", said)
+
     def test_the_chats_own_tmux_server_is_not_passed_to_the_script(self):
         self.env.update(TMUX="/tmp/tmux-1000/other,1,0", TMUX_PANE="%7")
-        self.assertIn("tmux: none none", self.ask("autopilot status")["reason"])
+        self.ask("autopilot status")
+        self.assertEqual((self.harness / "tmux").read_text().strip(), "tmux: none none")
 
     def test_the_push_window_is_what_the_products_own_check_says(self):
         for prompt in ("push window", "Is the push window open?"):

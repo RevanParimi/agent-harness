@@ -32,7 +32,10 @@ REPO = os.environ.get("AUTOPILOT_REPO") or "/home/coder/project/StockAgent"    #
 HOOK_S, SCRIPT_S = 30, 25
 MOST = 9000      # characters of an answer
 MARK = f"python3 -I {shlex.quote(str(AP / 'answer.py'))} || true"
-FOOT = "(Answered by a script: no model was asked. To ask Claude instead, say more than that.)"
+FOOT = "(Answered by a script: no model was asked.)"
+BRIEF = 430      # with FOOT under what the Claude app shows of a stopped message
+# Lines of the status that need a look: nothing starts or is pushed, a helper is down, a read failed.
+TROUBLE = r"CANNOT|stop requested|held until|not seen:|NOT RUNNING|UNREADABLE|cannot be read|FAILED|last: failed"
 
 
 def said(command: list[str], folder: str, codes: tuple[int, ...]) -> str | None:
@@ -44,10 +47,58 @@ def said(command: list[str], folder: str, codes: tuple[int, ...]) -> str | None:
     return done.stdout.strip() or None if done.returncode in codes else None
 
 
+def brief(text: str, push: str | None) -> str | None:
+    """`autopilot.sh status` in a few short lines, what needs a look second. The Claude app shows about the
+    first 550 characters of an answer and cuts the rest (owner's phone, 24 Dec 2026). None: not understood."""
+    lines = [line.strip().removeprefix("--- ") for line in text.splitlines()]
+    top = next((line for line in lines if line.startswith(("RUNNING", "NOT RUNNING"))), None)
+    if top is None:
+        return None
+    account = next((f" · account {line.split()[1]}" for line in lines if re.match(r"account: \w", line)), "")
+    phase = re.search(r"\bp(\d+)\b", top)
+    out = [(f"Autopilot is on phase {phase[1]}" if phase else "Autopilot: no phase now, its runner is still up"
+            if top.startswith("RUNNING") else "Autopilot is not running") + account]
+    look = [line for line in lines if line is not top and re.search(TROUBLE, line)]
+    look += [line for line in lines if line.startswith("expiries:") and "nothing within" not in line]
+    out += [f"LOOK: {cut(line, 80)}" for line in look[:2]]
+    if len(look) > 2:
+        out.append(f"LOOK: {len(look) - 2} more on the status page")
+    sessions = [line.split(" · ") for line in lines if " · last write " in line]
+    for parts in sessions:
+        task = next((p[5:] for p in parts if p.startswith("task ")), "not known")
+        wrote = parts[-1].removeprefix("last write ")
+        if phase and "the autopilot" in parts:
+            out.append(cut(f"Now: {task}, {parts[0]} (last write {wrote})", 90))
+        elif any(p.startswith("another track") for p in parts):
+            out.append(cut(f"Also: {parts[1]}, {task}, {parts[0]}", 70))
+    ended = next((m for line in lines if (m := re.match(r"\S+-p(\d+): (?!running|no status)([^·]+)", line))), None)
+    if ended:
+        out.append(f"Last ended: phase {ended[1]}, {cut(ended[2].strip(), 30)}")
+    wait = next((m[1] for line in lines if (m := re.match(r"now: (\d+) commit", line))), None)
+    if wait:
+        opens = push and re.search(r"opens (?:at )?(.+)", push)
+        when = f"window opens {opens[1]}" if opens else (push or "").removeprefix("push ")
+        out.append(cut(f"Push: {wait} commits wait" + (f", {when}" if when else ""), 90) if wait != "0"
+                   else "Push: nothing waits")
+    if not look:
+        out.append("Alerts: none")
+    return cut("\n".join(out), BRIEF)
+
+
+def cut(text: str, most: int) -> str:
+    return text if len(text) <= most else text[:most - 1].rstrip() + "…"
+
+
 def status() -> str | None:
     out = said([str(AP / "autopilot.sh"), "status"], str(AP), (0,))
+    if not out:
+        return None
+    try:
+        push = window()
+    except Exception:       # the status is worth showing without the window
+        push = None
     # Dollar figures stay in the logs (owner, 22 Dec 2026): they are the bench's part of the harness log's line.
-    return out and re.sub(r"; bench: [^;\n]*", "", out)
+    return brief(out, push) or re.sub(r"; bench: [^;\n]*", "", out)
 
 
 def window() -> str | None:
