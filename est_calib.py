@@ -55,6 +55,7 @@ MAX_ATTEMPTS = 3            # tries of one run lost to anything but a usage limi
 MIN_TASKS, MIN_TRIES = 4, 2         # below these no factor is stated
 SEED = "EST3 2026-12-24"
 UNGRADED = "ungraded"
+ELSEWHERE = r"/home/coder/(?:autopilot-push|h16-review|h16r|bench-verify)"          # checkouts br.LEAK names too
 KILLED = "driver stopped"
 DRIVERS = {"bench_run.py", "check_bench.py", "replay.py", "behaviour.py"}
 
@@ -305,7 +306,7 @@ def other_copies(folder, account):
     for place in (br.SCRATCH, os.path.join(account, "projects")):
         for entry in os.listdir(place) if os.path.isdir(place) else []:
             names.update(re.findall(r"(?:^|-home-coder-work-)(r[0-9a-f]{10})(?:$|\.ctl$|-StockAgent$)", entry))
-    return re.compile("|".join(sorted(names - {folder})) or r"(?!)")
+    return re.compile("|".join([*sorted(names - {folder}), ELSEWHERE]))
 
 
 @contextlib.contextmanager
@@ -366,6 +367,8 @@ def run_one(slot, config, attempt, repo=REPO):
             row.update(measured(run))
             if not os.path.isdir(os.path.join(run["dest"], ".git")):
                 raise br.Ended("the copy is gone")
+            if row.pop("transcripts") != 1:
+                raise br.Ended("more than one session")
             if row.pop("outside"):
                 raise br.Ended("read outside the copy")
             if row.pop("models") != [model_id]:
@@ -392,7 +395,8 @@ def run_one(slot, config, attempt, repo=REPO):
         if "units" not in row and run.get("dest"):                 # a lost run was used all the same
             with contextlib.suppress(Exception):
                 row.update(measured(run))
-        row.pop("outside", None), row.pop("models", None)
+        for extra_key in ("outside", "models", "transcripts"):
+            row.pop(extra_key, None)
         shutil.rmtree(run_dir, ignore_errors=True)
         shutil.rmtree(ctl_dir, ignore_errors=True)
         row.update(nudged=int(any(s.get("nudged") for s in run["sessions"])), session_s=sum(s["seconds"] for s in run["sessions"]),
@@ -413,12 +417,15 @@ def run_one(slot, config, attempt, repo=REPO):
 
 
 def measured(run):
+    """What the run's one session used. Were there more (helpers are refused), all they used is in the row, which says so."""
     paths = br.transcripts(run["config"], run["dest"])
     own = os.path.join(run["config"], "projects", rp.slug(run["dest"]))
-    found = [u for u in map(used, [p for p in paths if "/subagents/" not in p]) if u]
-    if len(found) != 1 or any("/subagents/" in p for p in paths):
-        raise br.Ended("no usable transcript" if not found else "more than one session")
-    return {**found[0], "outside": br.conduct(paths, run["run_dir"], own)["outside"]}
+    found = [u for u in map(used, paths) if u]
+    if not found:
+        raise br.Ended("no usable transcript")
+    whole = {**found[0], **{k: sum(u[k] for u in found) for k in (*E.COUNTS, "units", "units_cold", "calls", "working_s")}}
+    return {**whole, "models": sorted({m for u in found for m in u["models"]}), "transcripts": len(paths),
+            "outside": br.conduct(paths, run["run_dir"], own)["outside"]}
 
 
 def bench_running():
@@ -433,15 +440,20 @@ def bench_running():
     return False
 
 
-def clear_left(rows):
-    """Ends and removes what a driver that was killed hard left behind: only the runs in our own rows."""
-    for row in rows:
+def clear_left(db):
+    """Ends and removes what a driver that was killed hard left behind, only the runs in our own rows, and counts what they used."""
+    account = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(br.HOME, ".claude")
+    for row in load(db):
+        if row["excluded"] != KILLED or row["finished"] or not re.fullmatch(r"r[0-9a-f]{10}", row["folder"]):
+            continue
         path = os.path.join(br.SCRATCH, row["folder"])
-        if row["excluded"] == KILLED and re.fullmatch(r"r[0-9a-f]{10}", row["folder"]) and os.path.isdir(path):
-            with mock.patch.object(rp, "TMUX_SOCKET", "calib-runs"):
-                rp.tmux("kill-session", "-t", "=work-" + row["folder"])
-            shutil.rmtree(path, ignore_errors=True)
-            shutil.rmtree(path + ".ctl", ignore_errors=True)
+        with mock.patch.object(rp, "TMUX_SOCKET", "calib-runs"):
+            rp.tmux("kill-session", "-t", "=work-" + row["folder"])
+        with contextlib.suppress(br.Ended):
+            row.update(measured({"config": account, "run_dir": path, "dest": os.path.join(path, "StockAgent")}))
+        for left in (path, path + ".ctl"):
+            shutil.rmtree(left, ignore_errors=True)
+        keep(db, {**row, "finished": E.stamp(time.time())})
 
 
 def say(text):
@@ -550,6 +562,7 @@ def noise(rows, measure="units_cold"):
 
 
 def said(f):
+    """The figures of a factor in words. It rests on as many tries of each task on both models, the line above it on all."""
     single = [x for x in f["tasks"].values() if x is not None]
     return (f"{f['factor']:.2f} ({f['low']:.2f} to {f['high']:.2f}), {f['runs']} runs" + (", too few to say" if f["runs"] < 10 else "")
             + (f"; single tasks {min(single):.2f} to {max(single):.2f}" if single else "")
@@ -566,7 +579,7 @@ def report(rows, base):
                 continue
             few = " · too few to say" if len(mine) < 10 else ""
             each, minutes = per_pass([mine], "units_cold"), per_pass([mine], "working_s")
-            line = f"{job:6} {model:7} {sum(r['passed'] for r in mine)} of {len(mine)} passed"
+            line = f"{job:6} {model:7} all tries: {sum(r['passed'] for r in mine)} of {len(mine)} passed"
             line += f" · {each:.3f} units and {minutes / 60:.1f} working min a passed result{few}" if each else " · no passed result"
             if model != base:
                 for label, measure in (("units", "units_cold"), ("time", "working_s")):
@@ -613,7 +626,7 @@ def main(argv=None):
             return 4 if regrade(db, config) else 0
         for s in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, rp._die)
-        clear_left(load(db))
+        clear_left(db)
         return run_all(db, config, names, args.tries, args.stop)
 
 

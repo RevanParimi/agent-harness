@@ -140,8 +140,14 @@ class Rows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, mock.patch.object(C.br, "SCRATCH", work), mock.patch.object(C.rp, "tmux") as tmux:
             for name in ("r0123456789", "r0123456789.ctl", "r1111111111", "r2222222222", "keep"):
                 os.mkdir(f"{work}/{name}")
-            C.clear_left([row(folder="r0123456789", excluded=C.KILLED), row(folder="r1111111111"), row(folder="keep", excluded=C.KILLED)])
+            for made in (row(folder="r0123456789", excluded=C.KILLED), row(folder="r1111111111"), row(folder="keep", excluded=C.KILLED),
+                         row(folder="r2222222222", excluded=C.KILLED, finished="then")):
+                C.keep(self.db, made)
+            with mock.patch.object(C, "measured", return_value={"units": 7.0}):
+                C.clear_left(self.db)
+                C.clear_left(self.db)
             self.assertEqual(sorted(os.listdir(work)), ["keep", "r1111111111", "r2222222222"])
+        self.assertEqual([r["units"] for r in C.load(self.db) if r["folder"] == "r0123456789"], [7.0])
         tmux.assert_called_once_with("kill-session", "-t", "=work-r0123456789")
 
     def test_a_stop_of_the_driver_is_no_lost_try(self):
@@ -285,6 +291,15 @@ class OneRun(unittest.TestCase):
             got = self.go("build-1")
             self.assertEqual((got["excluded"], got.get("passed")), (why, None))
             self.assertGreater(self.kept[-1]["units"], 0)
+
+    def test_a_second_session_loses_the_run_and_all_it_used_is_in_the_row(self):
+        def helper(dest):
+            path = self.account / "projects" / C.rp.slug(str(dest)) / "s-1/subagents/agent-1.jsonl"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(usage(5, "h")) + "\n")
+        self.work = helper
+        self.assertEqual(self.go("build-1")["excluded"], "more than one session")
+        self.assertEqual((self.kept[-1]["calls"], self.kept[-1]["fresh_input"]), (2, 200))
 
     def test_a_copy_that_was_cleared_away_is_no_failure_of_the_model(self):
         self.work = shutil.rmtree
