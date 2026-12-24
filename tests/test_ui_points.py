@@ -123,7 +123,21 @@ class Data(unittest.TestCase):
         self.est.story("shared:triage", 10, None, track="shared")
         got = self.data()
         self.assertEqual([s["id"] for s in got["stories"]], ["WEB-1"])
-        self.assertEqual(got["left"], {"late": 1, "none": 2})
+        self.assertEqual(got["left"], {"late": 1, "none": 2, "steps": 0})
+
+    def test_a_step_of_a_larger_card_is_no_story_of_its_own(self):
+        self.est.story("WEB-1", 10, 3)
+        self.est.story("WEB-2", 10, 3, card=None)
+        with self.est.db() as db:
+            db.execute("UPDATE est_stories SET card = NULL WHERE task = 'WEB-2'")          # not known: taken as its own
+        for i in range(3):
+            self.est.story(f"PART{i}", 10, 5)
+        self.est.story("PART3", 10, None)
+        with self.est.db() as db:
+            db.execute("UPDATE est_stories SET card = 'WEB-9' WHERE task LIKE 'PART%'")
+        got = self.data()
+        self.assertEqual([s["id"] for s in got["stories"]], ["WEB-1", "WEB-2"])
+        self.assertEqual(got["left"], {"late": 0, "none": 0, "steps": 4})                  # one without points too: a step first
 
     def test_time_that_was_not_recorded_is_none_and_not_zero(self):
         self.est.story("WEB-1", 10, 3, working_s=None)

@@ -155,7 +155,7 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('points', 1440, 900, { status: 503, contentType: 'application/json', body: '{"error":"The estimator’s data cannot be read."}' });
   out.broken = [await text(p, 'h1'), await text(p, '#stale p'), await p.locator('#bar').isVisible()];
   await p.context().close();
-  p = await open('points', 1440, 900, { contentType: 'application/json', body: JSON.stringify({ now: '2027-03-11T04:00:00Z', seen: 'x', filled_at: null, collected_at: null, stories: [], left: { late: 0, none: 0 }, foretell: { tokens: null, hours: null } }) });
+  p = await open('points', 1440, 900, { contentType: 'application/json', body: JSON.stringify({ now: '2027-03-11T04:00:00Z', seen: 'x', filled_at: null, collected_at: null, stories: [], left: { late: 0, none: 0, steps: 0 }, foretell: { tokens: null, hours: null } }) });
   out.empty = [await text(p, 'h1'), await text(p, '#page'), await p.locator('#bar').isVisible()];
   await browser.close();
   process.stdout.write(JSON.stringify({ ...out, errors }));

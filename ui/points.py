@@ -56,16 +56,19 @@ def ratings(db: sqlite3.Connection) -> dict[str, list[dict]]:
 
 
 def stories_of(db: sqlite3.Connection) -> tuple[list[dict], dict]:
-    """Every finished story that had points when its work began, oldest first; and how many finished ones had none."""
+    """Every finished story that had points when its work began, oldest first; and how many finished ones are left out, and why."""
     tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     cards = {task: (title, given) for task, title, given in db.execute("SELECT task, title, points FROM est2_cards")} if "est2_cards" in tables else {}
     rated = ratings(db) if {"est2_cards", "est2_ratings"} <= tables else {}
     jobs: dict[str, dict] = {}
     for task, job, tokens, working in db.execute(f"SELECT task, job, {' + '.join(COUNTS)}, working_s FROM est_jobs"):
         jobs.setdefault(task, {})[job] = {"tokens": tokens, "hours": hours(working)}
-    out, left = [], {"late": 0, "none": 0}
+    out, left = [], {"late": 0, "none": 0, "steps": 0}
     for row in db.execute(f"SELECT *, {' + '.join(COUNTS)} AS tokens FROM est_stories WHERE finished = 1 AND track != 'shared' ORDER BY first_at, task"):
         title, on_card = cards.get(row["task"], (None, None))
+        if row["card"] not in (None, row["task"]):       # a step of a larger card is no story of its own: six steps would count one card six times
+            left["steps"] += 1
+            continue
         if not row["points"] or not row["points_before_start"]:
             left["late" if row["points"] else "none"] += 1
             continue

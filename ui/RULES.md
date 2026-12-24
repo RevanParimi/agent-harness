@@ -505,7 +505,8 @@ What the harness may do. All read-only, and **no rule is told from memory**: eac
 
 Do our points mean anything. Read-only, from the estimator's own database (`docs/ESTIMATOR.md`): what a story took is `est_data.py`'s, how an estimate is made and tested is `est_points.py`'s;
 neither is written again. The server takes `--estimator`; without that file this page alone fails.
-- **A story** is a finished task that had points before its work began. Finished ones without are counted, not shown (on 24 Dec 149 shown, 16 never had points, 12 got them late).
+- **A story** is a finished task that had points before its work began. Finished ones without are counted, not shown (on 24 Dec 150 shown, 14 never had points, 12 got them late).
+- **A step of a larger card is no story** (its `card` is another task): one card must not count six times. Such steps are left out and counted (9 on 24 Dec, of HARNESS-8, HARNESS-36 and CLEAN-008).
 - **Its size** is the one on its card when the work began (`est2_cards`), else the first recorded. One changed later says so.
 - **Tokens** are all read and written, its helpers' too, as on Cost. The work unit (`units`) only gives the one "weighed by price" line. **Working time** is the estimator's, and rough: the page says so.
 - **As fresh as the estimator's last filling**, which nothing does by itself yet. So the line under the headline names the time of the log it was filled from.
@@ -517,7 +518,7 @@ neither is written again. The server takes `--estimator`; without that file this
 - **Typical** is the middle story, **the middle half** a quarter to three quarters. A size with fewer than 5 stories is named and not drawn, unless every size is so small: then only the dots stand.
 - **Told apart**: of one story of each size, how often the larger took more; a tie is half. "Clearly" only when chance would do it less than once in twenty times (`TrendLogic.rank`), else "no clear difference". Not proven different is never called "the same".
 - **The headline** says by which measure it speaks, and names the sizes in a row that cannot be told from the next. When the first and the last of such a row do differ, it says "only far sizes apart". Every pair it leans on
-  stands in the panel. The line under it gives both measures. **With sizes chosen it speaks only of them**, never of "our points" as a whole; with one story left, of that story.
+  stands in the panel. The line under it gives both measures. **With sizes chosen it speaks only of them**, never of "our points" as a whole; under any other filter it begins "Among these stories"; with one story left, of that story.
 - **Weighed by price** a pair can be clearly different that is not so by plain tokens: the panel's foot names it.
 - **The dashed line** is what the points promise ("if 5 points were 5 times 1 point"), from the typical story of the smallest size drawn.
 - **The scale** holds 95 of 100 stories and those up to 1.3 times past them; the rest are counted at the right edge ("+5"), never pressed in.

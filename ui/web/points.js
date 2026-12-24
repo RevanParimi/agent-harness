@@ -118,10 +118,10 @@ function sizes() {
   picked = null;
   pick(i < 0 ? null : [...rows[i].dots, ...rows[i].beyond].find(d => d.id === want), i < 0 ? null : box.children[i]);
 
-  const few = view.few.map(x => `${L.some(x.n, 'story')} of ${L.sized(x.points)}`), { late, none } = view.left, out = [];
+  const few = view.few.map(x => `${L.some(x.n, 'story')} of ${L.sized(x.points)}`), { late, none, steps } = view.left, out = [];
   if (few.length) out.push(`Not drawn, as too few: ${L.and(few)}.`);
   if (view.untimed) out.push(`For ${L.some(view.untimed, 'story')} the time is not recorded.`);
-  if (!view.filtered && (late || none)) out.push(`Left out: ${L.and([none && `${L.some(none, 'finished task')} that never had points`, late && `${none ? '' : 'finished stories, '}${late} that got them only after the work had begun`].filter(Boolean))}.`);
+  if (!view.filtered && (late || none || steps)) out.push(`Left out: ${L.and([none && `${L.some(none, 'finished task')} that never had points`, late && `${none ? '' : 'finished stories, '}${late} that got them only after the work had begun`, steps && `${L.some(steps, 'step')} of larger cards`].filter(Boolean))}.`);
   if (chosen.what === 'hours') out.push('Working time is a rough figure: a wait hidden inside a script counts as work.');
   if (out.length) p.append(el('p', 'mut foot', out.join(' ')));
   return p;

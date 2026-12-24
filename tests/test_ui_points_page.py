@@ -26,7 +26,7 @@ def some(given, sizes, kind="WEB", **more):
 
 
 def data(stories, **more):
-    return {"now": "2027-03-11T04:00:00Z", "filled_at": "2027-03-11T03:30:00Z", "collected_at": "2027-03-11T03:00:00Z", "left": {"late": 0, "none": 0},
+    return {"now": "2027-03-11T04:00:00Z", "filled_at": "2027-03-11T03:30:00Z", "collected_at": "2027-03-11T03:00:00Z", "left": {"late": 0, "none": 0, "steps": 0},
             "foretell": {"tokens": None, "hours": None}, "stories": stories, **more}
 
 
@@ -118,6 +118,18 @@ class Headline(Page):
         self.assertEqual(self.view(up)["headline"], "By tokens, our points mean something: each size took clearly more than the one below it.")
         low = data([*some(1, [20, 25, 30, 35, 40]), *some(2, [21, 26, 31, 36, 41]), *some(3, [60, 61, 62, 63, 64])])
         self.assertEqual(self.view(low)["headline"], "By tokens, our points set only some sizes apart: not 1 from 2 points.")
+
+    def test_two_small_sizes_that_stand_apart_are_not_said_to_differ_only_from_each_other(self):
+        got = data([*ONES, *TWOS, *some(3, [60, 61, 62, 63, 64]), *some(5, [60.5, 61.5, 62.5, 63.5, 64.5])])
+        self.assertEqual(self.view(got)["headline"], "By tokens, 1, 2 and 3 points differ, but 3 and 5 cannot be told from each other.")
+
+    def test_under_a_filter_it_does_not_speak_of_our_points_as_a_whole(self):
+        up = data([*ONES, *TWOS, *some(3, [60, 61, 62, 63, 64])])
+        for chosen in ({"q": "web"}, {"model": ["opus"]}):
+            self.assertEqual(self.view(up, chosen)["headline"], "Among these stories, by tokens, each of these sizes took clearly more than the one below it.")
+        self.assertEqual(self.view(chosen={"q": "web"})["headline"], "Among these stories, by tokens, of these sizes only 1-point stories stand apart: 2, 3 and 5 cannot be told from each other.")
+        self.assertEqual(self.view(chosen={"q": "web", "points": ["2", "3"]})["headline"], "Among these stories, 2- and 3-point stories cannot be told apart by their tokens: 58 of 100 pairs.")
+        self.assertEqual(self.view(chosen={"q": "web", "points": ["3"]})["headline"], "Among these stories, a typical 3-point story took 33.5M tokens. The middle half took 27.3M to 39.8M.")
 
     def test_a_slow_rise_is_not_called_no_difference(self):
         # neighbours overlap, but the first and the last of them do not
