@@ -19,12 +19,12 @@ import server  # noqa: E402
 from test_ui_browser import MODULES, playwright_here  # noqa: E402
 
 STEPS = ["signin", "connect", "reading", "scan", "goal", "budget", "working", "approve", "watching", "receipt"]
-SUBS = ["github-in", "email", "mailed", "github-code", "railway", "limit"]          # screens between, with an address of their own
+SUBS = ["github-in", "email", "mailed", "github-code", "railway", "account", "limit"]          # screens between, with an address of their own
 ALLOW, PICK, RAILWAY = "Example: you allow it", "Example: you pick crumb-orders", "Connect Railway"
 WAY = ["Continue with GitHub", ALLOW, "Choose a repository", PICK, RAILWAY, PICK, "Read my app", "6 min later", "Start with this one", "See what it takes", "Start",
        "2 h 11 min later", "Put it live", "30 min later"]
 SEEN = ["github-in", "connect", "github-code", "connect", "railway", "connect", *STEPS[2:]]
-OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-code": "connect", "railway": "connect", "limit": "working"}
+OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-code": "connect", "railway": "connect", "account": "connect", "limit": "working"}
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
@@ -127,6 +127,8 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Choose a repository'); await other('all your');
   out.all = [await p.locator('.foot .main').isDisabled(), await p.locator('.which label').allInnerTexts()];
   await p.locator('.which label', { hasText: 'recipes' }).click();
+  out.all.push(await told());
+  await p.locator('.which label', { hasText: 'crumb-orders' }).click();
   out.all.push(await text(p, '.link-to b'), (await rights()).now);
   await p.locator('.link-to button', { hasText: 'one only' }).click(); await other('not the owner');
   out.owned = [await text(p, '.link-to'), await p.locator('.foot .main').count()];
@@ -146,6 +148,18 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Choose a repository'); await tap(p, 'you pick'); await tap(p, 'Read the code alone'); await tap(p, 'later'); await tap(p, 'Start with this one');
   await tap(p, 'See what it takes'); await tap(p, 'Start'); await tap(p, 'later'); await tap(p, 'Connect Railway first'); await tap(p, 'you pick');
   out.cameBack = [(await at(p))[0], await text(p, '.foot .main')];
+  // the account: out, and gone only after a second tap
+  await p.goto(base + 'customer');
+  await p.goto(base + 'customer?step=connect');
+  out.first = [out.first, await text(p, '.lead'), await text(p, '.link-to')];
+  await p.locator('.top .me').click();
+  out.account = [(await at(p))[0], await p.locator('.delete').isVisible()];
+  await p.locator('.gone summary').click(); await p.locator('.delete').click();
+  out.account.push((await at(p))[0], await told());
+  await p.goto(base + 'customer');
+  // the logo keeps its size beside a long address
+  await tap(p, 'email link'); await p.locator('#words').fill('a.very.long.name.of.a.person.' .repeat(3) + 'x@crumb.example'); await tap(p, 'Send me'); await tap(p, 'open the link');
+  out.logo = await p.evaluate(() => document.querySelector('.logo').getBoundingClientRect().width);
   // 6c. at the size of a computer: no path, two columns, everything inside, and it stays so from screen to screen
   await p.goto(base + 'customer?step=signin');
   await p.locator('#walk .size').click();
@@ -155,6 +169,8 @@ const out = { asked: [] }, errors = [];
   });
   out.full = [await size()];
   for (const words of way.slice(0, 7)) { await tap(p, words); out.full.push(await size()); }
+  await p.goto(base + 'customer?size=full&step=connect'); await p.locator('.top .me').focus(); await p.keyboard.press('Tab');
+  out.tab = await p.evaluate(() => document.activeElement.className);
   await p.goBack(); out.fullBack = (await size()).path;
   await p.locator('#walk .size').click();
   out.beside = (await size()).path;
@@ -237,7 +253,7 @@ const out = { asked: [] }, errors = [];
         if (step) { await p.goto(base + 'customer?step=' + step); await p.waitForSelector('#page[aria-busy=false]'); }
         out.checks.push([width, height, step, (await p.evaluate(run)).faults]);
         // the words of every right, and what else can happen, open
-        if (['connect', 'mailed', 'github-in', 'github-code', 'railway'].includes(step)) { await p.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; })); out.checks.push([width, height, step + ', all open', (await p.evaluate(run)).faults]); }
+        if (['connect', 'mailed', 'github-in', 'github-code', 'railway', 'account'].includes(step)) { await p.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; })); out.checks.push([width, height, step + ', all open', (await p.evaluate(run)).faults]); }
       }
       await p.context().close();
     }
@@ -275,7 +291,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(g["head"][0], "Seven screens and six decisions, from sign-in to a first change that is proven")
         for words in ("needed for 12 min", "2 h 47 min alone", "made up, not measured"):
             self.assertIn(words, g["head"][1])
-        self.assertEqual(g["first"], ["signin", 10])
+        self.assertEqual(g["first"][0], ["signin", 10])
 
     def test_the_screens_own_buttons_lead_the_whole_way(self):
         self.assertEqual(self.got["way"], [[s, s, OF.get(s, s)] for s in SEEN])
@@ -330,6 +346,18 @@ class Browser(unittest.TestCase):
         self.assertEqual(g["stale"], 0)          # said once
         self.assertIn("Railway was not connected", g["noCloudTold"])
 
+    def test_connect_says_at_once_that_it_can_break_nothing_and_what_to_choose(self):
+        _, lead, card = self.got["first"]
+        self.assertIn("cannot change or break your app", lead)
+        self.assertIn("Only select repositories", card)          # here, as the page it is needed on is not ours
+
+    def test_an_account_can_be_deleted_after_a_second_tap(self):
+        self.assertEqual(self.got["account"][:3], ["account", False, "signin"])
+        self.assertIn("Your account is deleted", self.got["account"][3])
+
+    def test_the_logo_keeps_its_size_and_the_keyboard_reaches_the_button_first(self):
+        self.assertEqual((self.got["logo"], self.got["tab"]), (19, "main"))
+
     def test_the_email_way(self):
         g = self.got
         self.assertEqual((g["bad"][0], g["bad"][2]), ("email", ["words", "hello@", "true"]))
@@ -355,8 +383,8 @@ class Browser(unittest.TestCase):
 
     def test_every_way_a_repository_can_come(self):
         g = self.got
-        self.assertEqual(g["all"], [True, ["crumb-orders", "crumb-website", "recipes", "old-shop"], "recipes", ["Read the code of recipes", "Open your other 3 repositories"]])
-        self.assertIn("Waits for the owner", g["owned"][0])
+        self.assertEqual(g["all"], [True, ["crumb-orders", "crumb-website", "recipes", "old-shop"], "In this example the app is in crumb-orders. Choose that one.", "crumb-orders", ["Read the code of crumb-orders", "Open your other 3 repositories"]])
+        self.assertIn("Waits for its owner", g["owned"][0])
         self.assertEqual(g["owned"][1], 0)
         self.assertEqual(g["owner"], ["The owner said yes. It can read crumb-orders now.", "Connected"])
 
@@ -368,7 +396,7 @@ class Browser(unittest.TestCase):
         self.assertEqual([f["step"] for f in g["full"]], ["signin", *SEEN[:7]])
         self.assertEqual([f["beside"] for f in g["full"]], [True if f["step"] in ("signin", "connect") else None for f in g["full"]])
         self.assertEqual((g["fullBack"], g["beside"]), (False, True))
-        self.assertEqual(len(g["fullAll"]), 48)
+        self.assertEqual(len(g["fullAll"]), 51)
         for width, f in g["fullAll"]:
             with self.subTest(width=width, step=f["step"]):
                 self.assertEqual((f["path"], f["foot"], f["inside"]), (False, True, True))
@@ -386,7 +414,7 @@ class Browser(unittest.TestCase):
 
     def test_the_path_opens_any_step(self):
         self.assertEqual((self.got["jump"], self.got["nothing"]), (["approve"] * 3, "signin"))
-        self.assertEqual(self.got["foot"], [True] * 16)
+        self.assertEqual(self.got["foot"], [True] * 17)
 
     def test_a_phone_shows_one_thing_at_a_time(self):
         self.assertEqual(self.got["phone"], [[True, False], [False, True], [True, False], [True, False]])
@@ -407,7 +435,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["both"], 2)
 
     def test_every_screen_passes_the_phone_check_at_every_size(self):
-        self.assertEqual(len(self.got["checks"]), 220)
+        self.assertEqual(len(self.got["checks"]), 240)
         for width, height, step, faults in self.got["checks"]:
             with self.subTest(size=(width, height), step=step or "the path"):
                 self.assertEqual(faults, [])

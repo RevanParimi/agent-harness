@@ -79,13 +79,13 @@ li .may i{position:absolute;right:0;top:0;bottom:0;background:var(--violet)}
 /* ---------- the customer's screen ---------- */
 #screen{border:1px solid #CFC9DF;border-radius:30px;overflow:hidden;background:#fff;display:flex;flex-direction:column;min-height:0;box-shadow:0 18px 44px rgba(40,24,96,.16)}
 .top{display:flex;align-items:center;gap:9px;padding:14px 22px 10px;font-size:14px;color:var(--ink2);flex:none}
-.logo{width:19px;height:19px;fill:none;stroke:var(--violet);stroke-width:5;stroke-linecap:round}
+.logo{flex:none;width:19px;height:19px;fill:none;stroke:var(--violet);stroke-width:5;stroke-linecap:round}
 .in{flex:1;min-height:0;overflow:auto;padding:6px 22px 20px;display:flex;flex-direction:column;gap:18px}
-.in{overflow-wrap:anywhere}      /* the customer's own words can hold a long address */
+.in,.b{overflow-wrap:anywhere}      /* the customer's own words can hold a long address */
 .a,.b{display:flex;flex-direction:column;gap:18px}
 .in>*,.a>*,.b>*{flex:none;max-width:100%;min-width:0}
 .in h2{font-size:25px;font-weight:500;letter-spacing:-.018em;line-height:1.16;text-wrap:balance;overflow-wrap:anywhere}
-.in h3{font-size:14px;font-weight:400;color:var(--ink2);margin-bottom:7px}
+.in h3,.b h3{font-size:14px;font-weight:400;color:var(--ink2);margin-bottom:7px}
 .lead{font-size:17px;line-height:1.42;text-wrap:pretty}
 .fine{font-size:14px;color:var(--ink2)}
 .big{font-size:26px;font-weight:500;letter-spacing:-.02em;line-height:1.15;margin:2px 0}
@@ -131,7 +131,7 @@ label.pick:hover{background:#FAF8FE}
 .hint .quiet{text-align:left;padding:0;text-decoration:underline;text-underline-offset:4px}
 
 /* ---------- signing in and connecting ---------- */
-.top .me{margin-left:auto;padding-left:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .me{margin:-10px 0 -10px auto;padding-left:12px;min-width:40px;min-height:40px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#8E86A8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .told-once{padding:11px 14px;border-radius:12px;background:var(--pale);font-size:15px;line-height:1.38}
 .told-once:focus{outline:none}
 .then{display:grid;gap:12px}
@@ -164,7 +164,7 @@ input[type=email][aria-invalid]{border-color:#D2334C}
 .which input{width:20px;height:20px;margin:0;accent-color:var(--violet);flex:none}
 
 .rights{display:grid;gap:16px}
-.rights .title{font-size:17px;font-weight:500;color:var(--ink);margin:0}
+.rights h3.title{font-size:17px;font-weight:500;color:var(--ink);margin:0}
 .rights h4{font-size:14px;font-weight:400;color:var(--ink2);padding-bottom:4px;border-bottom:1px solid var(--line)}
 .rights .is-now h4{color:var(--ink);font-weight:500;border-color:var(--violet)}
 .rights .none{padding:11px 0 0}
@@ -191,6 +191,10 @@ details[open] .more{transform:rotate(180deg)}
 .says dd{color:var(--ink2);font-size:15px;line-height:1.38;margin-top:1px}
 .or summary{justify-content:space-between;font-size:15px;color:var(--ink2)}
 .or div{display:grid;gap:8px}
+.ask summary,.gone summary{justify-content:space-between;font-size:15px}
+.ask blockquote{font-size:15px;margin-bottom:4px}
+.gone{border-top:1px solid var(--line)}
+.delete{min-height:44px;margin-top:8px;padding:0 16px;border:1.5px solid var(--ink);border-radius:12px;font-weight:500}
 .or .later{font-size:15px;padding-top:8px;padding-bottom:8px;line-height:1.25}
 
 .amap{display:block;width:100%;max-width:400px;margin:2px auto -2px}

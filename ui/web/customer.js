@@ -91,6 +91,9 @@ function link(to, name, text, how, more, stands) {
   const head = add(el('div', 'who'), el('span', '', to), add(el('span', 'how'), icon({ on: TICK, waits: WAIT }[how] || 'M7 12h10'), state));
   return add(e, head, el('b', '', name), p('', text), more);
 }
+/* what the customer can send to the one who decides */
+const forOwner = s => add(el('details', 'ask'), add(el('summary'), el('span', '', 'What you could write to them'), icon('M6 9.5l6 6 6-6', 'more')),
+  add(el('blockquote'), p('', `Hello, GitHub has asked you to let “Harness” read ${s.repo}. It can read that one repository and change nothing. The request is in your GitHub mail.`)));
 /* let into all of them: it asks which one is the app, and opens no other */
 function which(s) {
   const box = el('div', 'which');
@@ -146,7 +149,7 @@ const screens = {
   signin: () => ({
     title: 'Look after your app without a developer',
     body: [p('lead', 'Connect the app you already have. It finds what is wrong, fixes it when you say so, and shows you the proof.'),
-      block('Before you connect anything', list([['yes', 'It sees nothing of your app'], ['yes', 'No card, and no password to remember'], ['yes', 'You can leave, and nothing is left behind']]))],
+      block('Before you connect anything', list([['yes', 'It sees nothing of your app'], ['yes', 'No card, and no password to remember'], ['yes', 'Signing in gives it your name and email address, nothing else']]))],
     side: [block('What you get: your app as a map, and what is wrong with it', add(el('div', 'taste'), map({ mail: { text: 1, broken: true, kind: 'bad' }, data: { text: 2, kind: 'risk' }, shop: { text: 3, kind: 'risk' } }, 'An example of such a map: four parts of an app, with three findings on them'),
         p('fine', 'An example: orders come in, but their emails do not go out.'))),
       block('How you get there', then([['Connect', 'You let it read your app. It can change nothing.'], ['It reads', 'About 6 minutes. You can close the page.'], ['You choose', 'It shows what is wrong. You say what comes first, and what it may use.']]))],
@@ -188,18 +191,18 @@ const screens = {
 
   connect: s => {
     const ready = J.ready(s), left = !ready ? 'code' : !s.cloud ? 'cloud' : null;
-    const code = s.code === 'asked' ? link('GitHub', s.repo, 'Waits for the owner of the repository. GitHub has asked them.', 'waits', quiet('Choose another repository', 'code'))
+    const code = s.code === 'asked' ? link('GitHub', s.repo, 'Waits for its owner, whom GitHub has asked. You can close this page: we email you when they answer.', 'waits', add(el('div'), forOwner(s), quiet('Choose another repository', 'code')))
       : s.code === 'all' && !s.repo ? link('GitHub', 'All your repositories', 'It needs only one. Which one is your app?', 'waits', which(s), 'Choose one')
       : s.code === 'all' ? link('GitHub', s.repo, 'Your code. GitHub would also let it into your other repositories.', 'on', add(el('div', 'row'), quiet('Let it into one only', 'code'), quiet('Disconnect GitHub', 'offCode')))
       : s.code ? link('GitHub', s.repo, 'Your code, this one repository', 'on', quiet('Disconnect GitHub', 'offCode'))
-      : link('GitHub', 'Your code', 'You choose one repository. The others stay shut.', '');
+      : link('GitHub', 'Your code', 'It is kept there in a folder called a repository. GitHub opens next: choose “Only select repositories”, then the one with your app. The others stay shut.', '');
     const cloud = s.cloud ? link('Railway', J.REPOS[0], 'Your live app, this one project', 'on', quiet('Disconnect Railway', 'offCloud'))
-      : link('Railway', 'Your live app', 'Its errors. Without them it cannot see what fails while the app runs.', '');
+      : link('Railway', 'Your live app', left === 'cloud' ? 'What fails while it runs. Railway opens next: pick this one project, and no other.' : 'What fails while it runs. You can add it after your code.', '');
     return {
       title: { code: 'Connect your app', cloud: 'Now the place where it runs', null: 'It can read your app' }[left],
-      body: [add(el('div', 'links'), code, cloud),
+      body: [p('lead', 'It only reads. It cannot change or break your app. Any change needs your yes, later.'), add(el('div', 'links'), code, cloud),
         left === 'cloud' && p('fine', 'Your app runs somewhere else? Only Railway can be connected so far. It can read the code alone.'),
-        p('fine', 'Reading uses at most 2M tokens, about $1.')],
+        ready && p('fine', 'The first reading costs you nothing.')],
       side: [rightsOf(s)],
       foot: s.code === 'asked' ? [example('the owner says yes', 'owner')]
         : s.code === 'all' && !s.repo ? [off(main('Choose your app first', 'read'))]
@@ -207,6 +210,16 @@ const screens = {
         : left === 'cloud' ? [main('Connect Railway', 'cloud'), quiet('Read the code alone', 'read')] : [main('Read my app', 'read')],
     };
   },
+
+  account: s => ({
+    title: 'Your account',
+    body: [facts([s.by === 'email' ? ['Signed in', s.mail || J.MAIL, 'With a link by email. We keep this address and nothing else about you.'] : ['Signed in', 'With GitHub', 'We keep your name and email address, and nothing else about you.'],
+      ['It may now', J.ready(s) || s.cloud ? 'Read only' : 'Nothing', [J.ready(s) && s.repo + ' at GitHub', s.cloud && 'one project at Railway'].filter(Boolean).join(', ') || 'Nothing is connected.']]),
+      quiet('Sign out', 'out'),
+      add(el('details', 'gone'), add(el('summary'), el('span', '', 'Delete my account'), icon('M6 9.5l6 6 6-6', 'more')),
+        p('', 'This deletes your name and email address, both connections and everything it has read. Your app stays as it is. It cannot be taken back.'), button('delete', 'Delete it now', go('gone')))],
+    foot: [main('Back to your app', 'back')],
+  }),
 
   'github-code': () => away('github-code'),
   railway: () => away('railway'),
@@ -342,7 +355,7 @@ const screens = {
 
   receipt: s => {
     const g = J.goalOf(s), live = s.end === 'live', rest = J.found({ ...s, done: live ? [...s.done, g.id] : s.done }).length;
-    const asked = block('You asked', p('', J.wordsOf(s))), use = ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)}`, `${J.dollars(J.used(s))}. The first scan is counted apart: at most 2M.`];
+    const asked = block('You asked', p('', J.wordsOf(s))), use = ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)}`, `${J.dollars(J.used(s))}. The first scan is not in it: it cost you nothing.`];
     const on = rest > 0 && main(live ? 'Choose what is next' : 'Back to what it found', 'again');
     if (!live) return {
       title: s.end === 'undone' ? 'Undone. Your app is as it was.' : 'Stopped at your limit. Nothing went live.',
@@ -374,19 +387,21 @@ function drawScreen() {
   const of = J.stepOf(now.step), { by, mail, told } = now.state;
   const head = whose ? add(el('div', 'top theirs'), el('span', '', `${whose}’s own page`))
     : add(el('div', 'top'), svgLogo(), el('span', '', of.id === 'signin' || (of.id === 'connect' && !J.ready(now.state)) ? 'Harness' : APP),
-      of.id === 'connect' && el('span', 'me', by === 'email' ? mail || J.MAIL : 'Signed in with GitHub'));
+      of.id === 'connect' && now.step !== 'account' && button('me', by === 'email' ? mail || J.MAIL : 'Signed in with GitHub', go('account')));
   const h2 = el('h2', '', title);
   h2.tabIndex = -1;
   const once = told && p('told-once', J.TOLD[told]);
   if (once) { once.id = 'told'; once.tabIndex = -1; once.setAttribute('role', 'status'); }
-  const inside = add(el('div', 'in'), add(el('div', 'a'), once, asks ? add(el('div', 'asks'), p('', asks), h2) : h2, ...body), side && add(el('div', 'b'), ...side));
+  const beside = side && add(el('div', 'b'), ...side), wide = full && !NARROW.matches;
+  const inside = add(el('div', 'in'), add(el('div', 'a'), once, asks ? add(el('div', 'asks'), p('', asks), h2) : h2, ...body), beside);
   box.className = (side ? 'two' : '') + (whose ? ' away' : '');
   inside.dataset.step = now.step;
   box.replaceChildren(head, inside, add(el('div', 'foot'), ...foot));
+  if (wide && beside) box.append(beside);          // the button stands on the left there, so the keyboard reaches it before the right side
   const step = J.find(now.step), stage = $('#stage');
   stage.dataset.of = of.id;
   // the example's own words, on a phone only: beside the path they stand in the row
-  if (step && step.ifNot && (step.decides || now.state.end === 'live')) inside.append(add(el('div', 'else'), el('b', '', notGoing(step)), p('', step.ifNot)));
+  if (step && step.ifNot && (step.decides || now.state.end === 'live')) inside.append(add(el('div', 'else'), el('b', '', 'Note on the example. ' + notGoing(step) + ':'), p('', step.ifNot)));
 
   const at = J.steps.findIndex(s => s.id === of.id), here = J.steps[at];
   const move = (to, text, d) => {
@@ -447,9 +462,9 @@ const WHY = [
 ];
 const OPEN = [
   ['Who signs in first?', 'This path is for one person with a live app. A company would first add its team and its own rules, as one more screen after Connect.'],
-  ['Who pays for the first scan?', 'Here the customer does, at most 2M tokens, said before it starts. The other way is a free first scan, which we pay for.'],
+  ['Who pays for the first scan?', 'Here we do, at most 2M tokens (about $1), so no card is asked for before the customer has seen something. The other way: the customer pays, and a card comes before the scan.'],
   ['Repository and cloud account together?', 'Here both on one screen, and the cloud can wait. Without it the worst finding of the example would stay unseen.'],
-  ['One app at GitHub, or two?', 'GitHub gives an app the same rights at every customer. Here it is two: one that only reads, and one that may write, asked for at Approve. One app would hold the right to write from the first day.'],
+  ['One app at GitHub, or two?', 'GitHub gives an app the same rights at every customer. Here it is two: one that only reads, and one that may write, asked for at each Approve and taken off after it. One app would hold the right to write from the first day.'],
   ['When does the customer pay?', 'No screen asks for it yet. The likely place is Budget, before the start, once pricing is decided.'],
 ];
 function drawWhy() {

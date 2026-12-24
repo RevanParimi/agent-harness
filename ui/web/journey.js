@@ -59,6 +59,7 @@ const subs = {
   mailed: { of: 'signin', name: 'Look in your mail' },
   'github-code': { of: 'connect', name: 'At GitHub' },
   railway: { of: 'connect', name: 'At Railway' },
+  account: { of: 'connect', name: 'Your account' },
   limit: { of: 'working', name: 'At the limit' },
 };
 
@@ -124,6 +125,9 @@ const TOLD = {
   'no-code': 'You came back without choosing a repository. It can read nothing new.',
   'no-cloud': 'Railway was not connected. Everything else is as it was.',
   bad: 'This is not a whole email address. It looks like name@shop.com.',
+  other: `In this example the app is in ${REPO}. Choose that one.`,
+  out: 'You are signed out. What you connected stays connected until you disconnect it.',
+  gone: 'Your account is deleted, and with it both connections and everything it had read. Your app is as it was.',
   old: 'That link was more than 15 minutes old. We sent a new one.',
   again: 'Sent again. Only the newest link works.',
   owner: `The owner said yes. It can read ${REPO} now.`,
@@ -146,7 +150,7 @@ function rights(state) {
       can: 'GitHub would let it in, because you chose all of them. It opens only the one you say is your app.', cannot: 'Change a file in them.',
       called: 'GitHub calls it “All repositories”.', ends: 'When you choose “Only select repositories” at GitHub.' }] : []),
     { id: 'errors', when: state.cloud ? 'now' : 'connect', by: 'Railway', name: 'Read errors and counts of the live app',
-      can: 'See what fails, how often, and how much memory the app takes.', cannot: 'Restart the app or change it.',
+      can: 'See what fails and how often, and how many orders and emails went through. Numbers only.', cannot: 'See who ordered what, restart the app or change it.',
       know: 'An error can hold the name or address of a customer. Those are blanked out before it reads them.',
       called: 'Railway calls it “Viewer”, for one project.', ends: 'When you disconnect Railway.' },
     { id: 'copy', when: 'later', by: 'when you start a goal', name: 'Change a copy of its own',
@@ -154,10 +158,10 @@ function rights(state) {
       called: 'Nothing new at GitHub or Railway: the copy is with us.', ends: 'When the goal is done, or you stop it.' },
     { id: 'live', when: 'later', by: 'each time you approve', name: 'Put one change live',
       can: 'Save the change you approved in your repository. Railway then puts it live.', cannot: 'Put anything else live.',
-      called: 'GitHub calls it “Contents: read and write”, and asks you itself the first time.', ends: '30 minutes after the change went live. To undo it later is a new yes.' },
+      called: 'GitHub calls it “Contents: read and write”, and asks you on its own page each time.', ends: '30 minutes after the change went live: we take this right off at GitHub ourselves. To undo it later is a new yes.' },
     ...(wide ? [] : [{ id: 'others', when: 'never', name: 'Open your other repositories', why: 'GitHub opens only the one you pick.' }]),
-    { id: 'secrets', when: 'never', name: 'See your settings, passwords and keys', why: 'Railway shows them to no Viewer. If a fix needs one, you type it in at Railway yourself.' },
-    { id: 'data', when: 'never', name: 'Open the database with customers and orders', why: 'It gets no way in. It counts errors, not people.' },
+    { id: 'secrets', when: 'never', name: 'See the settings and passwords kept at Railway', why: 'Railway shows them to no Viewer. If a fix needs one, you type it in there yourself. A password written in your code is different: it can read that, and tells you.' },
+    { id: 'data', when: 'never', name: 'Open the database with customers and orders', why: 'It gets no way in. It sees numbers in what the app reports, not names.' },
   ];
 }
 
@@ -232,12 +236,18 @@ const ways = {
   },
   connect: {
     code: s => ['github-code', s],
-    repo: (s, repo) => ['connect', s.code === 'all' && REPOS.includes(repo) ? { ...s, repo } : s],
+    repo: (s, repo) => ['connect', s.code !== 'all' ? s : repo === REPO ? { ...s, repo } : { ...s, told: 'other' }],          // the example knows one app
     owner: s => ['connect', s.code === 'asked' ? { ...s, code: 'one', told: 'owner' } : s],
     cloud: s => ['railway', { ...s, back: null }],
+    account: s => ['account', s],
     offCode: s => ['connect', { ...s, code: null, repo: null, told: 'off-code' }],
     offCloud: s => ['connect', { ...s, cloud: null, told: 'off-cloud' }],
     read: s => ready(s) ? ['reading', chosen({ ...s, cloud: !!s.cloud })] : ['connect', s],
+  },
+  account: {
+    back: s => ['connect', s],
+    out: s => ['signin', { ...s, by: null, told: 'out' }],
+    gone: () => ['signin', { ...start(), told: 'gone' }],
   },
   'github-code': {
     yes: s => ['connect', { ...s, code: 'one', repo: REPO }],

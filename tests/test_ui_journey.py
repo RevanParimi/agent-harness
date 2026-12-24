@@ -269,7 +269,9 @@ class Journey(unittest.TestCase):
         _, state = self.walk(("code",), ("all",), step="connect")
         self.assertFalse(self.call("ready", state))
         self.assertEqual([r["name"] for r in self.call("rights", state) if r["when"] == "now"], ["Open all 4 of your repositories"])
-        _, state = self.walk(("repo", "recipes"), step="connect", state=state)
+        _, other = self.walk(("repo", "recipes"), step="connect", state=state)
+        self.assertEqual((other["repo"], other["told"]), (None, "other"))          # the example knows one app, and says so
+        _, state = self.walk(("repo", "crumb-orders"), step="connect", state=state)
         self.assertTrue(self.call("ready", state))
         self.assertIn("others", self.rights(state)["now"])
         _, state = self.walk(("code",), ("yes",), step="connect", state=state)
@@ -298,6 +300,23 @@ class Journey(unittest.TestCase):
                     for key in ("cannot", "called", "ends"):
                         self.assertTrue(right[key], key)
 
+    def test_no_right_is_called_never_that_another_one_grants(self):
+        right = {r["id"]: r for r in self.call("rights", self.call("start"))}
+        self.assertIn("password", right["code"]["know"])
+        self.assertIn("kept at Railway", right["secrets"]["name"])          # not "your passwords": one in the code can be read
+        self.assertIn("in your code", right["secrets"]["why"])
+        # the scan and the receipt tell of orders and emails: the right says that it counts them
+        self.assertIn("how many orders and emails", right["errors"]["can"])
+        self.assertIn("each time", right["live"]["called"])
+
+    def test_signing_out_keeps_the_connections_and_deleting_the_account_ends_them(self):
+        state = {**self.call("start"), "by": "github", "code": "one", "repo": "crumb-orders", "cloud": True}
+        seen, out = self.walk(("account",), ("out",), step="connect", state=state)
+        self.assertEqual((seen, out["by"], out["code"], out["cloud"], out["told"]), (["account", "signin"], None, "one", True, "out"))
+        _, gone = self.walk(("account",), ("gone",), step="connect", state=state)
+        self.assertEqual(gone, {**self.call("start"), "told": "gone"})
+        self.assertEqual(self.walk(("back",), step="account", state=state), (["connect"], state))
+
     def test_from_the_scan_railway_leads_to_a_new_reading(self):
         state = {**self.call("start"), "code": "one", "repo": "crumb-orders", "cloud": False, "goal": "backup"}
         seen, after = self.walk(("cloud",), ("yes",), ("later",), step="scan", state=state)
@@ -307,7 +326,7 @@ class Journey(unittest.TestCase):
     def test_every_screen_between_belongs_to_a_step(self):
         ids = {s["id"] for s in self.call("steps")}
         subs = self.call("subs")
-        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "limit"})
+        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "account", "limit"})
         for name, sub in subs.items():
             self.assertIn(sub["of"], ids)
             self.assertEqual(self.call("stepOf", name)["id"], sub["of"])
