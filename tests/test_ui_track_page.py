@@ -219,6 +219,9 @@ class Open(Page):
         got = self.view(*SIX, *rest)["open"]
         self.assertEqual([(g["key"], [s["id"] for s in g["stories"]]) for g in got], [("gone", ["A-3"]), ("begun", ["A-2"]), ("reopened", ["A-6"]), ("waits", ["A-1"]), ("late", ["A-4"]), ("partly", ["A-5"]), ("unknown", ["A-7"])])
         self.assertTrue(all(g["name"] and g["text"] for g in got))
+        # one never judged has a use too, and is in no figure of the judged
+        whole = self.view(*SIX, *rest)
+        self.assertEqual((whole["tally"], whole["top"], whole["subLine"].split(". By")[0]), (self.view(*SIX)["tally"], self.view(*SIX)["top"], "Together they used 27 units, 1.1 times the 24 estimated"))
 
     def test_each_has_its_estimate(self):
         one = self.view(story("A-1", title="A `blue` menu"))["open"][0]["stories"][0]

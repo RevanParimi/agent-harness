@@ -556,7 +556,27 @@ Another site cannot start one: it needs a header that a foreign page cannot send
 - **Not measured** is said for a job whose model was never compared, in the headline too. A job's past models are named with their version, a line for each family, or "only Opus" would seem to contradict it. The figures shown then are those of the models of the past, and every one of them says so. Never take an unknown factor as 1.
 - **The jobs and the shared work add up to the middle.** A grey bar is a job that is not measured.
 - **On a phone** the answer comes first; while one picks, it stands in a dark line above the bar at the foot (upright only).
-- **Left:** a price of the split itself is not shown in the estimate; a requirement cannot be added to stories that wait; how past estimates turned out is SCR-14, how models compare SCR-13.
+- **Left:** a price of the split itself is not shown in the estimate; a requirement cannot be added to stories that wait; how past estimates turned out is on Track record, how models compare is SCR-13.
+
+# The Track record page's data (`track.py`; tests `tests/test_ui_track.py`)
+    python3 ui/track.py --estimator /path/to/estimator.db
+
+Can I trust the estimate. Read-only. Which estimate counts, which stories are judged and the line to pass are `est_record.py`'s (`judged`, `late`, `partly`, `summary`); how it did on past runs is `est_backtest.py`'s. Neither is worked out again.
+- **One entry a story**: the estimate that counts (the last one made before its first work, else the newest), the others made for it beside it (`again`), what it used, and both by job. Without the record's tables the page says that nothing is kept.
+- **`stands`**: `judged`; `late` and `partly` (closed, never judged); `reopened`; `begun`; `waits`; `gone` (finished or off its list, and its use not read yet); `unknown` (the lists cannot be read). What is open comes from `est_record.queued()`, so it is of this minute while the figures are of the record's last filling.
+- **As fresh as `est_record.py`'s last run**, which nothing starts by itself yet. The line under the headline names the time of the log and how many stories have finished or left their lists since.
+- **`past`** holds the runs of the same way of estimating as the kept ones (with sizes, or as a plain count), each as what it used against its own middle.
+
+## What the page says (`web/recordlogic.js`, `web/record.js`; tests `tests/test_ui_track_page.py`, `tests/test_ui_track_browser.py`)
+- **Every row is drawn in times its own middle**, so one line runs through all rows: the bar is the range, the line its middle, the dot what the story used. The scale is that of all judged stories, so a filter moves nothing; it follows a story up to 4 times its middle, and one past the scale stands at the edge with a flat side.
+- **The worst miss first**: farthest from the middle, whether more or less (0.25 is as far as 4). Within 5% of the middle reads "as estimated".
+- **Inside, above, below** its range; the ends belong to it. The range is made to hold 8 in 10 (the 10% and 90% point of past errors).
+- **Why** names the job farthest from what was expected of it, in the direction the story went. It says where, not whose fault.
+- **The headline**: under 10 judged "too few to say", with how they came out so far. From 10 on "yes", "not yet" (the ranges are too wide) or "no" (too many went past the upper end). It follows the measure, and with a filter speaks only of what is chosen.
+- **The line to pass** has two parts, and the width is known before anything is judged: one story's range is 2.4 times its middle (24 Dec), the line is 1.5. So it says "it cannot pass as it is". It and the past follow the measure, not the filter.
+- **With nothing judged** (or nothing under the filter) the past runs take the list's place, with the switch. A dot there is one run; the bar is the range of the middle run.
+- **An estimate never judged is in no figure of the judged**, though its use is shown when the story is opened.
+- **Left:** a chart over time waits for more judged stories; the record is filled by hand; shared work is in no single story's estimate, so nothing here speaks of it.
 
 # The customer's screens (`web/customer.html`, `customer.css`, `customer.js`, `journey.js`; tests `tests/test_ui_journey.py`, `tests/test_ui_journey_browser.py`)
 A product of its own at the address `customer`: an invented bakery with an ordering app. It is not in `pages.js`: the menu names it apart ("Customer screens, an invented example").
