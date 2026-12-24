@@ -15,6 +15,7 @@ import threading
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ui"))
@@ -24,6 +25,18 @@ import server  # noqa: E402
 from test_ui_browser import MODULES, invented_log, playwright_here  # noqa: E402
 
 PAGES = ROOT / "ui" / "web" / "pages.js"
+
+
+def one_unbuilt(folder: Path):
+    """The app as it is on the day a page is in the list and not built yet: every page is built now, and the next one will not be at first."""
+    shutil.copytree(ROOT / "ui" / "web", folder / "web")
+    pages = (folder / "web" / "pages.js").read_text()
+    assert "name: 'Rules', ready: true" in pages
+    (folder / "web" / "pages.js").write_text(pages.replace("name: 'Rules', ready: true", "name: 'Rules'"))
+    (folder / "web" / "rules.js").write_text("")
+    return mock.patch.object(server, "HERE", folder)
+
+
 RUN = ("const P = require(process.argv[1]);"
        "const [name, ...args] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
        "const got = typeof P[name] === 'function' ? P[name](...args) : P[name];"
@@ -255,6 +268,9 @@ class Browser(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
+        app = one_unbuilt(Path(tmp.name) / "app")
+        app.start()
+        cls.addClassCleanup(app.stop)
         httpd = server.make_server(0, db=invented_log(Path(tmp.name)), font=server.FONT)
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()

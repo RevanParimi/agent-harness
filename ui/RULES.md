@@ -475,3 +475,25 @@ What broke in production, and is it fixed. All read-only, from the daily triage'
 - **A warning** stands when the reading is switched off, failed or late: what broke since is then not on the page.
 - **The filter**: Fixed?, Seen lately? and search. What another page chose waits.
 - **Left:** why a session judged a cause no fault, and which risk the owner accepted (the triage's file does not say: the page can only say that the check still does not pass); how often a cause came in a day (the daily lists hold it as raw text only), and who saw it: neither of these two is needed to tell whether it is fixed.
+
+# The Rules page's data (`rules.py`; tests `tests/test_ui_rules.py`)
+    python3 ui/rules.py --harness /home/coder/project/autopilot
+
+What the harness may do. All read-only, and **no rule is told from memory**: each comes from the file that holds it, at the time it is read. What is not found is said to be missing, never the old value.
+- **A number** (budget, minutes, MB, processes) is read by its name from the runner, the task guard, the evening reading and, as main holds them, the product's test guard and spending cap. The checked-out branch does not count.
+- **A command guard is tried**, not only read: nine invented commands are given to the script that the sessions' settings name, as Claude Code gives them, with a run id. Six must be refused, three let through. Nothing of a command is ever run, and nothing is written.
+  The answers are kept until one of the three files changes. A guard that is not wired in the settings refuses nothing: that is "Not held". One that breaks is "Cannot be told".
+- **The hours of the app** are the runner's own (`in_window`), as it does the pushing. `push_window.py`, which tells sessions the hours, is compared with them over 35 days. When the runner asks the script instead, the script's count.
+- **Hours that the owner's instructions list** and the code does not hold are shown beside them as not built. They are only read as the list they are now (weekdays, Saturday, Sunday); in any other form nothing is said.
+- **Pushes** of the last 14 days, the runner's and those of sessions (Health's rule), against the hours as they are today: after a change of the hours older pushes can lie outside them.
+- **A rule that is only written** is quoted, sentence and heading, from the owner's instructions (`CLAUDE.md`). If its sentence is gone the page says "No longer written".
+- **What the owner decided** is their section of grants, one row a bullet; how long it holds is the bullet's own tag. The day is the last one its title names.
+- **Models** are the runner's two and the checker's; the version is the one the account's settings pin (only these two keys are read). What really ran is the log's phases of 7 days. A light story that waits for its review runs on the light model with the reviewer's effort: that is the rule too.
+- **Reached the budget** is a phase that was asked to hand over.
+
+## What the page says (`web/rulelogic.js`, `web/rules.js`; tests `tests/test_ui_rules_page.py`, `tests/test_ui_rules_browser.py`)
+- **A guard that let something through, or is switched off, is the headline.** Else: whether it works without asking, and when the app may go out.
+- **Held by code or only written** is the page's main point: nothing stops a session that misses a written rule. Rights ("By itself") are not counted as limits.
+- **What a guard cannot do** is said with it: it reads the command, so it does not see what a script deletes once it runs.
+- **One rule or decision** has an address (`rules?rule=push`). **No filter**: none of the shared groups fits a rule.
+- **Left:** how often a command guard refused something is in no log. The product's own rules (`AGENTS.md`) are not here. Nothing can be changed on this page.

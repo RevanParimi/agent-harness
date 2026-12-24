@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import server  # noqa: E402
 from test_ui_browser import MODULES, invented_log, playwright_here  # noqa: E402
+from test_ui_shell import one_unbuilt  # noqa: E402
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
@@ -275,6 +276,9 @@ class Browser(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
+        app = one_unbuilt(Path(tmp.name) / "app")
+        app.start()
+        cls.addClassCleanup(app.stop)
         httpd = server.make_server(0, db=invented_log(Path(tmp.name)), font=server.FONT)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
