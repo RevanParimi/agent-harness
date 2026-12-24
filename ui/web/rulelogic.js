@@ -57,7 +57,7 @@
       state: d => d.on.scan ? refused(d, 'scan', 'scanfile') : 'off', from: 'pretool_bash.py, scan_secrets.py', but: () => BLIND },
     { id: 'account', place: 'never', name: 'Change to your other account', say: () => 'At a usage limit it waits.', words: 'account' },
     { id: 'login', place: 'never', name: 'Start a sign-in', say: () => 'The codes would run out while you are away.', words: 'login' },
-    { id: 'fixes', place: 'never', name: 'Begin a production fix by itself', say: d => d.on.one_phase ? 'Code lets the evening reading open one session and no more. That this one only files tasks is written.' : 'The evening reading files the tasks. You start the work.', words: 'fixes', part: d => d.on.one_phase },
+    { id: 'fixes', place: 'never', name: 'Begin a production fix by itself', say: d => d.on.one_phase ? 'Code lets the evening reading open one session and no more. That it only files tasks, and fixes nothing, is only a written rule.' : 'The evening reading files the tasks. You start the work.', words: 'fixes', part: d => d.on.one_phase },
   ];
   const PLACES = [['free', 'By itself'], ['within', 'Within a limit'], ['never', 'Never']];
 
@@ -125,7 +125,7 @@
   function decisions(d) {
     if (!d.grants) return null;
     const list = d.grants.map(g => ({ id: slug(g.name), name: g.name, day: g.day && dayName(g.day, dayOf(d.now)).replace(/^\w+ /, ''), holds: g.holds, says: until(g, d.now), text: g.text }));
-    return { all: list, groups: [['now', 'For now', list.filter(g => g.holds !== 'standing')], ['standing', 'Until you change them', list.filter(g => g.holds === 'standing')]].filter(g => g[2].length).map(([key, name, of]) => ({ key, name, list: of })) };
+    return { all: list, groups: [['now', 'For now', list.filter(g => g.holds !== 'standing' && g.holds !== 'past')], ['standing', 'Until you change them', list.filter(g => g.holds === 'standing')], ['ended', 'Ended', list.filter(g => g.holds === 'past')]].filter(g => g[2].length).map(([key, name, of]) => ({ key, name, list: of })) };
   }
 
   const LOST = { instructions: 'your written instructions', product: 'the product’s own guards', account: 'the account’s settings', checker: 'the checker’s settings', window: 'the hours of the app', pushes: 'the record of pushes', guards: 'the command guards', log: 'the harness log' };
@@ -140,7 +140,7 @@
     const lost = d.unread.map(k => LOST[k] || k), unsure = rules.filter(r => ['unknown', 'gone'].includes(r.state)).length;
     return {
       now: d.now, account: d.account, rules, bad, places: PLACES.map(([key, name]) => ({ key, name, list: rules.filter(r => r.place === key) })), asks: d.asks, hours: h, models: models(d), waits: waiting, decisions: decisions(d),
-      headline: bad.length ? `${bad.length === 1 ? 'One guard does' : `${bad.length} guards do`} not hold: ${and(bad.map(r => low(r.name)))}.` : `${alone ? 'It works without asking you.' : 'Whether it works without asking you cannot be told.'} Code fully holds ${held} of its ${limits.length} limits.`,
+      headline: bad.length ? `${bad.length === 1 ? 'One guard does' : `${bad.length} guards do`} not hold: ${and(bad.map(r => low(r.name)))}.` : `${alone ? 'It works without asking you.' : 'Whether it works without asking you cannot be told.'} Code holds ${held} of its ${limits.length} limits.`,
       subLine: [rest.length && `${rest.join(', ').replace(/^./, c => c.toUpperCase())}.`, d.asks && d.asks.length && 'What it must ask you for is only written too.', unsure && `${some(unsure, 'rule')} cannot be told.`, out].filter(Boolean).join(' '),
       warn: lost.length ? `${and(lost)[0].toUpperCase()}${and(lost).slice(1)} cannot be read, so a part of the page is missing.` : waiting.lost ? `${some(waiting.lost, 'number')} could not be found where ${waiting.lost === 1 ? 'it was' : 'they were'} kept, and ${waiting.lost === 1 ? 'is' : 'are'} left out.` : null,
       reach: d.chats ? 'The command guard holds the autopilot and your own chats.' : 'The command guard holds the autopilot’s sessions. A chat that you start yourself does not have it.',

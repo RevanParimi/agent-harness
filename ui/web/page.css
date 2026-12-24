@@ -851,11 +851,12 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 #halts dl>div{padding-top:10px;border-top:1px solid #EEEBF5}
 #halts dt{font-size:22px;font-weight:500;letter-spacing:-.015em;font-variant-numeric:tabular-nums}
 #halts dd{margin:1px 0 0;font-size:15px;line-height:1.4;color:var(--ink2)}
-.halves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 34px}
+.halves{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 34px;grid-template-rows:auto 1fr}
+.halves .g-standing{grid-column:2;grid-row:1/span 2}
 #yours h3{margin:14px 0 2px;font-size:15px;font-weight:500;color:var(--ink2)}
 #yours .tk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 16px;align-items:center}
 #yours .tk .name{font-weight:400}
-#yours .gist{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;overflow-wrap:normal}
+#yours .what>.gist{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #yours .what{min-width:0}
 #yours .since{font-size:14px;color:var(--ink2);white-space:nowrap}
 #yours .all{width:100%;margin-top:8px}
@@ -869,7 +870,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #hours,#who,#halts,#yours{grid-column:1/-1}
   .mays{gap:0 24px}
 }
-@media(max-width:920px){.mays,.halves{grid-template-columns:minmax(0,1fr);gap:22px}.halves{gap:0}#halts dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px}}
+@media(max-width:920px){.mays,.halves{grid-template-columns:minmax(0,1fr);gap:22px}.halves{gap:0}.halves .g-standing{grid-area:auto}#halts dl{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 24px}}
 @media (max-width:760px),(max-height:500px) and (max-width:1000px){
   #may,#hours,#who,#halts,#yours{padding:16px 16px 14px}
   #may .rkey{width:100%}

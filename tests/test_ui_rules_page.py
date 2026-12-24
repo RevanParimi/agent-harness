@@ -49,7 +49,7 @@ class Page(unittest.TestCase):
 
     def test_the_first_line_says_whether_it_asks_and_when_the_app_goes_out(self):
         v = self.view()
-        self.assertEqual(v["headline"], "It works without asking you. Code fully holds 6 of its 12 limits.")
+        self.assertEqual(v["headline"], "It works without asking you. Code holds 6 of its 12 limits.")
         self.assertEqual(v["subLine"], "4 are held in part, 2 are only written. What it must ask you for is only written too. The app can next go out tomorrow at 00:10.")
         self.assertIsNone(v["warn"])
 
@@ -156,8 +156,8 @@ class Page(unittest.TestCase):
 
     def test_decisions_by_how_long_they_hold(self):
         d = self.view()["decisions"]
-        self.assertEqual([(g["name"], [x["name"] for x in g["list"]]) for g in d["groups"]], [("For now", ["The bench, after the paper", "A night", "Go on, until 11 Mar 06:30 IST", "Go on, until 11 Mar 21:00 IST", "An old thing"]), ("Until you change them", ["Beta grant", "Read-only production reads", "Evening triage"])])
-        self.assertEqual([x["says"] for x in d["groups"][0]["list"]], ["Until WEB-1 and WEB-2 are done", "Its time is over; it is cleared away in the evening", "Ended today at 06:30", "Until today at 21:00", "Its time is over; it is cleared away in the evening"])
+        self.assertEqual([(g["name"], [x["name"] for x in g["list"]]) for g in d["groups"]], [("For now", ["The bench, after the paper", "Go on, until 11 Mar 21:00 IST"]), ("Until you change them", ["Beta grant", "Read-only production reads", "Evening triage"]), ("Ended", ["A night", "Go on, until 11 Mar 06:30 IST", "An old thing"])])
+        self.assertEqual([x["says"] for g in (0, 2) for x in d["groups"][g]["list"]], ["Until WEB-1 and WEB-2 are done", "Until today at 21:00", "Its time is over; it is cleared away in the evening", "Ended today at 06:30", "Its time is over; it is cleared away in the evening"])
         self.assertEqual((d["all"][0]["id"], d["all"][0]["day"]), ("d-beta-grant", "9 Dec 2026"))           # another year is said
         self.assertEqual(d["all"][3]["day"], "1 Mar")
 

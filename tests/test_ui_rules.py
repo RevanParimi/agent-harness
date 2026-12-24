@@ -363,7 +363,7 @@ class Rules(unittest.TestCase):
         self.assertEqual([(g["name"], g["day"], g["holds"], g["until"]) for g in got], [
             ("Beta grant", "2026-12-09", "standing", None), ("Read-only production reads", "2026-11-28", "standing", None), ("Evening triage", "2026-12-12", "standing", None),
             ("The bench, after the paper", "2027-03-01", "until", ["WEB-1", "WEB-2"]), ("A night", "2027-03-09", "past", ["2027-03-10"]),
-            ("Go on, until 11 Mar 06:30 IST", "2027-03-11", "past", ["2027-03-11"]), ("Go on, until 11 Mar 21:00 IST", "2027-03-11", "until", ["2027-03-11"]), ("An old thing", "2027-03-09", "past", ["WEB-3"])])
+            ("Go on, until 11 Mar 06:30 IST", "2027-03-10", "past", ["2027-03-11"]), ("Go on, until 11 Mar 21:00 IST", "2027-03-10", "until", ["2027-03-11"]), ("An old thing", "2027-03-09", "past", ["WEB-3"])])
         self.assertEqual([g["ends"] for g in got[4:7]], [None, "2027-03-11T01:00:00Z", "2027-03-11T15:30:00Z"])
         self.assertEqual(got[0]["text"], "Goes ahead by the card's recommendation and is recorded. Not covered: logins.")
 

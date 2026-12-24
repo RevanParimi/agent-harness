@@ -487,12 +487,12 @@ What the harness may do. All read-only, and **no rule is told from memory**: eac
 - **Hours that the owner's instructions list** and the code does not hold are shown beside them as not built. They are only read as the list they are now (weekdays, Saturday, Sunday); in any other form nothing is said.
 - **Pushes** of the last 14 days, the runner's and those of sessions (Health's rule), against the hours as they are today: after a change of the hours older pushes can lie outside them.
 - **A rule that is only written** is quoted, sentence and heading, from the owner's instructions (`CLAUDE.md`). If its sentence is gone the page says "No longer written".
-- **What the owner decided** is their section of grants, one row a bullet; how long it holds is the bullet's own tag. The day is the newest one in it that has come, whoever's words stand beside it. When its title names an hour ("until 24 Dec 06:30"), it ends then, not with the day of its tag.
+- **What the owner decided** is their section of grants, one row a bullet; how long it holds is the bullet's own tag. The day is the newest one in it that has come, whoever's words stand beside it; a day after "until", "after" or "before" is its end, not its day. What has ended stands apart, last. When its title names an hour ("until 24 Dec 06:30"), it ends then, not with the day of its tag.
 - **Models** are the runner's two and the checker's; the version is the one the account's settings pin (only these two keys are read). What really ran is the log's phases of 7 days. A light story that waits for its review runs on the light model with the reviewer's effort: that is the rule too.
 - **Reached the budget** is a phase that was asked to hand over.
 
 ## What the page says (`web/rulelogic.js`, `web/rules.js`; tests `tests/test_ui_rules_page.py`, `tests/test_ui_rules_browser.py`)
-- **A guard that let something through, or is switched off, is the headline.** Else: whether it works without asking, and how many of its limits code fully holds.
+- **A guard that let something through, or is switched off, is the headline.** Else: whether it works without asking, and how many of its limits code holds whole (a guard still does not see what a script hides: each rule says so).
 - **Held by code, in part, or only written** is the page's main point. A lock is only for what code holds for every session it is meant for. "In part": the guard only asks (the budget), holds only when it is used (paid runs, tests), or holds one half (the evening's one session).
   Nothing stops a session that misses a written rule, and what it must ask the owner for is only written. Rights ("By itself") are not counted as limits.
 - **What it must ask for** is the instructions' own list, said to the owner ("your mailbox"); a pointer into the file is left out.

@@ -127,7 +127,7 @@ class Browser(unittest.TestCase):
 
     def test_the_page_opens_from_the_menu_with_every_rule_in_its_place(self):
         g = self.got
-        self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works without asking you. Code fully holds 6 of its 12 limits.", "Rules", False, False))
+        self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works without asking you. Code holds 6 of its 12 limits.", "Rules", False, False))
         self.assertEqual(g["columns"], [["By itself", 4], ["Within a limit", 7], ["Never", 5]])
         self.assertEqual(g["asks"], ["What only you can do: your mailbox, a login.", "Jobs, messages to users.", "Scope you set: a story, changing their targets.", "Anything that cannot be undone."])
 

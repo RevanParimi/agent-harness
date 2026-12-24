@@ -85,6 +85,7 @@ WORDS = {
 }
 TAG = re.compile(r"\s*\[(standing|until|done)(?::\s*([^\]]+))?\]\s*\Z")
 DATED = re.compile(r"\b(\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?: \d{4})?)\b")
+AHEAD = re.compile(r"\b(?:until|after|before) (?:[A-Z][a-z]{2} )?\d{1,2} [A-Z][a-z]{2}\b(?: \d{4})?", re.I)
 IN_WINDOW = re.compile(r"^in_window\(\) \{([^\n]*\}$|.*?^\})", re.M | re.S)         # on one line, or to the brace that ends it
 SPAN = re.compile(r"(\d\d):(\d\d)-(\d\d):(\d\d)")
 DAYS = {"Monday to Friday": range(5), "Saturday": (5,), "Sunday": (6,)}
@@ -307,9 +308,9 @@ def to_owner(line: str) -> str:
 
 
 def newest_day(text: str, today: str) -> str | None:
-    """The newest date up to today that a decision names. One without a year is of this year, or of the last when it would lie ahead."""
+    """The newest date up to today that a decision names; the end it sets ("until 24 Dec") is not the day of its words. One without a year is of this year, or of the last when it would lie ahead."""
     now, found = date.fromisoformat(today), []
-    for named in DATED.findall(text):
+    for named in DATED.findall(AHEAD.sub(" ", text)):
         day, month, *year = named.split()
         for y in [int(year[0])] if year else [now.year, now.year - 1]:
             try:

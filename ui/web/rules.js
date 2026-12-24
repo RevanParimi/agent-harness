@@ -144,10 +144,10 @@ function decisions() {
   if (!d) { p.append(el('p', 'mut', 'Your instructions cannot be read.')); return p; }
   const sides = el('div', 'halves');
   for (const g of d.groups) {
-    const list = chosen.more ? g.list : g.list.slice(0, FEW), side = el('section');
+    const list = chosen.more ? g.list : g.list.slice(0, FEW), side = el('section', 'g-' + g.key);
     side.append(el('h3', '', g.name), ...list.map(x => {
       const what = words('what');
-      what.append(words('name', x.name), ...(g.key === 'now' ? [words('sub', x.says)] : []), words('sub gist', x.text));
+      what.append(words('name', x.name), ...(g.key !== 'standing' ? [words('sub', x.says)] : []), words('sub gist', x.text));
       return row(x.id, [what, words('since', x.day || '')]);
     }));
     sides.append(side);
