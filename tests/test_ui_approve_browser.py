@@ -136,6 +136,12 @@ const out = { asked: [] }, errors = [];
   await fresh('approve', 'again'); await tap(p, ...states['an old receipt, live again'][1]); out.old = await text(p, '#screen .in');
   await tap(p, 'See the one that is live'); out.old2 = await text(p, '#screen h2');
   await tap(p, 'Back'); out.sums = [await text(p, '#screen .meter'), await p.locator('.did small').allInnerTexts()];
+  // 5d. an old receipt while its goal waits for a yes; and of two that wait, what is broken stands first and its button opens it
+  await fresh('approve', 'waits'); await tap(p, ...states['an old receipt, live again'][1].slice(0, 8), 'Home', 'Undone, Wednesday'); out.oldWaits = await text(p, '#screen h2');
+  await fresh('home', 'both'); await tap(p, ...states['undo with something newer live'][1].slice(0, -2), 'Back up the orders', 'Undo this', 'Undo it at', 'you allow it', '2 min later', 'Back', 'Make the order', 'Undo this', 'Undo it at', 'you allow it', '2 min later', 'Back');
+  out.both = await p.locator('.links .link-to .waiting b').allInnerTexts();
+  await p.locator('.links .link-to').first().locator('.quiet').first().click(); await p.goBack();
+  await p.locator('.links .link-to').nth(1).locator('.quiet').first().click(); out.both.push(await text(p, '.tick'));
   // 6. refused: deleted only after a second tap
   await p.goto(base + 'customer?step=signin'); await p.goto(base + 'customer?step=approve&drop');
   await tap(p, 'Send it back'); out.drop = [await p.locator('.delete').isVisible()];
@@ -325,6 +331,13 @@ class Browser(unittest.TestCase):
         month, lines = self.got["sums"]
         self.assertIn("15.3M of 60M", month)
         self.assertEqual(lines, ["Live, Thursday. 2.1M tokens more, 15.3M in all", "Undone, Wednesday. 13.2M tokens"])
+
+    def test_of_what_waits_the_broken_one_comes_first(self):
+        first, second, opened = self.got["both"]
+        self.assertIn("order emails", first)
+        self.assertIn("Back up", second)
+        self.assertIn("copied every night", opened)          # each card opens its own work
+        self.assertEqual(self.got["oldWaits"], "Undone on Wednesday. It was changed, and waits for you.")
 
     def test_a_change_is_refused_after_a_second_tap(self):
         seen, step, told, line = self.got["drop"]

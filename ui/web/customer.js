@@ -580,8 +580,8 @@ const screens = {
       stopped: { title: 'Stopped at your limit. Nothing went live.', left: past ? 'Nothing: you deleted the change it wrote.' : 'The change so far is kept in its own copy. It can go on from there.' },
     }[s.end];
     if (after) return {
-      title: `${{ broke: 'Put back', undone: 'Undone', dropped: 'Not put live', stopped: 'Stopped' }[s.end]} on ${s.day}. ${!after.live ? 'It is being worked on again.' : after.since ? `Live since ${after.since}.` : 'It is live now.'}`,
-      body: [asked, block('What came after', p('', after.live ? 'It was worked on once more after this, and then went live.' : 'It is at work on the same goal again. Nothing of it is live.')), facts([use])],
+      title: `${{ broke: 'Put back', undone: 'Undone', dropped: 'Not put live', stopped: 'Stopped' }[s.end]} on ${s.day}. ${!after.live ? { approve: 'It was changed, and waits for you.', limit: 'It stopped at your limit, and waits for you.' }[after.stands] || 'It is being worked on again.' : after.since ? `Live since ${after.since}.` : 'It is live now.'}`,
+      body: [asked, block('What came after', p('', after.live ? 'It was worked on once more after this, and then went live.' : 'The same goal was taken up again. Nothing of it is live.')), facts([use])],
       foot: [back('Back'), after.at != null && quiet('See the one that is live', 'newer')],
     };
     if (!live) return {
@@ -620,8 +620,8 @@ const screens = {
       working: () => [add(el('blockquote'), p('', J.wordsOf(s))), meter(s, leg.now), p('lead', 'This goal needs nothing from you. A message comes when it is ready, or if it needs you.')],
       watching: () => [add(el('blockquote'), p('', J.wordsOf(s))), p('lead', 'If something breaks, it puts the old version back and tells you.')],
     }[s.stands];
-    // what waits stands under the field, but before it when it is about what is broken now
-    const waiting = s.kept.length > 0 && block(s.stands ? 'Next, when you start it' : s.kept.some(k => k.stopped || k.fell) ? 'Waits for you' : 'Waits for your start', add(el('div', 'links'), ...s.kept.map((k, i) => waits(s, k, i, numbers))));
+    // what is broken comes first of what waits; and it stands under the field, but before it when it is about what is broken now
+    const waiting = s.kept.length > 0 && block(s.stands ? 'Next, when you start it' : s.kept.some(k => k.stopped || k.fell) ? 'Waits for you' : 'Waits for your start', add(el('div', 'links'), ...s.kept.map((k, i) => [k, i]).sort((a, b) => (b[0].goal === 'mail') - (a[0].goal === 'mail')).map(([k, i]) => waits(s, k, i, numbers))));
     const soon = !s.stands && s.kept.some(k => k.goal === 'mail' && k.fell);
     return {
       asks, title,

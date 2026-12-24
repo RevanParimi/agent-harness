@@ -339,14 +339,14 @@ const asBefore = state => !state.done.length && !(state.look != null && state.st
 function sequel(state) {
   if (state.look == null) return null;
   const { goal } = state.log[state.look], at = state.log.findLastIndex((e, i) => i > state.look && e.goal === goal && e.end === 'live');
-  if (at > 0) return { live: true, at, since: state.log[at].day };
-  return state.stands && state.goal === goal ? { live: state.stands === 'watching', at: null, since: null } : null;
+  if (at > 0) return { live: true, at, since: state.log[at].day, stands: null };
+  return state.stands && state.goal === goal ? { live: state.stands === 'watching', at: null, since: null, stands: state.stands } : null;
 }
 const sinceOf = state => `“${named(shown(state))}”, live since ${state.look == null ? at(state, 'watching') : shown(state).day}`;
 function undoSays(state) {
   const others = [newer(state) ? 'Newer changes are live. It first tests your app without this one: if they need it, nothing is undone and it tells you.' : state.done.some(g => g !== shown(state).goal) && 'Everything else it did stays live.',
     { working: 'It is working on another goal. That one goes on, and is checked on the old version before you see it.', limit: 'Your other goal waits at its limit. It is checked on the old version before you see it.',
-      approve: 'The change that waits for you is checked again first, on the old version. Then it waits for you again.' }[state.stands]].filter(Boolean).join(' ');
+      approve: 'After the undo, the change that waits for you is checked again, for about 10 minutes. Then it asks you again.' }[state.stands]].filter(Boolean).join(' ');
   return { others: others || null, watches: state.cloud !== false };
 }
 

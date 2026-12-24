@@ -188,7 +188,7 @@ class Approve(unittest.TestCase):
         _, waits = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "home")
         self.assertEqual(waits["stands"], "approve")
         step, state = self.walk(waits, "home", ["look", 0], "undo")
-        self.assertIn("checked again first", self.call("undoSays", state)["others"])
+        self.assertIn("After the undo, the change that waits for you is checked again", self.call("undoSays", state)["others"])
         _, home = self.walk(state, step, "yes", "yes", "later", "home")
         self.assertEqual((home["stands"], home["recheck"], self.call("leg", home)["kind"]), ("working", True, "again"))          # nothing can go live unchecked
         self.assertEqual(self.call("monthUsed", home), self.call("monthUsed", waits))          # checks use no tokens
@@ -203,11 +203,12 @@ class Approve(unittest.TestCase):
         look = lambda state: self.call("sequel", self.walk(state, "home", ["look", 0])[1])
         self.assertIsNone(look(undone))
         _, busy = self.walk(undone, "home", ["wait", 0], ["send", "x"], "home")
-        self.assertEqual(look(busy), {"live": False, "at": None, "since": None})
+        self.assertEqual(look(busy), {"live": False, "at": None, "since": None, "stands": "working"})
+        self.assertEqual(look(self.walk(busy, "home", "later")[1])["stands"], "approve")          # it waits for the customer, not for the harness
         _, watched = self.walk(busy, "home", "later", "open", "live", "yes", "home")
-        self.assertEqual(look(watched), {"live": True, "at": None, "since": None})
+        self.assertEqual(look(watched), {"live": True, "at": None, "since": None, "stands": "watching"})
         _, live = self.walk(watched, "home", "later")
-        self.assertEqual(look(live), {"live": True, "at": 1, "since": "Thursday"})
+        self.assertEqual(look(live), {"live": True, "at": 1, "since": "Thursday", "stands": None})
         step, state = self.walk(live, "home", ["look", 0], "newer")
         self.assertEqual((step, state["look"]), ("receipt", 1))
         # another goal, at work or live, is not what came of this one; nor is an end that is not live
