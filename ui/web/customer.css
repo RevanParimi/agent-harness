@@ -155,6 +155,11 @@ button.pick:hover{background:#FAF8FE}
 .waiting i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:600;color:#fff;background:#4D4670}
 .waiting i.bad{background:#D2334C}
 .for-goal{color:var(--ink2);margin-top:-8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+/* home shows a long goal in three lines; the whole of it stands where it is approved */
+[data-on=home] .asks h2,[data-on=home] blockquote p,[data-on=home] .waiting b,[data-on=home] .did b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.link-to .gone{margin-top:8px;border-top:1px solid var(--line)}
+.link-to .gone p{font-size:15px}
+.link-to .gone .delete{margin-bottom:12px}
 .live{text-align:center;font-size:15px;color:var(--ink2);margin-top:8px}
 .did{border-top:1px solid var(--line)}
 .did .pick{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0}

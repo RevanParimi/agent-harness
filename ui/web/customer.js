@@ -42,7 +42,14 @@ const facts = rows => {
   }
   return dl;
 };
+/* a line that is written and not yet added belongs to the goal, whatever is tapped next */
+function flush() {
+  const line = $('#more'), name = adding;
+  adding = null;
+  if (name && line && line.value.trim()) now.state = J.act('goal', now.state, name, [...now.state[name], line.value]).state;
+}
 const go = (name, given) => () => {
+  flush();
   const { step, state } = J.act(now.step, now.state, name, given);
   if (step !== now.step) return show(step, state);
   now.state = state;
@@ -158,13 +165,26 @@ function rightsOf(s) {
 function field(s, name) {
   const box = el('textarea'), label = el('label', '', name);
   Object.assign(box, { id: 'words', rows: 3, maxLength: 600, value: s.typed, placeholder: 'For example: let customers choose when they pick up' });
-  box.oninput = () => { now.state = J.act(now.step, now.state, 'typing', box.value).state; keep(); };
+  box.oninput = () => {
+    now.state = J.act(now.step, now.state, 'typing', box.value).state;
+    keep();
+    if (now.step === 'home') $('#screen .foot .main').replaceWith(first(now.state));
+  };
   label.htmlFor = 'words';
   const wrong = s.told === 'empty' && p('wrong', J.TOLD.empty);
   if (wrong) { wrong.id = 'wrong'; wrong.setAttribute('role', 'status'); box.setAttribute('aria-describedby', 'wrong'); }
   return add(el('div', 'write'), label, box, wrong);
 }
 const give = text => button('main', text, () => go('write', $('#words').value)());
+/* the one strong button of home while nothing is at work: what is written, else what is broken, else what waits */
+function first(s) {
+  const mail = J.open(s).some(g => g.id === 'mail'), at = s.kept.findIndex(k => k.goal === 'mail');
+  if (s.typed.trim()) return give('Give it this goal');
+  if (mail) return main('Fix the order emails', ...(at < 0 ? ['pick', 'mail'] : ['wait', at]));
+  if (!J.choices(s).length && s.kept.length) return main(s.kept[0].stopped ? 'Go on with the first one' : 'Open the first one', 'wait', 0);
+  return give('Give it this goal');
+}
+const again = () => button('later', 'Example: start again', () => show('signin', J.start()));
 /* words to try, folded away: the example's, not the product's */
 const tries = () => add(el('details', 'or'), add(el('summary'), el('span', '', 'Example: words to try'), icon('M6 9.5l6 6 6-6', 'more')),
   add(el('div'), ...['Let customers choose when they pick up', 'Make it better'].map(t => button('later', `“${t}”`, go('write', t)))));
@@ -173,14 +193,14 @@ const tries = () => add(el('details', 'or'), add(el('summary'), el('span', '', '
 function growing(title, name, kind, rows, hint) {
   const own = now.state[name], ul = list(rows.map(t => [kind, t]));
   own.forEach((t, i) => {
-    const drop = button('drop', null, () => { stay(name, own.filter((_, n) => n !== i)); $(`#screen [data-add=${name}]`).focus({ preventScroll: true }); });
+    const drop = button('drop', null, () => { flush(); stay(name, now.state[name].filter((_, n) => n !== i)); $(`#screen [data-add=${name}]`).focus({ preventScroll: true }); });
     drop.append(icon(CROSS));
     drop.setAttribute('aria-label', 'Remove: ' + t);
     ul.append(add(el('li', kind + ' own'), icon(kind === 'yes' ? TICK : CROSS), el('span', '', t), drop));
   });
   const box = block(title, ul);
   if (adding !== name) {
-    const more = quiet('Add one of your own', () => { adding = name; draw(false); $('#more').focus(); });
+    const more = quiet('Add one of your own', () => { flush(); adding = name; draw(false); $('#more').focus(); });
     more.dataset.add = name;
     if (own.length < 5) box.append(more);
     return box;
@@ -211,12 +231,15 @@ const END = { live: [TICK, 'Live'], undone: ['M5 9h9a5 5 0 0 1 0 10h-3M5 9l4-4M5
 /* a goal that waits for its start, or that stopped at its limit */
 function waits(s, k, i, numbers) {
   const e = el('div', 'link-to'), busy = k.stopped && s.stands, name = J.wordsOf(k), n = numbers[k.goal];
-  const start = quiet(k.stopped ? 'Go on with it' : s.stands ? 'Open' : 'Open and start', 'wait', i), drop = quiet('Remove', 'drop', i);
+  const start = quiet(k.stopped ? 'Go on with it' : s.stands ? 'Open' : 'Open and start', 'wait', i), drop = !k.stopped && quiet('Remove', 'drop', i);
   start.setAttribute('aria-label', start.textContent + ': ' + name);
-  drop.setAttribute('aria-label', 'Remove: ' + name);
+  if (drop) drop.setAttribute('aria-label', 'Remove: ' + name);
+  // what was paid for goes only after a second tap
+  const gone = k.stopped && add(el('details', 'gone'), add(el('summary'), el('span', '', 'Delete this work'), icon('M6 9.5l6 6 6-6', 'more')),
+    p('', `This deletes the change it wrote. The ${J.tokens(k.limit)} stay used.`), button('delete', 'Delete it now', go('drop', i)));
   return add(e, add(el('div', 'waiting'), n && number(J.goalOf(k), n), el('b', '', name)),
     p('', k.stopped ? `Stopped at ${J.tokens(k.limit)}. What it did is kept.${busy ? ' It can go on when the other goal is done.' : ''}` : `Not started. Its limit is ${J.tokens(k.limit)}.`),
-    add(el('div', 'row'), !busy && start, drop));
+    (drop || !busy) && add(el('div', 'row'), !busy && start, drop), gone);
 }
 /* the app: where it needs care, what is mended, and where it works now */
 function theApp(s, all) {
@@ -348,7 +371,11 @@ const screens = {
     foot: [give('Go on')],
   }),
 
-  ask: s => ({
+  ask: s => !J.choices(s).length ? {
+    title: 'The example ends here',
+    body: [add(el('blockquote'), p('', s.typed)), p('lead', 'It knows four goals, and all of them are taken. A real one would read your words, or ask you one question about them.')],
+    foot: [main('Back to your app', 'home'), again()],
+  } : ({
     title: 'One question first',
     body: [add(el('blockquote'), p('', s.typed)), p('lead', 'It could not tell from this what to work on. What should be true when it is done?'),
       add(el('div', 'picks'), ...J.choices(s).map(g => add(button('pick to', null, go('pick', g.id)), add(el('span'), el('b', '', J.WISH[g.id])), icon(NEXT))))],
@@ -374,7 +401,7 @@ const screens = {
 
   budget: s => {
     const g = J.goalOf(s), [low, high] = g.guess;
-    const room = Object.fromEntries(J.limits(s)), [from, to] = J.hours(s), can = J.fits(s), more = s.limit > J.left(s) ? 0 : s.limit;
+    const room = Object.fromEntries(J.limits(s)), [from, to] = J.hours(s), can = J.fits(s), ahead = can && J.ahead(s);
     const seg = segmented(Object.fromEntries(J.LIMITS.map(n => [n, J.tokens(n)])), String(s.limit), n => { stay('limit', +n); $(`#screen [data-k="Limit:${n}"]`).focus({ preventScroll: true }); }, 'Limit');
     for (const b of seg.children) b.disabled = !room[b.dataset.k.slice(6)];
     // its guess against the limit: the bar is the limit chosen, or the guess where that is more
@@ -390,8 +417,9 @@ const screens = {
       title: 'What may it use?',
       body: [p('for-goal', `“${J.wordsOf(s)}”`), add(el('div', 'say'), p('fine', 'Its guess for this goal'), p('big', `${low} to ${high}M tokens`), p('fine', `${J.dollars(low).replace('about', 'About')} to ${J.dollars(high).replace('about ', '')}, and ${from} to ${to} hours of work`)),
         add(el('div', 'block'), el('h3', '', 'Your limit for this goal'), seg, bar, p('told', J.limitSays(s))),
-        block('Your limit for this month', month(s, more))],
+        block('Your limit for this month', month(s, ahead), ahead.past && p('told', 'Both goals together could pass your month. It checks again before this one starts.'))],
       side: [block('It stops and asks you', list([['now', `When it reaches ${J.tokens(s.limit)}`], ['now', 'When it would have to touch something it leaves alone'], ['now', 'When a check fails three times']])),
+        s.more.length > 0 && block('Done only when also, as you asked', list(s.more.map(t => ['yes', t]))),
         block('It leaves alone', list([g.leaves, ...s.leave].map(t => ['no', t]))),
         block('What it may do once you start', list([['yes', 'Change its own copy of your app'], ['no', 'Touch the live app: that needs your word']]))],
       foot: [can || s.under ? main(s.under ? 'Put it next' : 'Start', 'start') : off(main('Start', 'start')), quiet('Keep it for later', 'keep')],
@@ -483,32 +511,32 @@ const screens = {
     const under = {
       approve: () => [p('lead', 'Nothing goes live until you have looked at it.')],
       limit: () => [add(el('blockquote'), p('', J.wordsOf(s))), p('lead', 'The change so far is kept. The live app is as it was.')],
-      working: () => [add(el('blockquote'), p('', J.wordsOf(s))), meter(s, leg.now), p('lead', 'It needs nothing from you. A message comes when it is ready, or if it needs you.')],
+      working: () => [add(el('blockquote'), p('', J.wordsOf(s))), meter(s, leg.now), p('lead', 'This goal needs nothing from you. A message comes when it is ready, or if it needs you.')],
       watching: () => [add(el('blockquote'), p('', J.wordsOf(s))), p('lead', 'If something breaks, it puts the old version back and tells you.')],
     }[s.stands];
     return {
       asks, title,
-      body: [...(under ? under() : []), broken.length > 0 && block('Broken now', add(el('div', 'picks'), ...broken.map(g => opens(number(g, numbers[g.id]), g.title, g.seen, 'pick', g.id)))),
-        ...(under ? [] : [more && field(s, 'What should it do next?'), more && tries()]),
+      body: [broken.length > 0 && block('Broken now', add(el('div', 'picks'), ...broken.map(g => opens(number(g, numbers[g.id]), g.title, g.seen, 'pick', g.id)))),
+        ...(under ? under() : [field(s, 'What should it do next?'), more ? tries() : again()]),
         s.kept.length > 0 && block(s.stands ? 'Next, when you start it' : 'Waits for your start', add(el('div', 'links'), ...s.kept.map((k, i) => waits(s, k, i, numbers)))),
         under && more && add(el('div', 'row'), quiet('Write the next goal', 'new'))],
       side: [add(el('div', 'app'), theApp(s, all), live && p('live', live)),
         care.length > 0 && block('Could be better', add(el('div', 'picks'), ...care.map(g => opens(number(g, numbers[g.id]), g.title, null, 'pick', g.id)))),
         s.cloud === false && add(el('div', 'hint'), p('', 'It read the code only. What fails while the app runs, it cannot see.'), quiet('Connect Railway', 'cloud')),
-        block('This month', month(s, 0)),
-        block('What it did', s.log.length ? add(el('div', 'did'), ...s.log.map((e, i) => opens(icon(END[e.end][0], e.end), J.wordsOf(e), `${END[e.end][1]}, ${e.day}. ${J.tokens(e.used)} tokens`, 'look', i)).reverse()) : p('', 'Nothing yet. It has only read your app.'))],
+        block('This month', month(s), J.monthSays(s) && p('told', J.monthSays(s))),
+        block('What it did', s.log.length ? add(el('div', 'did'), ...s.log.map((e, i) => opens(icon(END[e.end][0], e.end), J.wordsOf(e), `${END[e.end][1]}, ${e.day}. ${J.tokens(e.used)} tokens`, 'look', i)).reverse()) : p('', J.didSays(s)))],
       foot: s.stands ? [main({ approve: 'Look at the change', limit: 'See what is left', working: 'See how far it is', watching: 'See what it watches' }[s.stands], 'open'), leg ? later(Math.ceil(leg.minutes * .4)) : s.stands === 'watching' && later(30)].filter(Boolean)
-        : [more ? give('Give it this goal') : button('main', 'Start the example again', () => show('signin', J.start()))],
+        : [first(s)],
     };
   },
 };
 
-/* the month against its limit: what is used, and in a lighter tone what this goal may add */
-function month(s, more) {
+/* the month against its limit: what is used, and in a lighter tone what may still come */
+function month(s, ahead) {
   const n = J.monthUsed(s), m = el('div', 'meter'), bar = el('div', 'track'), part = (cls, v) => { const i = el('i', cls); i.style.width = Math.min(100, v / J.MONTH * 100) + '%'; return i; };
   bar.append(part('', n));
-  if (more) bar.append(part('may', more));
-  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(J.MONTH)} tokens used`, more ? `, up to ${J.tokens(n + more)} with this goal` : ''), bar);
+  if (ahead) bar.append(part('may', ahead.most - n));
+  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(J.MONTH)} tokens used`, ahead ? `, up to ${J.tokens(ahead.most)} with ${ahead.both ? 'both goals' : 'this goal'}` : ''), bar);
 }
 
 /* tokens used against the limit, one bar */
@@ -532,9 +560,9 @@ function drawScreen() {
   const once = told && told !== 'empty' && p('told-once', J.toldOf(now.state));          // an empty field says so itself
   if (once) { once.id = 'told'; once.tabIndex = -1; once.setAttribute('role', 'status'); }
   const beside = side && add(el('div', 'b'), ...side), wide = full && !NARROW.matches;
-  const inside = add(el('div', 'in'), add(el('div', 'a'), once, asks ? add(el('div', 'asks'), p('', asks), h2) : h2, ...body), beside);
+  const inside = add(el('div', 'in'), add(el('div', 'a'), once, told === 'dropped' && now.state.taken && add(el('div', 'row'), quiet('Put it back', 'back')), asks ? add(el('div', 'asks'), p('', asks), h2) : h2, ...body), beside);
   box.className = (side ? 'two' : '') + (whose ? ' away' : '');
-  inside.dataset.step = now.step;
+  box.dataset.on = inside.dataset.step = now.step;
   box.replaceChildren(head, inside, add(el('div', 'foot'), ...foot));
   if (wide && beside) box.append(beside);          // the button stands on the left there, so the keyboard reaches it before the right side
   const step = J.find(now.step), stage = $('#stage');
@@ -654,7 +682,7 @@ function show(step, state) {
   arrive(true);
 }
 /* a step chosen on the path or with the arrows, not reached by the screen's own button: shown in a state that can be */
-const jump = step => step === 'home' && J.leads(now.step, 'home') ? go('home')() : show(step, step ? J.opened(step, now.state).state : now.state);
+const jump = step => (flush(), step === 'home' && J.leads(now.step, 'home') ? go('home')() : show(step, step ? J.opened(step, now.state).state : now.state));
 /* a choice on the same step: no new one */
 function stay(name, given) {
   now.state = J.act(now.step, now.state, name, given).state;

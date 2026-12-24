@@ -15,6 +15,7 @@
    more   what must also be true at the end   leave  what else it leaves alone, both in their words
    stands at home: where the goal is that is under way ('working', 'limit', 'approve', 'watching'); null: none
    under  the goal under way while another one is written        kept   goals that wait for their start, or that stopped at a limit
+   taken  the goal just taken off the list, to be put back
    log    what was done, with what it used    look   the past receipt that is open
    held   it waited before                    stopped  it stopped at its limit, and what it did is kept
    ui/RULES.md, "The customer's screens"; tests/test_ui_journey.py. */
@@ -207,7 +208,7 @@ function rights(state) {
 
 const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null, scanned: false, told: null, back: null,
   goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], held: false, stopped: false, stands: null,
-  end: null, done: [], under: null, kept: [], log: [], look: null, typed: '' });
+  end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '' });
 
 /* the step of the path that a screen belongs to */
 const stepOf = id => id === 'home' ? HOME : find(subs[id] ? subs[id].of : id);
@@ -292,7 +293,7 @@ const raised = state => Math.max(state.limit, Math.min(state.limit + 10, Math.fl
 
 /* a goal from its beginning */
 function begin(state, goal, more) {
-  const next = { ...state, goal, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, stands: null, end: null, typed: '', ...more };
+  const next = { ...state, goal, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, stands: null, end: null, ...more };
   return { ...next, limit: firstLimit(next) };
 }
 const clear = state => { const [first] = [...found(state), ...choices(state)]; return begin(state, first ? first.id : state.goal); };
@@ -301,7 +302,7 @@ const chosen = state => choices(state).some(g => g.id === state.goal) || !choice
 
 /* another goal is written: the one under way is put under it, and comes back after */
 const aside = state => state.stands ? clear({ ...state, under: packed(state), stands: null }) : state;
-const restored = state => state.under ? { ...state, ...state.under, under: null, typed: '', end: null } : clear({ ...state, stands: null });
+const restored = state => state.under ? { ...state, ...state.under, under: null, end: null } : clear({ ...state, stands: null });
 /* more than looked at */
 const touched = s => !!(s.words || s.wrote || s.more.length || s.leave.length || s.held || s.limit !== firstLimit(s));
 const keep = (state, told = 'kept') => ({ ...restored({ ...state, kept: [...state.kept, { ...packed(state), held: true, stands: null }] }), told });
@@ -322,7 +323,7 @@ function write(state, text, step) {
   const words = (text || '').trim();
   if (!words) return [step, { ...state, told: 'empty' }];
   const next = aside(state), about = goals.filter(g => ABOUT[g.id].test(words));
-  return about.length === 1 && choices(next).includes(about[0]) ? ['goal', begin(next, about[0].id, { words })] : ['ask', { ...next, typed: words }];
+  return about.length === 1 && choices(next).includes(about[0]) ? ['goal', begin(next, about[0].id, { words, typed: '' })] : ['ask', { ...next, typed: words }];
 }
 const lines = list => list.map(t => t.trim()).filter(Boolean).slice(0, 5);
 
@@ -341,18 +342,30 @@ const COUNT = ['No', 'One', 'Two', 'Three'];
 function homeSays(state) {
   if (state.stands === 'approve') return { asks: state.sent ? 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.', title: wordsOf(state) };
   if (state.stands === 'limit') return { asks: `It stopped at your limit, ${tokens(state.limit)}`, title: 'May it go on?' };
-  if (state.stands === 'working') return { title: 'It is working on your goal' };
-  if (state.stands === 'watching') return { title: 'Your change is live, and it is being watched' };
-  const all = open(state), n = all.length;
+  const all = open(state), n = all.length, still = all.some(g => g.id === 'mail') && 'Order emails still do not go out. ';
+  if (state.stands === 'working') return { title: still ? still + 'It is working on another goal.' : 'It is working on your goal' };
+  if (state.stands === 'watching') return { title: still ? still + 'Another change is being watched.' : 'Your change is live, and it is being watched' };
   if (state.cloud === false) return { title: n ? `${COUNT[n]} thing${n === 1 ? '' : 's'} in the code need${n === 1 ? 's' : ''} care.` : 'Nothing in the code stands out.' };
   if (all.some(g => g.id === 'mail')) return { title: 'Orders come in, but their emails do not go out.' };
   return { title: n ? `Your app works. ${COUNT[n]} thing${n === 1 ? '' : 's'} could be better.` : 'Your app works, and nothing stands out.' };
 }
+/* the list of what was done, while it is empty */
+function didSays(state) {
+  if (state.log.length) return null;
+  const at = state.stands || (state.kept.some(k => k.stopped) && 'limit');
+  return at ? `Nothing finished yet. Its first goal ${{ working: 'is at work', approve: 'waits for you', limit: 'stopped at its limit', watching: 'is live and being watched' }[at]}.` : 'Nothing yet. It has only read your app.';
+}
+const monthSays = state => limits(state).some(([, ok]) => ok) || state.stands ? null : `${tokens(left(state))} left: too little to start a goal this month.`;
+/* the most the month can come to with this goal, and with the one at work up to its own limit */
+function ahead(state) {
+  const { under } = state, all = monthUsed(state) + state.limit + (under ? Math.max(0, under.limit - spent(under, under.stands)) : 0);
+  return { most: +Math.min(MONTH, all).toFixed(1), both: !!under, past: all > MONTH };
+}
 /* counts of the live app; without the cloud account there are none */
 function liveSays(state) {
   if (state.cloud === false) return null;
-  const mended = state.done.includes('mail') || (state.stands === 'watching' && state.goal === 'mail');
-  return `Last hour: 9 orders, ${mended ? '9 emails sent, no new errors' : 'and no email sent'}`;
+  if (state.stands === 'watching' && state.goal === 'mail') return 'Since it went live: 2 orders, 2 emails arrived';
+  return `Last hour: 9 orders, ${state.done.includes('mail') ? '9 emails sent, no new errors' : 'and no email sent'}`;
 }
 
 /* who signs in again and has something here comes home */
@@ -404,7 +417,7 @@ const ways = {
   },
   own: { write: (s, text) => write(s, text, 'own'), typing: (s, typed) => ['own', { ...s, typed }], home: s => ['home', restored(s)] },
   ask: {
-    pick: (s, goal) => choices(s).some(g => g.id === goal) ? ['goal', begin(s, goal, { wrote: s.typed })] : ['ask', s],
+    pick: (s, goal) => choices(s).some(g => g.id === goal) ? ['goal', begin(s, goal, { wrote: s.typed, typed: '' })] : ['ask', s],
     own: s => ['own', s],
     home: s => ['home', restored(s)],
   },
@@ -455,8 +468,9 @@ const ways = {
     drop: (s, i) => {
       const goal = s.kept[i];
       if (!goal) return ['home', s];
-      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', goal.limit) }] : s.log, told: 'dropped' }];
+      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', goal.limit) }] : s.log, told: 'dropped', taken: goal.stopped ? null : { goal, i } }];
     },
+    back: s => ['home', s.taken && choices(s).some(g => g.id === s.taken.goal.goal) ? { ...s, kept: [...s.kept.slice(0, s.taken.i), s.taken.goal, ...s.kept.slice(s.taken.i)] } : s],
     look: (s, i) => s.log[i] ? ['receipt', { ...s, look: i }] : ['home', s],
     cloud: s => ['railway', { ...aside(s), back: 'home' }],
     account: s => ['account', { ...s, back: 'home' }],
@@ -467,7 +481,7 @@ function act(step, state, name, given) {
   const way = (ways[step] || {})[name];
   if (!way) return { step, state };
   const [next, after] = way({ ...state, told: null }, given);
-  return { step: next, state: after };
+  return { step: next, state: name === 'drop' ? after : { ...after, taken: null } };
 }
 
 /* An address opened by itself, or a step chosen on the path: the state it is shown in must be one that can be. */
@@ -498,7 +512,7 @@ function opened(step, kept) {
   return { step, state };
 }
 
-const api = { leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, shown, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
+const api = { leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);

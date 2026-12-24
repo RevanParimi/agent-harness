@@ -29,6 +29,10 @@ STATES = {
     "waits for a yes": ("home", [*SECOND, "Example: "]),
     "at the limit, writing": ("home", ["There is no backup", "See what it takes", "10M", "Start", "Home", "Example: ", "Write the next"]),
     "stopped": ("home", ["There is no backup", "See what it takes", "10M", "Start", "later", "Stop here", "Back to your app"]),
+    "at work, emails broken": ("scan", ["There is no backup", "Start with", "See what it takes", "Start", "Home"]),
+    "the emails watched": ("scan", ["Start with", "See what it takes", "Start", "later", "Put it live", "Home"]),
+    "all goals taken": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE + ", and " + "say so in every email " * 20, "Give it this goal", "See what it takes", "Keep it"]),
+    "no goal left": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE, "Give it this goal", "See what it takes", "Keep it", "=Gift cards", "Give it this goal"]),
     "past receipt": ("home", ["Make the order emails"]),
     "question": ("home", ["=Make it better", "Give it this goal"]),
     "goal with more": ("home", ["=Make it better", "Give it this goal", "Customers choose", "Add one", "+I see it on my own phone, also when the sun shines on it"]),
@@ -120,6 +124,31 @@ const out = { asked: [] }, errors = [];
   await p.evaluate(() => { const s = history.state; s.state.log[0].used = 55; history.replaceState(s, ''); });
   await p.reload();
   out.none = [await text(p, '.told'), await p.locator('.foot .main').isDisabled()];
+  // 7b. what the design review found: the strong button deals with what is broken, no typed word is lost, paid work goes only after a second tap
+  const fresh = async (step, name) => { await p.goto(base + 'customer?step=signin'); await p.goto(base + 'customer?' + name + '&step=' + step); };
+  const strong = () => text(p, '.foot .main');
+  await fresh('scan', 'broken'); await tap(p, 'Home');
+  out.broken = [await strong()];
+  await p.locator('#words').fill('Gift cards'); out.broken.push(await strong(), await focus(p));
+  await p.locator('#words').fill(''); out.broken.push(await strong());
+  await tap(p, 'Fix the order'); out.broken.push(await step(p), await p.locator('#words').inputValue());
+  await fresh('scan', 'other'); await tap(p, 'There is no backup', 'Start with', 'See what it takes', 'Start', 'Home');
+  out.still = [await text(p, '#screen h2'), await p.evaluate(() => document.querySelector('.find .bad').getBoundingClientRect().bottom < document.querySelector('blockquote').getBoundingClientRect().top), await text(p, '#screen .b')];
+  await fresh('home', 'typed'); await tap(p, '=Gift cards', 'There is no backup', 'Add one');
+  await p.locator('#more').fill('Every Monday'); await p.locator('[data-add=leave]').click(); await p.locator('#more').fill('The menu');
+  await tap(p, 'See what it takes'); out.flushed = await text(p, '#screen .b');
+  await tap(p, 'Keep it'); out.draft = await p.locator('#words').inputValue();
+  await tap(p, 'Remove'); out.removed = [await p.locator('.links .link-to').count(), await text(p, '.told-once')];
+  await tap(p, 'Put it back'); out.removed.push(await p.locator('.links .link-to').count(), await p.locator('.told-once').count());
+  await fresh('home', 'stop'); await tap(p, 'There is no backup', 'See what it takes', '10M', 'Start', 'later', 'Stop here', 'Back to your app');
+  out.paid = [await p.locator('.link-to button', { hasText: 'Remove' }).count(), await p.locator('.link-to .delete').isVisible()];
+  await p.locator('.link-to summary').click(); out.paid.push(await text(p, '.link-to .gone')); await p.locator('.link-to .delete').click();
+  out.paid.push(await p.locator('.links .link-to').count(), await text(p, '#screen .meter'));
+  const taken = states['all goals taken'][1];
+  await fresh('home', 'taken'); await tap(p, ...taken);
+  out.taken = [await strong(), await p.locator('#words').count(), await p.locator('.a .later').innerText(), await p.locator('.links .link-to').count()];
+  out.lines = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.waiting b')].map(b => Math.round(b.clientHeight / parseFloat(getComputedStyle(b).lineHeight)))));
+  await tap(p, '=Gift cards', 'Give it this goal'); out.end = [await step(p), await text(p, '#screen h2')];
   await p.context().close();
 
   // 8. at the size of a computer, on a low window too: two columns, the button seen, nothing outside
@@ -264,9 +293,32 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["none"][1], True)
         self.assertIn("Nothing can start", self.got["none"][0])
 
+    def test_the_strong_button_deals_with_what_is_broken_until_something_is_written(self):
+        self.assertEqual(self.got["broken"], ["Fix the order emails", "Give it this goal", "words", "Fix the order emails", "goal", "Make the order emails arrive again, and tell me if they ever stop."])
+        title, above, beside = self.got["still"]
+        self.assertEqual((title, above), ("Order emails still do not go out. It is working on another goal.", True))
+        self.assertIn("Nothing finished yet. Its first goal is at work.", beside)
+
+    def test_no_word_they_typed_is_lost(self):
+        for words in ("Done only when also, as you asked", "Every Monday", "The menu"):
+            self.assertIn(words, self.got["flushed"])          # neither was added by its own button
+        self.assertEqual(self.got["draft"], "Gift cards")
+
+    def test_a_goal_taken_off_can_be_put_back_and_paid_work_is_deleted_only_after_a_second_tap(self):
+        self.assertEqual(self.got["removed"], [0, "Taken off your list.", 1, 0])
+        remove, seen, words, cards, month = self.got["paid"]
+        self.assertEqual((remove, seen, cards), (0, False, 0))
+        self.assertIn("The 10M stay used.", words)
+        self.assertIn("23.2M of 60M", month)
+
+    def test_with_every_goal_taken_home_is_still_home(self):
+        self.assertEqual(self.got["taken"], ["Open the first one", 1, "Example: start again", 3])
+        self.assertEqual(self.got["lines"], 3)          # a long goal is cut there
+        self.assertEqual(self.got["end"], ["ask", "The example ends here"])
+
     def test_at_the_size_of_a_computer(self):
         self.assertEqual(len(self.got["full"]), 2 * len(STATES))
-        one = {"past receipt", "question", "at the limit, writing"}
+        one = {"no goal left", "past receipt", "question", "at the limit, writing"}
         for name, width, f in self.got["full"]:
             with self.subTest(state=name, width=width):
                 self.assertEqual(f, {"beside": None if name in one else True, "under": True, "wide": 0, "page": True})
