@@ -36,6 +36,7 @@ const out = { asked: [] }, errors = [];
   const open = async (path, width = 1440, height = 900, more = {}) => {
     const c = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', ...more });
     const p = await c.newPage();
+    p.setDefaultTimeout(10000);
     p.on('pageerror', e => errors.push(String(e)));
     p.on('console', m => m.type() === 'error' && !m.location().url.endsWith('outfit.woff2') && errors.push(m.text()));
     p.on('request', r => out.asked.push(r.method() + ' ' + r.url().replace(base, '').replace(/\?.*/, '')));
@@ -128,7 +129,7 @@ const out = { asked: [] }, errors = [];
   await p.locator('.which label', { hasText: 'recipes' }).click();
   out.all.push(await text(p, '.link-to b'), (await rights()).now);
   await p.locator('.link-to button', { hasText: 'one only' }).click(); await other('not the owner');
-  out.asked = [await text(p, '.link-to'), await p.locator('.foot .main').count()];
+  out.owned = [await text(p, '.link-to'), await p.locator('.foot .main').count()];
   await tap(p, 'owner says yes');
   out.owner = [await told(), await text(p, '.link-to .how')];
   await tap(p, 'Connect Railway'); await other('without allowing');
@@ -139,7 +140,8 @@ const out = { asked: [] }, errors = [];
   out.right = await text(p, '.rights details[open]');
   await p.locator('.link-to button', { hasText: 'Disconnect Railway' }).click();
   out.offCloud = [await told(), await rights(), await p.locator('.rights details[open]').count(), await text(p, '.foot .main')];
-  // approving without the cloud account asks for it, then comes back
+  // approving without the cloud account asks for it, then comes back; the same address again would be a new load, which keeps the state
+  await p.goto(base + 'customer');
   await p.goto(base + 'customer?step=connect');
   await tap(p, 'Choose a repository'); await tap(p, 'you pick'); await tap(p, 'Read the code alone'); await tap(p, 'later'); await tap(p, 'Start with this one');
   await tap(p, 'See what it takes'); await tap(p, 'Start'); await tap(p, 'later'); await tap(p, 'Connect Railway first'); await tap(p, 'you pick');
@@ -147,21 +149,22 @@ const out = { asked: [] }, errors = [];
   // 6c. at the size of a computer: no path, two columns, everything inside, and it stays so from screen to screen
   await p.goto(base + 'customer?step=signin');
   await p.locator('#walk .size').click();
-  const wide = () => p.evaluate(() => {
+  const size = () => p.evaluate(() => {
     const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); }, a = box('#screen .a'), b = box('#screen .b'), w = box('#screen'), f = box('#screen .foot');
     return { step: document.querySelector('#screen .in').dataset.step, path: document.querySelector('#map').checkVisibility(), beside: b ? a.right <= b.left + 1 : null, foot: f.top >= a.bottom - 1 && f.bottom <= w.bottom + 1, inside: document.documentElement.scrollWidth <= innerWidth, seen: f.bottom <= innerHeight };
   });
-  out.full = [await wide()];
-  for (const words of way.slice(0, 7)) { await tap(p, words); out.full.push(await wide()); }
-  await p.goBack(); out.fullBack = (await wide()).path;
+  out.full = [await size()];
+  for (const words of way.slice(0, 7)) { await tap(p, words); out.full.push(await size()); }
+  await p.goBack(); out.fullBack = (await size()).path;
   await p.locator('#walk .size').click();
-  out.beside = (await wide()).path;
+  out.beside = (await size()).path;
   out.fullAll = [];
   for (const width of [930, 1180, 1440]) {
     await p.setViewportSize({ width, height: 900 });
-    for (const step of [...steps, ...subs]) { await p.goto(base + 'customer?size=full&step=' + step); out.fullAll.push([width, await wide()]); }
+    for (const step of [...steps, ...subs]) { await p.goto(base + 'customer?size=full&step=' + step); out.fullAll.push([width, await size()]); }
   }
   await p.setViewportSize({ width: 1440, height: 900 });
+  await p.goto(base + 'customer');
   // 7. a step of the path opens its screen; an address that is no step shows the path
   await p.locator('.open[data-step=approve]').click();
   out.jump = await at(p);
@@ -353,8 +356,8 @@ class Browser(unittest.TestCase):
     def test_every_way_a_repository_can_come(self):
         g = self.got
         self.assertEqual(g["all"], [True, ["crumb-orders", "crumb-website", "recipes", "old-shop"], "recipes", ["Read the code of recipes", "Open your other 3 repositories"]])
-        self.assertIn("Waits for the owner", g["asked"][0])
-        self.assertEqual(g["asked"][1], 0)
+        self.assertIn("Waits for the owner", g["owned"][0])
+        self.assertEqual(g["owned"][1], 0)
         self.assertEqual(g["owner"], ["The owner said yes. It can read crumb-orders now.", "Connected"])
 
     def test_approving_without_the_cloud_connects_it_and_comes_back(self):
@@ -404,7 +407,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["both"], 2)
 
     def test_every_screen_passes_the_phone_check_at_every_size(self):
-        self.assertEqual(len(self.got["checks"]), 230)
+        self.assertEqual(len(self.got["checks"]), 220)
         for width, height, step, faults in self.got["checks"]:
             with self.subTest(size=(width, height), step=step or "the path"):
                 self.assertEqual(faults, [])

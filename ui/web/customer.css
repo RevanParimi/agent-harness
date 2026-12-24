@@ -184,7 +184,7 @@ details[open] .more{transform:rotate(180deg)}
 
 /* a page that is not ours: no logo, a dashed edge, their words large and ours under them */
 .top.theirs{background:var(--pale);color:var(--ink);font-weight:500;padding-top:12px;padding-bottom:11px;margin-bottom:8px;border-bottom:1.5px dashed var(--ink2)}
-.taste{display:grid;gap:12px;padding:14px 12px 11px;border-radius:14px;background:var(--pale);text-align:center}
+.taste{display:grid;gap:12px;padding:14px 0 11px;border-radius:14px;background:var(--pale);text-align:center;text-wrap:balance}
 .says{display:grid;gap:12px}
 .says>div{padding-left:14px;border-left:3px solid #BDB6D2}
 .says dt{font-weight:500}
@@ -320,6 +320,12 @@ textarea:focus{outline:2px solid var(--violet);outline-offset:0}
   #screen{max-width:680px}
   .foot{grid-auto-flow:column;grid-auto-columns:1fr;gap:10px;padding-top:6px;padding-bottom:6px}
   .main,.quiet,.later{min-height:42px}
-  .top{padding-top:10px;padding-bottom:4px}
-  #note{max-width:680px}
+  .top{padding-top:8px;padding-bottom:4px}
+  /* what is typed into stays above the keyboard */
+  .in{padding-top:0}
+  .a{gap:11px}
+  .in h2{font-size:21px}
+  .write label{margin-bottom:4px}
+  input[type=email]{height:44px}
+  #note{max-width:680px;order:0;padding-bottom:8px}
 }
