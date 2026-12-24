@@ -520,6 +520,7 @@ log() { :; }; note() { :; }; say() { echo "$*"; }
 health_line() { :; }; ensure_guard() { :; }; ensure_page() { :; }; ensure_tonight() { :; }
 ensure_evening() { :; }; tmux() { :; }
 maybe_push() { M=$((M + 1)); [ "$STOP_PUSH" = "$M" ] && touch "$FLAGS/stop"; return 0; }
+push_beside() { maybe_push; }; push_finish() { :; }; flush_notes() { :; }
 push_wait() { say push_wait; [ "$TAKEOVER" = 0 ] || echo "1 a 0 " > "$FLAGS/takeover"; }
 pick_model() { echo light; }
 box_gate() { local v=${BOX[$B]:-1}; B=$((B + 1)); [ "$v" = 1 ]; }
@@ -659,6 +660,10 @@ mkdir -p {self.root}/g{n}; touch {self.root}/g{n}/stop
         cases = [{**good, **first, **then} for first in before for then in how]
         cases += [{**good, "rc": rc, "window2": w, "box2": b, "pushed": p}
                   for rc in (0, 1, 6, 8, 9, 90) for w in (0, 1) for b in (0, 1) for p in (0, 1)]
+        cases += [{**good, "story": 1, "docs": n, "window": w, "copy": c}      # HARNESS-31
+                  for n in (0, 1) for w in (0, 1) for c in (0, 1)]
+        cases += [{**good, "on_main": 0, "rc": rc, "window2": w, "box2": b}
+                  for rc in (0, 1) for w in (0, 1) for b in (0, 1)]
         script = [r"""
 set -u
 CFG_HOLD_STORY=X CFG_STATE_DIR=$PWD CFG_ZONE=UTC CFG_DOCS_LATE=285 REPO=$PWD PUSH_COPY=$PWD LOG=/dev/null
@@ -671,6 +676,7 @@ log() { case "$1" in
     *"wait for a job-free window"*) say "hold:window" ;;
     *"origin/main moved"*) say "hold:origin moved" ;;
     *"documents only"*) say "later:documents only" ;;
+    *"a story's suite holds the box"*) say "later:story suite" ;;
     *"clean copy could not be made"*) say "hold:copy" ;;
     *"not main, and the clean copy is off"*) say "hold:not on main" ;;
     *"git status unreadable"*) say "hold:status unreadable" ;;
@@ -680,6 +686,7 @@ log() { case "$1" in
     *"secret scan held"*) say "hold:secret scan" ;;
     *"suite failed"*) say "hold:suite failed" ;;
     *"window closed during"*) say "hold:window closed during the suite" ;;
+    *"main was rewritten"*) say "hold:main rewritten" ;;
     "pushed "*) : ;;
     "push failed"*) say push_failed ;;
   esac; }
@@ -691,6 +698,8 @@ push_clear() { [ "$CLEAR" = 1 ]; }
 in_window() { WN=$((WN + 1)); if [ "$WN" = 1 ]; then [ "$W1" = 1 ]; else [ "$W2" = 1 ]; fi; }
 docs_wait() { [ "$DOCS" = 1 ]; }
 copy_on() { [ "$COPY" = 1 ]; }
+story_busy() { [ "$STORY" = 1 ]; }
+FLAGS=$PWD
 push_copy() { [ "$COPY_OK" = 1 ] || { echo why; return 1; }; }
 suite() { return "$RC"; }
 PREPUSH=suite
@@ -698,18 +707,20 @@ git() { case " $* " in
     *" fetch "*) [ "$FETCH" = 1 ] ;;
     *" --abbrev-ref "*) echo "$BRANCH" ;;
     *" rev-parse "*) [ "$MAIN" = 1 ] && echo 0123456789abcdef ;;
-    *" merge-base "*) [ "$ANCESTOR" = 1 ] ;;
+    *" merge-base --is-ancestor origin/main "*) [ "$ANCESTOR" = 1 ] ;;
+    *" merge-base "*) [ "$ONMAIN" = 1 ] ;;
     *" status "*) [ "$STATUS" = 1 ] || return 1; [ "$DIRTY" = 0 ] || echo " M a.py" ;;
     *" push "*) say push; [ "$PUSHED" = 1 ] ;;
   esac; }
-""", function("maybe_push")]
+""", function("said_once"), function("maybe_push")]
         for n, c in enumerate(cases):
             script.append(f"""
 echo "case {n}"
+rm -f "$FLAGS/docs_said" "$FLAGS/story_said"       # each case is a new runner: it has said nothing yet
 ( BOXN=0 WN=0 FETCH={c['fetch']} MAIN={c['main']} AHEAD={c['ahead']} BOX1={c['box']} CLEAR={c['clear']}
   W1={c['window']} ANCESTOR={c['ancestor']} DOCS={c['docs']} COPY={c['copy']} COPY_OK={c['copy_ok']}
   BRANCH={c['branch']} STATUS={c['status']} DIRTY={c['dirty']} RC={c['rc']} W2={c['window2']}
-  BOX2={c['box2']} PUSHED={c['pushed']}
+  BOX2={c['box2']} PUSHED={c['pushed']} STORY={c.get('story', 0)} ONMAIN={c.get('on_main', 1)}
   maybe_push; say "rc $?" )""")
         theirs = bash("\n".join(script), self.root).split("case ")[1:]
         self.assertEqual(len(theirs), len(cases))
@@ -721,14 +732,15 @@ echo "case {n}"
         facts = d.Push(fetched=bool(c["fetch"]), ahead=c["ahead"] if c["main"] else None,
                        box_clear=bool(c["box"]), story_done=bool(c["clear"]), window_open=bool(c["window"]),
                        origin_behind=bool(c["ancestor"]), docs_wait=bool(c["docs"]), copy_on=bool(c["copy"]),
-                       branch=c["branch"], status_read=bool(c["status"]), dirty=bool(c["dirty"]))
+                       branch=c["branch"], status_read=bool(c["status"]), dirty=bool(c["dirty"]),
+                       story_suite=bool(c.get("story", 0)))
         action, out = d.push(facts), []
         if action.name == "make_copy":
             action = d.push(facts._replace(copy_ok=bool(c["copy_ok"])))
         if action.name == "run_suite":
             out.append("run_suite")
             box2 = bool(c["box2"])
-            action = d.after_suite(c["rc"], box2, bool(c["window2"]))
+            action = d.after_suite(c["rc"], box2, bool(c["window2"]), bool(c.get("on_main", 1)))
             # bash asks the box once after the suite, but not when a green run meets a closed window
         if action.name == "push":
             out.append("push")
@@ -761,6 +773,7 @@ push_clear() { [ "$clear" = 1 ]; }
 in_window() { [ "$window" = 1 ]; }
 mark() { [ -f "$FLAGS/push_wait" ] && echo marked || echo unmarked; }
 maybe_push() { say "push_now $(mark)"; return "$result"; }
+push_now() { maybe_push; }
 sleep() { TICK=$((TICK + 1)); if [ "$TICK" = 1 ]; then say "sleep $(mark)"; [ "$takeover" = 1 ] && command touch "$FLAGS/takeover"; fi
   [ "$TICK" = 30 ] && { TICK=0; I=$((I + 1)); load; }; return 0; }
 load() { read -r ahead main box clear window result takeover <<<"${STEPS[$I]:-$LAST}"; }
