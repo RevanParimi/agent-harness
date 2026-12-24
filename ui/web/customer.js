@@ -86,8 +86,8 @@ function then(rows) {
   return ol;
 }
 /* one connection: to whom, what is connected, how it stands, and what one can do about it */
-function link(to, name, text, how, more) {
-  const e = el('div', 'link-to ' + how), state = { on: 'Connected', waits: 'Not yet' }[how] || 'Not connected';
+function link(to, name, text, how, more, stands) {
+  const e = el('div', 'link-to ' + how), state = stands || { on: 'Connected', waits: 'Waits' }[how] || 'Not connected';
   const head = add(el('div', 'who'), el('span', '', to), add(el('span', 'how'), icon({ on: TICK, waits: WAIT }[how] || 'M7 12h10'), state));
   return add(e, head, el('b', '', name), p('', text), more);
 }
@@ -189,7 +189,7 @@ const screens = {
   connect: s => {
     const ready = J.ready(s), left = !ready ? 'code' : !s.cloud ? 'cloud' : null;
     const code = s.code === 'asked' ? link('GitHub', s.repo, 'Waits for the owner of the repository. GitHub has asked them.', 'waits', quiet('Choose another repository', 'code'))
-      : s.code === 'all' && !s.repo ? link('GitHub', 'All your repositories', 'It needs only one. Which one is your app?', 'waits', which(s))
+      : s.code === 'all' && !s.repo ? link('GitHub', 'All your repositories', 'It needs only one. Which one is your app?', 'waits', which(s), 'Choose one')
       : s.code === 'all' ? link('GitHub', s.repo, 'Your code. GitHub would also let it into your other repositories.', 'on', add(el('div', 'row'), quiet('Let it into one only', 'code'), quiet('Disconnect GitHub', 'offCode')))
       : s.code ? link('GitHub', s.repo, 'Your code, this one repository', 'on', quiet('Disconnect GitHub', 'offCode'))
       : link('GitHub', 'Your code', 'You choose one repository. The others stay shut.', '');

@@ -268,6 +268,7 @@ class Journey(unittest.TestCase):
     def test_let_into_every_repository_it_waits_for_one_and_says_that_it_could_open_the_rest(self):
         _, state = self.walk(("code",), ("all",), step="connect")
         self.assertFalse(self.call("ready", state))
+        self.assertEqual([r["name"] for r in self.call("rights", state) if r["when"] == "now"], ["Open all 4 of your repositories"])
         _, state = self.walk(("repo", "recipes"), step="connect", state=state)
         self.assertTrue(self.call("ready", state))
         self.assertIn("others", self.rights(state)["now"])
