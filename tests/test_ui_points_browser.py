@@ -113,6 +113,10 @@ const base = process.argv[1], out = {}, errors = [];
   await p.locator('[data-k="size:3"]').click();
   await p.fill('.find', 'menu a/long'); await ready(p);
   out.found = [await text(p, 'h1'), await p.locator('.pt-row').count(), await p.locator('#page b b, #page strong b').count()];
+  out.offered = [await text(p, '#pt-sizes .told'), await p.locator('[data-k="open:dot"]').isVisible(), await text(p, '.pt-fig')];
+  await p.locator('[data-k="List:over"]').click();
+  await p.fill('.find', 'api-91'); await ready(p);
+  out.turned = await texts(p, '#pt-broke .tk');
   await p.fill('.find', 'zzz'); await ready(p);
   out.nothing = [await text(p, 'h1'), await text(p, '#page')];
   await p.context().close();
@@ -132,6 +136,13 @@ const base = process.argv[1], out = {}, errors = [];
   const t = await p.locator('.pt-row').nth(0).locator('.dot').first().boundingBox();
   await p.touchscreen.tap(t.x + 4, t.y + 4);
   out.tap = [at(p), await text(p, '#pt-sizes .told'), await p.locator('[data-k="open:dot"]').isVisible()];
+  out.reach = await p.evaluate(() => { const b = document.querySelector('[data-k="open:dot"]').getBoundingClientRect(), r = document.querySelector('.pt-row').getBoundingClientRect(); return { under: b.top - r.bottom, clear: document.querySelector('#foot').getBoundingClientRect().top - b.bottom }; });
+  for (const y of [0, 260, 520]) {                 // wherever the last row stands on the screen
+    await p.evaluate(y => { const r = document.querySelectorAll('.pt-row')[2]; scrollBy(0, r.getBoundingClientRect().top - y); }, y);
+    const q = await p.locator('.pt-row').nth(2).locator('.dot').nth(3 + y / 130).boundingBox();
+    await p.touchscreen.tap(q.x + 4, q.y + 4); await p.waitForTimeout(50);
+    (out.seen = out.seen || []).push(await p.evaluate(() => { const b = document.querySelector('[data-k="open:dot"]').getBoundingClientRect(); return [document.querySelector('[data-k="open:dot"]').hidden, b.top, document.querySelector('#foot').getBoundingClientRect().top - b.bottom]; }));
+  }
   await p.locator('[data-k="open:dot"]').tap();
   out.sheet = [at(p), await p.locator('#detail').isVisible()];
   await p.goBack(); await p.waitForTimeout(100);
@@ -170,8 +181,8 @@ class Driven(unittest.TestCase):
 
     def test_it_answers_the_question_and_nothing_went_wrong_in_the_browser(self):
         head, sub, title, menu = self.got["head"]
-        self.assertEqual(head, "Above 1 point our points say little: stories of 2 and 3 points cannot be told apart by their tokens.")
-        self.assertRegex(sub, r"^Of two stories of different size, the larger took more tokens in \d\d of 100 pairs\. By chance it would be 50\. 72 finished stories, from the log as of 11 March, 08:30\.$")
+        self.assertEqual(head, "By tokens, our points only set 1-point stories apart: 2 and 3 cannot be told from each other.")
+        self.assertRegex(sub, r"^Of two stories of different size, the larger took more tokens in \d\d of 100 pairs, and more working time in \d\d\. By chance it would be 50\. 72 finished stories, from the log as of 11 March, 08:30\.$")
         self.assertEqual((title, menu), ("Harness · Story points", "Points"))
         self.assertEqual(self.got["errors"], [])
 
@@ -221,7 +232,7 @@ class Driven(unittest.TestCase):
 
     def test_the_hours_are_another_answer(self):
         head, fig, focus = self.got["hours"]
-        self.assertEqual((head, fig, focus), ("Our points mean something: each size took clearly more working time than the one below it.", "2.0 h 2.0 times 1 point", "Measure:hours"))
+        self.assertEqual((head, fig, focus), ("By working time, our points mean something: each size took clearly more than the one below it.", "2.0 h 2.0 times 1 point", "Measure:hours"))
 
     def test_a_size_is_a_filter_and_the_other_sizes_stay(self):
         head, pressed, menu, rows, side = self.got["size"]
@@ -230,7 +241,10 @@ class Driven(unittest.TestCase):
         self.assertTrue(side.startswith("These two are always of all stories."))
 
     def test_the_search_and_text_that_looks_like_html(self):
-        self.assertEqual(self.got["found"], ["Too few stories of any one size to say what a point means.", 1, 0])
+        self.assertEqual(self.got["found"], ["WEB-7 took 27.0M tokens, 90% of what is typical of 2 points.", 1, 0])
+        self.assertTrue(self.got["offered"][0].startswith("WEB-7: 27.0M."), self.got["offered"])
+        self.assertEqual(self.got["offered"][1:], [True, "27.0M the only one"])
+        self.assertEqual([t.split()[0] for t in self.got["turned"]], ["API-91"])       # the list turns to the side that has it
         self.assertEqual(self.got["nothing"], ["Nothing matches. Loosen a filter to see the stories again.", "No story fits what is chosen."])
         self.assertEqual(self.got["direct"], ["A <b>menu</b> in a/long/path/that/has/no/space/in/it/anywhere/at_all.py", 0])
 
@@ -241,6 +255,10 @@ class Driven(unittest.TestCase):
         self.assertEqual(self.got["wide"], 0)
         self.assertEqual((self.got["tap"][0], self.got["tap"][2]), ("points", True))
         self.assertRegex(self.got["tap"][1], r"^WEB-\d+: 6\.0M\. The work of WEB-\d+$")
+        self.assertTrue(0 <= self.got["reach"]["under"] < 90 and self.got["reach"]["clear"] >= 0, self.got["reach"])
+        for hidden, top, clear in self.got["seen"]:                      # its name and the way there are never under the bar at the foot
+            self.assertFalse(hidden)
+            self.assertTrue(top >= 0 and clear >= 0, self.got["seen"])
         self.assertRegex(self.got["sheet"][0], r"^points\?story=WEB-\d+$")
         self.assertEqual((self.got["sheet"][1], self.got["back"]), (True, ["points", True]))
         self.assertEqual(set(self.got["lines"]), {1})                    # "48 stories" does not break in two on the smallest phone

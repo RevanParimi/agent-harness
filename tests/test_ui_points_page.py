@@ -87,7 +87,7 @@ class Sizes(Page):
 class Apart(Page):
     def test_of_two_sizes_it_counts_how_often_the_larger_one_took_more(self):
         got = self.view()["pairs"]
-        self.assertEqual([(p["a"], p["b"], p["ends"]) for p in got], [(1, 2, False), (2, 3, False), (3, 5, False), (1, 5, True)])
+        self.assertEqual([(p["a"], p["b"], p["ends"]) for p in got], [(1, 2, False), (2, 3, False), (3, 5, False), (2, 5, True), (1, 5, True)])       # 2 and 5 too: the headline speaks of them
         self.assertEqual((got[0]["share"], got[0]["says"]), (1, "more"))
         self.assertAlmostEqual(got[1]["share"], 21 / 36)               # each of the six threes against each of the six twos
         self.assertEqual(got[1]["says"], "same")
@@ -97,7 +97,7 @@ class Apart(Page):
         self.assertEqual((got["share"], got["says"]), (.5, "same"))
         got = self.view(data([*some(1, [30, 31, 32, 33, 34]), *some(2, [10, 11, 12, 13, 14])]))
         self.assertEqual((got["pairs"][0]["share"], got["pairs"][0]["says"]), (0, "less"))
-        self.assertEqual(got["headline"], "More points do not mean more tokens: stories of 2 points took fewer than those of 1.")
+        self.assertEqual(got["headline"], "By tokens, more points do not mean more: stories of 2 points took fewer than those of 1.")
 
     def test_over_all_pairs_of_different_size_small_sizes_too(self):
         got = self.view(data([story("A-1", 1, 10), story("A-2", 1, 20), story("A-3", 2, 15), story("A-4", 8, 30)]))
@@ -109,30 +109,64 @@ class Apart(Page):
 class Headline(Page):
     def test_the_sizes_that_cannot_be_told_apart_are_named(self):
         got = self.view()
-        self.assertEqual(got["headline"], "Above 1 point our points say little: stories of 2, 3 and 5 points cannot be told apart by their tokens.")
-        self.assertEqual(got["subLine"], "Of two stories of different size, the larger took more tokens in 79 of 100 pairs. By chance it would be 50. 24 finished stories, from the log as of 11 March, 08:30.")
+        self.assertEqual(got["headline"], "By tokens, our points only set 1-point stories apart: 2, 3 and 5 cannot be told from each other.")
+        self.assertEqual(got["subLine"], "Of two stories of different size, the larger took more tokens in 79 of 100 pairs, and more working time in 50. By chance it would be 50. 24 finished stories, from the log as of 11 March, 08:30.")
 
     def test_none_all_and_only_some(self):
-        self.assertEqual(self.view(data([*TWOS, *THREES, *FIVES]))["headline"], "Our points say nothing about tokens: stories of 2, 3 and 5 points cannot be told apart.")
+        self.assertEqual(self.view(data([*TWOS, *THREES, *FIVES]))["headline"], "By tokens, our points set no size apart: 2, 3 and 5 cannot be told from each other.")
         up = data([*ONES, *TWOS, *some(3, [60, 61, 62, 63, 64])])
-        self.assertEqual(self.view(up)["headline"], "Our points mean something: each size took clearly more tokens than the one below it.")
+        self.assertEqual(self.view(up)["headline"], "By tokens, our points mean something: each size took clearly more than the one below it.")
         low = data([*some(1, [20, 25, 30, 35, 40]), *some(2, [21, 26, 31, 36, 41]), *some(3, [60, 61, 62, 63, 64])])
-        self.assertEqual(self.view(low)["headline"], "Our points tell only some sizes apart by their tokens: not 1 from 2 points.")
+        self.assertEqual(self.view(low)["headline"], "By tokens, our points set only some sizes apart: not 1 from 2 points.")
 
     def test_a_slow_rise_is_not_called_no_difference(self):
         # neighbours overlap, but the first and the last of them do not
         got = self.view(data([*some(1, [10, 20, 30, 40, 50]), *some(2, [24, 34, 44, 54, 64]), *some(3, [40, 50, 60, 70, 80])]))
         self.assertEqual([p["says"] for p in got["pairs"]], ["same", "same", "more"])
-        self.assertEqual(got["headline"], "Our points tell only far sizes apart by their tokens: 1 from 3 points, but no size from the next.")
+        self.assertEqual(got["headline"], "By tokens, our points set only far sizes apart: 1 from 3 points, but no size from the next.")
 
     def test_one_size_chosen_is_what_it_speaks_of_and_the_others_stay_to_compare(self):
         got = self.view(chosen={"points": ["3"]})
         self.assertEqual(got["headline"], "A typical 3-point story took 33.5M tokens. The middle half took 27.3M to 39.8M.")
         self.assertEqual(([r["points"] for r in got["rows"]], [r["on"] for r in got["rows"]], len(got["sessions"])), ([1, 2, 3, 5], [False, False, True, False], 6))
 
+    def test_two_sizes_chosen_are_all_it_speaks_of_and_the_share_is_theirs(self):
+        got = self.view(chosen={"points": ["1", "5"]})
+        self.assertEqual(got["headline"], "5-point stories clearly took more tokens than 1-point ones: in 100 of 100 pairs.")
+        self.assertIn("more tokens in 100 of 100 pairs", got["subLine"])
+        self.assertIn("12 finished stories", got["subLine"])
+        got = self.view(chosen={"points": ["2", "3"]})
+        self.assertEqual(got["headline"], "2- and 3-point stories cannot be told apart by their tokens: 58 of 100 pairs.")
+        self.assertIn("more tokens in 58 of 100 pairs", got["subLine"])
+        self.assertEqual(round(got["overall"], 2), .79)                  # the panel's own foot stays of all sizes, and says so
+        up = data([*some(1, [10, 11, 12, 13, 14]), *some(2, [20, 21, 22, 23, 24]), *some(3, [30, 31, 32, 33, 34])])
+        self.assertIn((1, 3), [(p["a"], p["b"]) for p in self.view(up, {"points": ["1", "3"]})["pairs"]])
+        up["stories"] += some(5, [40, 41, 42, 43, 44])
+        self.assertEqual([(p["a"], p["b"]) for p in self.view(up, {"points": ["2", "5"]})["pairs"]], [(1, 2), (2, 3), (3, 5), (2, 5), (1, 5)])
+
+    def test_three_sizes_chosen_say_nothing_of_our_points_as_a_whole(self):
+        self.assertEqual(self.view(chosen={"points": ["2", "3", "5"]})["headline"], "By tokens, 2, 3 and 5 points cannot be told from each other.")
+        self.assertEqual(self.view(chosen={"points": ["1", "2", "3"]})["headline"], "By tokens, of these sizes only 1-point stories stand apart: 2 and 3 cannot be told from each other.")
+
+    def test_one_story_found_is_the_headline(self):
+        got = self.view(chosen={"q": "web-35"})
+        self.assertEqual(got["headline"], "WEB-35 took 90.0M tokens, 2.7 times what is typical of 3 points.")
+        self.assertEqual(got["subLine"], "1 finished story, from the log as of 11 March, 08:30.")
+        self.assertEqual(self.view(data([*ONES, story("API-1", 8, 90)]), {"q": "api-1"}, "hours")["headline"], "API-1 took 1.0 h of work. Too few stories have 8 points to say what is typical.")
+
+    def test_with_fewer_than_two_sizes_to_compare_no_share_is_told(self):
+        self.assertNotIn("pairs", self.view(data([*ONES, story("API-1", 8, 5)]))["subLine"])
+
+    def test_a_pair_that_only_the_price_tells_apart_is_named(self):
+        self.assertEqual(self.view()["dearer"], [])
+        stories = [*some(1, [20, 25, 30, 35, 40]), *some(2, [21, 26, 31, 36, 41])]
+        for s in stories[5:]:
+            s["units"] = 50
+        self.assertEqual(self.view(data(stories))["dearer"], [{"a": 1, "b": 2}])
+
     def test_hours_nothing_and_an_empty_database(self):
         slow = data([*some(1, [8] * 5, hours=1), *some(2, [8] * 5, hours=2)])
-        self.assertEqual(self.view(slow, what="hours")["headline"], "Our points mean something: each size took clearly more working time than the one below it.")
+        self.assertEqual(self.view(slow, what="hours")["headline"], "By working time, our points mean something: each size took clearly more than the one below it.")
         self.assertEqual(self.view(chosen={"q": "zzz"})["headline"], "Nothing matches. Loosen a filter to see the stories again.")
         self.assertEqual(self.view(data([]))["headline"], "No finished story has points yet.")
         self.assertEqual(self.view(data([*ONES, *some(2, [20])]))["headline"], "Only 1 point has enough stories, so there is no other size to compare.")
@@ -143,6 +177,15 @@ class Broke(Page):
         got = self.view(data([*some(3, [30, 30, 30, 30, 60, 61, 15, 14]), story("API-1", 8, 900)]))
         self.assertEqual([(s["id"], round(s["ratio"], 2)) for s in got["over"]], [("WEB-35", 2.03)])
         self.assertEqual([(s["id"], round(s["ratio"], 2)) for s in got["under"]], [("WEB-37", .47)])     # exactly twice, or half, is not
+
+    def test_how_many_broke_it_is_said_as_a_share_and_follows_the_filter(self):
+        stories = [*some(3, [30] * 8 + [70, 10]), story("API-1", 8, 900), *some(2, [20] * 6, model="sonnet")]
+        got = self.view(data(stories))
+        self.assertEqual((got["broke"], got["judged"], got["brokeLine"]), (2, 16, "2 of 16 stories, about one in 8, took more than twice or less than half of what is typical of their size."))
+        self.assertEqual(self.view(data(stories), {"model": ["sonnet"]})["brokeLine"], "None of 6 stories took more than twice or less than half of what is typical of their size.")
+        self.assertEqual(self.view(data([story("API-1", 8, 900)]))["brokeLine"], "")
+        self.assertEqual(self.view(data(stories), {"q": "web-38"})["brokeLine"], "")          # one story is no share
+        self.assertIn("4 of 15 stories, about one in four,", self.view(data(some(3, [30] * 11 + [70, 80, 10, 9])))["brokeLine"])
 
     def test_the_farthest_comes_first_in_both(self):
         got = self.view(data(some(3, [30, 30, 30, 30, 30, 70, 90, 10, 5])))
@@ -205,8 +248,26 @@ class Better(Page):
         stories = [story("A-1", 1, 10, rated=pair(3, 5)), story("A-2", 2, 20, rated=pair(2, 2)), story("A-3", 3, 30, rated=pair(3, 3)), story("A-4", 8, 1)]
         got = self.view(data(stories))["rule"]
         # the larger of two that differ: 5, 2, 3. Ours put all three pairs right; the rule only that A-3 is larger than A-2
-        self.assertEqual(got, {"n": 3, "same": 2, "step": 1, "ours": 1, "theirs": 1 / 3})
+        self.assertEqual({k: got[k] for k in ("n", "same", "step", "ours", "theirs")}, {"n": 3, "same": 2, "step": 1, "ours": 1, "theirs": 1 / 3})
         self.assertIsNone(self.view()["rule"])
+
+    def test_the_written_rule_is_judged_only_when_the_gap_is_not_chance(self):
+        def rated(size, given, rule, i):
+            return story(f"R-{i}", given, size, hours=size, rated=[{"by": "opus", "size": rule}, {"by": "sonnet", "size": rule}])
+        sizes, given = [1, 2, 3, 5], []
+        for i in range(48):
+            given.append((10 * (i % 4 + 1) + i % 7, sizes[i % 4], sizes[(i * 7 + i // 4) % 4]))
+        ours = self.view(data([rated(t, a, b, i) for i, (t, a, b) in enumerate(given)]))["rule"]
+        theirs = self.view(data([rated(t, b, a, i) for i, (t, a, b) in enumerate(given)]))["rule"]
+        self.assertEqual((ours["says"], ours["head"]), ("worse", "No: it does worse than our points."))
+        self.assertEqual((theirs["says"], theirs["head"]), ("better", "Yes: it does better than our points."))
+        close = [(10 * (i % 4 + 1) + i * 13 % 37, sizes[i % 4], sizes[i % 4 if i % 9 else (i + 1) % 4]) for i in range(48)]
+        got = self.view(data([rated(t, a, b, i) for i, (t, a, b) in enumerate(close)]))["rule"]
+        self.assertNotEqual(got["ours"], got["theirs"])
+        self.assertEqual((got["says"], got["head"]), ("same", "Not proven: it did no better than our points."))
+        # and it follows the measure
+        turned = data([{**rated(t, a, b, i), "hours": 100 - t} for i, (t, a, b) in enumerate(given)])
+        self.assertAlmostEqual(self.view(turned, what="hours")["rule"]["ours"], 1 - self.view(turned)["rule"]["ours"])
 
     def test_the_ratings_of_one_story_in_words(self):
         self.assertEqual(self.call("ruled", {"rated": [{"by": "opus", "size": 3}, {"by": "sonnet", "size": 5}]}), "By the written rule it is 5 points: Opus says 3, Sonnet 5.")

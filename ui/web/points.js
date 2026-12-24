@@ -39,7 +39,8 @@ function sizes() {
   const one = (cls, text) => { const s = words('', text); s.prepend(el('i', cls)); key.append(s); };
   one('dot', 'One story');
   if (!first.few) { one('half', 'The middle half'); one('typ', 'The typical one'); }
-  if (!first.few && rows.length > 1) one('prom', `If every point took what ${first.points === 1 ? 'the first does' : `it does in ${L.sized(first.points)}`}`);
+  const last = rows[rows.length - 1], fold = +(last.points / first.points).toFixed(1);
+  if (!first.few && rows.length > 1) one('prom', `Where it would be if ${L.sized(last.points)} were ${fold} times ${L.sized(first.points)}`);
   p.append(key);
 
   const told = el('p', 'told'), go = keyed('open:dot', button('rest', 'See this story', () => read(picked, 'open:dot'))), marks = new Map();
@@ -47,14 +48,17 @@ function sizes() {
   const hint = 'Each dot is one finished story, with everything it took from its first session to its last.';
   const say = d => `${whole(d.id)}: ${amount(d.value)}${d.title ? `. ${d.title}` : ''}`;
   const light = id => { for (const [k, m] of marks) m.classList.toggle('on', k === id); };
-  const pick = d => {
+  const box = el('div', 'pt-rows'), foot = el('div', 'tell');
+  // under the row that was tapped, or a thumb would not see it: on a phone the foot of the panel is off the screen
+  const pick = (d, row) => {
     picked = d && picked !== d.id ? d.id : null;
+    if (picked && row) row.after(foot); else box.after(foot);
+    foot.classList.toggle('here', !!(picked && row));
     light(picked);
     told.textContent = picked ? say(d) : hint;
     go.hidden = !picked;
   };
 
-  const box = el('div', 'pt-rows');
   for (const r of rows) {
     const row = el('div', 'pt-row' + (r.on ? ' on' : '')), name = keyed('size:' + r.points, button('pt-size', null, () => toggle(r.points))), track = el('div', 'pt-track'), plot = el('div', 'pt-plot'), fig = el('div', 'pt-fig');
     name.append(el('strong', '', L.sized(r.points)), words('sub', L.some(r.n, 'story')));
@@ -96,8 +100,8 @@ function sizes() {
     };
     track.onpointerleave = e => { if (mouse(e)) { light(picked); tip(null); } };
     // as on every chart: a mouse has read it already, so its click opens; a finger's tap says what it is, with the way there
-    track.onclick = e => { const d = near(e); if (mouse(e)) { tip(null); read(d.id, 'size:' + r.points); } else pick(d); };
-    if (r.few) fig.append(el('b', '', '–'), words('sub', 'too few'));
+    track.onclick = e => { const d = near(e); if (mouse(e)) { tip(null); read(d.id, 'size:' + r.points); } else { pick(d, row); if (picked) foot.scrollIntoView({ block: 'nearest' }); } };
+    if (r.few) fig.append(...(r.n === 1 ? [el('b', '', amount(all[0].value)), words('sub', 'the only one')] : [el('b', '', '–'), words('sub', 'too few')]));
     else fig.append(el('b', '', amount(r.typical)), words('sub', r === first || r.times == null ? 'typical' : `${r.times.toFixed(1)} times ${L.sized(first.points)}`));
     row.append(name, track, fig);
     box.append(row);
@@ -107,12 +111,12 @@ function sizes() {
   for (const t of ticks(top)) { const s = words('', t.text); s.style.left = at(t.at); scale.append(s); }
   line.append(scale);
   box.append(line);
-  const foot = el('div', 'tell');
   foot.append(told, go);
-  p.append(box, foot);
-  const held = picked && rows.flatMap(r => [...r.dots, ...r.beyond]).find(d => d.id === picked);
+  p.append(box);
+  // the dot a finger chose, or the one story that the filter leaves
+  const want = picked || (view.filtered && view.sessions.length === 1 ? view.sessions[0].id : null), i = rows.findIndex(r => [...r.dots, ...r.beyond].some(d => d.id === want));
   picked = null;
-  pick(held);
+  pick(i < 0 ? null : [...rows[i].dots, ...rows[i].beyond].find(d => d.id === want), i < 0 ? null : box.children[i]);
 
   const few = view.few.map(x => `${L.some(x.n, 'story')} of ${L.sized(x.points)}`), { late, none } = view.left, out = [];
   if (few.length) out.push(`Not drawn, as too few: ${L.and(few)}.`);
@@ -144,7 +148,7 @@ function pairs() {
     ul.append(li);
   }
   p.append(ul);
-  if (chosen.what === 'tokens' && view.weighed != null) p.append(el('p', 'mut foot', `Over all pairs it is ${outOf(view.overall)}. Weighed by price, where text read again counts far less, it is ${Math.round(view.weighed * 100)}.`));
+  if (chosen.what === 'tokens' && view.weighed != null) p.append(el('p', 'mut foot', `Over all sizes it is ${outOf(view.overall)}. Weighed by price, where text read again counts far less, it is ${Math.round(view.weighed * 100)}${view.dearer.length ? `, and ${L.and(view.dearer.map(x => `${x.b} against ${L.sized(x.a)}`))} ${view.dearer.length > 1 ? 'are' : 'is'} then clearly different` : ''}.`));
   return p;
 }
 
@@ -162,9 +166,9 @@ function against(value, usual, top) {
 function broke() {
   const list = view[chosen.side], p = panel('pt-broke', 'The stories that broke the pattern',
     segmented(Object.fromEntries(Object.entries(SIDE).map(([k, v]) => [k, `${v} (${view[k].length})`])), chosen.side, k => { chosen.side = k; chosen.more = {}; render(); }, 'List'));
-  const what = chosen.side === 'over' ? 'More than twice what is typical of its size, the farthest first.' : 'Less than half of what is typical of its size, the farthest first.';
+  if (view.brokeLine) p.append(el('p', 'pt-says', view.brokeLine));
   if (!list.length) { p.append(el('p', 'mut', `${view.filtered ? 'None of these' : 'No story'} took ${chosen.side === 'over' ? 'more than twice' : 'less than half of'} what is typical of its size.`)); return p; }
-  p.append(el('p', 'mut', what));
+  p.append(el('p', 'mut', `${chosen.side === 'over' ? 'These took more than twice' : 'These took less than half of'} the typical, the farthest first.`));
   if (chosen.side === 'over' && list.length > 1) {
     const [a, ...rest] = view.causes;
     p.append(el('p', 'pt-why', `What went furthest past the usual: ${[`${L.JOB[a.job].toLowerCase()} in ${a.n}`, ...rest.map(x => `${L.JOB[x.job].toLowerCase()} in ${x.n}`)].join(', ')}.`));
@@ -190,13 +194,13 @@ function better() {
     const p = panel('pt-foretell', 'Do they help to estimate?'), dl = el('dl'), top = Math.max(f.with, f.without, 1);
     p.append(el('p', 'pt-says', f.head));
     for (const [name, v] of [['Points not used', f.without], ['Points used', f.with]]) dl.append(el('dt', '', name), el('dd', '', `${percent(v)} off`), against(v, null, top));
-    p.append(dl, el('p', 'mut foot', `The typical miss for one story. The newest ${f.newest} were estimated from the ${f.older} before them. With other stories of the same kind, the miss with points would in 9 cases of 10 lie between ${percent(f.range[0])} and ${percent(f.range[1])}.`));
+    p.append(dl, el('p', 'mut foot', `Half of the estimates missed by more than this. The newest ${f.newest} stories were estimated from the ${f.older} before them. ${f.says === 'unsure' ? `The gap between the two may be chance: ${f.newest} stories are too few to tell.` : 'Chance would seldom make a gap this large.'}`));
     box.append(p);
   }
   if (r) {
     const p = panel('pt-rule', 'Would a stricter rule help?'), a = Math.round(r.ours * 100), b = Math.round(r.theirs * 100);
-    p.append(el('p', 'pt-says', b > a ? 'It foretells the tokens better than our points.' : b < a ? 'No: it foretells the tokens less well.' : 'No: it foretells the tokens no better.'),
-      el('p', '', `Two models sized ${L.some(r.n, 'story')} from the cards by one written rule, without seeing our points. They agreed on ${r.same}${r.step ? ` and were one step apart on ${r.step}` : ''}. The larger size took more tokens in ${b} of 100 pairs, with our points in ${a}.`));
+    p.append(el('p', 'pt-says', r.head),
+      el('p', '', `Two models sized ${L.some(r.n, 'story')} from the cards by one written rule, without seeing our points. They agreed on ${r.same}${r.step ? ` and were one step apart on ${r.step}` : ''}. The larger size took ${chosen.what === 'tokens' ? 'more tokens' : 'longer'} in ${b} of 100 pairs, with our points in ${a}.`));
     box.append(p);
   }
   if (view.filtered && box.children.length) box.prepend(el('p', 'mut', 'These two are always of all stories.'));
@@ -299,9 +303,16 @@ function render() {
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
+/* a filter that leaves none on the side of the list on screen shows the other */
+function turn() {
+  if (!got) return;
+  const v = L.view(got, filter, chosen.what), other = chosen.side === 'over' ? 'under' : 'over';
+  if (v.filtered && !v[chosen.side].length && v[other].length) chosen.side = other;
+}
 function changed() {
   chosen.more = {};
   picked = null;
+  turn();
   render();
 }
 
@@ -333,7 +344,7 @@ async function load() {
     const news = !now.same || !view;
     got = now.same ? { ...got, ...now } : now;
     Shell.unread(null);
-    if (news) render();                                // so the page does not move while it is read
+    if (news) { turn(); render(); }                                // so the page does not move while it is read
   } catch (error) {
     if (mine !== reads) return;
     render();

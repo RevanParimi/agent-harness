@@ -516,13 +516,16 @@ neither is written again. The server takes `--estimator`; without that file this
 ## What the page says (`web/pointlogic.js`, `web/points.js`; tests `tests/test_ui_points_page.py`, `tests/test_ui_points_browser.py`)
 - **Typical** is the middle story, **the middle half** a quarter to three quarters. A size with fewer than 5 stories is named and not drawn, unless every size is so small: then only the dots stand.
 - **Told apart**: of one story of each size, how often the larger took more; a tie is half. "Clearly" only when chance would do it less than once in twenty times (`TrendLogic.rank`), else "no clear difference". Not proven different is never called "the same".
-- **The headline** names the sizes in a row that cannot be told from the next. When the first and the last of such a row do differ, it says "only far sizes apart".
-- **The dashed line** is what the points promise: so many times the typical story of the smallest size drawn.
+- **The headline** says by which measure it speaks, and names the sizes in a row that cannot be told from the next. When the first and the last of such a row do differ, it says "only far sizes apart". Every pair it leans on
+  stands in the panel. The line under it gives both measures. **With sizes chosen it speaks only of them**, never of "our points" as a whole; with one story left, of that story.
+- **Weighed by price** a pair can be clearly different that is not so by plain tokens: the panel's foot names it.
+- **The dashed line** is what the points promise ("if 5 points were 5 times 1 point"), from the typical story of the smallest size drawn.
 - **The scale** holds 95 of 100 stories and those up to 1.3 times past them; the rest are counted at the right edge ("+5"), never pressed in.
-- **Broke the pattern** is more than twice, or less than half, of what is typical of its size among **all** stories: a filter picks among them and does not move the line.
+- **Broke the pattern** is more than twice, or less than half, of what is typical of its size among **all** stories: a filter picks among them and does not move the line. The share that did is said first.
 - **Why** names the job that lies furthest from the usual one of its size (the middle story's, with none as 0). It says where the tokens went, not whose fault it was.
-- **A size is chosen on its row** or in the filter; the other sizes stay drawn, to compare. "Do they help" and "stricter rule" follow no filter, and say so.
-- **One story** has an address (`points?story=WEB-41`). A dot is too small for a thumb: a tap on the row takes the nearest, names it and offers it.
+- **A size is chosen on its row** or in the filter; the other sizes stay drawn, to compare. "Do they help" and "stricter rule" follow no filter, and say so; they do follow the measure.
+- **A stricter rule** is called better or worse than our points only when the gap is more than chance: each story is left out in turn (the jackknife), and 95 of 100 is the line. Else "not proven".
+- **One story** has an address (`points?story=WEB-41`). A dot is too small for a thumb: a tap on the row takes the nearest, names it and offers it right under that row, clear of the bar at the foot.
 - **Left:** the last 24 hours are not offered as a time; which stories share a cause beyond the job is not looked into. Points of this track's own tasks do not exist, so none of them is here.
 
 # The customer's screens (`web/customer.html`, `customer.css`, `customer.js`, `journey.js`; tests `tests/test_ui_journey.py`, `tests/test_ui_journey_browser.py`)

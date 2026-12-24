@@ -15,9 +15,11 @@
   const SIZES = [1, 2, 3, 5, 8];           // the written rule's
   const JOB = { plan: 'Planning', build: 'Building', check: 'Checking', fix: 'Fixing', review: 'Reviewing', start: 'Starting its sessions' };
   const WHAT = {
-    tokens: { by: 'their tokens', of: 'tokens', more: 'more tokens', fewer: 'fewer' },
-    hours: { by: 'their working time', of: 'working time', more: 'more working time', fewer: 'less' },
+    tokens: { by: 'By tokens', their: 'their tokens', more: 'more tokens', fewer: 'fewer' },
+    hours: { by: 'By working time', their: 'their working time', more: 'more working time', fewer: 'less' },
   };
+  const COUNT = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
+  const PROVEN = 1.645;                    // as 95 of 100 draws would have it on one side
 
   const some = (n, word) => `${n} ${n === 1 ? word : /story$/.test(word) ? word.slice(0, -1) + 'ies' : word + 's'}`;
   const and = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
@@ -25,6 +27,8 @@
   const duration = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : (h < 9.95 ? h.toFixed(1) : Math.round(h)) + ' h';
   const amount = (what, v) => what === 'hours' ? duration(v) : tokens(v);
   const far = ratio => ratio < 1 ? percent(ratio) : (ratio < 9.95 ? ratio.toFixed(1) : Math.round(ratio)) + ' times';
+
+  const against = ratio => far(ratio) + (ratio < 1 ? ' of' : '');
 
   /* the value at a share of a sorted list, between two of them where it falls between */
   function at(list, share) {
@@ -37,8 +41,14 @@
   /* of every two stories of different size: how often the larger size took more; a tie counts half */
   function overall(list, size, value) {
     let n = 0, wins = 0;
-    for (const a of list) for (const b of list) if (size(a) < size(b)) { n++; wins += value(b) > value(a) ? 1 : value(b) === value(a) ? .5 : 0; }
-    return { n, share: n ? wins / n : null };
+    const its = list.map(() => [0, 0]);          // each story's own pairs, and those won
+    list.forEach((a, i) => list.forEach((b, j) => {
+      if (size(a) >= size(b)) return;
+      const won = value(b) > value(a) ? 1 : value(b) === value(a) ? .5 : 0;
+      n++; wins += won;
+      for (const k of [i, j]) { its[k][0]++; its[k][1] += won; }
+    }));
+    return { n, share: n ? wins / n : null, without: its.map(([m, w]) => n > m ? (wins - w) / (n - m) : null) };
   }
 
   function apart(a, b, ends) {
@@ -70,42 +80,68 @@
     return value ? `${name} took only ${a(value)}, usually ${a(often)}.` : `No ${name.toLowerCase()}, which usually takes ${a(often)}.`;
   }
 
+  /* sizes in a row of which none can be told from the next */
+  function runsOf(rows) {
+    const runs = rows.length ? [[rows[0]]] : [];
+    rows.slice(1).forEach((r, i) => apart(rows[i], r).says === 'same' ? runs[runs.length - 1].push(r) : runs.push([r]));
+    return runs;
+  }
+  const took = (what, v) => amount(what, v) + (what === 'tokens' ? ' tokens' : ' of work');
+
   function headline(v, f, what) {
-    const w = WHAT[what];
+    const w = WHAT[what], chose = f.points.length > 0;
     if (!v.all.length) return 'No finished story has points yet.';
     if (!v.sessions.length) return 'Nothing matches. Loosen a filter to see the stories again.';
+    if (f.on && v.sessions.length === 1) {
+      const s = v.sessions[0], start = `${s.id} took ${took(what, s.value)}`;
+      return s.ratio == null ? `${start}. Too few stories have ${sized(s.points)} to say what is typical.` : `${start}, ${against(s.ratio)} what is typical of ${sized(s.points)}.`;
+    }
     if (f.points.length === 1) {
       const r = v.rows.find(r => r.on && !r.few);
-      return r ? `A typical ${r.points}-point story took ${amount(what, r.typical)}${what === 'tokens' ? ' tokens' : ' of work'}. The middle half took ${amount(what, r.low)} to ${amount(what, r.high)}.`
-        : `${some(v.sessions.length, 'story')} of ${sized(f.points[0])} ${v.sessions.length === 1 ? 'is' : 'are'} too few to say what is typical.`;
+      return r ? `A typical ${r.points}-point story took ${took(what, r.typical)}. The middle half took ${amount(what, r.low)} to ${amount(what, r.high)}.`
+        : `${some(v.sessions.length, 'story')} of ${sized(f.points[0])} are too few to say what is typical.`;
     }
-    const rows = v.rows.filter(r => !r.few && (!f.points.length || r.on)), next = rows.slice(1).map((r, i) => apart(rows[i], r));
+    const rows = v.spoken, next = rows.slice(1).map((r, i) => apart(rows[i], r));
     if (rows.length < 2) return rows.length ? `Only ${sized(rows[0].points)} has enough stories, so there is no other size to compare.` : 'Too few stories of any one size to say what a point means.';
+    if (chose && rows.length === 2) {
+      const [{ a, b, says, share }] = next, of = `${Math.round(share * 100)} of 100 pairs`;
+      return says === 'same' ? `${a}- and ${b}-point stories cannot be told apart by ${w.their}: ${of}.`
+        : `${b}-point stories clearly took ${says === 'more' ? w.more : `${w.fewer} ${w.more.slice(5)}`} than ${a}-point ones: ${says === 'more' ? 'in' : 'they took more in only'} ${of}.`;
+    }
     const less = next.find(p => p.says === 'less');
-    if (less) return `More points do not mean more ${w.of}: stories of ${sized(less.b)} took ${w.fewer} than those of ${less.a}.`;
-    if (next.every(p => p.says === 'more')) return `Our points mean something: each size took clearly ${w.more} than the one below it.`;
-    // sizes in a row of which none can be told from the next
-    const runs = [[rows[0]]];
-    next.forEach((p, i) => p.says === 'same' ? runs[runs.length - 1].push(rows[i + 1]) : runs.push([rows[i + 1]]));
-    const last = runs[runs.length - 1], names = list => and(list.map(r => r.points)) + ' points', rises = run => run.length > 2 && apart(run[0], run[run.length - 1]).says !== 'same';
+    if (less) return `${w.by}, more points do not mean more: stories of ${sized(less.b)} took ${w.fewer} than those of ${less.a}.`;
+    if (next.every(p => p.says === 'more')) return `${w.by}, ${chose ? 'each of these sizes' : 'our points mean something: each size'} took clearly more than the one below it.`;
+    const runs = runsOf(rows), last = runs[runs.length - 1], names = list => and(list.map(r => r.points)), rises = run => run.length > 2 && apart(run[0], run[run.length - 1]).says !== 'same';
+    const alike = `${names(last)}${chose && runs.length === 1 ? ' points' : ''} cannot be told from each other`;
     if (runs.length === 1) {
-      return rises(last) ? `Our points tell only far sizes apart by ${w.by}: ${last[0].points} from ${last[last.length - 1].points} points, but no size from the next.`
-        : `Our points say nothing about ${w.of}: stories of ${names(last)} cannot be told apart.`;
+      return rises(last) ? `${w.by}, ${chose ? 'of these sizes only the far ones stand apart' : 'our points set only far sizes apart'}: ${last[0].points} from ${last[last.length - 1].points} points, but no size from the next.`
+        : chose ? `${w.by}, ${alike}.` : `${w.by}, our points set no size apart: ${alike}.`;
     }
     if (last.length > 1 && runs.slice(0, -1).every(run => run.length === 1) && !rises(last)) {
-      return `Above ${sized(runs[runs.length - 2][0].points)} our points say little: stories of ${names(last)} cannot be told apart by ${w.by}.`;
+      const alone = `${and(runs.slice(0, -1).map(([r]) => r.points + '-')).replace(/-$/, '')}-point stories`;
+      return `${w.by}, ${chose ? `of these sizes only ${alone} stand apart` : `our points only set ${alone} apart`}: ${alike}.`;
     }
-    return `Our points tell only some sizes apart by ${w.by}: not ${next.filter(p => p.says === 'same').map(p => `${p.a} from ${p.b} points`).join(', nor ')}.`;
+    return `${w.by}, ${chose ? 'only some of these sizes stand apart' : 'our points set only some sizes apart'}: not ${next.filter(p => p.says === 'same').map(p => `${p.a} from ${p.b} points`).join(', nor ')}.`;
   }
 
   const HEAD = { unsure: 'Knowing the points is no proven help.', worse: 'Knowing the points made the estimates worse.', better: 'Knowing the points brings the estimate closer.' };
 
-  /* our points and the written rule's, on the stories that have both */
-  function ruleOf(all) {
-    const list = all.filter(s => s.rated), size = s => Math.max(...s.rated.map(r => r.size)), steps = s => Math.abs(SIZES.indexOf(s.rated[0].size) - SIZES.indexOf(s.rated[1].size));
-    if (!list.length) return null;
-    return { n: list.length, same: list.filter(s => !steps(s)).length, step: list.filter(s => steps(s) === 1).length,
-      ours: overall(list, s => s.points, s => s.tokens).share, theirs: overall(list, size, s => s.tokens).share };
+  /* our points and the written rule's, on the stories that have both. Whether the gap between them is more than chance: each story is left out in
+     turn (the jackknife), which tells how far the gap would move with other stories */
+  function ruleOf(all, what) {
+    const list = all.filter(s => s.rated && s[what] != null), rule = s => Math.max(...s.rated.map(r => r.size)), own = s => s.points, value = s => s[what];
+    const steps = s => Math.abs(SIZES.indexOf(s.rated[0].size) - SIZES.indexOf(s.rated[1].size)), n = list.length;
+    if (!n) return null;
+    const a = overall(list, own, value), b = overall(list, rule, value), ours = a.share, theirs = b.share;
+    const without = list.map((_, i) => a.without[i] == null || b.without[i] == null ? null : b.without[i] - a.without[i]);
+    let says = 'same';
+    if (n >= LEAST && !without.includes(null)) {
+      const mean = without.reduce((a, b) => a + b, 0) / n, spread = Math.sqrt((n - 1) / n * without.reduce((a, b) => a + (b - mean) ** 2, 0)), gap = theirs - ours;
+      if (Math.abs(gap) >= PROVEN * spread && gap) says = gap > 0 ? 'better' : 'worse';
+    }
+    const head = says === 'better' ? 'Yes: it does better than our points.' : says === 'worse' ? 'No: it does worse than our points.'
+      : theirs > ours ? 'Not proven: it did a little better, which may be chance.' : 'Not proven: it did no better than our points.';
+    return { n, same: list.filter(s => !steps(s)).length, step: list.filter(s => steps(s) === 1).length, ours, theirs, says, head };
   }
   const NAME = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
   function ruled(s) {
@@ -153,20 +189,31 @@
       r.times = first.few || r.few ? null : r.typical / first.typical;
     });
     const pairs = rows.some(r => r.few) ? [] : rows.slice(1).map((r, i) => apart(rows[i], r, false));
-    if (pairs.length > 1) pairs.push(apart(rows[0], rows[rows.length - 1], true));
+    // and what the headline leans on: the ends of sizes that run into each other, two chosen ones, the smallest and the largest
+    const spoken = rows.filter(r => !r.few && (!f.points.length || r.on)), add = (a, b) => { if (a !== b && !pairs.some(p => p.a === a.points && p.b === b.points)) pairs.push(apart(a, b, true)); };
+    if (pairs.length) {
+      for (const run of runsOf(rows)) add(run[0], run[run.length - 1]);
+      if (f.points.length && spoken.length === 2) add(...spoken);
+      add(rows[0], rows[rows.length - 1]);
+    }
+    const dear = new Map(rows.map((r, i) => [r.points, { points: r.points, values: drawn[i].list.map(s => s.units) }]));
+    const dearer = what === 'tokens' ? pairs.filter(p => p.says === 'same' && apart(dear.get(p.a), dear.get(p.b)).says === 'more').map(({ a, b }) => ({ a, b })) : [];
 
     const whole = overall(base, s => s.points, s => s.value), weighed = overall(base, s => s.points, s => s.units);
     const over = seen.filter(s => s.ratio > OVER).sort((a, b) => b.ratio - a.ratio), under = seen.filter(s => s.ratio != null && s.ratio < UNDER).sort((a, b) => a.ratio - b.ratio);
     const causes = Object.keys(JOB).map(job => ({ job, n: over.filter(s => s.cause.job === job).length })).filter(x => x.n)
       .sort((a, b) => b.n - a.n || over.findIndex(s => s.cause.job === a.job) - over.findIndex(s => s.cause.job === b.job));
-    const told = data.foretell[what];
+    const told = data.foretell[what], judged = seen.filter(s => s.ratio != null).length, broke = over.length + under.length, one = broke && Math.round(judged / broke);
+    const brokeLine = judged < LEAST ? '' : `${broke || 'None'} of ${some(judged, 'story')}${one > 1 && judged >= 10 ? `, about one in ${COUNT[one] || one},` : ''} took more than twice or less than half of what is typical of their size.`;
 
     const v = { what, all, sessions: seen, facets, filtered: f.on, narrowed: false, find: 'Task or word', to: '#pt-broke', show: seen.length ? `Show ${some(seen.length, 'story')}` : 'No story matches',
       rows, top, few: large.length ? groups.filter(g => g.list.length < LEAST).map(g => ({ points: g.points, n: g.list.length })) : [], untimed: data.stories.length - timed.length,
-      pairs, overall: whole.share, compared: whole.n, weighed: weighed.share, over, under, causes, left: data.left, rule: ruleOf(data.stories), foretell: told && { ...told, head: HEAD[told.says] } };
+      pairs, spoken, dearer, judged, broke, brokeLine, overall: whole.share, compared: whole.n, weighed: weighed.share, over, under, causes, left: data.left, rule: ruleOf(data.stories, what), foretell: told && { ...told, head: HEAD[told.says] } };
     v.headline = headline(v, f, what);
     const read = data.collected_at, clock = new Date(read).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
-    v.subLine = [seen.length && f.points.length !== 1 && whole.n ? `Of two stories of different size, the larger took ${WHAT[what].more} in ${Math.round(whole.share * 100)} of 100 pairs. By chance it would be 50.` : '',
+    const other = what === 'tokens' ? 'hours' : 'tokens', mine = overall(seen, s => s.points, s => s.value), its = overall(seen.filter(s => s[other] != null), s => s.points, s => s[other]);
+    const share = o => Math.round(o.share * 100);
+    v.subLine = [spoken.length > 1 ? `Of two stories of different size, the larger took ${WHAT[what].more} in ${share(mine)} of 100 pairs${its.n ? `, and ${WHAT[other].more} in ${share(its)}` : ''}. By chance it would be 50.` : '',
       `${some(seen.length, 'finished story')}${read ? `, from the log as of ${date(dayOf(read))}, ${clock}` : ''}.`].filter(Boolean).join(' ');
     return v;
   }
