@@ -11,6 +11,7 @@ const NARROW = matchMedia('(max-width:920px),(max-height:500px) and (max-width:1
 const APP = 'Crumb & Co orders';
 
 let now = { step: null, state: J.start() };                 // step null: the path alone, on a phone
+let era = 0;                                                 // one more each time the customer signs out: Back opens nothing from before it
 let full = false;                                            // the screen at the size of a computer, without the path
 const opened = new Set();                                    // the rights whose words are open
 let saying = false;                                          // the words for sending back are being written
@@ -92,8 +93,14 @@ function link(to, name, text, how, more, stands) {
   return add(e, head, el('b', '', name), p('', text), more);
 }
 /* what the customer can send to the one who decides */
-const forOwner = s => add(el('details', 'ask'), add(el('summary'), el('span', '', 'What you could write to them'), icon('M6 9.5l6 6 6-6', 'more')),
-  add(el('blockquote'), p('', `Hello, GitHub has asked you to let “Harness” read ${s.repo}. It can read that one repository and change nothing. The request is in your GitHub mail.`)));
+function forOwner(s) {
+  const words = `Hello, GitHub has asked you to let “Harness” read ${s.repo}. It can read that one repository and change nothing. The request is in your GitHub mail.`;
+  const copy = quiet('Copy', async () => {
+    try { await navigator.clipboard.writeText(words); copy.textContent = 'Copied'; } catch { copy.textContent = 'Not allowed here: select the words above'; }
+  });
+  copy.setAttribute('aria-live', 'polite');
+  return add(el('details', 'ask'), add(el('summary'), el('span', '', 'What you could write to them'), icon('M6 9.5l6 6 6-6', 'more')), add(el('blockquote'), p('', words)), copy);
+}
 /* let into all of them: it asks which one is the app, and opens no other */
 function which(s) {
   const box = el('div', 'which');
@@ -149,7 +156,7 @@ const screens = {
   signin: () => ({
     title: 'Look after your app without a developer',
     body: [p('lead', 'Connect the app you already have. It finds what is wrong, fixes it when you say so, and shows you the proof.'),
-      block('Before you connect anything', list([['yes', 'It sees nothing of your app'], ['yes', 'No card, and no password to remember'], ['yes', 'Signing in gives it your name and email address, nothing else']]))],
+      block('Before you connect anything', list([['yes', 'It sees nothing of your app'], ['yes', 'No card, and no password to remember'], ['yes', 'Signing in gives it your name and email address, not your code']]))],
     side: [block('What you get: your app as a map, and what is wrong with it', add(el('div', 'taste'), map({ mail: { text: 1, broken: true, kind: 'bad' }, data: { text: 2, kind: 'risk' }, shop: { text: 3, kind: 'risk' } }, 'An example of such a map: four parts of an app, with three findings on them'),
         p('fine', 'An example: orders come in, but their emails do not go out.'))),
       block('How you get there', then([['Connect', 'You let it read your app. It can change nothing.'], ['It reads', 'About 6 minutes. You can close the page.'], ['You choose', 'It shows what is wrong. You say what comes first, and what it may use.']]))],
@@ -384,10 +391,10 @@ function meter(s, n) {
 
 function drawScreen() {
   const box = $('#screen'), { asks, at: whose, title, body, side, foot } = screens[now.step](now.state);
-  const of = J.stepOf(now.step), { by, mail, told } = now.state;
+  const of = J.stepOf(now.step), { told } = now.state;
   const head = whose ? add(el('div', 'top theirs'), el('span', '', `${whose}’s own page`))
     : add(el('div', 'top'), svgLogo(), el('span', '', of.id === 'signin' || (of.id === 'connect' && !J.ready(now.state)) ? 'Harness' : APP),
-      of.id === 'connect' && now.step !== 'account' && button('me', by === 'email' ? mail || J.MAIL : 'Signed in with GitHub', go('account')));
+      of.id === 'connect' && now.step !== 'account' && button('me', 'Account', go('account')));
   const h2 = el('h2', '', title);
   h2.tabIndex = -1;
   const once = told && p('told-once', J.TOLD[told]);
@@ -507,7 +514,8 @@ function show(step, state) {
   history.replaceState({ ...history.state, y: scrollY }, '');
   saying = false;
   now = { step, state };
-  history.pushState({ state }, '', address(step));
+  if (['out', 'gone'].includes(state.told)) era++;
+  history.pushState({ state, era }, '', address(step));
   arrive(true);
 }
 /* a step chosen on the path or with the arrows, not reached by the screen's own button: shown in a state that can be */
@@ -527,6 +535,11 @@ function arrive(moved, y = 0) {
 function read() {
   const asked = new URLSearchParams(location.search), step = asked.get('step'), kept = history.state && history.state.state;
   full = asked.get('size') === 'full';
+  if (kept && (history.state.era || 0) < era) {
+    now = { step: step && 'signin', state: J.start() };
+    history.replaceState({ state: now.state, era }, '', address(now.step));
+    return;
+  }
   now = J.opened(step, kept) || { step: null, state: J.opened('signin', kept).state };
   saying = false;
 }
@@ -534,6 +547,7 @@ function read() {
 function start() {
   history.scrollRestoration = 'manual';
   $('h1').tabIndex = -1;
+  era = (history.state && history.state.era) || 0;
   read();
   drawWhy();
   draw(true);

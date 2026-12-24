@@ -132,6 +132,9 @@ const out = { asked: [] }, errors = [];
   out.all.push(await text(p, '.link-to b'), (await rights()).now);
   await p.locator('.link-to button', { hasText: 'one only' }).click(); await other('not the owner');
   out.owned = [await text(p, '.link-to'), await p.locator('.foot .main').count()];
+  await p.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.copied = t; } }, configurable: true }); });
+  await p.locator('.ask summary').click(); await p.locator('.ask button').click(); await p.locator('.ask button', { hasText: 'Copied' }).waitFor();
+  out.copied = await p.evaluate(() => window.copied === document.querySelector('.ask blockquote').textContent && window.copied.length > 50);
   await tap(p, 'owner says yes');
   out.owner = [await told(), await text(p, '.link-to .how')];
   await tap(p, 'Connect Railway'); await other('without allowing');
@@ -156,6 +159,7 @@ const out = { asked: [] }, errors = [];
   out.account = [(await at(p))[0], await p.locator('.delete').isVisible()];
   await p.locator('.gone summary').click(); await p.locator('.delete').click();
   out.account.push((await at(p))[0], await told());
+  await p.goBack(); out.afterGone = [(await at(p))[0], await text(p, '#screen h2')];
   await p.goto(base + 'customer');
   // the logo keeps its size beside a long address
   await tap(p, 'email link'); await p.locator('#words').fill('a.very.long.name.of.a.person.' .repeat(3) + 'x@crumb.example'); await tap(p, 'Send me'); await tap(p, 'open the link');
@@ -354,6 +358,8 @@ class Browser(unittest.TestCase):
     def test_an_account_can_be_deleted_after_a_second_tap(self):
         self.assertEqual(self.got["account"][:3], ["account", False, "signin"])
         self.assertIn("Your account is deleted", self.got["account"][3])
+        self.assertEqual(self.got["afterGone"][0], "signin")          # Back opens nothing from before
+        self.assertIn("Look after your app", self.got["afterGone"][1])
 
     def test_the_logo_keeps_its_size_and_the_keyboard_reaches_the_button_first(self):
         self.assertEqual((self.got["logo"], self.got["tab"]), (19, "main"))
@@ -366,7 +372,7 @@ class Browser(unittest.TestCase):
         self.assertIn("anna@crumb.example", g["mailed"][1])
         self.assertEqual((g["old"][0], g["old"][2]), ("mailed", "told"))
         self.assertIn("15 minutes old", g["old"][1])
-        self.assertEqual(g["me"], ["connect", "anna@crumb.example", "Harness"])          # it knows no app yet
+        self.assertEqual(g["me"], ["connect", "Account", "Harness"])          # it knows no app yet
 
     def test_the_rights_move_as_they_are_given_and_taken(self):
         first, both = self.got["rights"]
@@ -385,7 +391,7 @@ class Browser(unittest.TestCase):
         g = self.got
         self.assertEqual(g["all"], [True, ["crumb-orders", "crumb-website", "recipes", "old-shop"], "In this example the app is in crumb-orders. Choose that one.", "crumb-orders", ["Read the code of crumb-orders", "Open your other 3 repositories"]])
         self.assertIn("Waits for its owner", g["owned"][0])
-        self.assertEqual(g["owned"][1], 0)
+        self.assertEqual((g["owned"][1], g["copied"]), (0, True))
         self.assertEqual(g["owner"], ["The owner said yes. It can read crumb-orders now.", "Connected"])
 
     def test_approving_without_the_cloud_connects_it_and_comes_back(self):

@@ -520,6 +520,8 @@ It asks for nothing but its own files, reads nothing of the log and sends nothin
   deleting the account deletes both connections; the first reading is free; we email when a repository's owner has answered.
 - **No "never" that another right breaks**: a password kept at Railway is never seen, one written in the code can be, and both rows say so. Counts of orders and emails are read; who ordered what is not.
 - **For CUS-4**: the right to write is asked for at Approve, on GitHub's own page. That page is not there yet: `approve` goes straight to live, or by way of Railway when it is not connected.
+  Undo is one tap only while it watches: after the 30 minutes GitHub has to ask again, so Approve's "One tap" and the receipt's "Undo this change" must say so.
+- **After signing out or deleting the account, Back opens Sign in**, never a screen from before (`era` in `customer.js`).
 - **On a computer** (`size=full`, "On a computer" under the screen): the screen is a window of its own on the glass, without the path. A screen that gives a `side` has two columns there (sign in and connect);
   the others stay one column until their task gives them one. On a phone the `side` stands under the body.
 - **The state is in the browser's history**, one entry a step, so Back takes back a choice and a new load keeps it. `opened` gives an address that is opened by itself a state that can be
