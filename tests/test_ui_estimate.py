@@ -232,16 +232,25 @@ class Figures(Data):
         (self.box.folder / "prices.json").unlink()
         self.assertEqual([self.estimate("WEB-90")[k] for k in ("dollars", "priced")], [None, False])
 
-    def test_a_size_with_few_past_stories_is_named_when_sizes_are_used(self):
-        with self.box.est.db() as db:                         # a longer past, in which the size decides what a story took and a plain count cannot follow
+    def sizes_decide(self):
+        """A longer past, in which the size decides what a story took and a plain count cannot follow; four stories had 5 points."""
+        with self.box.est.db() as db:
             names = [r[1] for r in db.execute("PRAGMA table_info(est_stories)")]
             for i in (1, 2):
                 took = {"task": f"'{'AB'[i - 1]}LD-' || substr(task, 5)", **{c: f"strftime('%Y-%m-%dT%H:%M:%SZ', {c}, '+{i * 30} days')" for c in ("first_at", "last_at")}}
                 db.execute(f"INSERT INTO est_stories SELECT {', '.join(took.get(n, n) for n in names)} FROM est_stories WHERE task LIKE 'OLD-%'")
             db.execute("UPDATE est_stories SET points = CASE WHEN CAST(substr(task, 5) AS INT) / 8 * 7 % 5 < 2 THEN 1 ELSE 3 END")
             db.execute("UPDATE est_stories SET units = points * points")
+            db.execute("UPDATE est_stories SET points = 5 WHERE task IN ('BLD-36', 'BLD-37', 'BLD-38', 'BLD-39')")
+
+    def test_a_size_with_few_past_stories_is_named_when_sizes_are_used(self):
+        self.sizes_decide()
         got = self.estimate("WEB-90", "WEB-91")
         self.assertEqual((got["use"], got["thin"]), ("size", [5]))
+
+    def test_a_planned_story_has_no_size_also_when_sizes_count(self):
+        self.sizes_decide()
+        self.assertIsNone(self.estimate(planned=3)["use"])
 
     def test_how_it_did_on_past_runs_is_the_test_of_the_way_it_was_made(self):
         self.box.tested("10 units, plain count")
