@@ -33,7 +33,7 @@
   const near = ratio => Math.abs(ratio - 1) <= SAME;
   const against = ratio => ratio < 1 ? `${percent(ratio)} of` : `${P.far(ratio)}`;
   const off = (ratio, middle) => near(ratio) ? 'as estimated' : `${against(ratio)} the ${middle} estimated`;
-  const upper = text => text[0].toUpperCase() + text.slice(1);
+  const middleOf = (what, v) => WHAT[what].say(v).replace(/ units?$/, '');         // "3.5" beside other units, "2.0 hours"
 
   /* one judged story by one measure */
   function measured(s, what) {
@@ -87,7 +87,7 @@
     const w = WHAT[what], n = v.judged.length, sum = key => v.judged.reduce((t, s) => t + s[key], 0), gone = v.sessions.filter(s => s.stands === 'gone').length, parts = [];
     if (n > 1) {
       const used = sum('value'), mid = sum('mid'), its = v.sessions.filter(s => s.stands === 'judged').map(s => measured(s, other(what))).filter(m => m.ratio != null);
-      parts.push(`Together they ${w.did} ${w.say(used)}, ${off(used / mid, w.bare(mid))}.`);
+      parts.push(`Together they ${w.did} ${w.say(used)}, ${off(used / mid, middleOf(what, mid))}.`);
       if (its.length) parts.push(`${what === 'units' ? 'By working time' : 'By units'}, ${came(its, other(what))}.`);
     }
     if (data.collected_at) parts.push(`From the log as of ${moment(data.collected_at)}.`);
@@ -163,11 +163,11 @@
     const s = data.stories.find(s => s.id === id);
     if (!s) return null;
     const w = WHAT[what], m = measured(s, what), judged = s.stands === 'judged' && m.ratio != null, LAND = { over: ' That is above its range.', under: ' That is below its range.', inside: ' That is inside its range.' };
-    const said = judged ? `It ${w.did} ${w.say(m.used)}, ${off(m.ratio, w.say(m.mid).replace(/ units?$/, ''))}.${LAND[m.landed] || ''}`
+    const said = judged ? `It ${w.did} ${w.say(m.used)}, ${off(m.ratio, middleOf(what, m.mid))}.${LAND[m.landed] || ''}`
       : s.used ? `It ${w.did} ${w.say(m.used)}; the estimate said ${w.say(m.mid)}. ${STANDS[s.stands][2]}`
         : `It is estimated at ${w.say(m.mid)}${m.up == null ? '' : `, likely ${w.range(m).replace(/ units$/, '')}`}. ${STANDS[s.stands][2]}`;
     return {
-      id: s.id, name: nameOf(s), titled: !!s.title, size: s.size, lane: s.lane, judged, stands: s.stands, state: judged ? 'Judged' : ['late', 'partly'].includes(s.stands) ? 'Not judged' : STANDS[s.stands][0], said: said.trim(),
+      id: s.id, name: nameOf(s), titled: !!s.title, where: s.where, size: s.size, lane: s.lane, judged, stands: s.stands, state: judged ? 'Judged' : ['late', 'partly'].includes(s.stands) ? 'Not judged' : STANDS[s.stands][0], said: said.trim(),
       measures: ['units', 'hours'].map(k => { const x = measured(s, k), say = WHAT[k]; return { what: k, used: x.used == null ? null : say.say(x.used), estimate: say.say(x.mid), range: x.up == null ? null : say.range(x), ratio: x.ratio, from: x.from, to: x.to,
         top: Math.max(1, x.to || 0, Math.min(x.ratio || 0, FAR)) * AIR, beyond: x.ratio > Math.max(1, x.to || 0, FAR) * AIR }; }),
       jobs: jobsOf(s, what), when: `Estimated on ${moment(s.estimate.made_at)}, from ${some(s.estimate.known, 'finished story')}.` + (s.first ? ` Its work began on ${moment(s.first)} and ended on ${moment(s.last)}.` : ''),

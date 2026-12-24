@@ -90,6 +90,9 @@ class Headline(Page):
         self.assertTrue(self.view(story("A-1", 1), story("A-2", 1))["headline"].endswith("So far both used less than estimated."))
         self.assertTrue(self.view(*(story(f"A-{i}", 9) for i in range(3)))["headline"].endswith("So far all 3 used more than estimated."))
 
+    def test_the_hours_together(self):
+        self.assertTrue(self.view(*SIX, what="hours")["subLine"].startswith("Together they took 14 hours, 1.1 times the 12 hours estimated. By units, 3 used less"))
+
     def test_enough_and_it_fails_by_its_width(self):
         got = self.view(*(story(f"WEB-{i}", 3) for i in range(12)))
         self.assertEqual(got["headline"], "Not yet: 12 of 12 stayed within their upper end, but that end is up to 2.4 times the middle.")

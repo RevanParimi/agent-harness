@@ -202,7 +202,7 @@ function sheet() {
   }
   root.append(el('h3', '', 'On record'), el('p', 'words', s.when));
   if (s.again.length) root.append(el('p', 'words', `Estimated before that, and kept: ${s.again.join('; ')}.`));
-  if (s.measures[0].used != null) root.append(way('cost', 'See its sessions and tokens', 'cost?task=' + encodeURIComponent(s.id)), way('points', 'See it among stories of its size', 'points?story=' + encodeURIComponent(s.id)));
+  if (s.measures[0].used != null) root.append(way('cost', 'See its sessions and tokens', 'cost?task=' + encodeURIComponent(s.id)), ...(s.where === 'state' ? [way('proof', 'See its proof', 'proof?task=' + encodeURIComponent(s.id))] : []));
   else if (s.stands === 'waits') root.append(way('estimate', 'Estimate it anew', 'estimate?stories=' + encodeURIComponent(s.id)));
   root.scrollTop = same ? scrolled : 0;
 }

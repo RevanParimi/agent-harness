@@ -222,7 +222,7 @@ class Driven(unittest.TestCase):
     def test_one_story_and_its_ways(self):
         address, text, focus = self.got["story"]
         self.assertEqual((address, focus), ("record?story=WEB-100", "dx"))
-        for said in ("Judged The new part 0", "9.0 times the", "That is above its range.", "Where it differed", "from 73 finished stories", "See its sessions and tokens"):
+        for said in ("Judged The new part 0", "9.0 times the", "That is above its range.", "Where it differed", "from 73 finished stories", "See its sessions and tokens", "See its proof"):
             self.assertIn(said, text)
         self.assertEqual([m["edge"] for m in self.got["big"]], [True, False])
         self.assertEqual((self.got["cost"], self.got["again"], self.got["shut"]), ("cost?task=WEB-100", ["record?story=WEB-100", True], ["record", True]))
