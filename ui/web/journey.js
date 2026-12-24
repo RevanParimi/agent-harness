@@ -2,7 +2,8 @@
    each takes, and where every choice leads. Nothing here reads the harness's log, and nothing is sent anywhere.
 
    A state is a small plain object, kept in the browser's history, so that Back brings each choice again:
-     { by, mail, code, repo, cloud, scanned, told, back, goal, words, wrote, more, leave, limit, from, sent, said, note, about, held, stopped, end, done, stands, under, kept, log, look, typed }
+     { by, mail, code, repo, cloud, scanned, told, back, goal, words, wrote, more, leave, limit, from, sent, said, note, about, held, stopped, end, done, stands, under, kept, log, look, typed,
+       asker, people, who, guest, wish, month, lost, cut, acts }
    by     how the customer signed in          mail   the address the link went to
    code   GitHub let it into 'one' repository or 'all' of them, or has 'asked' the owner; null: not connected
    repo   the repository that is the app      cloud  the cloud account is connected; false: left out, null: not yet
@@ -23,6 +24,12 @@
    recheck  the change waits for its checks once more, as an older one was undone under it
    tested   the app was tested without the change that is being undone
    gone   millions that the work used which was just deleted
+   people who else is here: { mail, role, in: they came, sent: the day of the invitation, old: its link ran out }
+   who    whose page is open, null: your own       guest  the invitation that is being written: { mail, role }
+   wish   a role or a month's limit that is chosen and not saved yet
+   month  the limit for all goals of a month       asker  who suggested the goal, null: you
+   lost   the day the cloud account was lost, by nobody's tap here      cut  GitHub was disconnected, and the app is not read again yet
+   acts   what was changed in the settings: { text, day }
    ui/RULES.md, "The customer's screens"; tests/test_ui_journey.py. */
 (function (root) {
 'use strict';
@@ -32,7 +39,7 @@ const RATE = 0.43;                         // dollars for a million tokens in th
 const BROKE = 4;                           // minutes until something breaks, where the example lets it
 const AGAIN = { tokens: 2.1, minutes: 25 };           // what one sending back costs
 const LIMITS = [10, 20, 30];
-const MONTH = 60;                          // the customer's limit for all goals of a month, in millions
+const MONTH = 60, MONTHS = [30, 60, 90, 120];          // the limit for all goals of a month, in millions: the first one, and those that can be chosen
 const DAYS = ['Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday'];          // each goal of the example has an evening of its own
 
 /* may: 0 nothing, 1 read, 2 change its own copy, 3 put this one change live */
@@ -86,7 +93,21 @@ const subs = {
   undo: { of: 'receipt', name: 'Undo' },
   undoing: { of: 'receipt', name: 'Undoing' },
   'github-undo': { of: 'receipt', name: 'At GitHub' },
+  settings: { of: 'home', name: 'Settings' },
+  people: { of: 'home', name: 'People' },
+  invite: { of: 'home', name: 'Invite someone' },
+  person: { of: 'home', name: 'One person' },
+  links: { of: 'home', name: 'Connections' },
+  usage: { of: 'home', name: 'Limits and use' },
 };
+
+/* Who may do what: four steps, the highest first. Each may do all that the ones below it may. */
+const ROLES = [
+  { id: 'own', name: 'Owner', can: 'Also invites people, connects and disconnects, and sets the limit for a month.', says: 'owns this app too', let: 'Make them an owner too' },
+  { id: 'decide', name: 'Can decide', can: 'Also starts goals, puts changes live, sends them back and undoes them, within your limits.', says: 'can decide', let: 'Let them decide' },
+  { id: 'suggest', name: 'Can suggest', can: 'Also writes goals. They wait until somebody who decides starts them.', says: 'can suggest goals', let: 'Let them suggest goals' },
+  { id: 'look', name: 'Can look', can: 'Sees your app, every goal and receipt, and what was used. Changes nothing.', says: 'can look', let: 'Let them only look' },
+];
 
 steps.filter(s => s.who === 'you').forEach((s, i) => { s.n = i + 1; });
 
@@ -213,8 +234,22 @@ const TOLD = {
   'asked-write': `GitHub has asked the owner of ${REPO}. We email you when they answer. Then tap “Put it live” again.`,
   'no-undo': 'GitHub gave no right to write. Nothing was undone, and the change is still live.',
   'no-words': 'Write what should be different. One sentence is enough.',
+  you: 'This is your own address. You are here already.',
+  'gone-only': 'Your account is deleted. The app and both connections stay with its other owner.',
 };
-const toldOf = state => state.told === 'proved' ? `Done, and it works. ${goals.find(g => g.id === state.log.at(-1).goal).proof}.`
+/* the same, with a name or a number in it */
+const SAYS = {
+  here: s => `${s.guest.mail.trim().toLowerCase()} is here already, or was invited. Open their name to change what they may do.`,
+  invited: s => `We sent ${s.who} a link. It works once, for 7 days, and only for this address.`,
+  'sent-again': s => `Sent again to ${s.who}. Only the newest link works.`,
+  came: s => `${s.who} is here now, and ${roleOf(personOf(s).role).says}.`,
+  role: s => `Saved. ${s.who} ${roleOf(personOf(s).role).says} from now on.`,
+  removed: s => `${s.who} can no longer open anything here.`,
+  'taken-back': s => `The invitation is taken back. The link we sent to ${s.who} no longer works.`,
+  suggested: s => `${s.kept.at(-1).asker} suggests a goal. It waits on this page until you start it.`,
+  month: s => `Saved. From now on it may use ${tokens(s.month)} tokens a month, ${dollars(s.month)}.`,
+};
+const toldOf = state => SAYS[state.told] ? SAYS[state.told](state) : state.told === 'proved' ? `Done, and it works. ${goals.find(g => g.id === state.log.at(-1).goal).proof}.`
   : state.told === 'asked-undo' ? `GitHub has asked the owner of ${REPO}, and we email you when they answer. If it cannot wait, the owner can take back this one change at GitHub: ${sinceOf(state)}.`
   : state.told === 'stuck' ? `Nothing was undone: ${newer(state) && !state.tested ? newerOf(state) + ', needs this one. Undo that one first' : 'the old version did not start. The change is still live, and your app runs as before. Try it once more'}, or give it a goal that takes this one out.`
   : state.told === 'left' ? `The change is deleted, and your app stays as it is. The ${tokens(state.log.at(-1).used)} tokens stay used.`
@@ -238,10 +273,10 @@ function rights(state) {
       can: 'See what fails and how often, and how many orders and emails went through. Numbers only.', cannot: 'See who ordered what, restart the app or change it.',
       know: 'An error can hold the name or address of a customer. Those are blanked out before it reads them.',
       called: 'Railway calls it “Viewer”, for one project.', ends: 'When you disconnect Railway.' },
-    { id: 'copy', when: 'later', by: 'when you start a goal', name: 'Change a copy of its own',
+    { id: 'copy', when: ['working', 'limit', 'approve'].includes(state.stands) ? 'now' : 'later', by: 'when you start a goal', name: 'Change a copy of its own',
       can: 'Try a change and test it on a copy that no customer sees.', cannot: 'Touch your repository or the live app.',
       called: 'Nothing new at GitHub or Railway: the copy is with us.', ends: 'When the goal is done, or you stop it.' },
-    { id: 'live', when: 'later', by: 'each time you approve', name: 'Put one change live',
+    { id: 'live', when: state.stands === 'watching' ? 'now' : 'later', by: 'each time you approve', name: 'Put one change live',
       can: 'Save the change you approved in your repository. Railway then puts it live.', cannot: 'Put anything else live.',
       called: 'GitHub calls it “Contents: read and write”, and asks you on its own page each time.', ends: '30 minutes after the change went live: we take this right off at GitHub ourselves. To undo it later is a new yes.' },
     ...(wide ? [] : [{ id: 'others', when: 'never', name: 'Open your other repositories', why: 'GitHub opens only the one you pick.' }]),
@@ -252,14 +287,16 @@ function rights(state) {
 
 const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null, scanned: false, told: null, back: null,
   goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], note: '', about: [], held: false, stopped: false, fell: null, paid: 0, recheck: false, stands: null,
-  end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '', gone: null, tested: false });
+  end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '', gone: null, tested: false,
+  asker: null, people: [], who: null, guest: { mail: '', role: 'look' }, wish: null, month: MONTH, lost: null, cut: false, acts: [] });
 
 /* the step of the path that a screen belongs to */
-const stepOf = id => id === 'home' ? HOME : find(subs[id] ? subs[id].of : id);
+const stepOf = id => { const of = subs[id] ? subs[id].of : id; return of === 'home' ? HOME : find(of); };
 const find = id => steps.find(s => s.id === id) || null;
 const goalOf = state => goals.find(g => g.id === state.goal);
 /* the goals that can be chosen: not done, not waiting, not under way. What is broken while the app runs needs the cloud account */
-const choices = state => goals.filter(g => !state.done.includes(g.id) && (state.cloud !== false || !g.cloud) && !state.kept.some(k => k.goal === g.id)
+const knows = (state, g) => !g.cloud || state.cloud !== false || !!state.lost;          // what it saw before it lost the cloud account it still knows
+const choices = state => goals.filter(g => !state.done.includes(g.id) && knows(state, g) && !state.kept.some(k => k.goal === g.id)
   && !(state.under && state.under.goal === g.id) && !(state.stands && state.goal === g.id));
 /* what the scan found of them */
 const found = state => choices(state).filter(g => !g.own);
@@ -280,7 +317,7 @@ function leg(state) {
     kind: !state.from ? 'first' : state.sent && state.from === needs({ ...state, sent: state.sent - 1 }) ? 'sent' : 'limit' };
 }
 const checked = state => goalOf(state).checks.map(n => n + state.sent);           // each sending back adds a check of its own
-const used = (state, step) => step === 'limit' || state.end === 'stopped' ? Math.min(state.limit, needs(state)) : needs(state);
+const used = (state, step) => state.used != null ? state.used : step === 'limit' || state.end === 'stopped' ? Math.min(state.limit, needs(state)) : needs(state);          // a line of the log knows it
 
 function minutesOf(step, state) {
   if (step.id === 'working') return goalOf(state).minutes + AGAIN.minutes * state.sent;
@@ -353,14 +390,33 @@ function undoSays(state) {
 /* ---------- one goal after the other, and the month ---------- */
 
 /* what belongs to one goal; the rest of the state belongs to the customer */
-const RUN = ['goal', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'note', 'about', 'held', 'stopped', 'fell', 'paid', 'recheck', 'stands'];
+const RUN = ['goal', 'asker', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'note', 'about', 'held', 'stopped', 'fell', 'paid', 'recheck', 'stands'];
 const packed = state => Object.fromEntries(RUN.map(k => [k, state[k]]));
 
 /* millions used by a goal that stands there */
 const spent = (run, stands) => !stands ? 0 : (stands === 'working' ? leg(run).now : used(run, stands)) - run.paid;
 const monthUsed = state => +([...state.log.map(e => e.used - e.paid), ...state.kept.filter(k => k.stopped).map(k => k.limit - k.paid)].reduce((a, b) => a + b, 0)
   + (state.under ? spent(state.under, state.under.stands) : 0) + spent(state, state.stands)).toFixed(1);
-const left = state => Math.max(0, +(MONTH - monthUsed(state)).toFixed(1));
+const left = state => Math.max(0, +(state.month - monthUsed(state)).toFixed(1));
+/* what a goal under way may still take, up to its own limit */
+const rest = run => ['working', 'limit', 'approve'].includes(run.stands) ? Math.max(0, run.limit - run.paid - spent(run, run.stands)) : 0;
+/* the month cannot go below this: what is used, and what was already allowed */
+const floor = state => +(monthUsed(state) + rest(state) + (state.under ? rest(state.under) : 0)).toFixed(1);
+const months = state => MONTHS.map(n => [n, n >= floor(state)]);
+/* where it went, goal by goal, the most first; it adds up to what the month says */
+function where(state) {
+  const sum = {}, count = (run, n) => { if (n > 0) sum[run.goal] = { goal: run.goal, words: wordsOf(run), n: +((sum[run.goal] ? sum[run.goal].n : 0) + n).toFixed(1) }; };
+  for (const e of state.log) count(e, e.used - e.paid);
+  for (const k of state.kept) if (k.stopped) count(k, k.limit - k.paid);
+  for (const run of [state.under, state]) if (run) count(run, spent(run, run.stands));
+  return Object.values(sum).sort((a, b) => b.n - a.n);
+}
+/* what the chosen limit for a month means */
+function usageSays(state) {
+  const n = state.wish || state.month, least = months(state).filter(([, ok]) => !ok).at(-1), cost = m => Math.round(m * RATE), diff = Math.abs(cost(n) - cost(state.month));
+  return `${dollars(n).replace('about', 'About')} a month at the very most${diff ? `, $${diff} ${n > state.month ? 'more' : 'less'} than now` : ''}. It counts from 0 again on the 1st.`
+    + (least ? ` ${tokens(least[0])} is not possible now: ${rest(state) + (state.under ? rest(state.under) : 0) ? `with what the goal at work may still take, it comes to ${tokens(floor(state))}` : `${tokens(monthUsed(state))} are used already`}.` : '');
+}
 
 /* the limits, and whether the month still has room for each */
 const limits = state => LIMITS.map(n => [n, n <= left(state)]);
@@ -374,7 +430,7 @@ const raised = state => Math.max(state.limit, Math.min(state.limit + 10, Math.fl
 
 /* a goal from its beginning */
 function begin(state, goal, more) {
-  const next = { ...state, goal, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, fell: null, paid: 0, recheck: false, stands: null, end: null, ...more };
+  const next = { ...state, goal, asker: null, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, fell: null, paid: 0, recheck: false, stands: null, end: null, ...more };
   return { ...next, limit: firstLimit(next) };
 }
 const clear = state => { const [first] = [...found(state), ...choices(state)]; return begin(state, first ? first.id : state.goal); };
@@ -426,11 +482,13 @@ function hours(state) {
 
 const working = state => state.stands && state.goal;
 /* what still needs care, in the order of the scan: the same numbers on the map and in the lists */
-const open = state => goals.filter(g => !g.own && !state.done.includes(g.id) && g.id !== working(state) && (state.cloud !== false || !g.cloud));
+const open = state => goals.filter(g => !g.own && !state.done.includes(g.id) && g.id !== working(state) && knows(state, g));
 const COUNT = ['No', 'One', 'Two', 'Three'];
 function homeSays(state) {
   if (state.stands === 'approve') return { asks: state.sent ? state.said.at(-1).it ? 'Put right. It waits for you.' : 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.', title: wordsOf(state) };
   if (state.stands === 'limit') return { asks: `It stopped at your limit, ${tokens(state.limit)}`, title: 'May it go on?' };
+  if (state.cut) return { title: 'It can no longer see your app.' };
+  if (state.lost && !state.stands) return { asks: 'Railway no longer lets it in', title: 'Connect it again?' };
   const all = open(state), n = all.length, still = all.some(g => g.id === 'mail') && 'Order emails still do not go out. ';
   if (state.stands === 'working') return { title: still ? still + 'It is working on another goal.' : 'It is working on your goal' };
   if (state.stands === 'watching') return { title: still ? still + 'Another change is being watched.' : 'Your change is live, and it is being watched' };
@@ -447,14 +505,81 @@ function didSays(state) {
 const monthSays = state => limits(state).some(([, ok]) => ok) || state.stands ? null : `${tokens(left(state))} left: too little to start a goal this month.`;
 /* the most the month can come to with this goal, and with the one at work up to its own limit */
 function ahead(state) {
-  const { under } = state, all = monthUsed(state) + state.limit + (under ? Math.max(0, under.limit - spent(under, under.stands)) : 0);
-  return { most: +Math.min(MONTH, all).toFixed(1), both: !!under, past: all > MONTH };
+  const all = floor(state) + state.limit - state.paid;
+  return { most: +Math.min(state.month, all).toFixed(1), both: !!state.under, past: all > state.month };
 }
 /* counts of the live app; without the cloud account there are none */
 function liveSays(state) {
   if (state.cloud === false) return null;
   if (state.stands === 'watching' && state.goal === 'mail') return 'Since it went live: 2 orders, 2 emails arrived';
   return `Last hour: 9 orders, ${state.done.includes('mail') ? '9 emails sent, no new errors' : 'and no email sent'}`;
+}
+
+/* ---------- the settings ---------- */
+
+const today = state => DAYS[Math.max(0, state.log.length - (state.stands || !state.log.length ? 0 : 1)) % DAYS.length];
+const did = (state, text) => ({ ...state, acts: [...state.acts, { text, day: today(state) }] });
+const roleOf = id => ROLES.find(r => r.id === id);
+const mine = state => (state.by === 'email' && state.mail) || MAIL;
+/* everybody, you first */
+const team = state => [{ mail: mine(state), role: 'own', in: true, you: true }, ...state.people];
+const personOf = state => state.people.find(p => p.mail === state.who) || null;
+const setPerson = (state, more) => ({ ...state, people: state.people.map(p => p.mail === state.who ? { ...p, ...more } : p) });
+const mayDecide = p => p.in && ['own', 'decide'].includes(p.role);
+const maySuggest = p => p.in && p.role !== 'look';
+const NUMBER = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+const number = n => NUMBER[n] || String(n), Word = n => number(n)[0].toUpperCase() + number(n).slice(1);
+function peopleSays(state) {
+  const here = team(state).filter(p => p.in).length, some = team(state).filter(mayDecide).length;
+  return (some === 1 ? 'Only you decide' : some < here ? `${Word(some)} of ${number(here)} people decide` : some === 2 ? 'Both of you decide' : `All ${number(some)} of you decide`) + ' what goes live';
+}
+/* the settings on one page: a sentence, and how each part of them stands */
+function settingsSays(state) {
+  const some = team(state).filter(mayDecide).length, others = state.people.filter(p => p.in).length, wait = state.people.length - others;
+  return {
+    title: `${some === 1 ? 'Only you' : Word(some) + ' people'} decide, and ${!ready(state) ? 'it cannot see your code' : state.stands === 'watching' ? 'one change is being put live' : state.stands ? 'it changes only its own copy' : 'it can only read'}`,
+    people: (others ? `You and ${number(others)} other${others > 1 ? 's' : ''}` : 'Only you') + (wait ? `. ${Word(wait)} invitation${wait > 1 ? 's are' : ' is'} not answered` : ''),
+    links: ready(state) ? state.cloud ? 'GitHub and Railway' : `GitHub. Railway ${state.lost ? 'no longer lets it in' : 'is not connected'}` : state.cloud ? 'Railway. GitHub is not connected' : 'Nothing is connected',
+    usage: `${tokens(monthUsed(state))} of ${tokens(state.month)} tokens used this month`,
+    account: state.by === 'email' ? `Signed in as ${mine(state)}` : 'Signed in with GitHub',
+  };
+}
+/* an invitation gives the least unless more is chosen; an owner is made only of somebody who is here */
+const GUEST = { mail: '', role: 'look' };
+function invite(state, given) {
+  const mail = (given || '').trim().toLowerCase(), no = told => ['invite', { ...state, guest: { ...state.guest, mail: given || '' }, told }];
+  if (!mailOk(mail)) return no('bad');
+  if (mail === mine(state).toLowerCase()) return no('you');
+  if (state.people.some(p => p.mail === mail)) return no('here');
+  const person = { mail, role: state.guest.role, in: false, sent: today(state), old: false };
+  return ['people', did({ ...state, people: [...state.people, person], who: mail, guest: GUEST, told: 'invited' }, `You invited ${mail}: ${roleOf(person.role).name.toLowerCase()}`)];
+}
+/* somebody else writes a goal: it waits for a start like one of your own, beside what is at work */
+function suggest(state) {
+  const base = aside(state), goal = choices(base).at(-1), who = personOf(state);
+  if (!who || !maySuggest(who) || !goal) return ['person', state];
+  return ['home', { ...state, wish: null, kept: [...state.kept, { ...packed(begin(base, goal.id)), asker: who.mail, held: true }], told: 'suggested' }];
+}
+/* GitHub is disconnected: what was read is deleted, and with it every change made from it. What was paid stays counted. */
+const madeOf = state => ({ now: ['working', 'limit', 'approve'].includes(state.stands), kept: state.kept.filter(k => k.stopped || k.fell) });
+function cutCode(state) {
+  const { now, kept } = madeOf(state), n = now ? +(spent(state, state.stands) + state.paid).toFixed(1) : 0;
+  let log = now ? [...state.log, entry(state, 'cut', n)] : state.log;
+  for (const k of kept) if (k.stopped) log = [...log, entry({ ...k, log }, 'stopped', k.limit)];
+  const next = { ...state, log, kept: state.kept.filter(k => !kept.includes(k)), stands: null, code: null, repo: null, cut: true, told: 'off-code' };
+  return did(clear(next), 'You disconnected GitHub');
+}
+function cutSays(state) {
+  const { now, kept } = madeOf(state), gone = [now && `the goal that is under way (${tokens(spent(state, state.stands) + state.paid)} tokens)`, kept.length > 0 && `the kept work of ${kept.length === 1 ? 'one goal' : number(kept.length) + ' goals'}`].filter(Boolean);
+  return 'It can no longer read your code, and what it had read is deleted at once. Your app runs as before, and what is live stays live.'
+    + (gone.length ? ` Deleted with it, as it was made from your code: ${gone.join(' and ')}. The tokens stay used.` : '') + (state.kept.length > kept.length ? ' Goals that have not started stay on your list.' : '');
+}
+/* deleting an account: the app goes with its last owner */
+const heirs = state => state.people.filter(p => p.in && p.role === 'own');
+function goneSays(state) {
+  const heir = heirs(state)[0], n = state.people.length;
+  if (heir) return `This deletes your name and email address. The app stays with ${heir.mail}, who owns it too, with both connections. It cannot be taken back.`;
+  return `This deletes your name and email address, both connections and everything it has read. Your app stays as it is. It cannot be taken back.` + (n ? ` ${n === 1 ? 'One other person loses' : Word(n) + ' other people lose'} their way in: to leave it to one of them, make them an owner first.` : '');
 }
 
 /* who signs in again and has something here comes home */
@@ -477,26 +602,28 @@ const ways = {
     owner: s => ['connect', s.code === 'asked' ? { ...s, code: 'one', told: 'owner' } : s],
     cloud: s => ['railway', { ...s, back: null }],
     account: s => ['account', s],
-    offCode: s => ['connect', { ...s, code: null, repo: null, told: 'off-code' }],
-    offCloud: s => ['connect', { ...s, cloud: null, told: 'off-cloud' }],
-    read: s => ready(s) ? ['reading', chosen(aside({ ...s, cloud: !!s.cloud }))] : ['connect', s],
+    // once there is a home, what goes with a connection is said in the settings
+    offCode: s => s.scanned ? ['links', s.under ? away(s) : s] : ['connect', { ...s, code: null, repo: null, told: 'off-code' }],
+    offCloud: s => s.scanned ? ['links', s.under ? away(s) : s] : ['connect', { ...s, cloud: null, told: 'off-cloud' }],
+    app: s => s.scanned ? ['home', s.under ? away(s) : s] : ['connect', s],
+    read: s => ready(s) ? ['reading', chosen(aside({ ...s, cloud: !!s.cloud, lost: null }))] : ['connect', s],
   },
   account: {
-    back: s => [s.back === 'home' ? 'home' : 'connect', { ...s, back: null }],
+    back: s => [s.back || 'connect', { ...s, back: null }],
     out: s => ['signin', { ...s, by: null, back: null, told: 'out' }],
-    gone: () => ['signin', { ...start(), told: 'gone' }],
+    gone: s => ['signin', { ...start(), told: heirs(s).length ? 'gone-only' : 'gone' }],
   },
   'github-code': {
-    yes: s => ['connect', { ...s, code: 'one', repo: REPO }],
-    all: s => ['connect', { ...s, code: 'all', repo: null }],
-    asked: s => ['connect', { ...s, code: 'asked', repo: REPO }],
-    no: s => ['connect', { ...s, told: 'no-code' }],
+    yes: s => [s.back || 'connect', { ...s, code: 'one', repo: REPO, back: null }],
+    all: s => ['connect', { ...s, code: 'all', repo: null, back: null }],
+    asked: s => ['connect', { ...s, code: 'asked', repo: REPO, back: null }],
+    no: s => [s.back || 'connect', { ...s, told: 'no-code', back: null }],
   },
   railway: {
-    yes: s => [['scan', 'home'].includes(s.back) ? 'reading' : s.back || 'connect', { ...s, cloud: true, back: null }],
-    no: s => [s.back || 'connect', { ...(s.back === 'home' ? restored(s) : s), told: 'no-cloud', back: null }],
+    yes: s => [['scan', 'home', 'links'].includes(s.back) ? 'reading' : s.back || 'connect', { ...s, cloud: true, lost: null, back: null }],
+    no: s => [s.back || 'connect', { ...(['home', 'links'].includes(s.back) ? restored(s) : s), told: 'no-cloud', back: null }],
   },
-  reading: { later: s => ['scan', { ...chosen(s), scanned: true }] },
+  reading: { later: s => ['scan', { ...chosen(s), scanned: true, cut: false }] },
   scan: {
     pick: (s, goal) => ['scan', goal === s.goal ? s : begin(s, goal)],
     cloud: s => ['railway', { ...s, back: 'scan' }],
@@ -519,6 +646,7 @@ const ways = {
   },
   budget: {
     limit: (s, limit) => ['budget', limit <= left(s) ? { ...s, limit } : s],
+    usage: s => ['usage', { ...s, back: 'budget' }],
     start: s => s.under ? ['home', keep(s, 'next')] : fits(s) ? ['working', { ...s, ...FRESH }] : ['budget', s],          // one goal at a time
     keep: s => ['home', keep(s)],
     home: s => ['home', away(s)],
@@ -527,6 +655,7 @@ const ways = {
   limit: {
     more: s => raised(s) > s.limit ? ['working', { ...s, limit: raised(s), from: s.limit }] : ['limit', s],
     stop: s => ['receipt', { ...s, end: 'stopped' }],
+    usage: s => ['usage', { ...s, stands: 'limit', back: 'limit' }],          // seen from there, its own use counts too
     home: s => ['home', { ...s, stands: 'limit' }],
   },
   approve: {
@@ -561,7 +690,7 @@ const ways = {
   },
   watching: { broke: s => ['receipt', { ...s, end: 'broke' }], later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['undoing', s], home: s => ['home', { ...s, stands: 'watching' }] },
   receipt: {
-    undo: s => [shown(s).end === 'live' ? 'undo' : 'receipt', s],
+    undo: s => [shown(s).end === 'live' && !s.cut ? 'undo' : 'receipt', s],
     wrong: s => [s.end === 'undone' ? 'sendback' : 'receipt', s],
     newer: s => ['receipt', sequel(s) && sequel(s).at != null ? { ...s, look: sequel(s).at } : s],
     retry: s => s.end === 'broke' ? again(s, { text: goalOf(s).fault, about: [], it: true }) : ['receipt', s],
@@ -592,13 +721,66 @@ const ways = {
     back: s => ['home', s.taken && choices(s).some(g => g.id === s.taken.goal.goal) ? { ...s, kept: [...s.kept.slice(0, s.taken.i), s.taken.goal, ...s.kept.slice(s.taken.i)] } : s],
     look: (s, i) => s.log[i] ? ['receipt', { ...s, look: i }] : ['home', s],
     cloud: s => ['railway', { ...aside(s), back: 'home' }],
-    account: s => ['account', { ...s, back: 'home' }],
+    settings: s => ['settings', s],
+    usage: s => ['usage', { ...s, back: 'home' }],
+    connect: s => ['connect', s],
+  },
+  settings: {
+    people: s => ['people', s], links: s => ['links', s], usage: s => ['usage', s],
+    account: s => ['account', { ...s, back: 'settings' }],
+    home: s => ['home', s],
+  },
+  people: {
+    invite: s => ['invite', s],
+    open: (s, mail) => ['person', { ...s, who: mail }],
+    back: s => ['settings', { ...s, who: null }],
+    home: s => ['home', { ...s, who: null }],
+  },
+  invite: {
+    typing: (s, mail) => ['invite', { ...s, guest: { ...s.guest, mail } }],
+    role: (s, role) => ['invite', roleOf(role) && role !== 'own' ? { ...s, guest: { ...s.guest, role } } : s],
+    send: invite,
+    back: s => ['people', { ...s, guest: GUEST }],
+    home: s => ['home', { ...s, guest: GUEST }],
+  },
+  person: {
+    role: (s, role) => ['person', personOf(s) && roleOf(role) && (role !== 'own' || personOf(s).in) ? { ...s, wish: role === personOf(s).role ? null : role } : s],
+    save: s => ['person', s.wish && personOf(s) ? did({ ...setPerson(s, { role: s.wish }), wish: null, told: 'role' }, `${s.who} ${roleOf(s.wish).says} now`) : s],
+    accept: s => ['person', personOf(s) && !personOf(s).in && !personOf(s).old ? did({ ...setPerson(s, { in: true }), told: 'came' }, `${s.who} came, by your invitation`) : s],
+    old: s => ['person', personOf(s) && !personOf(s).in ? setPerson(s, { old: true }) : s],
+    again: s => ['person', personOf(s) && !personOf(s).in ? { ...setPerson(s, { old: false, sent: today(s) }), told: 'sent-again' } : s],
+    remove: s => {
+      const p = personOf(s);
+      return p ? ['people', did({ ...s, people: s.people.filter(q => q !== p), wish: null, told: p.in ? 'removed' : 'taken-back' }, p.in ? `You took away the access of ${p.mail}` : `You took back the invitation of ${p.mail}`)] : ['person', s];
+    },
+    suggest,
+    back: s => ['people', { ...s, wish: null, who: null }],
+    home: s => ['home', { ...s, wish: null, who: null }],
+  },
+  links: {
+    code: s => ['connect', s],
+    narrow: s => ['github-code', { ...s, back: 'links' }],
+    cloud: s => ['railway', { ...aside(s), back: 'links' }],
+    // while a change is watched it must be able to put the old version back
+    offCode: s => ['links', ready(s) && s.stands !== 'watching' ? cutCode(s) : s],
+    offCloud: s => ['links', s.cloud && s.stands !== 'watching' ? did({ ...s, cloud: false, told: 'off-cloud' }, 'You disconnected Railway') : s],
+    lost: s => ['links', s.cloud && s.stands !== 'watching' ? { ...s, cloud: false, lost: today(s) } : s],
+    back: s => ['settings', s],
+    home: s => ['home', s],
+  },
+  usage: {
+    pick: (s, n) => ['usage', months(s).some(([m, ok]) => ok && m === n) ? { ...s, wish: n === s.month ? null : n } : s],
+    save: s => ['usage', s.wish ? did({ ...s, month: s.wish, wish: null, told: 'month' }, `You changed the month’s limit from ${tokens(s.month)} to ${tokens(s.wish)}`) : s],
+    leave: s => ['usage', { ...s, wish: null }],
+    back: s => [s.back || 'settings', { ...s, stands: s.back === 'limit' ? null : s.stands, back: null, wish: null }],
+    home: s => { const next = { ...s, back: null, wish: null }; return ['home', s.back === 'budget' ? away(next) : next]; },
   },
 };
+const WITHOUT = ['look', 'settings', 'usage', 'connect', 'drop', 'back'];          // what home can still do when it cannot see the app
 const leads = (step, name) => !!(ways[step] || {})[name];
 function act(step, state, name, given) {
   const way = (ways[step] || {})[name];
-  if (!way) return { step, state };
+  if (!way || (step === 'home' && state.cut && !WITHOUT.includes(name))) return { step, state };
   const [next, after] = way({ ...state, told: null }, given);
   return { step: next, state: name === 'drop' ? after : { ...after, taken: null } };
 }
@@ -607,12 +789,13 @@ function act(step, state, name, given) {
 function opened(step, kept) {
   if (!ways[step]) return null;
   const state = { ...start(), ...(kept && kept.goal && kept.done && kept.log && kept.about && kept.said && kept.said.every(w => w && w.text) ? kept : {}) };
-  const past = step === 'home' || steps.indexOf(stepOf(step)) > 1;
+  const home = stepOf(step) === HOME, past = home || steps.indexOf(stepOf(step)) > 1;
+  if (state.cut && !home && !['connect', 'reading'].includes(stepOf(step).id) && !state.log[state.look]) state.cut = false;
   if (past || stepOf(step).id === 'connect') state.by = state.by || 'github';
-  if (past && !ready(state)) Object.assign(state, { code: 'one', repo: REPO });
+  if (past && !ready(state) && !state.cut) Object.assign(state, { code: 'one', repo: REPO });
   if (past && state.cloud === null) state.cloud = true;
-  // home as it is found the first time: one change is live
-  if (step === 'home') return { step, state: state.scanned ? { ...state, look: null } : { ...ended({ ...state, end: 'live' }), scanned: true } };
+  // home and its settings as they are found the first time: one change is live
+  if (home) return { step, state: state.scanned ? { ...state, look: null } : { ...ended({ ...state, end: 'live' }), scanned: true } };
   if (past && step !== 'reading') state.scanned = true;
   const before = state.log[state.look], of = stepOf(step).id;
   if (before && of === 'receipt') return { step: before.end === 'live' ? step : 'receipt', state };          // undone once is undone
@@ -632,7 +815,7 @@ function opened(step, kept) {
   return { step, state };
 }
 
-const api = { leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
+const api = { ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);

@@ -321,9 +321,9 @@ class Journey(unittest.TestCase):
     def test_every_screen_between_belongs_to_a_step(self):
         ids = {s["id"] for s in self.call("steps")}
         subs = self.call("subs")
-        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "account", "own", "ask", "limit", "sendback", "github-live", "undo", "undoing", "github-undo"})
+        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "account", "own", "ask", "limit", "sendback", "github-live", "undo", "undoing", "github-undo", "settings", "people", "invite", "person", "links", "usage"})
         for name, sub in subs.items():
-            self.assertIn(sub["of"], ids)
+            self.assertIn(sub["of"], ids | {"home"})
             self.assertEqual(self.call("stepOf", name)["id"], sub["of"])
             self.assertEqual(self.call("opened", name, None)["step"], name)
         self.assertTrue(self.call("opened", "mailed", None)["state"]["mail"])

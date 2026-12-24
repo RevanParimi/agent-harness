@@ -229,7 +229,7 @@ class Home(unittest.TestCase):
         state = self.home()
         self.assertEqual((state["done"], [e["goal"] for e in state["log"]], state["stands"], state["cloud"]), (["mail"], ["mail"], None, True))
         # a new load keeps what was there, also when nothing is done yet
-        _, busy = self.walk(state, "home", ["pick", "speed"], "next", "start", "home", "account")
+        _, busy = self.walk(state, "home", ["pick", "speed"], "next", "start", "home", "settings", "account")
         self.assertEqual(self.call("opened", "account", busy)["state"], busy)
         for kept in (self.walk(self.read(), "scan", "home")[1], self.walk(state, "home", ["pick", "speed"], "next", "start", "home")[1]):
             self.assertEqual(self.call("opened", "home", kept)["state"], kept)
@@ -354,11 +354,11 @@ class Home(unittest.TestCase):
         self.assertEqual(sums("budget", {**self.home(), "goal": "backup"}), 132)          # a goal that is looked at shows its own
 
     def test_who_signs_in_again_comes_home(self):
-        step, state = self.walk(self.home(), "home", "account", "out", "github", "yes")
+        step, state = self.walk(self.home(), "home", "settings", "account", "out", "github", "yes")
         self.assertEqual((step, state["done"]), ("home", ["mail"]))
-        self.assertEqual(self.walk(self.home(), "home", "account", "out", "email", ["send", "a@crumb.example"], "open")[0], "home")
-        self.assertEqual(self.walk(self.home(), "home", "account", "back")[0], "home")
-        self.assertEqual(self.walk(self.home(), "home", "account", "gone", "github", "yes")[0], "connect")
+        self.assertEqual(self.walk(self.home(), "home", "settings", "account", "out", "email", ["send", "a@crumb.example"], "open")[0], "home")
+        self.assertEqual(self.walk(self.home(), "home", "settings", "account", "back", "home")[0], "home")
+        self.assertEqual(self.walk(self.home(), "home", "settings", "account", "gone", "github", "yes")[0], "connect")
 
     def test_railway_from_home_leads_to_a_new_reading_or_back(self):
         alone = self.home(cloud=False, done=["backup"], log=[])
