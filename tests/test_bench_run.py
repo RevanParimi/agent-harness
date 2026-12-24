@@ -492,6 +492,18 @@ class Start(unittest.TestCase):
         self.assertIn('ArtifactData', lean)
         self.assertFalse(settings['enabledPlugins'][br.rp.LEAN_PLUGIN])
 
+    def test_the_effect_check_hook_stays_out_of_a_run(self):
+        """HARNESS-24: the run keeps the runner's rails, not the hook that reports what a phase's command did."""
+        def hook(script):
+            return {'matcher': 'Bash', 'hooks': [{'type': 'command', 'command': f'python3 -I /x/{script}'}]}
+        base = os.path.join(self.tmp.name, 'base.json')
+        put(base, json.dumps({'hooks': {'PreToolUse': [hook('pretool_bash.py'), hook('effect_check.py'),
+                                                       hook('pretool_files.py')]}}))
+        hooks = json.dumps(json.loads(read(br.make_settings(False, '/w/r1', self.tmp.name, base)))['hooks'])
+        self.assertNotIn('effect_check.py', hooks)
+        for wanted in ('pretool_bash.py', 'pretool_files.py', 'guard.py'):
+            self.assertIn(wanted, hooks)
+
 
 class Guard(unittest.TestCase):
     RUN = '/home/coder/work/r0123456789'
