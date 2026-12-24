@@ -218,7 +218,7 @@ class Browser(unittest.TestCase):
         self.assertEqual((title, menus, hours), ("Harness · Alerts", ["Fixed?", "Seen lately?"], 0))
 
     def test_the_sum_and_the_days_are_drawn_as_they_are_counted(self):
-        self.assertEqual(self.got["stand"], ["Not looked at yet 1", "Not fixed none has a task, 9 seen in the last 3 readings 10", "Being fixed 1", "Fix out, not proven 1", "Fixed 1"])
+        self.assertEqual(self.got["stand"], ["Not looked at yet 1", "Not fixed none has a task, 9 seen lately 10", "Being fixed 1", "Fix out, not proven 1", "Fixed 1"])
         for (level, wide), (want, n) in zip(self.got["meter"], (("gap", 1), ("gap", 10), ("open", 1), ("open", 1), ("good", 1)), strict=True):
             self.assertEqual(level, want)
             self.assertAlmostEqual(wide, n / 14, delta=.02)
@@ -248,7 +248,7 @@ class Browser(unittest.TestCase):
         address, state, title, says, parts = self.got["one"]
         self.assertEqual((address, state, title), ("alerts?problem=B-5", "Not fixed", "The page opens slowly after a deploy"))
         self.assertEqual(says, "It is not fixed. It stands on the list of findings, with no task of its own. The last 6 readings did not see it, which does not make it fixed.")
-        self.assertEqual(parts, ["When it was seen", "It has no task yet", "What raised it", "What a session wrote last, on 8 Mar"])
+        self.assertEqual(parts, ["When it was seen", "It has no task yet", "What a session wrote last, on 8 Mar", "What raised it"])
         self.assertEqual(self.got["notes"], [0, "Read the sessions’ own words", 2, "d:words"])
         self.assertEqual(self.got["untaken"], ["Still slow once.", "It starts when it gets one. To have it done, ask for it by its name, B-5.", "The list’s own condition for a task, as written:", "WEB-5 is built"])
         self.assertEqual(self.got["shut"], ["alerts", "problem:B-5"])

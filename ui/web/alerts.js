@@ -47,8 +47,8 @@ function strip(cells) {
 function key(...strips) {
   const k = el('p', 'skey'), one = (cls, text) => { const s = el('span', '', text), i = el('i', cls); s.prepend(i); k.append(s); };
   const has = is => strips.some(s => s.some(is));
-  one('seen', 'Seen in the day’s reading');
-  if (has(c => c.is === 'noted')) one('noted', 'Only noted by a session');
+  one('seen', 'Seen');
+  if (has(c => c.is === 'noted')) one('noted', 'Noted by a session');
   one('not', 'Not seen');
   if (view.bars.some(b => !b.read)) one('none', 'No reading');
   if (has(c => c.out)) one('out', 'A fix went out');
@@ -130,7 +130,7 @@ function chart() {
 /* ---------- the problems ---------- */
 
 /* one that has no sentence on the list is called by what was seen: its task's name tells the cure, not the fault */
-const cure = p => p.fix && !(p.entry && p.entry.title) ? 'its task: ' + plain(p.fix.title) : '';
+const cure = p => p.fix && !(p.entry && p.entry.title) && !p.title.endsWith(plain(p.fix.title)) ? 'its task: ' + plain(p.fix.title) : '';
 const seenAs = p => p.causes[0].name === p.title ? '' : p.causes[0].name + (p.causes.length > 1 ? `, and ${p.causes.length - 1} more` : '');
 const days = x => count(x.seen.length, 'day');
 
@@ -178,8 +178,8 @@ function noise(day) {
   const list = day ? view.noise.filter(x => x.seen.includes(day)) : view.noise;
   if (!list.length) return null;
   const p = panel('nofault', 'Looked at, and no fix planned', count(list.length, 'kind'));
-  p.append(el('p', 'mut', 'A session decided that these need no fix. That does not make them harmless: some warn of a risk that was accepted.'), head('What it was'),
-    ...firsts(list, 'noise', NONE, x => line(el('div', 'flat al'), x, x.name, [x.count > 1 && `${x.count} different ones`, x.failing && 'still not passed at the last readings'].filter(Boolean).join(' · '))));
+  p.append(el('p', 'mut', 'A session decided that these need no fix. That does not make them harmless.'), head('What it was'),
+    ...firsts(list, 'noise', NONE, x => line(el('div', 'flat al'), x, x.name, [x.count > 1 && `${x.count} different ones`, x.failing && `not passed on ${short(x.last)}`].filter(Boolean).join(' · '))));
   return p;
 }
 
@@ -248,6 +248,8 @@ function sheet() {
   on.append(strip(p.strip), ends, key(p.strip));
   root.append(el('h3', '', 'When it was seen'), el('p', 'mut', L.when(p, got.now) + '.'), on);
   if (p.state === 'open' && !p.fix && p.task) root.append(el('h3', '', 'It has no task yet'), ...untaken(p));
+  if (e && e.newest) root.append(el('h3', '', `What a session wrote last${e.newest.day ? ', on ' + short(e.newest.day) : ''}`), el('p', 'words', whole(e.newest.text)));
+  else if (e && e.brief) root.append(el('h3', '', 'What a session found'), el('p', 'words', whole(e.brief)));
   const ul = el('ul', 'record');
   for (const c of p.causes) {
     const li = el('li');
@@ -255,7 +257,6 @@ function sheet() {
     ul.append(li);
   }
   root.append(el('h3', '', 'What raised it'), ul);
-  if (e && e.newest) root.append(el('h3', '', `What a session wrote last${e.newest.day ? ', on ' + short(e.newest.day) : ''}`), el('p', 'words', whole(e.newest.text)));
   if (p.before.length) root.append(el('h3', '', p.before.length > 1 ? 'The fixes that did not hold' : 'The fix that did not hold'), ...p.before.map(b => taskWay({ id: b.id, stands: 'done' })));
   if (e && (e.what || e.notes.length)) {
     const all = reading.open.words, b = keyed('d:words', button('rest', all ? 'Hide the sessions’ own words' : 'Read the sessions’ own words', () => { reading.open.words = !all; render(); }));

@@ -59,6 +59,9 @@ HEAD = re.compile(r"^(?:Seen(?: again)? |Fixed )?(?:\d{1,2}(?:, | and | to )?)+ 
 INNER = re.compile(r"^\(([^()]*)\)\s*[:.]?\s*(.*)$", re.S)
 CODES = re.compile(r"\s*\((?=[^()]*(?:\b(?=\w*\d)[0-9a-f]{8,16}\b|\w\.py\b))[^()]*\)")
 BARE = re.compile(r"\s*\b(?=\w*\d)(?=\w*[a-f])[0-9a-f]{8,16}\b")
+FIRST = re.compile(r"^\d{1,2} [A-Z][a-z]{2}[a-z]* \d{4}: seen first on (?:[A-Z][a-z]{2} )?(\d{1,2}) ([A-Z][a-z]{2})")
+OTHER = re.compile(r"\ba different (?:one|fault|failure)\b")
+CATCH_ALL = "New kinds of warning"      # a check that says only that something new came
 FIXED_IN = re.compile(rf"^Fixed \d[^.:]{{0,24}}? (?:in|by) ({TASK})")
 MET = re.compile(r"\b(?:trigger|condition) (?:is |was |has been )?met\b")
 
@@ -157,6 +160,10 @@ def day_in(day: int, month: str, year: int) -> str | None:
 
 def noted_in(note: str, year: int) -> list[str]:
     """The days on which a session saw it, by the words a note begins with. `year` is meant where none is named."""
+    if OTHER.search(note):
+        return []
+    if m := FIRST.match(note):
+        return [d] if (d := day_in(int(m[1]), m[2], year)) else []
     m = NOTED.match(note)
     return sorted({d for n in re.findall(r"\d+", m[1]) if (d := day_in(int(n), m[2], int(m[3] or year)))}) if m else []
 
@@ -165,6 +172,11 @@ def day_of_note(note: str, year: int) -> str | None:
     y, month, day = note_day(note)
     names = {v: k for k, v in plan.MONTHS.items()}
     return day_in(day, names[month], y or year) if day else None
+
+
+def told(text: str) -> str:
+    """For one who reads no code: without the codes of causes and the places in the code."""
+    return sessions.short(begun(BARE.sub("", CODES.sub("", text)).strip(" :,")), TOLD)
 
 
 def newest_of(notes: list[str], year: int) -> dict | None:
@@ -315,10 +327,10 @@ def problems_of(causes: dict[str, dict], seen: dict[str, set[str]], days: list[d
         named = [m[1] for n in reversed(notes) if (m := FIXED_IN.match(n)) and m[1] not in (target, *before[ident])]
         tried = [f for i in [*before[ident], *named] if (f := fix_of(i, tasks or {}, book, on, days) or {"id": i, "title": i, "out": None}) and (i in before[ident] or f["out"] and max(on + noted) > f["out"])]
         lost = task and (listed and entries is None or not (listed and entry and not target) and (tasks is None or book is None))
-        out.append({"id": ident, "task": task, "title": (entry and entry["title"]) or names[0]["name"],
+        out.append({"id": ident, "task": task, "title": (entry and entry["title"]) or (f"A new kind of warning: {fix['title']}" if fix and f"“{CATCH_ALL}”" in names[0]["name"] else names[0]["name"]),
                     "state": "new" if not task else "unknown" if lost else stands(entry, fix, lately, quiet, noted), "lately": lately, "quiet": quiet, "first": on[0], "last": on[-1], "seen": on, "noted": noted,
                     "causes": names, "fix": fix, "before": [{k: f[k] for k in ("id", "title", "out")} for f in tried],
-                    "entry": entry and {**entry, "newest": newest_of(notes, year), "met": met_in(notes, year), "done": [i for i in dict.fromkeys(re.findall(TASK, entry["trigger"] or "")) if (tasks or {}).get(i, {}).get("state") == "done"]}})
+                    "entry": entry and {**entry, "newest": newest_of(notes, year), "brief": told(entry["what"] or "") or None, "met": met_in(notes, year), "done": [i for i in dict.fromkeys(re.findall(TASK, entry["trigger"] or "")) if (tasks or {}).get(i, {}).get("state") == "done"]}})
     return sorted(out, key=lambda p: (p["last"], len(p["seen"]), p["id"]), reverse=True)
 
 

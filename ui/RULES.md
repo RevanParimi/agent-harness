@@ -457,12 +457,12 @@ What broke in production, and is it fixed. All read-only, from the daily triage'
 - **A fix whose live check failed** goes on under the finding it led to, and is named there as an earlier fix.
 - **An entry of the list** is one row of its table or one bullet. Only words at its very beginning say it is done or closed; words further in may tell of another task. What was added later ("Seen again 5 Mar") is a note, newest first.
 - **What a session noted** ("Seen again 11 and 12 Dec 2026", at the beginning of a note) is a day of its own kind: the triage gave that day's causes to another task, or the session looked itself. It is never counted as a reading,
-  as such a note can also tell of a different failure. A fix is not called fixed while a note saw the fault after it went out.
+  as such a note can also tell of a different failure; when it says so itself ("a different one") it is no day of this one. A fix is not called fixed while a note saw the fault after it went out.
 - **The fixes that did not hold**: the one whose live check led to the finding, and one the list calls "Fixed 16 Dec in …" when the fault was seen or noted after its code went out. With no word of the fault since, nothing is claimed; the note stands in the sessions' words.
-- **The name of a problem** is the bold sentence of its entry. Without one it is the cause seen on most days, never the title of its task: that tells the cure ("The same alerts stop coming back"), not the fault.
-- **The newest note** is told without its head, the codes of causes and the places in the code, 300 characters at most. The whole of it is one tap away.
+- **The name of a problem** is the bold sentence of its entry. Without one it is the cause seen on most days, never the title of its task: that tells the cure ("The same alerts stop coming back"), not the fault. One cause names nothing: the check that only says something new came; there the task's title follows it.
+- **The newest note** is told without its head, the codes of causes and the places in the code, 300 characters at most; with no note, the finding is told the same way. The whole of it is one tap away.
 - **The list's condition for a task** is shown as the list's words. That it is met is said only when a note says so, with the day; that a task it names is done comes from the plan.
-- **What is judged no fault** can still warn: a check that one of the last 3 readings found not passed says so.
+- **What is judged no fault** can still warn: a check that one of the last 3 readings found not passed says so, with the day.
 - **What cannot be read** (the list, the plan, git's record) is said, and a problem that hangs on it "cannot be told". Without the triage's own files this page alone fails.
 
 ## What the page says (`web/alertlogic.js`, `web/alerts.js`; tests `tests/test_ui_alerts_page.py`, `tests/test_ui_alerts_browser.py`)

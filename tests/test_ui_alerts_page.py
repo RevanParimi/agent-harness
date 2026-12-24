@@ -64,10 +64,10 @@ class Headline(Page):
         self.assertEqual(self.view(rows=[todo, problem("B-9")])["headline"], "2 problems since 1 March, and none is fixed: 1 has no task.")
         self.assertEqual(self.view(rows=[todo, problem("B-9"), problem("WEB-3", "out", fix=fix())])["headline"], "3 problems since 1 March: 2 are not fixed, 1 of them with no task, and 1 has a fix not proven yet.")
         part = lambda rows: next(p["sub"] for p in self.view(rows=rows)["parts"] if p["key"] == "open")  # noqa: E731
-        self.assertEqual(part(ROWS), "none has a task, 2 seen in the last 3 readings")
-        self.assertEqual(part([todo, problem("B-9")]), "1 has no task, none seen in the last 3 readings")
-        self.assertEqual(part([problem("B-9", lately="yes", quiet=0)]), "it has no task, seen in the last 3 readings")
-        self.assertEqual(part([todo]), "not seen in the last 3 readings")
+        self.assertEqual(part(ROWS), "none has a task, 2 seen lately")
+        self.assertEqual(part([todo, problem("B-9")]), "1 has no task, none seen lately")
+        self.assertEqual(part([problem("B-9", lately="yes", quiet=0)]), "it has no task, seen lately")
+        self.assertEqual(part([todo]), "not seen lately")
         self.assertIsNone(part([problem("WEB-3", "out", fix=fix())]))
 
     def test_when_no_record_can_be_read_it_says_so_of_all(self):

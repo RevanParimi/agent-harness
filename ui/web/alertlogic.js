@@ -89,7 +89,7 @@
   function openNote(open) {
     const n = open.length, bare = open.filter(p => !p.fix).length, still = open.filter(p => p.lately === 'yes').length;
     if (!n) return null;
-    const seen = 'seen in the last 3 readings';
+    const seen = 'seen lately';
     if (n === 1) return (bare ? 'it has no task, ' : '') + (still ? '' : 'not ') + seen;
     return (!bare ? '' : bare === n ? 'none has a task, ' : `${bare} ${bare === 1 ? 'has' : 'have'} no task, `) + `${still === n ? 'all' : still || 'none'} ${seen}`;
   }

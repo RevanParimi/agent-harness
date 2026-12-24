@@ -672,6 +672,8 @@ div.al.flat{padding:10px 0;min-height:44px;line-height:1.35;overflow-wrap:anywhe
 .days1 .strip{height:30px}
 .days1 .dates{margin-top:6px}
 .days1 .skey{margin-top:10px}
+#detail.slip>.words+.mut{margin-top:12px}
+#detail.slip>.mut+.words{margin-top:2px}
 #detail.slip>.go{margin-top:12px;align-self:flex-start}
 #detail.slip>.record .sub{display:block;font-size:14px;color:var(--ink2)}
 .warn1{grid-column:1/-1;padding:14px 20px;background:#ECE9F4;border:0;font-size:16px}

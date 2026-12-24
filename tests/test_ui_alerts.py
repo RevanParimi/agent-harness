@@ -155,7 +155,8 @@ class Noted(Triage):
 
     def test_the_days_of_a_note_are_those_it_begins_with(self):
         for note, days in (("Seen again 11 and 12 Mar 2027 (triage): text on 14 Mar.", ["2027-03-11", "2027-03-12"]), ("Seen 7 Mar: a new kind.", ["2027-03-07"]), ("Seen again 30 Feb 2027.", []),
-                           ("8 Mar, read: still slow once.", []), ("Fixed 7 Mar in WEB-9.", []), ("22 Mar 2027: seen first on Sat 12 Mar.", [])):
+                           ("8 Mar, read: still slow once.", []), ("Fixed 7 Mar in WEB-9.", []), ("22 Mar 2027: seen first on Sat 12 Mar at 12:30.", ["2027-03-12"]),
+                           ("Seen again 9 Mar 2027 (triage): 1 more, a different one: see B-9", [])):
             self.assertEqual(alerts.noted_in(note, 2027), days, note)
 
     def test_the_newest_note_is_told_in_words_without_codes_and_places_in_the_code(self):
@@ -170,6 +171,17 @@ class Noted(Triage):
             got = alerts.newest_of([note], 2027)
             self.assertEqual((got["day"], got["text"]), told)
         self.assertIsNone(alerts.newest_of([], 2027))
+
+    def test_a_finding_with_no_note_is_told_by_its_own_words_the_same_way(self):
+        self.cause("b7", "B-7", "2027-03-10")
+        self.cause("a1", "B-1", "2027-03-10")
+        self.assertEqual((self.one("B-7")["entry"]["newest"], self.one("B-7")["entry"]["brief"]), (None, "Read in the code."))
+        self.assertEqual(alerts.told("A line is logged (guest.py::_review, then so). `x` No trade reads it."), "A line is logged. `x` No trade reads it.")
+
+    def test_a_check_that_only_says_something_new_came_does_not_name_the_fault(self):
+        self.fixed("WEB-3", out=None)
+        self.cause("c3", "WEB-3", "2027-03-02", source="ops alert", label="watchdog_new_kinds_warning (warning)", text="[watchdog] New kinds of warning\n\nDue now.")
+        self.assertEqual(self.one("WEB-3")["title"], "A new kind of warning: Title of WEB-3")
 
     def test_a_note_that_the_lists_condition_is_met_is_found_and_one_that_it_is_not_is_none(self):
         self.assertEqual(alerts.met_in(["9 Mar 2027: nothing.", "Seen again 8 Mar 2027 (triage): text. The promote condition is met (twice)."], 2027), "2027-03-08")
