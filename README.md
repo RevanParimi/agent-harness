@@ -107,8 +107,8 @@ Anything else goes to the model, also a longer sentence with those words and a l
 asks Claude how its own work stands. So does every failure: the installed command ends in `|| true`.
 Closing old sessions stays with a session: only its `archive_session` tool can archive one.
 
-**It is on** since 24 Dec 2026: the owner saw both answers in the Claude app, which frames them as "Claude Code
-stopped a message".
+**It is off** (owner, 24 Dec 2026, after trying it on the phone): the app frames an answer as a stopped message, and
+the owner prefers Claude's own status table. Do not switch it on again unless the owner asks.
 `python3 -I answer.py on|off|show` adds, removes or shows the `UserPromptSubmit` hook in each
 `~/.claude*/settings.json` (a linked one once); Claude Code reloads hooks, so running sessions get the
 change too. A prompt with a file or picture goes to the model. A product with a fixed push window and
