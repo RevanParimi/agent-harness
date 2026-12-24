@@ -1425,6 +1425,8 @@ button.tr-row>*{border-top:1px solid #EEEBF5}
 .tr-measure dt:first-child+dd{font-weight:500}
 @media(max-width:1120px){
   #tr-list,.tr-side,#tr-past.first{grid-column:1/-1}
+  .tr-row{grid-template-columns:minmax(0,1fr) minmax(0,220px) 104px}
+  .tr-row>.tr-strip,.tr-row>.tr-scale{padding:0 8px 0 18px}
   .tr-side{flex-direction:row}
   .tr-side>.p{flex:1;min-width:0}
   .tr-cells{grid-template-columns:repeat(2,minmax(0,1fr))}

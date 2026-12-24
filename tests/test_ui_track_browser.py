@@ -177,9 +177,9 @@ class Driven(unittest.TestCase):
 
     def test_it_answers_the_question_and_nothing_went_wrong_in_the_browser(self):
         head, sub, title, menu = self.got["head"]
-        self.assertEqual(head, "Too few to say yet: 4 estimates are judged, and it takes 10. So far 2 used more than estimated, 1 less and 1 the same.")
+        self.assertEqual(head, "Too few to say: 4 judged, 10 needed. So far 2 used more than estimated, 1 less and 1 the same.")
         self.assertIn("From the log as of 11 March, 08:30. 1 more has finished or left its list since.", sub)
-        self.assertEqual((title, menu), ("Harness · Track record", "Track record"))
+        self.assertEqual((title, menu), ("Harness · Track record", "Record"))
         self.assertEqual(self.got["errors"], [])
 
     def test_every_mark_stands_where_its_figure_is_and_the_middles_make_one_line(self):

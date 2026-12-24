@@ -77,7 +77,7 @@
     }
     const all = data.stories.length;
     if (!n) return `Too early to say: ${some(all, 'story')} ${all === 1 ? 'has an estimate, and it cannot' : 'have an estimate, and none can'} be judged yet.`;
-    if (line.passed == null) return `Too few to say yet: ${some(n, 'estimate')} ${n === 1 ? 'is' : 'are'} judged, and it takes ${data.cases}. So far ${came(v.judged, what)}.`;
+    if (line.passed == null) return `Too few to say: ${n} judged, ${data.cases} needed. So far ${came(v.judged, what)}.`;
     const past = line.cases - line.under, stayed = `${line.under} of ${line.cases} stayed within their upper end`;
     if (!line.holds) return `No: ${past} of ${line.cases} ${w.past} the upper end of their estimate. The line is ${Math.round((1 - data.under) * 10)} in 10.`;
     return line.passed ? `Yes: ${stayed}, and that end is at most ${line.widest.toFixed(1)} times the middle.` : `Not yet: ${stayed}, but that end is up to ${line.widest.toFixed(1)} times the middle.`;
@@ -151,7 +151,7 @@
       big: w.short(s.value), off: off(s.ratio, w.bare(s.mid)), why: why({ ...s, used: data.stories.find(x => x.id === s.id).used }, what),
     }));
     const v = { what, judged, sessions: seen, facets, filtered: f.on, narrowed: false, find: 'Task or word', to: '#tr-list', show: seen.length ? `Show ${some(seen.length, 'story')}` : 'No story matches',
-      list, tally, top, tallyLine: ranged.length ? `${tally.inside} of ${ranged.length} landed inside ${ranged.length === 1 ? 'its' : 'their'} range. If the ranges are right, about 8 in 10 do.` : '',
+      list, tally, top, tallyLine: ranged.length ? `${tally.inside} of ${ranged.length} landed inside ${ranged.length === 1 ? 'its' : 'their'} range. About 8 in 10 should.` : '',
       test: testOf(data, what), past: pastOf(data, what), open: openOf(seen, what) };
     v.headline = headline({ ...v, judged: judged.map(s => ({ ...s, used: { [what]: s.value } })) }, f, data, what);
     v.subLine = subLine(v, f, data, what);

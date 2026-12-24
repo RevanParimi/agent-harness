@@ -84,9 +84,9 @@ class Headline(Page):
 
     def test_too_few(self):
         got = self.view(*SIX, story("WEB-7"))
-        self.assertEqual(got["headline"], "Too few to say yet: 6 estimates are judged, and it takes 10. So far 3 used less than estimated, 2 more and 1 the same.")
+        self.assertEqual(got["headline"], "Too few to say: 6 judged, 10 needed. So far 3 used less than estimated, 2 more and 1 the same.")
         self.assertEqual(got["subLine"], "Together they used 27 units, 1.1 times the 24 estimated. By working time, 3 took less than estimated, 2 more and 1 the same. From the log as of 11 March, 08:30.")
-        self.assertTrue(self.view(*SIX[:1])["headline"].startswith("Too few to say yet: 1 estimate is judged, and it takes 10. So far it used less than estimated."))
+        self.assertTrue(self.view(*SIX[:1])["headline"].startswith("Too few to say: 1 judged, 10 needed. So far it used less than estimated."))
         self.assertTrue(self.view(story("A-1", 1), story("A-2", 1))["headline"].endswith("So far both used less than estimated."))
         self.assertTrue(self.view(*(story(f"A-{i}", 9) for i in range(3)))["headline"].endswith("So far all 3 used more than estimated."))
 
@@ -125,7 +125,7 @@ class List(Page):
     def test_where_they_landed_is_counted_and_chosen(self):
         got = self.view(*SIX, land="over")
         self.assertEqual((got["tally"], [s["id"] for s in got["list"]]), ({"all": 6, "over": 1, "inside": 4, "under": 1}, ["WEB-4"]))
-        self.assertEqual(got["tallyLine"], "4 of 6 landed inside their range. If the ranges are right, about 8 in 10 do.")
+        self.assertEqual(got["tallyLine"], "4 of 6 landed inside their range. About 8 in 10 should.")
 
     def test_the_ends_of_a_range_belong_to_it(self):
         got = self.view(story("A-1", 9.6), story("A-2", 2.0))
@@ -134,7 +134,7 @@ class List(Page):
     def test_an_estimate_with_no_range_is_judged_by_its_middle_only(self):
         got = self.view(story("A-1", 9, low=None, up=None), story("A-2", 3))
         self.assertEqual([s["landed"] for s in got["list"]], [None, "inside"])
-        self.assertEqual((got["tally"]["inside"], got["tallyLine"]), (1, "1 of 1 landed inside its range. If the ranges are right, about 8 in 10 do."))
+        self.assertEqual((got["tally"]["inside"], got["tallyLine"]), (1, "1 of 1 landed inside its range. About 8 in 10 should."))
 
     def test_the_figures_in_words(self):
         by = {s["id"]: s for s in self.view(*SIX)["list"]}
