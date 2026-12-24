@@ -25,17 +25,12 @@
 #   autopilot.sh page        start the phone's status page and the Tonight page if missing, and say where
 set -u
 AP=$(dirname "$(readlink -f "$0")")
+# The product: the one path the runner needs before it can read anything. Everything else that is the
+# product's own comes from the harness.toml committed on its main (HARNESS-10; config.py, below).
 REPO=${AUTOPILOT_REPO:-/home/coder/project/StockAgent}      # these overrides are for tests
 CLAUDE=${AUTOPILOT_CLAUDE:-/home/coder/.local/bin/claude}
 SES=autopilot
-LOG=$AP/autopilot.log
-FLAGS=$AP/flags
-OWNER_LOG=${AUTOPILOT_OWNER_LOG:-/home/coder/project/SESSION_LOG.md}
 PREPUSH=$AP/prepush-suite.sh   # the test run before a push; run afresh each time, so a story can change it
-HOLD_STORY=OPS-002             # owner, 26 Nov 2026: no push until the memory guard is merged
-# The runner's own clean checkout of main's exact commit (HARNESS-16): the proof, the suite and the push
-# run in it, so unfinished files or another branch in $REPO hold no push. Made new for each push.
-PUSH_COPY=${AUTOPILOT_PUSH_COPY:-${HOME:-/home/coder}/autopilot-push/StockAgent}
 MAX_DEFAULT=6
 LIMIT_RETRY_MIN=30   # while usage-limited, try again this often
 # Owner, 5 Dec 2026 (TOKEN-2): past this context a phase is asked, once, to finish its step, write
@@ -102,16 +97,30 @@ ACCOUNT_B_DIR=/home/coder/.claude-b
 ACCT=a
 acct_env() { [ "$1" = b ] && echo "export CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR" || echo "unset CLAUDE_CONFIG_DIR"; }
 caller_acct() { [ "${CLAUDE_CONFIG_DIR:-}" = "$ACCOUNT_B_DIR" ] && echo b || echo a; }
-mkdir -p "$AP/runs" "$FLAGS"
+# The product's settings (HARNESS-10): paths, time zone, tracker, push window and hold story (the suite command
+# is read by prepush-suite.sh from the commit it tests). Read once, when a command starts; a runner keeps them
+# until the next start. CFG_ERR: the file is missing or bad. Then nothing starts and nothing is pushed, while
+# stop, status, check and the pages still work on the harness's own folder.
+CFG_ERR="" CFG_ZONE=UTC CFG_STATE_DIR=$AP CFG_WORKSPACE="" CFG_OWNER_LOG=/dev/null CFG_PUSH_COPY="" CFG_PUSH_LINKS=""
+CFG_PYTHON="" CFG_TRACKER="" CFG_PUSH_FROM=0 CFG_PUSH_TO=0 CFG_PUSH_NEVER_DOM="" CFG_PUSH_BLACKOUT="" CFG_DOCS_LATE=0 CFG_HOLD_STORY=""
+if cfg=$(python3 -I "$AP/config.py" "$REPO" "$AP"); then eval "$cfg"
+else CFG_ERR=${cfg:-"harness.toml was not read: config.py could not run"}; fi
+# The push copy is the runner's own clean checkout of main's exact commit (HARNESS-16): the proof, the suite
+# and the push run in it, so unfinished files or another branch in $REPO hold no push. Made new for each push.
+OWNER_LOG=${AUTOPILOT_OWNER_LOG:-$CFG_OWNER_LOG}
+PUSH_COPY=${AUTOPILOT_PUSH_COPY:-$CFG_PUSH_COPY}
+LOG=$CFG_STATE_DIR/autopilot.log
+FLAGS=$CFG_STATE_DIR/flags
+mkdir -p "$CFG_STATE_DIR/runs" "$FLAGS"
 
-now()  { TZ=Asia/Kolkata date '+%F %H:%M'; }
-log()  { echo "$(now) IST  $*" | tee -a "$LOG"; }
-note() { printf '\n### %s IST · autopilot\n- %s\n' "$(now)" "$*" >> "$OWNER_LOG"; }
+now()  { TZ="$CFG_ZONE" date '+%F %H:%M %Z'; }      # date, time and the zone's short name (IST)
+log()  { echo "$(now)  $*" | tee -a "$LOG"; }
+note() { printf '\n### %s · autopilot\n- %s\n' "$(now)" "$*" >> "$OWNER_LOG"; }
 age_min() { [ -e "$1" ] && echo $(( ($(date +%s) - $(stat -c %Y "$1")) / 60 )) || echo -1; }
-word() { cat "$AP/runs/$1.status" 2>/dev/null | tr -d '[:space:]'; }   # $1 run id
+word() { cat "$CFG_STATE_DIR/runs/$1.status" 2>/dev/null | tr -d '[:space:]'; }   # $1 run id
 finished() { case "$(word "$1")" in DONE|NOTHING_LEFT|BLOCKED|NEEDS_OPUS) return 0 ;; esac; return 1; }
 mark_stopped() {  # $1 run id: ended on purpose, so no later box event calls it interrupted
-  finished "$1" || [ "$(word "$1")" = INTERRUPTED ] || echo STOPPED > "$AP/runs/$1.status"
+  finished "$1" || [ "$(word "$1")" = INTERRUPTED ] || echo STOPPED > "$CFG_STATE_DIR/runs/$1.status"
 }
 send() { tmux send-keys -t "$SES:$1" -l "$2" 2>/dev/null; sleep 1; tmux send-keys -t "$SES:$1" Enter 2>/dev/null; }
 prompt_on_screen() { tmux capture-pane -p -t "$SES:$1" 2>/dev/null | grep -qE "$PROMPT_RE"; }
@@ -121,15 +130,20 @@ alert_owner() {  # $1: under 200 characters. A small Haiku session sends one pho
   tmux new-session -d -s apalert -c "$REPO" "${pre}CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 timeout 600 $CLAUDE --remote-control 'Autopilot alert' --model haiku --permission-mode auto 'Call PushNotification once with exactly this message, then reply FINISHED and do nothing else: $1'"
 }
 
-# Push window, IST (CLAUDE.md section 3; restored 30 Nov 2026: outside it only at the owner's word): every push redeploys the app, so only overnight,
+# Push window, in the product's zone and from its harness.toml (StockAgent's: CLAUDE.md section 3, restored
+# 30 Nov 2026, outside it only at the owner's word): every push redeploys the app, so only overnight,
 # 00:10-06:20, never on the 1st of the month, and on Mondays not 03:00-04:00.
 in_window() {
-  local d dom t
-  d=$(TZ=Asia/Kolkata date +%u); dom=$((10#$(TZ=Asia/Kolkata date +%d)))
-  t=$((10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M)))
-  [ "$dom" = 1 ] && return 1
-  (( t >= 10 && t < 380 )) || return 1
-  [ "$d" = 1 ] && (( t >= 180 && t < 240 )) && return 1
+  local d dom t x day from to
+  [ -z "$CFG_ERR" ] || return 1
+  d=$(TZ="$CFG_ZONE" date +%u); dom=$((10#$(TZ="$CFG_ZONE" date +%d)))
+  t=$((10#$(TZ="$CFG_ZONE" date +%H) * 60 + 10#$(TZ="$CFG_ZONE" date +%M)))
+  for x in $CFG_PUSH_NEVER_DOM; do [ "$dom" = "$x" ] && return 1; done
+  (( t >= CFG_PUSH_FROM && t < CFG_PUSH_TO )) || return 1
+  for x in $CFG_PUSH_BLACKOUT; do          # weekday (1: Monday):from:to, minutes after midnight
+    IFS=: read -r day from to <<<"$x"
+    [ "$d" = "$day" ] && (( t >= from && t < to )) && return 1
+  done
   return 0
 }
 # The box's events (OPS-004; box_events.py reads ~/devbox/events.log and never writes it). A
@@ -204,8 +218,8 @@ tonight_running() { tmux has-session -t '=tonight-ui' 2>/dev/null; }
 ensure_tonight() {
   [ -f "$TONIGHT" ] || return 0
   tonight_running && return 0
-  mkdir -p "$AP/logs"
-  if tmux new-session -d -s tonight-ui "exec python3 -I '$TONIGHT' --port $TONIGHT_PORT >> '$AP/logs/tonight-ui.log' 2>&1" &&
+  mkdir -p "$CFG_STATE_DIR/logs"
+  if tmux new-session -d -s tonight-ui "exec python3 -I '$TONIGHT' --port $TONIGHT_PORT >> '$CFG_STATE_DIR/logs/tonight-ui.log' 2>&1" &&
      sleep 1 && tonight_running; then
     log "Tonight page started on port $TONIGHT_PORT"
   else log "Tonight page could not be started (is port $TONIGHT_PORT taken?)"; fi
@@ -215,12 +229,12 @@ page_url() {  # $1 port: code-server's own address for a local port, when this s
   if [ -n "$u" ]; then echo "${u//'{{port}}'/$port}"; else echo "<code-server address>/proxy/$port/"; fi
 }
 ahead() { git -C "$REPO" rev-list --count origin/main..main 2>/dev/null || { echo 0; return 1; }; }
-push_clear() {  # $1: a commit. True only if STATE.json in it says $HOLD_STORY is done; unreadable holds
-  git -C "$REPO" show "$1:docs/planning/PI-2026-09/STATE.json" 2>/dev/null | python3 -I -c '
+push_clear() {  # $1: a commit. True only if STATE.json in it says $CFG_HOLD_STORY is done; unreadable holds
+  git -C "$REPO" show "$1:$CFG_TRACKER" 2>/dev/null | python3 -I -c '
 import json, sys
 tasks = json.load(sys.stdin)["tasks"]
 sys.exit(0 if any(t["id"] == sys.argv[1] and t["status"] == "done" for t in tasks) else 1)
-' "$HOLD_STORY" 2>/dev/null
+' "$CFG_HOLD_STORY" 2>/dev/null
 }
 copy_on() { [ ! -e "$FLAGS/push_copy_off" ]; }
 push_copy() {  # $1 commit: make $PUSH_COPY a clean checkout of exactly it; else fail, with the reason on stdout
@@ -235,14 +249,14 @@ push_copy() {  # $1 commit: make $PUSH_COPY a clean checkout of exactly it; else
   fi
   said=$(git -C "$REPO" worktree add --force --force -q --detach "$PUSH_COPY" "$1" 2>&1) ||
     { echo "git worktree add: $(tail -n 1 <<<"$said" | cut -c1-200)"; return 1; }
-  # What git ignores but the tests need comes from the checkout: .stockai, and the node_modules beside each
+  # What git ignores but the tests need comes from the checkout: push_links, and the node_modules beside each
   # package.json of the commit (the checkout's own .gitignore may be unfinished, so it is not asked). A missing
   # node_modules only skips the browser tests, and the suite would still pass, so a link that fails is a failure here.
   tools=$(git -C "$PUSH_COPY" ls-files -- ':(glob)**/package.json' 2>/dev/null) || { echo "$PUSH_COPY could not be listed"; return 1; }
   while IFS= read -r d; do
-    [ -d "$REPO/$d" ] || continue                                  # not installed in the checkout either
+    [ -n "$d" ] && [ -d "$REPO/$d" ] || continue                   # not installed in the checkout either
     ln -s "$REPO/$d" "$PUSH_COPY/$d" 2>/dev/null || { echo "$d could not be linked"; return 1; }
-  done < <(echo .stockai; sed -n 's#package\.json$#node_modules#p' <<<"$tools")
+  done < <(printf '%s\n' "$CFG_PUSH_LINKS"; sed -n 's#package\.json$#node_modules#p' <<<"$tools")
   [ "$(git -C "$PUSH_COPY" rev-parse HEAD 2>/dev/null)" = "$1" ] && git -C "$PUSH_COPY" diff --quiet HEAD 2>/dev/null ||
     { echo "$PUSH_COPY is not a clean checkout of ${1:0:7}"; return 1; }
 }
@@ -262,11 +276,10 @@ left_behind() {  # one line: what the checkout holds that a push of main does no
   echo "${out:-nothing}"
 }
 # HARNESS-30 (owner, 23 Dec 2026): commits that hold only documents wait and go out with the next code
-# push. They go out alone from DOCS_LATE (minutes after midnight IST: 04:45, so the suite, about 45 min,
+# push. They go out alone from CFG_DOCS_LATE (push.docs_alone_from; StockAgent's 04:45, so the suite, about 45 min,
 # ends before the window closes at 06:20), or at any hour of the window once one is DOCS_STALE old: the
 # runner looks only between phases, so a night's 04:45 can fall inside one long phase. Only docs/ and the .md files at the root count:
 # anything else, a prompt kept as .md too, is code. In doubt it is code, so it is only ever pushed sooner.
-DOCS_LATE=285
 DOCS_STALE=$((20 * 3600))
 docs_only() {  # $1 commit: true when all that it changes over origin/main is documents
   local files
@@ -275,8 +288,8 @@ docs_only() {  # $1 commit: true when all that it changes over origin/main is do
 }
 docs_wait() {  # $1 commit: true while its documents wait
   local t oldest
-  t=$((10#$(TZ=Asia/Kolkata date +%H) * 60 + 10#$(TZ=Asia/Kolkata date +%M)))
-  (( t < DOCS_LATE )) && docs_only "$1" || return 1
+  t=$((10#$(TZ="$CFG_ZONE" date +%H) * 60 + 10#$(TZ="$CFG_ZONE" date +%M)))
+  (( t < CFG_DOCS_LATE )) && docs_only "$1" || return 1
   oldest=$(git -C "$REPO" log --format=%ct "origin/main..$1" 2>/dev/null | sort -n | head -n 1)
   [ -n "$oldest" ] && (( $(date +%s) - oldest < DOCS_STALE ))
 }
@@ -287,11 +300,11 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
     { log "push: main could not be read in $REPO; next time"; return 0; }
   [ "$a" -gt 0 ] || return 0
   box_gate "push of $a commit(s)" || return 0
-  push_clear "$sha" || { log "push: $a commit(s) held until $HOLD_STORY is done (owner, 26 Nov)"; return 0; }
+  push_clear "$sha" || { log "push: $a commit(s) held until $CFG_HOLD_STORY is done (owner, 26 Nov)"; return 0; }
   in_window || { log "push: $a commit(s) wait for a job-free window"; return 0; }
   git -C "$REPO" merge-base --is-ancestor origin/main "$sha" || { log "push: origin/main moved; left for a session to rebase"; return 0; }
   if docs_wait "$sha"; then        # 6: not now, so push_wait goes on waiting
-    [ "${DOCS_SAID:-}" = "$sha" ] || log "push: $a commit(s) of documents only wait for the next code push; alone from 04:45 IST or once one is 20 h old"
+    [ "${DOCS_SAID:-}" = "$sha" ] || log "push: $a commit(s) of documents only wait for the next code push; alone from $(printf '%02d:%02d' $((CFG_DOCS_LATE / 60)) $((CFG_DOCS_LATE % 60))) $(TZ="$CFG_ZONE" date +%Z) or once one is 20 h old"
     DOCS_SAID=$sha; return 6
   fi
   if copy_on; then
@@ -305,12 +318,14 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
     [ -z "$why" ] || { log "push: uncommitted or untracked files in the checkout (first: $(head -n 1 <<<"$why" | cut -c4-)) and the clean copy is off; next time"; return 0; }
   fi
   log "push: full suite on ${sha:0:7} before pushing $a commit(s)$([ "$at" = "$REPO" ] || echo ", in the clean copy")"
-  (cd "$at" && "$PREPUSH" >"$AP/last_suite.log" 2>&1) || rc=$?
+  (cd "$at" && "$PREPUSH" >"$CFG_STATE_DIR/last_suite.log" 2>&1) || rc=$?
   if [ "$rc" != 0 ]; then
     box_gate "push of $a commit(s)" || return 0   # the run before the push met a box event
     # 6: the guard ran nothing, another guarded run held the box (HARNESS-1); not a failed suite.
     # Handed back to push_wait, which tries again instead of ending the run.
     [ "$rc" = 6 ] && { log "push: another guarded run held the box; not pushed, next time (autopilot/last_suite.log)"; return 6; }
+    [ "$rc" = 9 ] && { log "push: the commit's harness.toml is missing or bad; not pushed (autopilot/last_suite.log)"
+      note "Push held: harness.toml in ${sha:0:7} is missing or bad. See autopilot/last_suite.log."; return 0; }
     # 8: the secret scan found a possible secret in the commits to push (HARNESS-15); the inbox has the line.
     [ "$rc" = 8 ] && { log "push: the secret scan held the push (a hit, hooks or ignore file not as committed, or the scan could not run: autopilot/last_suite.log; a hit also writes INBOX.md)"
       note "Push held by the secret scan (autopilot/last_suite.log; INBOX.md for a hit)."; return 0; }
@@ -321,7 +336,7 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   box_gate "push of $a commit(s)" || return 0     # an event during the suite
   if git -C "$at" push -q origin "$sha:refs/heads/main" 2>>"$LOG"; then
     left=$(left_behind)
-    echo "$(now) IST, $a commit(s) up to ${sha:0:7}; stayed behind: $left" > "$AP/runs/last_push"
+    echo "$(now), $a commit(s) up to ${sha:0:7}; stayed behind: $left" > "$CFG_STATE_DIR/runs/last_push"
     log "pushed $a commit(s) to main (${sha:0:7}); stayed behind: $left"
     note "Pushed $a waiting commit(s) to main in a job-free window (Railway redeploys). Stayed behind in the checkout: $left."
   else log "push failed (see above)"; fi
@@ -337,7 +352,7 @@ push_wait() {  # at the end: wait up to 48 h for a window, then push what is wai
     k=$(ahead) || { log "push: main could not be read in $REPO; not waiting for a window"; return 0; }
     [ "$k" -gt 0 ] || return 0
     box_gate "push of $k commit(s)" || return 0
-    push_clear main || { log "push: $(ahead) commit(s) held until $HOLD_STORY is done; not waiting for a window"; return 0; }
+    push_clear main || { log "push: $(ahead) commit(s) held until $CFG_HOLD_STORY is done; not waiting for a window"; return 0; }
     in_window && { maybe_push; [ $? = 6 ] || return 0; }   # 6: try again after the wait below (box held, or documents wait)
     [ "$i" = 1 ] && log "runner waits for a job-free window to push $(ahead) commit(s); a start takes it over"
     touch "$FLAGS/push_wait"
@@ -351,7 +366,7 @@ push_wait() {  # at the end: wait up to 48 h for a window, then push what is wai
 
 next_story() {  # $1: lane, status or id, of story $2, or else of STATE's active story (or its next
                 # one); empty if unreadable
-  python3 -I - "$REPO/docs/planning/PI-2026-09/STATE.json" "$1" "${2:-}" <<'PY' 2>/dev/null
+  python3 -I - "$REPO/$CFG_TRACKER" "$1" "${2:-}" <<'PY' 2>/dev/null
 import json, sys
 s = json.load(open(sys.argv[1]))
 t = sys.argv[3] or s.get("active_task") or s.get("next_task")
@@ -363,7 +378,7 @@ PY
 }
 lean_side() {  # the phase about to start: "on" (lean), "full" (the A/B's other side) or "off" (no A/B)
   case "$LEAN_START" in on) echo on; return ;; ab) ;; *) echo off; return ;; esac
-  local story side ab=$AP/lean-ab.tsv
+  local story side ab=$CFG_STATE_DIR/lean-ab.tsv
   story=$(next_story id | tr 'a-z' 'A-Z')
   [ -n "$story" ] || { echo off; return; }
   side=$(awk -v s="$story" '$1 == s { print $2; exit }' "$ab" 2>/dev/null)
@@ -389,7 +404,7 @@ pick_model() {  # $1 story, else the next one. Opus when its lane is the decisio
 # A triage run (owner, 10 Dec 2026): phase 1 files the causes as tasks; then, for each P0 it wrote to
 # runs/<id>.p0, phases until that story is done (build, fresh review, a hand-over), at most P0_MAX.
 P0_MAX=3; P0=""; P0_LIST=""; P0_TRIES=0
-p0_read() { P0_LIST=$(grep -oE '^[A-Z][A-Z0-9-]{1,30}$' "$AP/runs/$1.p0" 2>/dev/null | head -n 3 | tr '\n' ' '); }
+p0_read() { P0_LIST=$(grep -oE '^[A-Z][A-Z0-9-]{1,30}$' "$CFG_STATE_DIR/runs/$1.p0" 2>/dev/null | head -n 3 | tr '\n' ' '); }
 p0_next() {  # sets P0; false when none is left to work
   while [ -n "$P0_LIST" ]; do
     P0=${P0_LIST%% *}
@@ -406,18 +421,18 @@ p0_next() {  # sets P0; false when none is left to work
 # The meter (TOKEN-2): counts only, from the phase's own transcript, whose path the hooks wrote
 # down. It reports; it never holds, starts or ends anything.
 tokens_of() {  # $1 run id: its line, or fail with the reason
-  local t; t=$(cat "$AP/runs/$1.transcript" 2>/dev/null)
+  local t; t=$(cat "$CFG_STATE_DIR/runs/$1.transcript" 2>/dev/null)
   [ -n "$t" ] || { echo "no transcript recorded"; return 1; }
   timeout 30 python3 -I "$AP/token_report.py" --phase "$t" 2>&1
 }
 started_as() {  # $1 run id: says so when it started lean (runs/<id>.lean holds on or full)
-  [ "$(cat "$AP/runs/$1.lean" 2>/dev/null)" != on ] || echo " · lean start"
+  [ "$(cat "$CFG_STATE_DIR/runs/$1.lean" 2>/dev/null)" != on ] || echo " · lean start"
 }
-handed() { [ ! -e "$AP/runs/$1.handover" ] || echo " · asked to hand over at $(cat "$AP/runs/$1.handover") tokens"; }
+handed() { [ ! -e "$CFG_STATE_DIR/runs/$1.handover" ] || echo " · asked to hand over at $(cat "$CFG_STATE_DIR/runs/$1.handover") tokens"; }
 meter() {  # $1 run id of a phase that is over
   local out
   out=$(tokens_of "$1") || { log "tokens $1: not measured: $(tail -n 1 <<<"$out")"; return 0; }
-  out=$out$(started_as "$1")$(handed "$1"); echo "$out" > "$AP/runs/$1.meter"
+  out=$out$(started_as "$1")$(handed "$1"); echo "$out" > "$CFG_STATE_DIR/runs/$1.meter"
   log "tokens $1: $out"
   printf -- '- Tokens (autopilot %s): %s\n' "$1" "$out" >> "$OWNER_LOG"   # under the phase's entry
 }
@@ -428,14 +443,14 @@ held_now() {  # uses run_phase's n and held. Once the events hold a phase they h
   held=1; return 0
 }
 interrupt() {  # $1 run id, $2 why. Uses run_phase's n. Marks the phase and leaves it unresumed
-  echo INTERRUPTED > "$AP/runs/$1.status"
+  echo INTERRUPTED > "$CFG_STATE_DIR/runs/$1.status"
   log "phase $n interrupted ($2); not resumed"
   note "Phase $1 was interrupted ($2) while a box event holds the autopilot. It is not resumed; its conversation is kept (claude --resume)."
   meter "$1"
 }
 
 worked_lately() {  # $1 run id: has its session worked in the last IDLE_NUDGE_MIN (a turn since .stopped)?
-  python3 -I "$RESCUE" --active "$(cat "$AP/runs/$1.transcript" 2>/dev/null)" "$IDLE_NUDGE_MIN" >/dev/null 2>&1
+  python3 -I "$RESCUE" --active "$(cat "$CFG_STATE_DIR/runs/$1.transcript" 2>/dev/null)" "$IDLE_NUDGE_MIN" >/dev/null 2>&1
 }
 rescue_says() {  # $1 pane pid, $2 --busy or --waits
   [ -n "$1" ] && python3 -I "$RESCUE" --root "$1" "$2" >/dev/null 2>&1
@@ -445,24 +460,24 @@ run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty
                # 4 a box event: stop the runner, push nothing.
   local n=$1 max=$2 model=${3:-$LIGHT_MODEL} kind=${4:-} id w st s effort ask=continue
   case "$kind" in triage) effort=$LIGHT_EFFORT ;; p0) effort=$(effort_for "$model" "$P0") ;; *) effort=$(effort_for "$model") ;; esac
-  id=$(TZ=Asia/Kolkata date +%m%d-%H%M)-p$n; [ -e "$AP/runs/$id.sh" ] && id=${id}b
-  w=p$n; st=$AP/runs/$id.status; PHASE_ID=$id
+  id=$(TZ="$CFG_ZONE" date +%m%d-%H%M)-p$n; [ -e "$CFG_STATE_DIR/runs/$id.sh" ] && id=${id}b
+  w=p$n; st=$CFG_STATE_DIR/runs/$id.status; PHASE_ID=$id
   rm -f "$FLAGS"/limit "$FLAGS"/retry "$FLAGS"/auth
   sed -e "s#{RUN_ID}#$id#g; s#{N}#$n#g; s#{MAX}#$max#g; s#{STATUS_FILE}#$st#g; s#{MODEL}#$model#g; s#{EFFORT}#$effort#g" \
-      "$AP/protocol.md" > "$AP/runs/$id.prompt"
+      "$AP/protocol.md" > "$CFG_STATE_DIR/runs/$id.prompt"
   case "$kind" in
     triage) ask="Evening triage: work the production triage list, then stop."
-      sed -e "s#{P0_FILE}#$AP/runs/$id.p0#g" "$AP/protocol-triage.md" >> "$AP/runs/$id.prompt" ;;
-    p0) printf '\n# This phase: %s\n\nThe evening triage filed %s at P0 (owner, 10 Dec 2026): continue with that story, ahead of the queue, whatever STATE names next.\n' "$P0" "$P0" >> "$AP/runs/$id.prompt" ;;
+      sed -e "s#{P0_FILE}#$CFG_STATE_DIR/runs/$id.p0#g" "$AP/protocol-triage.md" >> "$CFG_STATE_DIR/runs/$id.prompt" ;;
+    p0) printf '\n# This phase: %s\n\nThe evening triage filed %s at P0 (owner, 10 Dec 2026): continue with that story, ahead of the queue, whatever STATE names next.\n' "$P0" "$P0" >> "$CFG_STATE_DIR/runs/$id.prompt" ;;
   esac
   secret_hooks
   local lean settings=$AP/settings.json lean_args=""
   lean=$(lean_side)
   if [ "$lean" = on ]; then
-    if lean_settings "$AP/runs/$id.settings.json"; then settings=$AP/runs/$id.settings.json; lean_args=$LEAN_ARGS
+    if lean_settings "$CFG_STATE_DIR/runs/$id.settings.json"; then settings=$CFG_STATE_DIR/runs/$id.settings.json; lean_args=$LEAN_ARGS
     else lean=full; log "phase $n: the lean settings could not be written; it starts as before"; fi
   fi
-  [ "$lean" = off ] || echo "$lean" > "$AP/runs/$id.lean"
+  [ "$lean" = off ] || echo "$lean" > "$CFG_STATE_DIR/runs/$id.lean"
   local agents_arg=""   # HARNESS-22: the `checker` that protocol.md has Sonnet's code checked by
   if python3 -I -c 'import json, sys
 d = json.load(open(sys.argv[1]))      # claude exits 1 on a definition it refuses
@@ -473,7 +488,7 @@ assert isinstance(a.get("tools", []), list) and all(isinstance(t, str) for t in 
 assert a.get("effort") in (None, "low", "medium", "high", "xhigh", "max")' "$AP/agents.json" 2>/dev/null; then
     agents_arg="--agents \"\$(cat \"$AP/agents.json\")\""
   else log "phase $n: agents.json cannot be read; it starts without the checker agent"; fi
-  cat > "$AP/runs/$id.sh" <<EOF
+  cat > "$CFG_STATE_DIR/runs/$id.sh" <<EOF
 #!/usr/bin/env bash
 cd "$REPO" || exit 1
 export AUTOPILOT_RUN_ID="$id"
@@ -483,13 +498,13 @@ $(acct_env "$ACCT")
 export CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1   # tmux input would count as "you are here" and skip pushes
 "$CLAUDE" --remote-control "Autopilot $n · $id · $model · $ACCT" --permission-mode bypassPermissions \\
   --model "$model" --effort "$effort" $lean_args $agents_arg \\
-  --settings "$settings" --add-dir /home/coder/project \\
-  --append-system-prompt "\$(cat "$AP/runs/$id.prompt")" "$ask"
-touch "$AP/runs/$id.exited"
+  --settings "$settings" --add-dir $(printf '%q' "$CFG_WORKSPACE") \\
+  --append-system-prompt "\$(cat "$CFG_STATE_DIR/runs/$id.prompt")" "$ask"
+touch "$CFG_STATE_DIR/runs/$id.exited"
 sleep 3600
 EOF
-  chmod +x "$AP/runs/$id.sh"
-  tmux new-window -d -t "$SES" -n "$w" "$AP/runs/$id.sh"
+  chmod +x "$CFG_STATE_DIR/runs/$id.sh"
+  tmux new-window -d -t "$SES" -n "$w" "$CFG_STATE_DIR/runs/$id.sh"
   log "phase $n started: $id${kind:+ ($kind${P0:+ $P0})} on $model, effort $effort, $([ "$lean" = on ] && echo lean || echo full) start, account $ACCT (Claude app: 'Autopilot $n · $id · $model · $ACCT')"
 
   local waiting=0 nudges=0 idle_for="" stuck_alerted="" rescued_at=0 idle stop_t freed pane held=0 why pause prompt_since="" prompt_alerted=0
@@ -509,7 +524,7 @@ EOF
     case "$s" in
       DONE|NOTHING_LEFT|BLOCKED|NEEDS_OPUS)
         local k                                    # let it finish its summary message
-        for k in $(seq 1 60); do [ "$AP/runs/$id.stopped" -nt "$st" ] && break; sleep 10; done
+        for k in $(seq 1 60); do [ "$CFG_STATE_DIR/runs/$id.stopped" -nt "$st" ] && break; sleep 10; done
         send "$w" "/exit"; sleep 10; tmux kill-window -t "$SES:$w" 2>/dev/null
         log "phase $n ended: $s"
         meter "$id"                                # before any note of the runner's own
@@ -533,18 +548,18 @@ EOF
       log "$why; trying again in $((pause / 60)) min"
       sleep "$pause"
       held_now && { finished "$id" && continue; interrupt "$id" "$why"; return 4; }   # an event during the wait
-      rm -f "$AP/runs/$id.stopped"; send "$w" "continue"; continue
+      rm -f "$CFG_STATE_DIR/runs/$id.stopped"; send "$w" "continue"; continue
     fi
-    if [ -f "$AP/runs/$id.exited" ]; then
+    if [ -f "$CFG_STATE_DIR/runs/$id.exited" ]; then
       held_now && { finished "$id" && continue; interrupt "$id" "Claude exited without a status"; return 4; }
       log "phase $n: Claude exited without a status"; tmux kill-window -t "$SES:$w" 2>/dev/null
       meter "$id"
       return 2
     fi
-    idle=$(age_min "$AP/runs/$id.stopped")
+    idle=$(age_min "$CFG_STATE_DIR/runs/$id.stopped")
     # .stopped is the last turn's end: a session that worked since (it woke by itself) is not idle
     if [ $waiting = 0 ] && [ "$idle" -ge $IDLE_NUDGE_MIN ] && ! worked_lately "$id"; then
-      stop_t=$(stat -c %Y "$AP/runs/$id.stopped" 2>/dev/null)
+      stop_t=$(stat -c %Y "$CFG_STATE_DIR/runs/$id.stopped" 2>/dev/null)
       pane=$(tmux display-message -p -t "$SES:$w" '#{pane_pid}' 2>/dev/null)
       # Rescue first, and again every 5 min while idle: a wait loop turns stale when its job ends
       # (9 Dec: the suite passed at 14:59, the loops waited on). /proc reads only; never with a box event.
@@ -604,10 +619,11 @@ case "${1:-}" in
     ensure_tonight
     ensure_evening
     box_check || { echo "$BOX_MSG"; echo "Not started."; exit 1; }
+    [ -z "$CFG_ERR" ] || { log "not started: $CFG_ERR"; echo "Not started: $CFG_ERR"; exit 1; }   # last: evening.py
     if [ "$acct" = b ]; then st=$(CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR "$CLAUDE" auth status 2>/dev/null); else st=$(env -u CLAUDE_CONFIG_DIR "$CLAUDE" auth status 2>/dev/null); fi
     grep -q '"loggedIn": true' <<<"$st" || { echo "account $acct is not logged in: run $([ "$acct" = b ] && echo claude-b || echo claude) auth login"; exit 1; }
     case "$CONTEXT_BUDGET" in ''|*[!0-9]*) echo "CONTEXT_BUDGET must be a number of tokens (0: never), not '$CONTEXT_BUDGET'"; exit 1 ;; esac
-    rm -f "$FLAGS"/stop; echo "$acct" > "$AP/account"
+    rm -f "$FLAGS"/stop; echo "$acct" > "$CFG_STATE_DIR/account"
     if [ $takeover = 1 ]; then
       echo "$max $acct $CONTEXT_BUDGET $mode" > "$FLAGS/takeover"
       for k in $(seq 1 30); do     # the waiting runner looks every 10 s
@@ -624,21 +640,22 @@ case "${1:-}" in
     if [ "${2:-}" = now ]; then
       if tmux has-session -t "$SES" 2>/dev/null; then
         i=$(ls -t "$AP"/runs/*.sh 2>/dev/null | head -n 1); i=${i##*/}; i=${i%.sh}   # the phase running now
-        [ -n "$i" ] && [ ! -e "$AP/runs/$i.exited" ] && mark_stopped "$i"           # first: this may kill us
+        [ -n "$i" ] && [ ! -e "$CFG_STATE_DIR/runs/$i.exited" ] && mark_stopped "$i"           # first: this may kill us
         log "stopped at once by the owner"; tmux kill-session -t "$SES" 2>/dev/null
       else echo "autopilot is not running"; fi
     else
       touch "$FLAGS/stop"; echo "autopilot stops after the current phase"
     fi ;;
   status)
+    [ -z "$CFG_ERR" ] || echo "CANNOT START OR PUSH: $CFG_ERR"
     box_check    # writes down a new event and marks a phase it cut off, before the list below
     if tmux has-session -t "$SES" 2>/dev/null; then running=1
       echo "RUNNING: $(tmux list-windows -t "$SES" -F '#W' | tr '\n' ' ')"
     else running=0; echo "NOT RUNNING"; fi
     [ -f "$FLAGS/stop" ] && echo "stop requested: ends after the current phase"
-    echo "account: $(cat "$AP/account" 2>/dev/null || echo a) (a = claude, b = claude-b)"
-    [ "$(ahead)" -gt 0 ] && ! push_clear main && echo "push: $(ahead) commit(s) held until $HOLD_STORY is done"
-    echo "--- push: $(copy_on && echo "from the runner's clean copy" || echo "from the checkout (pushcopy is off)") · last: $(cat "$AP/runs/last_push" 2>/dev/null || echo "none recorded")"
+    echo "account: $(cat "$CFG_STATE_DIR/account" 2>/dev/null || echo a) (a = claude, b = claude-b)"
+    [ -z "$CFG_ERR" ] && [ "$(ahead)" -gt 0 ] && ! push_clear main && echo "push: $(ahead) commit(s) held until $CFG_HOLD_STORY is done"
+    echo "--- push: $(copy_on && echo "from the runner's clean copy" || echo "from the checkout (pushcopy is off)") · last: $(cat "$CFG_STATE_DIR/runs/last_push" 2>/dev/null || echo "none recorded")"
     echo "    now: $(ahead) commit(s) on main wait · only in the checkout: $(left_behind)"
     echo "--- box"; python3 -I "$AP/box_events.py" status 2>&1
     if [ -f "$GUARD" ]; then
@@ -647,19 +664,19 @@ case "${1:-}" in
       [ -f "$AP/prod_triage.py" ] && echo "--- $(python3 -I "$AP/prod_triage.py" --status 2>&1 | tail -n 1)"
       [ -f "$EVENING" ] && echo "--- $(python3 -I "$EVENING" --status 2>&1 | tail -n 1)$(evening_running || [ -f "$FLAGS/evening_off" ] || echo ' · NOT RUNNING (autopilot.sh evening starts it)')"
       [ -f "$AP/grants.py" ] && echo "--- $(python3 -I "$AP/grants.py" status 2>&1 | tail -n 1)"
-      [ -f "$AP/expiry.py" ] && echo "--- $("$REPO/.stockai/bin/python" -I "$AP/expiry.py" 2>&1 | tail -n 1)"
+      [ -f "$AP/expiry.py" ] && [ -z "$CFG_ERR" ] && echo "--- $("$REPO/$CFG_PYTHON" -I "$AP/expiry.py" 2>&1 | tail -n 1)"
       [ -f "$AP/agentlog.py" ] && echo "--- $(python3 -I "$AP/agentlog.py" status 2>&1 | tail -n 1)"
-      grep -E ' (TASK_KILL|TASK_LIMIT|LINK_EXIT|LINK_NOTE|MEMLOG_DOWN|ERROR) ' "$AP/taskguard/guard.log" 2>/dev/null | tail -n 4 | cut -c1-200
+      grep -E ' (TASK_KILL|TASK_LIMIT|LINK_EXIT|LINK_NOTE|MEMLOG_DOWN|ERROR) ' "$CFG_STATE_DIR/taskguard/guard.log" 2>/dev/null | tail -n 4 | cut -c1-200
     fi
     echo "--- last phases"
     ls -t "$AP"/runs/*.sh 2>/dev/null | head -5 | { newest=1; while read -r f; do
-      i=$(basename "$f" .sh); s=$(cat "$AP/runs/$i.status" 2>/dev/null)
+      i=$(basename "$f" .sh); s=$(cat "$CFG_STATE_DIR/runs/$i.status" 2>/dev/null)
       if [ -z "$s" ]; then
-        if [ $running = 1 ] && [ $newest = 1 ] && [ ! -e "$AP/runs/$i.exited" ]; then s=running
+        if [ $running = 1 ] && [ $newest = 1 ] && [ ! -e "$CFG_STATE_DIR/runs/$i.exited" ]; then s=running
         else s="no status (not running)"; fi
       fi
-      m=$(cat "$AP/runs/$i.meter" 2>/dev/null)
-      if [ -z "$m" ] && [ -e "$AP/runs/$i.transcript" ]; then    # running, or ended without the runner's meter
+      m=$(cat "$CFG_STATE_DIR/runs/$i.meter" 2>/dev/null)
+      if [ -z "$m" ] && [ -e "$CFG_STATE_DIR/runs/$i.transcript" ]; then    # running, or ended without the runner's meter
         m=$(tokens_of "$i") && m="$m$(started_as "$i")$(handed "$i") (read now)" || m=""
       fi
       echo "  $i: $s${m:+ · $m}"; newest=0; done; }
@@ -698,7 +715,7 @@ case "${1:-}" in
   guard)
     ensure_guard
     guard_running && echo "task guard: running" || echo "task guard: NOT RUNNING"
-    tail -n 12 "$AP/taskguard/guard.log" 2>/dev/null | cut -c1-220 ;;
+    tail -n 12 "$CFG_STATE_DIR/taskguard/guard.log" 2>/dev/null | cut -c1-220 ;;
   evening)
     case "${2:-}" in
       off) touch "$FLAGS/evening_off"; tmux kill-session -t '=evening' 2>/dev/null ;;
@@ -725,6 +742,7 @@ case "${1:-}" in
     tmux new-session -d -s aptest -c "$REPO" "${pre}CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 $CLAUDE --remote-control 'Autopilot test' --model haiku --permission-mode auto 'The owner is testing phone notifications. Call PushNotification once with the message: Autopilot test - notifications work. Then reply FINISHED.'; sleep 900" \
       && echo "test started: expect a push and an 'Autopilot test' session in the Claude app. Look: tmux attach -t aptest. Remove: tmux kill-session -t aptest" ;;
   _run)
+    [ -z "$CFG_ERR" ] || { log "runner not started: $CFG_ERR"; exit 1; }
     max=${2:-$MAX_DEFAULT}; ACCT=${3:-a}; n=0; fails=0; held_end=0; mode=${5:-}; kind=$mode
     CONTEXT_BUDGET=${4:-$CONTEXT_BUDGET}   # as `start` read it: a running tmux server passes no environment on
     rm -f "$FLAGS/push_wait" "$FLAGS/takeover"

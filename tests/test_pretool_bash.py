@@ -553,7 +553,7 @@ class MainPush(Cases):
 
     def test_the_phase_script_clears_the_owners_variable(self):
         text = (Path(__file__).resolve().parents[1] / "autopilot.sh").read_text()
-        script = text[text.index('cat > "$AP/runs/$id.sh" <<EOF'):]
+        script = text[text.index('cat > "$CFG_STATE_DIR/runs/$id.sh" <<EOF'):]
         script = script[:script.index("\nEOF\n")]
         self.assertIn("unset " + h.OWNER_PUSH, script)
 
