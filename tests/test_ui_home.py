@@ -132,6 +132,16 @@ class Home(unittest.TestCase):
         self.assertEqual(self.call("raised", state), 10)
         self.assertEqual(self.walk(state, "limit", "more"), ("limit", {**state, "told": None}))
 
+    def test_what_the_goal_at_work_has_used_counts_while_another_is_written(self):
+        _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
+        _, second = self.walk(state, "home", ["pick", "speed"], "next")
+        self.assertEqual(self.call("monthUsed", second), self.call("monthUsed", state))
+
+    def test_a_goal_that_waited_is_opened_with_a_limit_that_still_fits(self):
+        _, state = self.walk(self.home(), "home", ["pick", "speed"], "next", ["limit", 30], "keep")
+        less = {**state, "log": [{**state["log"][0], "used": 45}]}
+        self.assertEqual(self.walk(less, "home", ["wait", 0])[1]["limit"], 10)
+
     def test_the_first_limit_holds_the_whole_guess(self):
         for goal in self.call("goals"):
             _, state = self.walk(self.read(), "scan", ["pick", goal["id"]])
@@ -242,6 +252,14 @@ class Home(unittest.TestCase):
         _, undone = self.walk(self.read(), "watching", "undo", "home")
         self.assertIn("no email", self.call("liveSays", undone))
 
+    def test_the_emails_count_as_mended_while_the_change_is_watched(self):
+        _, state = self.walk(self.read(), "scan", "choose", "next", "start", "later", "live", "home")
+        self.assertIn("9 emails", self.call("liveSays", state))
+
+    def test_a_past_receipt_undoes_nothing(self):
+        _, state = self.walk(self.home(), "home", ["look", 0])
+        self.assertEqual(self.walk(state, "receipt", "undo"), ("receipt", {**state, "told": None}))
+
     def test_a_past_receipt_opens_and_leads_back_to_the_same_home(self):
         _, busy = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
         step, state = self.walk(busy, "home", ["look", 0])
@@ -285,6 +303,20 @@ class Home(unittest.TestCase):
         step, state = self.walk(alone, "home", ["pick", "speed"], "next", "start", "home", "cloud", "yes", "later", "home")
         self.assertEqual((step, state["cloud"], state["stands"], state["goal"]), ("home", True, "working", "speed"))
         self.assertIn("mail", [g["id"] for g in self.call("found", state)])
+
+    def test_no_at_railway_leaves_the_work_as_it_was(self):
+        _, busy = self.walk(self.home(cloud=False, done=["backup"], log=[]), "home", ["pick", "speed"], "next", "start", "home")
+        step, state = self.walk(busy, "home", "cloud", "no")
+        self.assertEqual((step, state["stands"], state["goal"], state["under"]), ("home", "working", "speed", None))
+
+    def test_a_jump_away_from_home_never_puts_two_goals_at_work(self):
+        _, busy = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
+        _, second = self.walk(busy, "home", ["pick", "speed"], "next")
+        self.assertIsNone(self.call("opened", "working", second)["state"]["under"])
+        # to Connect and on from there: the goal at work comes back at home
+        there = self.call("opened", "connect", busy)["state"]
+        step, state = self.walk(there, "connect", "read", "later", "home")
+        self.assertEqual((step, state["stands"], state["goal"]), ("home", "working", "backup"))
 
     def test_every_state_that_home_leads_to_can_be(self):
         """Every tap from home, seven deep: never a goal twice, never more than the month, never two at work."""
