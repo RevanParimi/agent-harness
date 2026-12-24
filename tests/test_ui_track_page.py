@@ -21,11 +21,11 @@ def span(mid, low=.5, up=2.4):
     return {"low": None if low is None else mid * low, "mid": mid, "up": None if up is None else mid * up}
 
 
-def story(ident, used=None, mid=4.0, hours=None, stands=None, size=3, lane="light", jobs=None, low=.5, up=2.4, **more):
+def story(ident, used=None, mid=4.0, hours=None, stands=None, size=3, lane="light", jobs=None, low=.5, up=2.4, alike=20, **more):
     """`used` units (and hours, else half of them) against a middle of `mid` units and half as many hours."""
     hours = used / 2 if hours is None and used is not None else hours
     return {"id": ident, "title": f"The work of {ident}", "stands": stands or ("waits" if used is None else "judged"), "where": "state", "size": size, "lane": lane,
-            "estimate": {"made_at": MADE, "known": 185, "units": span(mid, low, up), "hours": span(mid / 2, low, up), "jobs": {k: {"units": mid * v, "hours": mid / 2 * v} for k, v in SHARE.items()}}, "again": [],
+            "estimate": {"made_at": MADE, "known": 185, "alike": alike, "units": span(mid, low, up), "hours": span(mid / 2, low, up), "jobs": {k: {"units": mid * v, "hours": mid / 2 * v} for k, v in SHARE.items()}}, "again": [],
             "used": None if used is None else {"units": used, "hours": hours, "jobs": {k: {"units": v, "hours": v / 2} for k, v in (jobs or {k: used * v for k, v in SHARE.items()}).items()}},
             "first": None if used is None else FIRST, "last": None if used is None else LAST, "closed_at": None if used is None else LAST, **more}
 
@@ -43,7 +43,7 @@ def data(*stories, line=None, **more):
             got.update(widest=2.4, holds=got["under"] >= .9 * len(judged), narrow=False, passed=False)
         return {**got, **(line or {}).get(m, {})}
 
-    return {"now": "2027-03-11T04:00:00Z", "seen": "x", "filled_at": "2027-03-11T03:30:00Z", "collected_at": "2027-03-11T03:00:00Z", "cases": 10, "under": .9, "width": 1.5,
+    return {"now": "2027-03-11T04:00:00Z", "seen": "x", "filled_at": "2027-03-11T03:30:00Z", "collected_at": "2027-03-11T03:00:00Z", "cases": 10, "few": 10, "under": .9, "width": 1.5,
             "kept": len(stories), "stories": list(stories), "line": {m: of(m) for m in ("units", "hours")}, "past": [past(), past(20, separate=5, verdict="too few to say"), past(measure="hours")], **more}
 
 
@@ -87,18 +87,22 @@ class Headline(Page):
     def test_too_few(self):
         got = self.view(*SIX, story("WEB-7"))                       # four more cannot make it pass, so that comes first
         self.assertEqual(got["headline"], "Not yet: the ranges are too wide to rely on. 6 of the 10 stories needed are judged.")
-        self.assertTrue(got["subLine"].startswith("So far 3 used less than estimated, 2 more and 1 the same. Together they used 27 units, 1.1 times the 24 estimated."), got["subLine"])
+        self.assertTrue(got["subLine"].startswith("So far 3 used less than estimated, 2 more and 1 the same, by working time as well. Together they used 27 units, 1.1 times the 24 estimated. From the log"), got["subLine"])
         self.assertIn("1 of the 10 stories needed is judged.", self.view(*SIX[:1])["headline"])
         close = {"units": {"kept_widest": 1.4}}
         got = self.view(*SIX, story("WEB-7"), line=close)
         self.assertEqual(got["headline"], "Too few to say: 6 judged, 10 needed. So far 3 used less than estimated, 2 more and 1 the same.")
-        self.assertEqual(got["subLine"], "Together they used 27 units, 1.1 times the 24 estimated. By working time, 3 took less than estimated, 2 more and 1 the same. From the log as of 11 March, 08:30.")
+        self.assertEqual(got["subLine"], "Together they used 27 units, 1.1 times the 24 estimated. From the log as of 11 March, 08:30.")
         self.assertTrue(self.view(*SIX[:1], line=close)["headline"].startswith("Too few to say: 1 judged, 10 needed. So far it used less than estimated."))
         self.assertTrue(self.view(story("A-1", 1), story("A-2", 1), line=close)["headline"].endswith("So far both used less than estimated."))
         self.assertTrue(self.view(*(story(f"A-{i}", 9) for i in range(3)), line=close)["headline"].endswith("So far all 3 used more than estimated."))
 
     def test_the_hours_together(self):
-        self.assertTrue(self.view(*SIX, what="hours")["subLine"].startswith("So far 3 took less than estimated, 2 more and 1 the same. Together they took 14 hours, 1.1 times the 12 hours estimated. By units, 3 used less"))
+        self.assertTrue(self.view(*SIX, what="hours")["subLine"].startswith("So far 3 took less than estimated, 2 more and 1 the same, by units as well. Together they took 14 hours, 1.1 times the 12 hours estimated. From the log"))
+        # where the two measures differ, both are said
+        mixed = self.view(*SIX[:5], story("WEB-6", 4.0, hours=1.0))["subLine"]
+        self.assertIn("2 more and 1 the same. Together", mixed)
+        self.assertIn("By working time, 4 took less than estimated and 2 more.", mixed)
 
     def test_enough_and_it_fails_by_its_width(self):
         got = self.view(*(story(f"WEB-{i}", 3) for i in range(12)))
@@ -183,7 +187,7 @@ class Line(Page):
         self.assertEqual(got["says"], "It cannot pass as it is: its ranges are too wide.")
         self.assertEqual([(x["state"], x["head"], x["text"]) for x in got["lines"]], [
             ("open", "At least 9 in 10 stay within their upper end", "5 of 6 so far. It takes 10 to say."),
-            ("not", "The upper end is at most 1.5 times the middle", "It is up to 2.4 times.")])
+            ("not", "The upper end is at most 1.5 times the middle", "It is up to 2.4 times: an estimate of 4.0 units may reach 9.6, where 6.0 is the most allowed.")])
 
     def test_with_none_judged(self):
         got = self.view(story("A-1"))["test"]["lines"][0]
@@ -191,7 +195,7 @@ class Line(Page):
 
     def test_with_enough(self):
         got = self.view(*(story(f"WEB-{i}", 3) for i in range(12)))["test"]
-        self.assertEqual([(x["state"], x["text"]) for x in got["lines"]], [("met", "12 of 12 did."), ("not", "It is up to 2.4 times.")])
+        self.assertEqual([(x["state"], x["text"]) for x in got["lines"]], [("met", "12 of 12 did."), ("not", "It is up to 2.4 times: an estimate of 4.0 units may reach 9.6, where 6.0 is the most allowed.")])
         self.assertEqual(got["says"], "It fails: its ranges are too wide.")
         got = self.view(*(story(f"WEB-{i}", 30) for i in range(12)))["test"]
         self.assertEqual((got["says"], got["lines"][0]["state"]), ("It fails: too many went past the upper end, and its ranges are too wide.", "not"))
@@ -209,7 +213,9 @@ class Past(Page):
         self.assertEqual([(p["name"], p["typical"]) for p in got["rows"]], [("Runs of 10 stories", "79% of the middle"), ("Runs of 20 stories", "79% of the middle")])
         self.assertEqual(got["rows"][0]["text"], "None passed its upper end, 20% came out below the lower one. The upper end was up to 1.7 times the middle. 14 of the 135 runs are fully separate; the others share stories.")
         self.assertTrue(got["rows"][1]["text"].startswith("Too few separate runs to say.") and "Only 5 of the 135 runs" in got["rows"][1]["text"])
-        self.assertEqual(got["says"], "It failed there too: the ranges are too wide.")
+        self.assertEqual(got["says"], "It failed there too: the ranges are too wide, and most runs used less than estimated.")
+        level = self.view(*SIX, past=[past(used=[.5, .97, 1, 1.01, 1.4])])["past"]
+        self.assertEqual(level["says"], "It failed there too: the ranges are too wide.")
         self.assertTrue(got["from"] < -.3 and got["to"] > 2)             # every run and both ends are on the scale
 
     def test_some_past_the_end(self):
@@ -226,9 +232,22 @@ class Past(Page):
 
 class Open(Page):
     def test_a_larger_story_estimated_lower_is_explained(self):
-        got = self.view(story("A-1", mid=3.5), story("A-2", mid=2.7, size=5), story("A-3", mid=2.6, size=8), story("A-4", mid=1.3, size=1))
-        self.assertEqual(got["smaller"], "A larger story is not always estimated higher: 8 points at 2.6 units, 3 points at 3.5 units. Past stories of that size did not take more.")
+        three, five, eight, one = story("A-1", mid=3.5), story("A-2", mid=2.7, size=5), story("A-3", mid=2.6, size=8, alike=0), story("A-4", mid=1.3, size=1)
+        head, few = "A larger story is not always estimated higher: ", "Too few finished stories have 8 points, so one of that size is estimated like any story."
+        recent = "Recent stories count most, and recent ones of 5 points used less than recent ones of 3 points."
+        self.assertEqual(self.view(three, five, eight, one)["smaller"], {"text": f"{head}3 points at 3.5 units, 5 points at 2.7 units, 8 points at 2.6 units. {recent} {few}", "points": True})
+        self.assertEqual(self.view(three, five, one)["smaller"], {"text": f"{head}3 points at 3.5 units, 5 points at 2.7 units. {recent}", "points": True})
+        # no story of 8 points has finished, so the page of points has nothing to show of it
+        self.assertEqual(self.view(three, eight, one)["smaller"], {"text": f"{head}3 points at 3.5 units, 8 points at 2.6 units. {few}", "points": False})
+        self.assertIn("recent ones of 5 points took less time than", self.view(three, five, what="hours")["smaller"]["text"])
         self.assertIsNone(self.view(story("A-1", mid=2), story("A-2", mid=3, size=5))["smaller"])
+
+    def test_the_smaller_size_can_be_the_one_with_too_few(self):
+        got = self.view(story("A-1", mid=3.5, size=2, alike=9), story("A-2", mid=2.7, size=5, alike=10))["smaller"]
+        self.assertEqual(got, {"text": "A larger story is not always estimated higher: 2 points at 3.5 units, 5 points at 2.7 units. Too few finished stories have 2 points, so one of that size is estimated like any story.", "points": False})
+
+    def test_no_reason_is_given_when_points_were_not_used(self):
+        self.assertIsNone(self.view(story("A-1", mid=3.5, alike=None), story("A-2", mid=2.7, size=5, alike=None))["smaller"])
 
     def test_the_filters_button_leads_to_what_is_drawn(self):
         rest = [*SIX, story("A-1", size=8)]
@@ -241,7 +260,7 @@ class Open(Page):
         self.assertTrue(all(g["name"] and g["text"] for g in got))
         # one never judged has a use too, and is in no figure of the judged
         whole = self.view(*SIX, *rest)
-        self.assertEqual((whole["tally"], whole["top"], whole["subLine"].split(". By")[0]), (self.view(*SIX)["tally"], self.view(*SIX)["top"], "So far 3 used less than estimated, 2 more and 1 the same. Together they used 27 units, 1.1 times the 24 estimated"))
+        self.assertEqual((whole["tally"], whole["top"], whole["subLine"].split(". From")[0]), (self.view(*SIX)["tally"], self.view(*SIX)["top"], "So far 3 used less than estimated, 2 more and 1 the same, by working time as well. Together they used 27 units, 1.1 times the 24 estimated"))
 
     def test_each_has_its_estimate(self):
         one = self.view(story("A-1", title="A `blue` menu"))["open"][0]["stories"][0]

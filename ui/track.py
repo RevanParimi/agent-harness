@@ -73,6 +73,12 @@ def stories_of(path: Path, db: sqlite3.Connection, judged: list[dict]) -> list[d
     for task, job, units, working in db.execute("SELECT task, job, units, working_s FROM est_jobs WHERE task IN (SELECT task FROM est8_record)"):
         jobs.setdefault(task, {})[job] = {"units": units, "hours": (working or 0) / 3600}
     lists, named = places(path, db)
+    method = record.M
+    ended = method.load(db)
+
+    def alike(e: dict) -> int | None:
+        """How many finished stories of its size the estimate knew: under method.MIN of them it was estimated like any story. None: by size it was not."""
+        return sum(s["size"] == e["size"] for s in method.known_at(ended, method.time_of(e["made_at"]))) if e["use"] == "size" and e["size"] is not None else None
 
     def stands(task: str) -> str:
         if task in counted:
@@ -88,7 +94,7 @@ def stories_of(path: Path, db: sqlite3.Connection, judged: list[dict]) -> list[d
         mine = next((e for e in all_of_it if e["n"] == counted.get(task)), all_of_it[-1])
         units, hours, first, last, closed = used.get(task, (None,) * 5)
         out.append({"id": task, "title": named.get(task), "stands": stands(task), "where": mine["where"], "size": mine["size"], "lane": mine["lane"],
-                    "estimate": {k: mine[k] for k in ("made_at", "known", "jobs", *MEASURES)},
+                    "estimate": {**{k: mine[k] for k in ("made_at", "known", "jobs", *MEASURES)}, "alike": alike(mine)},
                     "again": [{k: e[k] for k in ("made_at", "size", *MEASURES)} for e in all_of_it if e is not mine],
                     "used": {"units": units, "hours": hours, "jobs": jobs.get(task, {})} if task in used else None, "first": first, "last": last, "closed_at": closed})
     return out
@@ -132,7 +138,7 @@ def record_data(path: Path = DB, seen: str | None = None, now: datetime | None =
     try:
         with closing(estimates.reading(path)) as db:
             meta = dict(db.execute("SELECT key, value FROM est_meta"))
-            got = {"filled_at": meta.get("filled_at"), "collected_at": meta.get("log_collected"), "cases": record.CASES, "under": record.UNDER, "width": record.WIDTH, **worked_out(path, db)}
+            got = {"filled_at": meta.get("filled_at"), "collected_at": meta.get("log_collected"), "cases": record.CASES, "few": record.M.MIN, "under": record.UNDER, "width": record.WIDTH, **worked_out(path, db)}
     except sqlite3.Error as exc:
         raise Unread(f"{type(exc).__name__}: {exc}") from exc
     mark = hashlib.sha256(json.dumps(got).encode()).hexdigest()[:16]

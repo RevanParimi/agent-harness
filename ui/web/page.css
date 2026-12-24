@@ -1356,7 +1356,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 }
 
 /* the Track record page: every row is drawn in times its own middle, so one line runs through them all */
-#tr-list{grid-column:span 8;padding:22px 24px 20px}
+#tr-list{grid-column:span 8;align-self:start;padding:22px 24px 20px}
 .tr-side{grid-column:span 4;display:flex;flex-direction:column;gap:18px}
 .tr-side>.p{padding:22px 22px 18px}
 #tr-open{grid-column:1/-1;padding:22px 24px 20px}

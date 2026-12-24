@@ -89,10 +89,12 @@
     const w = WHAT[what], n = v.judged.length, sum = key => v.judged.reduce((t, s) => t + s[key], 0), gone = v.sessions.filter(s => s.stands === 'gone').length, parts = [];
     if (n && !f.on && data.line[what].passed == null && testOf(data, what).lines[1].state === 'not') parts.push(`So far ${came(v.judged, what)}.`);
     if (!n && !f.on) parts.push(`${some(data.stories.length, 'story')} ${data.stories.length === 1 ? 'has' : 'have'} an estimate.`);
+    const its = n > 1 ? v.sessions.filter(s => s.stands === 'judged').map(s => measured(s, other(what))).filter(m => m.ratio != null) : [], alike = n > 1 && its.length === n && came(its, what) === came(v.judged, what);
+    if (alike && parts.length) parts[0] = parts[0].replace(/\.$/, `, by ${what === 'units' ? 'working time' : 'units'} as well.`);
     if (n > 1) {
-      const used = sum('value'), mid = sum('mid'), its = v.sessions.filter(s => s.stands === 'judged').map(s => measured(s, other(what))).filter(m => m.ratio != null);
+      const used = sum('value'), mid = sum('mid');
       parts.push(`Together they ${w.did} ${w.say(used)}, ${off(used / mid, middleOf(what, mid))}.`);
-      if (its.length) parts.push(`${what === 'units' ? 'By working time' : 'By units'}, ${came(its, other(what))}.`);
+      if (its.length && !alike) parts.push(`${what === 'units' ? 'By working time' : 'By units'}, ${came(its, other(what))}.`);
     }
     if (data.collected_at) parts.push(`From the log as of ${moment(data.collected_at)}.`);
     if (gone) parts.push(`${gone} ${n ? 'more' : 'of them'} ${gone === 1 ? 'has finished or left its list' : 'have finished or left their lists'} since.`);
@@ -102,10 +104,12 @@
   /* the line it has to pass, written before any estimate was judged (docs/ESTIMATOR.md) */
   function testOf(data, what) {
     const line = data.line[what], enough = line.passed != null, wide = enough ? line.widest : line.kept_widest, narrow = wide == null ? null : enough ? line.narrow : wide <= data.width + 1e-9;
+    const w = WHAT[what], widest = narrow === false && data.stories.map(s => s.estimate[what]).find(e => e.up != null && Math.abs(e.up / e.mid - wide) < 1e-6);
+    const example = widest ? `: an estimate of ${w.say(widest.mid)} may reach ${w.bare(widest.up)}, where ${w.bare(widest.mid * data.width)} is the most allowed` : '';
     const lines = [
       { state: !enough ? 'open' : line.holds ? 'met' : 'not', head: `At least ${Math.round(data.under * 10)} in 10 stay within their upper end`,
         text: enough ? `${line.under} of ${line.cases} did.` : `${line.cases ? `${line.under} of ${line.cases} so far` : 'None is judged yet'}. It takes ${data.cases} to say.` },
-      { state: narrow == null ? 'open' : narrow ? 'met' : 'not', head: `The upper end is at most ${data.width} times the middle`, text: wide == null ? 'No estimate has a range yet.' : `It is up to ${wide.toFixed(1)} times.` },
+      { state: narrow == null ? 'open' : narrow ? 'met' : 'not', head: `The upper end is at most ${data.width} times the middle`, text: wide == null ? 'No estimate has a range yet.' : `It is up to ${wide.toFixed(1)} times${example}.` },
     ];
     const faults = [enough && !line.holds && 'too many went past the upper end', narrow === false && 'its ranges are too wide'].filter(Boolean);
     return { lines, says: enough ? (faults.length ? `It fails: ${and(faults).replace(' and ', ', and ')}.` : 'It passes.') : narrow === false ? 'It cannot pass as it is: its ranges are too wide.' : 'Too few to say yet.' };
@@ -117,8 +121,9 @@
     const over = p => 1 - p.under, failed = rows.some(p => p.verdict === 'failed'), high = rows.some(p => over(p) > 1 - data.under + 1e-9);
     const middle = list => { const i = (list.length - 1) / 2; return (list[Math.floor(i)] + list[Math.ceil(i)]) / 2; };
     const too = testOf(data, what).lines[1].state === 'not' ? ' too' : '';
+    const less = rows.every(p => p.used.filter(r => r < 1 && !near(r)).length > p.used.length / 2);
     return {
-      says: rows.every(p => p.verdict === 'passed') ? 'It passed there.' : !failed ? 'Too few past runs to say.' : high ? 'It failed there: the real use was too often higher.' : `It failed there${too}: the ranges are too wide.`,
+      says: rows.every(p => p.verdict === 'passed') ? 'It passed there.' : !failed ? 'Too few past runs to say.' : high ? 'It failed there: the real use was too often higher.' : `It failed there${too}: the ranges are too wide${less ? `, and most runs ${WHAT[what].did} less${what === 'hours' ? ' time' : ''} than estimated` : ''}.`,
       from: Math.min(-.15, ...rows.flatMap(p => p.places)) - .05, to: Math.max(2.15, ...rows.flatMap(p => p.places)) + .05,
       rows: rows.map(p => ({ of: p.of, name: `Runs of ${p.of} stories`, places: p.places, typical: near(middle(p.used)) ? 'as estimated' : `${against(middle(p.used))} the middle`,
         text: [p.verdict === 'too few to say' && 'Too few separate runs to say.', `${over(p) > 1e-9 ? `${percent(over(p))} passed their` : 'None passed its'} upper end, ${percent(p.places.filter(x => x < -1e-9).length / p.places.length)} came out below the lower one.`,
@@ -134,13 +139,18 @@
     }) })).filter(g => g.stories.length);
   }
 
-  /* a larger size estimated lower than a smaller one: the two farthest apart, by the newest estimate of each size */
-  function smallerOf(stories, what) {
-    const by = new Map();
-    for (const s of [...stories].sort((a, b) => a.estimate.made_at < b.estimate.made_at ? -1 : 1)) if (s.size != null) by.set(s.size, s.estimate[what].mid);
-    let most = null;
-    for (const [a, x] of by) for (const [b, y] of by) if (b > a && x > y && WHAT[what].bare(x) !== WHAT[what].bare(y) && (!most || x - y > most.x - most.y)) most = { a, b, x, y };
-    return most && `A larger story is not always estimated higher: ${sized(most.b)} at ${WHAT[what].short(most.y)}, ${sized(most.a)} at ${WHAT[what].short(most.x)}. Past stories of that size did not take more.`;
+  /* larger sizes estimated lower than a smaller one, by the newest estimate of each size, and why: a size with too few finished stories is
+     estimated like any story, else the recent stories of the size say so. `points`: the Points page has something to show of it */
+  function smallerOf(data, what) {
+    const w = WHAT[what], by = new Map(), lower = (x, y) => y.mid < x.mid && w.bare(x.mid) !== w.bare(y.mid);
+    for (const s of [...data.stories].sort((a, b) => a.estimate.made_at < b.estimate.made_at ? -1 : 1)) if (s.size != null && s.estimate.alike != null) by.set(s.size, { size: s.size, mid: s.estimate[what].mid, few: s.estimate.alike < data.few });
+    const sizes = [...by.values()].sort((a, b) => a.size - b.size), under = x => sizes.filter(y => y.size > x.size && lower(x, y));
+    const from = sizes.filter(x => under(x).length).sort((a, b) => b.mid - a.mid)[0];
+    if (!from) return null;
+    const list = under(from), few = [from, ...list].filter(x => x.few), recent = from.few ? [] : list.filter(x => !x.few);
+    return { points: recent.length > 0, text: [`A larger story is not always estimated higher: ${and([from, ...list].map(x => `${sized(x.size)} at ${w.short(x.mid)}`)).replace(' and ', ', ')}.`,
+      recent.length && `Recent stories count most, and recent ones of ${and(recent.map(x => sized(x.size)))} ${w.did} less${what === 'hours' ? ' time' : ''} than recent ones of ${sized(from.size)}.`,
+      few.length && `Too few finished stories have ${and(few.map(x => sized(x.size)))}, so one of that size is estimated like any story.`].filter(Boolean).join(' ') };
   }
 
   /* data: track.py's; chosen: the app's filter; what: units or hours; land: which of the judged ones are listed */
@@ -166,7 +176,7 @@
     }));
     const v = { what, judged, sessions: seen, facets, filtered: f.on, narrowed: false, find: 'Task or word', to: '#tr-list', show: seen.length ? `Show ${some(seen.length, 'story')}` : 'No story matches',
       list, tally, top, tallyLine: ranged.length ? `${tally.inside} of ${ranged.length} landed inside ${ranged.length === 1 ? 'its' : 'their'} range${[[tally.over, 'above'], [tally.under, 'below']].filter(([k]) => k).map(([k, w]) => `, ${k} ${w}`).join('')}.` : '',
-      test: testOf(data, what), past: pastOf(data, what), open: openOf(seen, what), smaller: smallerOf(data.stories, what) };
+      test: testOf(data, what), past: pastOf(data, what), open: openOf(seen, what), smaller: smallerOf(data, what) };
     v.to = judged.length ? '#tr-list' : v.open.length ? '#tr-open' : null;
     v.headline = headline({ ...v, judged: judged.map(s => ({ ...s, used: { [what]: s.value } })) }, f, data, what);
     v.subLine = subLine(v, f, data, what);

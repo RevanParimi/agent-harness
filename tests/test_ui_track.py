@@ -79,6 +79,18 @@ class Stories(Data):
                          {"title": "A new menu: with pictures", "where": "state", "size": 3, "lane": "light", "stands": "waits", "used": None, "first": None, "again": []})
         self.assertEqual({k: one["estimate"][k] for k in ("made_at", "known")}, {"made_at": KEPT, "known": 40})
 
+    def test_how_many_finished_stories_of_its_size_an_estimate_had(self):
+        keep(self.box)
+        count = "SELECT COUNT(*) FROM est_stories WHERE finished = 1 AND units > 0 AND task NOT LIKE 'shared:%' AND points = ? AND last_at < ?"
+        with self.box.est.db() as db:
+            uses = {task: json.loads(detail)["use"] for task, detail in db.execute("SELECT task, detail FROM est8_record")}
+            own = {s["id"]: db.execute(count, (s["size"], KEPT)).fetchone()[0] for s in self.data()["stories"] if s["size"] is not None}
+        self.assertEqual({s["id"]: s["estimate"]["alike"] for s in self.data()["stories"]}, {task: own.get(task) if use == "size" else None for task, use in uses.items()})
+        # one that finishes later is not among them: the estimate did not know it
+        was = self.one()["estimate"]["alike"]
+        finish(self.box, "LATER-1", 100, 2.0, points=self.one()["size"])
+        self.assertEqual(self.one()["estimate"]["alike"], was)
+
     def test_the_jobs_of_an_estimate_add_up_to_its_middle(self):
         keep(self.box)
         one = self.one()

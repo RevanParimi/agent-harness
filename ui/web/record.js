@@ -133,7 +133,7 @@ const side = (...panels) => { const box = el('div', 'tr-side'); box.append(...pa
 function open_() {
   const p = panel('tr-open', 'Kept, not judged');
   p.append(el('p', 'mut', 'An estimate is made before the work begins and never changed. Once the story is finished, what it used is set beside it.'));
-  if (view.smaller) { const more = el('p', 'mut tr-more', view.smaller + ' '); more.append(way('points', 'See the Points page', 'points')); p.append(more); }
+  if (view.smaller) { const more = el('p', 'mut tr-more', view.smaller.text + ' '); if (view.smaller.points) more.append(way('points', 'See the Points page', 'points')); p.append(more); }
   for (const g of view.open) {
     const box = el('div', 'tr-group'), head = el('div', 'tr-head'), list = el('div', 'tr-cells'), all = chosen.more[g.key], shown = all ? g.stories : g.stories.slice(0, SOME + 1);
     head.append(el('h3', '', g.name), said('sub', String(g.stories.length)));
