@@ -248,6 +248,10 @@ class Figures(Data):
         self.sizes_decide()
         got = self.estimate("WEB-90", "WEB-91")
         self.assertEqual((got["use"], got["thin"]), ("size", [5]))
+        # what one story of each size took, for the sizes with enough stories, as the estimator weighs them
+        with self.box.est.db() as db:
+            known = M.load(db)
+        self.assertEqual([(x["size"], round(x["units"], 6)) for x in got["sizes"]], [(n, round(M.base(known, [{"size": n}], "size"), 6)) for n in (1, 3)])
 
     def test_a_planned_story_has_no_size_also_when_sizes_count(self):
         self.sizes_decide()
@@ -258,7 +262,7 @@ class Figures(Data):
         self.box.tested("10 units", **{"worst upper/middle": 9})
         self.box.tested("20 units, plain count", method="older")
         got = self.estimate("WEB-90")
-        self.assertIsNone(got["use"])
+        self.assertEqual((got["use"], got["sizes"]), (None, []))
         self.assertEqual(got["tested"], [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.66, "verdict": "failed"}])
 
     def test_a_planned_split_counts_each_story_alike_and_takes_the_measured_ratio(self):

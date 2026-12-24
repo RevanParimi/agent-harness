@@ -36,7 +36,7 @@ def job(name, units, hours, model=None, past=None, stories=100, cases=None, meas
 
 def estimate(count=5, **more):
     total = {"units": span(8.2, 15.04, 28), "hours": span(4, 9.4, 17)}
-    return {"ids": ["WEB-1", "WEB-2", "WEB-3", "SCR-1", "SCR-2"][:count], "gone": [], "count": count, "known": 185, "use": "size", "thin": [], "range": {"units": {"runs": 168, "separate": 34}, "hours": {"runs": 168, "separate": 34}},
+    return {"ids": ["WEB-1", "WEB-2", "WEB-3", "SCR-1", "SCR-2"][:count], "gone": [], "count": count, "known": 185, "use": "size", "thin": [], "sizes": [{"size": 1, "units": 1.4, "hours": .8}, {"size": 2, "units": 2.2, "hours": 1.1}, {"size": 3, "units": 3.8, "hours": 2.2}], "range": {"units": {"runs": 168, "separate": 34}, "hours": {"runs": 168, "separate": 34}},
             "total": total, "past_total": total, "planned": None,
             "tested": [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.66, "verdict": "failed"},
                        {"of": 20, "measure": "units", "runs": 96, "separate": 5, "under": 1, "widest": 1.82, "verdict": "too few to say"},
@@ -121,6 +121,21 @@ class Picks(Page):
         self.assertIsNone(self.call("whole", q, off, "state")["stories"])
         self.assertIsNone(self.call("whole", q, {**ALL, "stories": ["WEB-1", "SCR-1", "SCR-2"]}, "state")["stories"])        # partly on: all on
 
+    def test_every_list_at_once(self):
+        q = queue()
+        self.assertEqual(self.call("whole", q, ALL, None)["stories"], [])
+        self.assertIsNone(self.call("whole", q, {**ALL, "stories": ["WEB-2"]}, None)["stories"])
+        got = self.view(estimate(1, ids=["WEB-2"]), {"stories": ["WEB-2"]})
+        self.assertEqual((got["picked"], got["of"]), (1, 5))
+
+    def test_a_picked_story_is_never_out_of_sight(self):
+        many = [{"id": f"W-{i}", "on": False} for i in range(13)]
+        shown = lambda on, seen=(): [x["id"] for x in self.call("shown", [{**x, "on": i in on} for i, x in enumerate(many)], list(seen))]  # noqa: E731
+        first = [f"W-{i}" for i in range(6)]
+        self.assertEqual(shown({9}), [*first, "W-9"])
+        self.assertEqual(shown(set(range(13))), first)                       # all of them: the button says how many are picked
+        self.assertEqual(shown(set(), ["W-9"]), [*first, "W-9"])             # one just taken off does not vanish under the finger
+
     def test_a_planned_story_can_be_left_out(self):
         one = self.call("without", {**ALL, "mode": "typed", "split": "ab12"}, 2)
         self.assertEqual(one["without"], [2])
@@ -135,13 +150,17 @@ class Says(Page):
 
     def test_some_and_one(self):
         self.assertTrue(self.view(estimate(3), {"stories": ["WEB-1", "WEB-2", "WEB-3"]})["headline"].startswith("These 3 stories would take about 15 units"))
-        self.assertTrue(self.view(estimate(1, ids=["WEB-2"]), {"stories": ["WEB-2"]})["headline"].startswith("WEB-2 would take about 15 units"))
-        self.assertTrue(self.view(estimate(1), q=queue(queue=[waits("WEB-1")]))["headline"].startswith("WEB-1 would take about"))
+        one = self.view(estimate(1, ids=["WEB-2"]), {"stories": ["WEB-2"]})
+        self.assertTrue(one["headline"].startswith("“The work of WEB-2” would take about 15 units"), one["headline"])
+        self.assertTrue(one["subLine"].startswith("WEB-2. An estimate, not proven: likely"), one["subLine"])
+        long = self.view(estimate(1), q=queue(queue=[waits("WEB-1", title="Verify the final architecture and what the operator reads about it before anything goes live")]))
+        self.assertTrue(long["headline"].startswith("“Verify the final architecture and what the operator reads …” would take"), long["headline"])
+        self.assertTrue(self.view(estimate(1), q=queue(queue=[waits("WEB-1", title=None)]))["headline"].startswith("WEB-1 would take about"))
 
     def test_a_short_time_is_in_minutes(self):
         t = {"units": span(.31, .52, 1.04), "hours": span(.1, .4, .96)}
         got = self.view(estimate(1, ids=["WEB-2"], total=t, past_total=t), {"stories": ["WEB-2"]})
-        self.assertEqual(got["headline"], "WEB-2 would take about 0.5 units and 24 minutes of work.")
+        self.assertEqual(got["headline"], "“The work of WEB-2” would take about 0.5 units and 24 minutes of work.")
         self.assertIn("likely 0.3 to 1.0 units and 6 to 58 minutes.", got["subLine"])
 
     def test_one_unit_is_one_unit(self):
@@ -226,11 +245,25 @@ class Figures(Page):
         self.assertEqual(self.view(estimate(range=few))["held"], "Of the past runs of 5 stories, 8 in 10 ended inside this range. But only 5 of those runs share no story with another: too few to lean on.")
         self.assertEqual(self.view(estimate(1), {"stories": ["WEB-1"]})["held"], "Of the single past stories, 8 in 10 ended inside this range.")
 
+    def test_the_yardstick_is_this_estimates_own_average(self):
+        t = {"units": span(89, 112, 197), "hours": span(54, 70.4, 107)}
+        self.assertEqual(self.view(estimate(32, total=t, past_total=t))["yard"], "That is about 3.5 units and 2.2 hours a story. The middle finished story took 3.5 units and 1.1 hours: a few long ones pull the average up.")
+        t = {"units": span(8, 17, 30), "hours": span(3, 5.5, 9)}
+        self.assertEqual(self.view(estimate(5, total=t, past_total=t))["yard"], "That is about 3.4 units and 1.1 hours a story.")
+        self.assertEqual(self.view(estimate(1))["yard"], "The middle finished story took 3.5 units and 1.1 hours.")
+
+    def test_the_line_in_sight_while_one_picks_has_its_range(self):
+        self.assertEqual(self.view(estimate())["short"], ["About 15 units (8.2 to 28)", "9.4 hours (4.0 to 17)"])
+        t = {"units": span(1.1, 5.5, 27), "hours": span(.6, 2.8, 16)}
+        self.assertEqual(self.view(estimate(total=t, past_total=t))["short"], ["About 5.5 units (1.1 to 27)", "2.8 hours (36 min to 16 h)"])
+        t = {"units": span(None, 15, None), "hours": span(None, 9, None)}
+        self.assertEqual(self.view(estimate(total=t, past_total=t))["short"], ["About 15 units", "9.0 hours"])
+
     def test_the_jobs_and_the_shared_work_add_up(self):
         got = self.view(estimate())["jobs"]
         self.assertEqual([(j["name"], j["units"], j["hours"]) for j in got], [("Planning", "3.0", "24 min"), ("Building", "7.0", "5.0 h"), ("Fixing", "4.0", "3.0 h"), ("Shared work", "1.0", "1.0 h")])
         self.assertAlmostEqual(sum(j["share"] for j in got), 1)
-        self.assertEqual(got[1]["sub"], "In the past: Opus 68%, Sonnet 32%")
+        self.assertEqual(got[1]["sub"], "In the past: Opus 5.6 56%, Sonnet 5.6 32%, Opus 5.5 12%")
         self.assertEqual((got[3]["key"], got[3]["choice"]), (None, None))
 
     def test_the_choices_of_a_job(self):
@@ -259,14 +292,27 @@ class Trust(Page):
     def texts(self, got, **how):
         return [t["text"] for t in self.view(got, **how)["trust"]]
 
-    def test_a_failed_test_is_told_with_its_reason(self):
+    def test_a_failed_test_is_told_with_its_reason_and_this_estimates_own_width(self):
         self.assertEqual(self.view(estimate())["trust"][0], {"head": "Its test failed: the range is too wide.",
-                         "text": "On 135 past runs of 10 stories the real use never passed the upper end. But that end was up to 1.7 times the middle, and the line we set is 1.5."})
+                         "text": "Here the upper end is 1.9 times the middle; the line we set is 1.5. On 135 past runs of 10 stories it was up to 1.7 times for units and 2.5 times for hours. The real units never passed it, nor did the real hours."})
+        t = {"units": span(1.9, 8.5, 40), "hours": span(1, 4, 20)}
+        self.assertTrue(self.view(estimate(1, total=t, past_total=t))["trust"][0]["text"].startswith("Here the upper end is 4.7 times the middle; the line we set is 1.5."))
 
     def test_a_test_that_failed_as_the_real_use_passed_the_end(self):
-        t = [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": .8, "widest": 1.4, "verdict": "failed"}]
-        self.assertEqual(self.view(estimate(tested=t))["trust"][0], {"head": "Its test failed: the real use was too often higher.",
-                         "text": "On 135 past runs of 10 stories the real use passed the upper end in 20%. The line we set is 10%."})
+        t = [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": .8, "widest": 1.4, "verdict": "failed"}, {"of": 10, "measure": "hours", "runs": 135, "separate": 14, "under": 1, "widest": 1.4, "verdict": "passed"}]
+        got = self.view(estimate(tested=t))["trust"][0]
+        self.assertEqual(got["head"], "Its test failed: the real use was too often higher.")
+        self.assertTrue(got["text"].endswith("The real units passed it in 20% of the runs, and the line is 10%. The real hours never did."), got["text"])
+
+    def test_a_failure_of_the_hours_alone_is_a_failure(self):
+        ok = {"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.4, "verdict": "passed"}
+        self.assertEqual(self.view(estimate(tested=[ok, {**ok, "measure": "hours", "widest": 2.5, "verdict": "failed"}]))["trust"][0]["head"], "Its test failed: the range is too wide.")
+
+    def test_a_split_that_failed_its_own_test_says_so(self):
+        state, split = {"mode": "typed", "split": "a"}, {"state": "done", "stories": [{"title": "A", "what": ""}] * 5}
+        planned = {"low": .33, "middle": .88, "high": 2.16, "cases": 14, "passed": False}
+        self.assertEqual(self.view(estimate(planned=planned), state, split=split)["trust"][1]["head"], "The number of stories failed its test too.")
+        self.assertEqual(self.view(estimate(planned={**planned, "passed": True}), state, split=split)["trust"][1]["head"], "How many stories it becomes is the largest unknown.")
 
     def test_passed_too_few_and_never_tested(self):
         ok = {"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": .95, "widest": 1.4, "verdict": "passed"}
@@ -275,11 +321,19 @@ class Trust(Page):
         self.assertEqual(self.view(estimate(tested=[]))["trust"][0]["head"], "This way of estimating was never tested here.")
 
     def test_which_facts_of_a_story_count(self):
-        self.assertIn("A story’s points count, its lane does not.", " ".join(self.texts(estimate())))
+        self.assertIn("A story’s points count, its lane does not: that made the estimates of the older stories better. Whether it holds for the newer ones is on the Points page.", " ".join(self.texts(estimate())))
+        self.assertNotIn("lower the estimate", " ".join(self.texts(estimate())))
         self.assertIn("The points do not count here: with a story picked that has none, all count the same.", " ".join(self.texts(estimate(use=None))))
         q = queue(queue=[waits("WEB-1")])
         self.assertIn("Every story counts the same: on past stories neither points nor lane made the estimate better.", " ".join(self.texts(estimate(1, use=None), q=q)))
         self.assertIn("There are too few past stories of 8 points, so those count as any story.", " ".join(self.texts(estimate(thin=[8]))))
+
+    def test_a_larger_size_that_took_less_is_said(self):
+        sizes = [{"size": 2, "units": 2.2, "hours": 1}, {"size": 3, "units": 3.8, "hours": 2}, {"size": 5, "units": 3.0, "hours": 1.7}, {"size": 8, "units": 3.5, "hours": 1.7}]
+        self.assertIn("Past stories of 5 points took less than those of 3 points (3.0 against 3.8 units), so a larger story can lower the estimate.", " ".join(self.texts(estimate(sizes=sizes))))
+
+    def test_what_counts_leads_to_the_points_page_when_points_count(self):
+        self.assertEqual([t.get("href") for t in self.view(estimate())["trust"]], [None, "points", None])
 
     def test_what_is_not_in_it(self):
         self.assertIn("Chats that belong to no story took another 17% lately, and test runs of models 17%.", " ".join(self.texts(estimate())))

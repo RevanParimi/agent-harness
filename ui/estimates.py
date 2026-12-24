@@ -198,9 +198,12 @@ def worked_out(path: str, mark: str, asked: tuple, models: tuple, planned: bool)
         known = estimator.load(db)
         did = tested(db, got["use"])
     sizes = sorted({size for _, size in asked if size is not None}) if got["use"] == "size" else []
+    # what one past story of each size took, the newest weighing most: a larger size can have taken less, and then a larger story lowers the estimate
+    each = [{"size": n, **{m: estimator.base(known, [{"size": n}], "size", m) for m in estimator.MEASURES}} for n in sorted({k["size"] for k in known if k["size"] is not None})
+            if sum(k["size"] == n for k in known) >= estimator.MIN] if got["use"] == "size" else []
     part = lambda measure: sum(j[f"past_{measure}"] for j in got["jobs"]) * got["shared"][f"{measure}_share"]      # noqa: E731
     return {
-        "count": got["count"], "known": got["known"], "use": got["use"], "thin": [s for s in sizes if sum(k["size"] == s for k in known) < estimator.MIN],
+        "count": got["count"], "known": got["known"], "use": got["use"], "thin": [s for s in sizes if sum(k["size"] == s for k in known) < estimator.MIN], "sizes": each,
         "range": got["range"], "total": got["total"], "past_total": got["past_total"], "planned": got["planned"], "tested": did,
         "jobs": [{**{k: j[k] for k in ("job", "model", "units", "hours", "past_units", "past_hours", "past_stories")}, "past_models": got["past_models"].get(j["job"], {}),
                   "cases": min((c or 0 for c in j["factor_cases"]), default=None)} for j in got["jobs"]],

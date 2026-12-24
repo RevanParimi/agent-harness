@@ -1279,7 +1279,12 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .es-ends span{position:absolute;top:5px;transform:translateX(-50%);white-space:nowrap}
 .es-ends .first{left:0!important;transform:none}
 .es-held{font-size:16px;line-height:1.45;margin-top:8px}
-#es-pick .seg{margin-top:14px}
+#es-pick .ph{gap:4px 12px}
+#es-pick .ph h2{margin:0}
+#es-pick .ph .sub{font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums}
+#es-pick .ph .es-all{white-space:nowrap}
+#es-pick .ph{min-height:40px;margin-top:-8px}
+#es-pick .seg{margin-top:10px}
 #es-pick .seg button{flex:1;text-align:center}
 .es-group{margin-top:16px}
 .es-head{display:flex;align-items:center;gap:10px}
@@ -1310,7 +1315,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .es-model{min-height:40px;max-width:100%;padding:0 30px 0 12px;border:1px solid var(--line);border-radius:10px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.2L6 7.8l3.5-3.6' fill='none' stroke='%231D1738' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 11px center/12px no-repeat;font:inherit;font-size:16px;color:inherit;appearance:none;cursor:pointer}
 #es-jobs>.mut{margin-top:8px;line-height:1.45}
 .es-list{list-style:none;padding:0;margin-top:8px;font-variant-numeric:tabular-nums}
-.es-list li{display:grid;grid-template-columns:minmax(0,1fr) 84px 92px 154px;gap:4px 14px;align-items:center;padding:11px 0;border-top:1px solid #EEEBF5;line-height:1.35}
+.es-list li{display:grid;grid-template-columns:minmax(0,1fr) 72px 88px 154px;gap:4px 14px;align-items:center;padding:11px 0;border-top:1px solid #EEEBF5;line-height:1.35}
 .es-list li:first-child{border-top-color:transparent}
 .es-list .name{display:block;font-size:16px;font-weight:500}
 .es-list .sub{display:block;font-size:14px;color:var(--ink2)}
@@ -1321,6 +1326,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .unsure .es-bar i{background:#A8A3BC}
 #es-trust dl{margin-top:4px;line-height:1.45}
 #es-trust dt{font-size:16px;font-weight:500;margin-top:12px}
+#es-trust .go{display:flex;width:max-content;color:var(--ink)}
 #es-trust dd{margin:2px 0 0;font-size:15px;color:var(--ink2);max-width:72ch}
 .es-usd{font-size:20px;font-weight:500;margin-top:10px}
 #es-money .mut{margin-top:4px}
@@ -1336,7 +1342,8 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 /* the answer stays in sight while one picks on an upright phone */
 @media(max-width:760px) and (min-height:560px){
   .es-sum{position:sticky;bottom:calc(var(--foot,0px) + 8px);display:flex;flex-wrap:wrap;gap:0 12px;margin:12px -8px 0;padding:10px 14px;border-radius:11px;background:var(--ink);color:#fff;font-size:15px;line-height:1.35;pointer-events:none}
-  .es-sum b{font-weight:500}
+  .es-sum span:first-child{font-weight:500}
+  .es-sum::after{content:'';position:absolute;left:0;right:0;top:100%;height:9px;background:#fff}
 }
 @media(max-width:600px){
   .es-range{grid-template-columns:minmax(0,1fr);gap:4px}

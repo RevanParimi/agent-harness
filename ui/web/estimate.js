@@ -5,12 +5,12 @@
 'use strict';
 const L = EstimateLogic, { $, el, button, keyed, segmented } = Parts;
 const { modelName } = RuleLogic;
-const FEW = 6;                             // of a list, shown before "more"
 const POLL_MS = 1500, PAUSE_MS = 120;      // a split is asked after; a row of taps is one question
 
 let q = null, s = L.START, e = null, split = null;                   // what can be picked, what is chosen, its estimate, the typed requirement
+let other = L.START;                       // the choice of the other tab, brought back with it
 let words = '', repo = null, trouble = '';                           // of the form: kept while the app is open
-let more = {}, asks = 0, reads = 0, sent = 0, later = 0, poll = 0, waits = false;
+let more = {}, seen = [], asks = 0, reads = 0, sent = 0, later = 0, poll = 0, waits = false;
 
 const said = (cls, text) => el('span', cls, text);
 const whole = text => text.replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060');              // a story's name stays on one line
@@ -45,7 +45,7 @@ function answer(v) {
     p.append(row);
   }
   p.append(el('p', 'es-held', v.held),
-    el('p', 'mut foot', `1 unit costs as much as a million fresh input tokens.${q.typical ? ` The middle finished story took ${L.units(q.typical.units)} and ${L.hours(q.typical.hours)}.` : ''} Working time is a model or its tools at work, not the time until it is done.`));
+    el('p', 'mut foot', `${v.yard} 1 unit costs as much as a million fresh input tokens. Working time is a model or its tools at work, not the time until it is done.`));
   return p;
 }
 
@@ -62,12 +62,13 @@ function tick(k, on, title, sub, act, name) {
 }
 
 function chooser(v) {
-  const p = panel('es-pick', 'What to estimate'), sum = el('p', 'es-sum');
-  if (q.split) p.append(segmented({ waits: 'Stories that wait', typed: 'A new requirement' }, s.mode, mode => set({ ...L.START, models: s.models, mode, split: mode === 'typed' && split ? split.id : null }), 'Of'));
+  const listing = s.mode === 'waits' && v.of > 0;
+  const p = panel('es-pick', 'What to estimate', ...(listing ? [said('sub', `${v.picked} of ${v.of}`), keyed('every', button('es-all', v.picked ? 'Clear all' : 'Pick all', () => set(v.picked ? { ...s, stories: [] } : L.whole(q, s, null))))] : [])), sum = el('p', 'es-sum');
+  if (q.split) p.append(segmented({ waits: 'Stories that wait', typed: 'A new requirement' }, s.mode, mode => { if (mode === s.mode) return; const was = s; set({ ...other, mode, models: s.models }); other = was; }, 'Of'));
   if (s.mode === 'typed') typed(p, v); else listed(p, v);
   if (v.ranges.length) {
     // on a phone the answer is above, out of sight while one picks
-    sum.append(el('b', '', v.ranges[0].big), said('', v.ranges[1].big), ...(e.total ? [] : [said('', 'with the models of the past')]));
+    sum.append(...v.short.map(t => said('', t)), ...(e.total ? [] : [said('', 'with the models of the past')]));
     sum.setAttribute('aria-hidden', 'true');
     p.append(sum);
   }
@@ -83,10 +84,11 @@ function listed(p, v) {
     head.append(el('h3', '', g.name), said('sub', `${g.picked} of ${g.stories.length}`), keyed('all:' + g.where, button('es-all', all ? 'None' : 'All', () => set(L.whole(q, s, g.where)))));
     head.lastChild.setAttribute('aria-label', `${all ? 'None' : 'All'} of ${g.name}`);
     box.append(head);
-    const shown = more[g.where] ? g.stories : g.stories.slice(0, FEW);
+    const shown = more[g.where] ? g.stories : L.shown(g.stories, seen), left = g.stories.filter(x => !shown.includes(x)), hidden = left.filter(x => x.on).length;
+    seen.push(...shown.map(x => x.id).filter(id => !more[g.where] && !seen.includes(id)));
     for (const x of shown) box.append(tick('pick:' + x.id, x.on, x.title, x.sub, () => set(L.toggle(q, s, x.id))));
-    const left = g.stories.length - shown.length;
-    if (left > 0) box.append(keyed('more:' + g.where, button('all', `Show the other ${left}`, () => { more[g.where] = true; draw(); })));
+    if (left.length) box.append(keyed('more:' + g.where, button('all', `Show the other ${left.length}${hidden ? `, ${hidden} picked` : ''}`, () => { more[g.where] = true; draw(); })));
+    else if (more[g.where] && L.shown(g.stories, []).length < g.stories.length) box.append(keyed('more:' + g.where, button('all', 'Show fewer', () => { more[g.where] = false; seen = []; draw(); $(`[data-k="${CSS.escape('all:' + g.where)}"]`).scrollIntoView({ block: 'nearest' }); })));
     p.append(box);
   }
 }
@@ -192,7 +194,16 @@ function jobs(v) {
 
 function trust(v) {
   const p = panel('es-trust', 'How far can I trust it?'), dl = el('dl');
-  for (const t of v.trust) dl.append(el('dt', '', t.head), el('dd', '', whole(t.text)));
+  for (const t of v.trust) {
+    const dd = el('dd', '', whole(t.text));
+    if (t.href) {
+      const a = keyed('to:' + t.href, el('a', 'go', 'See the Points page'));
+      a.href = t.href;
+      a.addEventListener('click', event => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); Shell.visit(t.href); });
+      dd.append(a);
+    }
+    dl.append(el('dt', '', t.head), dd);
+  }
   p.append(dl);
   return p;
 }
@@ -289,6 +300,8 @@ function open() {
   if (!s.split || !split || split.id !== s.split) split = null;
   trouble = '';
   more = {};
+  seen = [];
+  other = L.START;
   $('#page').textContent = '';
   Shell.headline('Working it out…');
   return load();

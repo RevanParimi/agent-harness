@@ -84,15 +84,24 @@ const base = process.argv[1], out = {}, errors = [];
   out.more = await p.locator('.es-row').count();
   await p.locator('[data-k="pick:WEB-100"]').click(); await settled(p);
   out.off = [at(p), await text(p, 'h1'), await p.locator('[data-k="pick:WEB-100"]').getAttribute('aria-checked'), await p.evaluate(() => document.activeElement.dataset.k), (await model(p, 'estimate.json?' + at(p).split('?')[1])).total.units.mid];
+  await p.locator('[data-k="more:state"]').click();                       // "Show fewer"
+  out.fewer = [await p.locator('.es-row').count(), await text(p, '[data-k="more:state"]')];
+  await p.locator('[data-k="more:state"]').click();
   await p.locator('[data-k="all:screens"]').click(); await settled(p);
-  await p.locator('[data-k="all:state"]').click();
-  await p.locator('[data-k="all:state"]').click(); await settled(p);
+  await p.locator('[data-k="every"]').click(); await settled(p);
   out.none = [at(p), await text(p, 'h1'), await p.locator('#es-answer').count()];
   await p.locator('[data-k="pick:WEB-101"]').focus();
   await p.keyboard.press('Space'); await settled(p);
   out.one = [at(p), await text(p, 'h1')];
   await p.reload(); await ready(p);
   out.reload = [at(p), await text(p, 'h1')];
+  await p.goto(base + 'estimate?stories=WEB-108'); await ready(p);            // the last of its list
+  out.last = [await p.locator('[data-k="pick:WEB-108"]').getAttribute('aria-checked'), await text(p, '[data-k="more:state"]'), await text(p, '#es-pick .ph')];
+  await p.locator('[data-k="pick:WEB-108"]').click(); await settled(p);
+  out.stays = await p.locator('[data-k="pick:WEB-108"]').getAttribute('aria-checked');
+  await p.locator('[data-k="pick:WEB-108"]').click(); await settled(p);
+  await p.locator('[data-k="Of:typed"]').click(); await p.locator('[data-k="Of:waits"]').click(); await settled(p);
+  out.tabs = at(p);
   await p.locator('a.pl[data-page=estimate]').click(); await ready(p); await settled(p);
   out.home = [at(p), await text(p, 'h1')];
   // several quick taps are one question, and the last one counts
@@ -122,6 +131,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.locator('[data-k="part:2"]').click(); await settled(p);
   out.part = [at(p).replace(/split=\w+/, 'split=ID'), await text(p, 'h1')];
   await p.reload(); await ready(p); await settled(p);
+  await p.locator('[data-k="Of:waits"]').click(); await settled(p); await p.locator('[data-k="Of:typed"]').click(); await settled(p);
   out.partAgain = [await text(p, 'h1'), await p.locator('[data-k="part:2"]').getAttribute('aria-checked')];
   await p.locator('a.pl[data-page=points]').click(); await ready(p); await p.goBack(); await ready(p); await settled(p);
   out.back = await text(p, 'h1');
@@ -216,9 +226,14 @@ class Driven(unittest.TestCase):
     def test_none_one_and_a_new_load(self):
         self.assertEqual(self.got["none"], ["estimate?stories=none", "Pick the stories you want an estimate of.", 0])
         self.assertEqual(self.got["one"][0], "estimate?stories=WEB-101")
-        self.assertTrue(self.got["one"][1].startswith("WEB-101 would take about"), self.got["one"])
+        self.assertTrue(self.got["one"][1].startswith("“A <b>menu</b> in …” would take about "), self.got["one"])
         self.assertEqual(self.got["reload"], self.got["one"])
         self.assertEqual(self.got["home"], ["estimate", self.got["all"]["h1"]])
+
+    def test_a_picked_story_is_in_sight_and_each_tab_keeps_its_choice(self):
+        self.assertEqual(self.got["fewer"], [8, "Show the other 3, 3 picked"])
+        self.assertEqual(self.got["last"], ["true", "Show the other 2", "What to estimate 1 of 11 Clear all"])
+        self.assertEqual((self.got["stays"], self.got["tabs"]), ("false", "estimate?stories=WEB-108"))
 
     def test_quick_taps_are_one_question(self):
         self.assertLessEqual(self.got["quick"][0], 2)
@@ -261,8 +276,8 @@ class Driven(unittest.TestCase):
         self.assertEqual(sorted(self.got["phoneOrder"]), self.got["phoneOrder"])
         got = self.got["sum"]
         self.assertTrue(got["clear"] >= 0 and got["top"] > 0, got)
-        self.assertRegex(got["text"], r"^\d+ units \d+ hours$")
-        self.assertIn(got["text"].split(" units")[0] + " units", self.got["sumSame"])
+        self.assertRegex(got["text"], r"^About \d+ units \([\d.]+ to \d+\) \d+ hours \([\d.]+ to \d+\)$")
+        self.assertIn(got["text"].split(" units")[0].removeprefix("About ") + " units", self.got["sumSame"])
 
     def test_nothing_waits_nothing_can_be_read_and_too_few(self):
         self.assertEqual(self.got["empty"], ["No story waits, so there is nothing to estimate.", "What to estimate No story waits."])
