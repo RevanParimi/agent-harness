@@ -31,7 +31,7 @@ STATES = {
     "stopped": ("home", ["There is no backup", "See what it takes", "10M", "Start", "later", "Stop here", "Back to your app"]),
     "at work, emails broken": ("scan", ["There is no backup", "Start with", "See what it takes", "Start", "Home"]),
     "the emails watched": ("scan", ["Start with", "See what it takes", "Start", "later", "Put it live", "Home"]),
-    "all goals taken": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE + ", and " + "say so in every email " * 20, "Give it this goal", "See what it takes", "Keep it"]),
+    "all goals taken": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE + ", and " + "show it on every note " * 20, "Give it this goal", "See what it takes", "Keep it"]),
     "no goal left": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE, "Give it this goal", "See what it takes", "Keep it", "=Gift cards", "Give it this goal"]),
     "past receipt": ("home", ["Make the order emails"]),
     "question": ("home", ["=Make it better", "Give it this goal"]),
@@ -64,7 +64,7 @@ const out = { asked: [] }, errors = [];
     for (const t of all) {
       if (t[0] === '=') await p.locator('#words').fill(t.slice(1));
       else if (t[0] === '+') { await p.locator('#more').fill(t.slice(1)); await p.keyboard.press('Enter'); }
-      else await p.locator('#screen button', { hasText: t }).first().click();
+      else await p.locator('#screen button, #screen label.pick', { hasText: t }).first().click();
     }
   };
   const focus = p => p.evaluate(() => { const a = document.activeElement; return a.id || a.dataset.add || a.tagName; });
