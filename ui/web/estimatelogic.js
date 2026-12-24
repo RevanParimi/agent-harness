@@ -160,7 +160,8 @@
   /* ---------- the page ---------- */
 
   function rangeOf(title, r, say) {
-    const top = (r.up == null ? r.mid : r.up) * AIR, short = say === hours && r.up != null && inMinutes(r.up), bare = v => short ? String(minutes(v)) : say === hours && inMinutes(v) ? brief(v) : num(v);
+    const top = (r.up == null ? r.mid : r.up) * AIR, small = say === hours && r.up != null;
+    const bare = small && inMinutes(r.up) ? v => String(minutes(v)) : small && inMinutes(r.low) ? brief : num;
     return { title, big: say(r.mid), top, mid: r.mid / top, low: r.low == null ? null : r.low / top, up: r.up == null ? null : r.up / top, from: r.low == null ? '' : bare(r.low), to: r.up == null ? '' : bare(r.up) };
   }
 
@@ -207,7 +208,7 @@
       ...base,
       headline: past ? `What ${who.replace('what you typed', 'you typed')} would take with ${by} is not measured.` : upper(`${by ? `with ${by}, ` : ''}${who} would take ${about}${planned}.`),
       subLine: past ? `With the models of the past: ${about}${wide ? ', ' + wide : ''}. An estimate, not proven. ${from}` : `An estimate, not proven${wide ? ': ' + wide : ''}. ${from}`,
-      ranges: [['Units', t.units, units], ['Working time', t.hours, hours]].map(([title, r, say]) => rangeOf(title + (past ? ', with the models of the past' : ''), r, say)),
+      ranges: [['Units', t.units, units], ['Working time', t.hours, hours]].map(([title, r, say]) => rangeOf(title, r, say)), title: 'What it would take' + (past ? ' with the models of the past' : ''),
       held: held(e, t.units), jobs: jobsOf(e, s), trust: trust(q, s, e), money: moneyOf(e, past),
       note: [!e.compared && 'No two models have been compared on the same job yet. Choose another model and its job reads “Not measured”.', ...e.same_as.map(([a, b]) => `${modelName(a)} counts as ${modelName(b)}.`)].filter(Boolean).join(' '),
     };

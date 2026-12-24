@@ -125,7 +125,14 @@ class Queue(Data):
         got = self.queue()["queue"]
         self.assertEqual([(s["id"], s["title"], s["where"], s["size"], s["lane"]) for s in got], [
             ("WEB-90", "A new menu: with pictures", "state", 3, "light"), ("WEB-91", "Pay by card", "state", 5, "decision"),
-            ("SCR-90", "Shop window", "screens", None, None), ("SCR-92", "Shelf", "screens", None, None)])
+            ("SCR-90", "Shop window: what a customer sees first, and more words", "screens", None, None), ("SCR-92", "Shelf", "screens", None, None)])
+
+    def test_a_lists_row_is_cut_to_a_name_that_still_says_something(self):
+        for row, name in (("Approvals: what will change, cost, risk, undo; approve or send back", "Approvals: what will change, cost, risk, undo"),
+                          ("The same task on every model, by job: tokens, time", "The same task on every model, by job"), ("Till", "Till"),
+                          ("**Moving** `old.db` into the schema: steps", "Moving old.db into the schema"), ("API: " + "each screen " * 20, "API: " + "each screen " * 7 + "…")):
+            with self.subTest(row[:20]):
+                self.assertEqual(estimates.short(row), name)
 
     def test_the_models_to_choose_are_the_ones_named_in_the_config_that_have_a_price(self):
         self.assertEqual(self.queue()["models"], [OPUS, SONNET])

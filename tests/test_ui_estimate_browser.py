@@ -103,8 +103,8 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 3. a model for a job: never compared, so not measured; back again
   await p.goto(base + 'estimate'); await ready(p);
-  await p.locator('[data-k="model:build"]').selectOption('claude-opus-5-6'); await settled(p);
-  out.model = { at: at(p), h1: await text(p, 'h1'), sub: await text(p, '#sub'), row: await text(p, '.es-list li.unsure'), heads: await texts(p, '.es-range h3'), every: await p.locator('[data-k="model:every"]').inputValue(), focus: await p.evaluate(() => document.activeElement.dataset.k) };
+  await p.locator('[data-k="model:build"]').focus(); await p.locator('[data-k="model:build"]').selectOption('claude-opus-5-6'); await settled(p);
+  out.model = { at: at(p), h1: await text(p, 'h1'), sub: await text(p, '#sub'), row: await text(p, '.es-list li.unsure'), heads: await texts(p, '#es-answer h2'), every: await p.locator('[data-k="model:every"]').inputValue(), focus: await p.evaluate(() => document.activeElement.dataset.k) };
   await p.locator('[data-k="model:every"]').selectOption(''); await settled(p);
   out.unmodel = [at(p), await p.locator('.es-list li.unsure').count()];
 
@@ -118,6 +118,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.running = [await p.locator('.es-go').isDisabled(), await p.locator('.es-field').isDisabled()];
   await p.waitForSelector('[data-k="part:3"]'); await settled(p);
   out.split = { at: at(p), h1: await text(p, 'h1'), quote: await text(p, '.es-words'), rows: await texts(p, '.es-row'), trust: await text(p, '#es-trust'), own: (await model(p, 'estimate.json?planned=3')).total.units };
+  out.ends = await p.locator('.es-track').evaluateAll(all => all.map(t => { const r = t.getBoundingClientRect(); return [...t.querySelectorAll('.es-ends span')].map(s => { const q = s.getBoundingClientRect(); return q.left >= r.left - 1 && q.right <= r.right + 1; }); }));
   await p.locator('[data-k="part:2"]').click(); await settled(p);
   out.part = [at(p).replace(/split=\w+/, 'split=ID'), await text(p, 'h1')];
   await p.reload(); await ready(p); await settled(p);
@@ -229,7 +230,7 @@ class Driven(unittest.TestCase):
         self.assertEqual(got["h1"], "What the 11 stories that wait would take with Opus 5.6 building is not measured.")
         self.assertTrue(got["sub"].startswith("With the models of the past: about"), got["sub"])
         self.assertIn("Not measured", got["row"])
-        self.assertEqual(got["heads"], ["Units, with the models of the past", "Working time, with the models of the past"])
+        self.assertEqual(got["heads"], ["What it would take with the models of the past"])
         self.assertEqual(self.got["unmodel"], ["estimate", 0])
 
     def test_a_requirement_is_typed_split_and_estimated(self):
@@ -239,6 +240,9 @@ class Driven(unittest.TestCase):
         self.assertRegex(got["h1"], r"^What you typed would take about [\d.]+ units and .* of work, as 3 planned stories\.$")
         self.assertEqual((got["quote"], got["rows"]), ("Sell bread <i>online</i>, please.", [f"Part {i} It is built." for i in (1, 2, 3)]))
         self.assertIn("One planned story became 0.9 real ones in 14 past requirements", got["trust"])
+
+    def test_the_ends_of_a_wide_range_stay_inside_their_panel(self):
+        self.assertEqual(self.got["ends"], [[True, True], [True, True]])
 
     def test_a_planned_story_left_out_stays_out(self):
         at, head = self.got["part"]

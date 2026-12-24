@@ -40,7 +40,7 @@ CONFIG, PRICES, FACTORS = "config.json", "prices.json", "factors.json"
 LEAST, MOST = 12, 20_000        # characters of a requirement
 MANY = 100                      # planned stories; a split has at most about ten
 KEPT = 20                       # splits held in memory, the newest
-TITLE = 90
+TITLE, BARE = 90, 24           # characters of a name; one shorter than the second says too little alone
 
 
 class Refused(ValueError):
@@ -67,8 +67,11 @@ def reading(path: Path) -> sqlite3.Connection:
 
 
 def short(text: str) -> str:
-    """A list's row holds the whole task: its name is what stands before the first colon, bracket or full stop."""
-    name = re.split(r": |; | \(|\. ", text.strip(), maxsplit=1)[0].replace("**", "").replace("`", "")
+    """A list's row holds the whole task: its name is what stands before the first colon, bracket or full stop; a bare word takes what follows it too."""
+    text = text.replace("**", "").replace("`", "").strip()
+    name = re.split(r": |; | \(|\. ", text, maxsplit=1)[0]
+    if len(name) < BARE:
+        name = re.split(r"; |\. ", text, maxsplit=1)[0]
     return name if len(name) <= TITLE else name[:TITLE].rsplit(" ", 1)[0] + " …"
 
 

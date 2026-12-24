@@ -25,7 +25,7 @@ const panel = (id, title, ...rest) => {
 /* ---------- the answer: a bar from the lower to the upper end, a line at the middle ---------- */
 
 function answer(v) {
-  const p = panel('es-answer', 'What it would take');
+  const p = panel('es-answer', v.title);
   for (const r of v.ranges) {
     const row = el('div', 'es-range'), track = el('div', 'es-track'), line = el('div', 'es-plot'), at = x => x * 100 + '%';
     if (r.low != null) { const i = el('i', 'half'); i.style.left = at(r.low); i.style.width = at(r.up - r.low); line.append(i); }
@@ -38,7 +38,7 @@ function answer(v) {
     if (r.low != null) {
       const ends = el('div', 'es-ends');
       ends.setAttribute('aria-hidden', 'true');
-      for (const [x, text] of [[r.low, r.from], [r.up, r.to]]) { const t = said('', text); t.style.left = at(x); ends.append(t); }
+      for (const [x, text] of [[r.low, r.from], [r.up, r.to]]) { const t = said('', text); t.style.left = at(x); t.classList.toggle('first', x < .1); ends.append(t); }
       track.append(ends);
     }
     row.append(el('h3', '', r.title), el('p', 'big', r.big), track);

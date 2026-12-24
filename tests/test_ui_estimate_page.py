@@ -152,7 +152,7 @@ class Says(Page):
         got = self.view(unmeasured(), {"models": {"build": SONNET}})
         self.assertEqual(got["headline"], "What the 5 stories that wait would take with Sonnet 5.6 building is not measured.")
         self.assertTrue(got["subLine"].startswith("With the models of the past: about 15 units and 9.4 hours of work, likely 8.2 to 28 units and 4.0 to 17 hours. An estimate, not proven."), got["subLine"])
-        self.assertEqual(got["ranges"][0]["title"], "Units, with the models of the past")
+        self.assertEqual((got["title"], self.view(estimate())["title"]), ("What it would take with the models of the past", "What it would take"))
         row = got["jobs"][1]
         self.assertEqual((row["units"], row["hours"], row["measured"], row["sub"]), ("Not measured", "", False, "7.0 units and 5.0 hours with the models of the past"))
         self.assertEqual(got["money"]["head"], "About $52 with the models of the past")
@@ -207,6 +207,11 @@ class Figures(Page):
         self.assertAlmostEqual(units["low"], 8.2 / units["top"])
         self.assertAlmostEqual(units["up"], 28 / units["top"])
         self.assertGreaterEqual(units["top"], 28)
+
+    def test_ends_in_minutes_and_hours_each_name_their_unit(self):
+        t = {"units": span(1.1, 5.5, 27), "hours": span(.6, 2.8, 16)}
+        hours = self.view(estimate(total=t, past_total=t))["ranges"][1]
+        self.assertEqual((hours["big"], hours["from"], hours["to"]), ("2.8 hours", "36 min", "16 h"))
 
     def test_with_no_range_only_the_middle_and_why(self):
         t = {"units": span(None, 15, None), "hours": span(None, 9, None)}

@@ -534,7 +534,7 @@ neither is written again. The server takes `--estimator`; without that file this
 
 What will this take. Nothing is worked out twice: the figures are `estimate.py`'s, which stories wait is `est_record.queued()`'s, a split is `est_split.py`'s (`docs/ESTIMATOR.md`).
 Read beside the database: `config.json` (lists, models, repositories), `prices.json`, and `factors.json` once EST7 has measured any. Without a config nothing can be picked; without factors a changed model is "not measured".
-- **What waits** is `todo`, `blocked` or `waits` in the planning file and in the lanes' lists, with no work in the log yet: the same stories the record of estimates holds. A row's name is what stands before its first colon, bracket or full stop.
+- **What waits** is `todo`, `blocked` or `waits` in the planning file and in the lanes' lists, with no work in the log yet: the same stories the record of estimates holds. A row's name is what stands before its first colon, bracket or full stop, and more of it when that is a bare word.
 - **`queue.json`** is what can be picked, **`estimate.json?stories=…&model=build:…`** the estimate (no `stories`: all that wait), **`estimate.json?planned=6`** that of planned stories. A story that no longer waits is left out and named (`gone`).
 - **A planned story is only counted.** How many real stories a planned one becomes was measured (EST5); how good the sizes in a split are was not, so they are neither used nor shown.
 - **What the estimator refuses** (too few stories, a factors file that cannot be right) is its own sentence, in `cannot`.
