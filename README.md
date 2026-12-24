@@ -93,6 +93,27 @@ record or a commit for, or is named for; otherwise a card it read, shown with a 
 sessions with the files and folders they touched in the last 6 h. Not seen: a file written by a command whose path
 is not in it, and a session on another machine. Tests: `tests/test_harness33.py`.
 
+## Requests a script answers (HARNESS-25, 24 Dec 2026)
+
+In a chat started in the harness's workspace, these whole requests are answered by a script and no
+model is asked (zero tokens); capitals and a closing `?` or `.` do not matter:
+
+| Say | Answer |
+|---|---|
+| `autopilot status`, or `status` before the session's first reply | what `autopilot.sh status` prints, without the harness log's bench costs |
+| `push window`, or `is the push window open` | the last line of the product's own `push.check` |
+
+Anything else goes to the model, also a longer sentence with those words and a later `status`, which
+asks Claude how its own work stands. So does every failure: the installed command ends in `|| true`.
+Closing old sessions stays with a session: only its `archive_session` tool can archive one.
+
+**It is off** until the owner has seen an answer in the Claude app: a terminal shows it, what a phone shows cannot
+be read from the box, and an answer that is not shown would be a request lost (StockAgent's `evidence/HARNESS-25.md`).
+`python3 -I answer.py on|off|show` adds, removes or shows the `UserPromptSubmit` hook in each
+`~/.claude*/settings.json` (a linked one once); Claude Code reloads hooks, so running sessions get the
+change too. A prompt with a file or picture goes to the model. A product with a fixed push window and
+no `push.check` gets no window answer. Tests: `tests/test_harness25.py`.
+
 ## The status page (TOKEN-1, 3 Dec 2026)
 
 `status_page.py` serves `autopilot.sh status` as a small page on `127.0.0.1:8766`. Open it at
