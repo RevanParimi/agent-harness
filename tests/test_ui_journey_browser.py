@@ -140,6 +140,21 @@ const out = { asked: [] }, errors = [];
   out.phone.push(await seen());
   await p.context().close();
 
+  // a long address in the customer's words stays inside every screen that repeats them
+  p = await open('customer?step=goal', 360, 800, phone);
+  const link = 'https://example.org/a/very/long/address/that/has/no/space/in/it/anywhere/at/all/index.html?with=more';
+  const wide = async () => out.wide.push(await p.evaluate(() => [document.querySelector('#screen .in').dataset.step, document.documentElement.scrollWidth, Math.max(...[...document.querySelectorAll('#screen .in *')].map(e => Math.round(e.getBoundingClientRect().right)))]));
+  out.wide = [];
+  await p.locator('#words').fill(link);
+  await tap(p, 'See what it takes'); await tap(p, 'Start'); await tap(p, 'later');
+  for (const words of [link, 'And ' + link]) {
+    await tap(p, 'Send it back'); await p.locator('#words').fill(words); await tap(p, 'Send it back'); await wide();
+    await tap(p, 'later'); await wide();
+  }
+  out.both = await p.locator('.marks li', { hasText: 'after your words' }).count();
+  await tap(p, 'Put it live'); await tap(p, 'later'); await wide();
+  await p.context().close();
+
   // 9. the phone check, on the path and on every screen, at every size
   const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
   out.checks = [];
@@ -247,6 +262,14 @@ class Browser(unittest.TestCase):
     def test_a_phone_shows_one_thing_at_a_time(self):
         self.assertEqual(self.got["phone"], [[True, False], [False, True], [True, False], [True, False]])
         self.assertTrue(self.got["thumb"])
+
+    def test_a_long_address_in_the_customers_words_stays_on_the_screen(self):
+        self.assertEqual([w[0] for w in self.got["wide"]], ["working", "approve", "working", "approve", "receipt"])
+        for step, page, right in self.got["wide"]:
+            self.assertEqual((page, right <= 360), (360, True), (step, right))
+
+    def test_every_sending_back_keeps_its_words(self):
+        self.assertEqual(self.got["both"], 2)
 
     def test_every_screen_passes_the_phone_check_at_every_size(self):
         self.assertEqual(len(self.got["checks"]), 120)

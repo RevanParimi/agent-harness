@@ -2,10 +2,10 @@
    each takes, and where every choice leads. Nothing here reads the harness's log, and nothing is sent anywhere.
 
    A state is a small plain object, kept in the browser's history, so that Back brings each choice again:
-     { by, cloud, goal, words, limit, from, sent, say, end, done }
+     { by, cloud, goal, words, limit, from, sent, said, end, done }
    by     how the customer signed in          cloud  the cloud account is connected
    goal   the finding they chose              words  the goal in their own words, null: as proposed
-   limit  in millions of tokens               sent   how often they sent the change back, say: with which words
+   limit  in millions of tokens               sent   how often they sent the change back, said: with which words, one for each
    from   what was used when the work went on: after the limit was raised, or after a sending back
    end    'live', 'undone' or 'stopped'       done   the goals finished before this one
    ui/RULES.md, "The customer's screens"; tests/test_ui_journey.py. */
@@ -46,7 +46,7 @@ const steps = [
   { id: 'watching', who: 'harness', name: 'Watches it live', minutes: 30, may: 3,
     what: 'It puts the change live and looks for new errors. If something breaks, it puts the old version back and says so.' },
   { id: 'receipt', who: 'you', name: 'Receipt', asks: 'Did it really work, and what did it use?', minutes: 1, may: 1,
-    ifNot: 'It can still be undone here. A receipt also says what was not done.' },
+    ifNot: 'They can still undo it here. The receipt also says what was not done.' },
 ];
 
 steps.filter(s => s.who === 'you').forEach((s, i) => { s.n = i + 1; });
@@ -84,7 +84,7 @@ const goals = [
     proof: 'Opens in 2.4 seconds, before 9.1', left: 'The page for past orders is still slow. That would be another goal.' },
 ];
 
-const start = () => ({ by: null, cloud: true, goal: 'mail', words: null, limit: 20, from: 0, sent: 0, say: null, end: null, done: [] });
+const start = () => ({ by: null, cloud: true, goal: 'mail', words: null, limit: 20, from: 0, sent: 0, said: [], end: null, done: [] });
 
 const find = id => steps.find(s => s.id === id) || null;
 const goalOf = state => goals.find(g => g.id === state.goal);
@@ -96,14 +96,14 @@ const wordsOf = state => state.words || goalOf(state).words;
 const needs = state => +(goalOf(state).uses + AGAIN.tokens * state.sent).toFixed(1);
 const over = state => needs(state) > state.limit;
 /* what a new run begins with */
-const FRESH = { from: 0, sent: 0, say: null };
+const FRESH = { from: 0, sent: 0, said: [] };
 
 /* The stretch of work that is under way: from what was used to where it is done or stopped, how far it is when it is shown,
    and how long it takes. What was used never gets less. */
 function leg(state) {
   const goal = goalOf(state), to = Math.min(needs(state), state.limit), rate = state.sent ? AGAIN.minutes / AGAIN.tokens : goal.minutes / goal.uses;
   return { from: state.from, to, now: +(state.from + (to - state.from) * .6).toFixed(1), minutes: Math.max(1, Math.round((to - state.from) * rate)),
-    kind: !state.from ? 'first' : state.say && state.from === needs({ ...state, sent: state.sent - 1 }) ? 'sent' : 'limit' };
+    kind: !state.from ? 'first' : state.sent && state.from === needs({ ...state, sent: state.sent - 1 }) ? 'sent' : 'limit' };
 }
 const checked = state => goalOf(state).checks.map(n => n + state.sent);           // each sending back adds a check of its own
 const used = (state, step) => step === 'limit' || state.end === 'stopped' ? Math.min(state.limit, needs(state)) : needs(state);
@@ -156,11 +156,12 @@ const ways = {
   limit: { more: s => ['working', { ...s, limit: s.limit + 10, from: s.limit }], stop: s => ['receipt', { ...s, end: 'stopped' }] },
   approve: {
     live: s => ['watching', { ...s, cloud: true }],
-    back: (s, say) => ['working', { ...s, from: needs(s), sent: s.sent + 1, say }],
+    back: (s, say) => ['working', { ...s, from: needs(s), sent: s.sent + 1, said: [...s.said, say] }],
   },
   watching: { later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['receipt', { ...s, end: 'undone' }] },
   receipt: {
     undo: s => ['receipt', { ...s, end: 'undone' }],
+    on: s => s.end === 'stopped' ? ['limit', { ...s, end: null }] : ['receipt', s],           // the work that stopped is still there
     again: s => ['scan', chosen({ ...start(), by: s.by, cloud: s.cloud, done: s.end === 'live' ? [...s.done, s.goal] : s.done })],
   },
 };
@@ -174,7 +175,7 @@ function act(step, state, name, given) {
 /* An address opened by itself, or a step chosen on the path: the state it is shown in must be one that can be. */
 function opened(step, kept) {
   if (!ways[step]) return null;
-  const state = { ...(kept && kept.goal && kept.done ? kept : start()) };
+  const state = { ...(kept && kept.goal && kept.done && kept.said ? kept : start()) };
   if (step === 'limit' && !over(state)) Object.assign(state, FRESH, { goal: 'mail', limit: LIMITS[0] });
   state.end = step === 'receipt' ? state.end || 'live' : null;
   if (['approve', 'watching', 'receipt'].includes(step) && state.end !== 'stopped') while (over(state)) state.limit += 10;

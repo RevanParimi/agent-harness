@@ -21,17 +21,25 @@ sys.path.insert(0, str(ROOT / "ui"))
 import server  # noqa: E402
 
 WEB = ROOT / "ui" / "web"
+# one node for the whole class: a call is a line in, its answer a line out
 RUN = ("const J = require(process.argv[1]);"
-       "const calls = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
-       "process.stdout.write(JSON.stringify(calls.map(([name, ...args]) => { const got = typeof J[name] === 'function' ? J[name](...args) : J[name]; return got === undefined ? null : got; })))")
+       "require('readline').createInterface({ input: process.stdin }).on('line', line => { const [name, ...args] = JSON.parse(line);"
+       "const got = typeof J[name] === 'function' ? J[name](...args) : J[name]; console.log(JSON.stringify(got === undefined ? null : got)); })")
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Journey(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.node = subprocess.Popen(["node", "-e", RUN, str(WEB / "journey.js")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        cls.addClassCleanup(cls.node.communicate, timeout=10)
+
     def call(self, name, *args):
-        run = subprocess.run(["node", "-e", RUN, str(WEB / "journey.js")], input=json.dumps([[name, *args]]), capture_output=True, text=True, timeout=30)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        return json.loads(run.stdout)[0]
+        self.node.stdin.write(json.dumps([name, *args]) + "\n")
+        self.node.stdin.flush()
+        line = self.node.stdout.readline()
+        self.assertTrue(line, f"{name} ended node")
+        return json.loads(line)
 
     def walk(self, *acts, step="signin", state=None):
         """The steps that the acts lead through, and the state at the end."""
@@ -122,10 +130,17 @@ class Journey(unittest.TestCase):
         seen, stopped = self.walk(("stop",), step="limit", state=state)
         self.assertEqual((seen, stopped["end"]), (["receipt"], "stopped"))
 
+    def test_work_that_was_stopped_can_go_on(self):
+        seen, state = self.walk(("stop",), ("on",), ("more",), ("later",), step="limit", state={**self.call("start"), "limit": 10})
+        self.assertEqual(seen, ["receipt", "limit", "working", "approve"])
+        self.assertEqual((state["end"], state["from"], state["limit"]), (None, 10, 20))
+        # what went live or was undone has nothing to go on with
+        self.assertEqual(self.walk(("on",), step="receipt", state={**self.call("start"), "end": "live"})[0], ["receipt"])
+
     def test_sending_back_keeps_the_words_and_comes_to_the_customer_again(self):
         seen, state = self.walk(("back", "Say sorry in the email"), ("later",), step="approve")
         self.assertEqual(seen, ["working", "approve"])
-        self.assertEqual((state["sent"], state["say"]), (1, "Say sorry in the email"))
+        self.assertEqual((state["sent"], state["said"]), (1, ["Say sorry in the email"]))
 
     def test_sent_back_often_enough_it_reaches_the_limit_too(self):
         state = {**self.call("start"), "sent": 4}
@@ -149,9 +164,9 @@ class Journey(unittest.TestCase):
         self.assertEqual((third["from"], third["to"], third["minutes"], third["kind"]), (13.2, 15.3, 25, "sent"))
         # a new start is a new run
         _, new = self.walk(("start",), step="budget", state=back)
-        self.assertEqual((new["from"], new["sent"], new["say"]), (0, 0, None))
+        self.assertEqual((new["from"], new["sent"], new["said"]), (0, 0, []))
         _, other = self.walk(("pick", "speed"), step="scan", state=back)
-        self.assertEqual((other["from"], other["sent"], other["say"]), (0, 0, None))
+        self.assertEqual((other["from"], other["sent"], other["said"]), (0, 0, []))
 
     def test_every_step_reached_by_a_tap_on_the_path_can_be(self):
         start = self.call("start")
@@ -184,10 +199,10 @@ class Journey(unittest.TestCase):
             self.assertEqual((seen, state["end"]), (["receipt"], "undone"), step)
 
     def test_the_next_goal_leaves_out_what_is_done_and_starts_clean(self):
-        _, state = self.walk(("later",), ("again",), step="watching", state={**self.call("start"), "words": "Mine", "sent": 1, "say": "x"})
+        _, state = self.walk(("later",), ("again",), step="watching", state={**self.call("start"), "words": "Mine", "sent": 1, "said": ["x"]})
         self.assertEqual(state["done"], ["mail"])
         self.assertEqual([g["id"] for g in self.call("found", state)], ["backup", "speed"])
-        self.assertEqual((state["goal"], state["words"], state["sent"], state["say"], state["end"]), ("backup", None, 0, None, None))
+        self.assertEqual((state["goal"], state["words"], state["sent"], state["said"], state["end"]), ("backup", None, 0, [], None))
         # what was undone or stopped is not done: it can be chosen again
         for end in ("undone", "stopped"):
             _, state = self.walk(("again",), step="receipt", state={**self.call("start"), "end": end})

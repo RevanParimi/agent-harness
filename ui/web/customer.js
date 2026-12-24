@@ -172,7 +172,7 @@ const screens = {
     }[kind];
     return {
       title: { first: 'It is working', limit: 'It goes on where it stopped', sent: 'It works on your words' }[kind],
-      body: [kind === 'sent' && add(el('blockquote'), p('', s.say)),
+      body: [kind === 'sent' && add(el('blockquote'), p('', s.said.at(-1))),
         p('lead', 'It needs nothing from you. You can close this: a message comes when it is ready, or if it needs you.'),
         list(doing), meter(s, far)],
       foot: [later(minutes)],
@@ -205,7 +205,7 @@ const screens = {
       asks: s.sent ? 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.',
       title: J.wordsOf(s),
       body: [map({ [g.part]: { kind: 'change' } }, `What changes: ${partName(g)}. The other parts stay as they are.`),
-        block('What changes', list([...(s.say ? [['yes', `Changed after your words: “${s.say}”`]] : []), ...g.changes.map(t => ['yes', t])])),
+        block('What changes', list([...s.said.map(t => ['yes', `Changed after your words: “${t}”`]), ...g.changes.map(t => ['yes', t])])),
         facts([['Risk', g.risk, g.why], ['Undo', 'One tap', 'The old version is back within 2 minutes.'],
           ['Checked', `${J.checked(s)[0]} checks passed`, `${J.checked(s)[1]} of them new. A second agent read the change.`], ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)}`, J.dollars(J.used(s))]])],
       foot: [main(s.cloud ? 'Put it live' : 'Connect Railway and put it live', 'live'), quiet('Send it back', () => { saying = true; draw(true); })],
@@ -229,7 +229,7 @@ const screens = {
     if (!live) return {
       title: s.end === 'undone' ? 'Undone. Your app is as it was.' : 'Stopped at your limit. Nothing went live.',
       body: [asked, block('What is left of it', p('', s.end === 'undone' ? 'The change is kept in its own copy, if you want it again.' : 'The change so far is kept in its own copy. It can go on from there.')), facts([use, ['It may now', 'Read only', 'Its right to change your app has ended.']])],
-      foot: [on],
+      foot: s.end === 'stopped' ? [main(`Go on from ${J.tokens(s.limit)}`, 'on'), rest > 0 && quiet('Back to what it found', 'again')] : [on],
     };
     return {
       title: 'Done, and it works',
@@ -261,7 +261,7 @@ function drawScreen() {
   box.replaceChildren(head, inside, add(el('div', 'foot'), ...foot));
   const step = J.find(now.step);
   // the example's own words, on a phone only: beside the path they stand in the row
-  if (step && step.ifNot) inside.append(add(el('div', 'else'), el('b', '', 'If they do not go on'), p('', step.ifNot)));
+  if (step && step.ifNot) inside.append(add(el('div', 'else'), el('b', '', notGoing(step)), p('', step.ifNot)));
 
   const at = J.steps.findIndex(s => s.id === (now.step === 'limit' ? 'working' : now.step)), here = J.steps[at];
   const move = (to, text, d) => {
@@ -280,6 +280,9 @@ function svgLogo() {
   svg('path', { d: 'M5 25V9a4 4 0 0 1 8 0v12a4 4 0 0 0 8 0V5' }, s);
   return s;
 }
+
+/* what is told beside a step: the way off it, or after the last one what is still possible */
+const notGoing = step => step.decides ? 'If not' : 'Afterwards';
 
 /* ---------- the path ---------- */
 
@@ -300,9 +303,9 @@ function drawPath() {
     if (on) b.setAttribute('aria-current', 'step');
     const what = add(el('div', 'what'), el('h2'), p('q', step.asks ? `“${step.asks}”` : step.what));
     what.firstChild.append(b, el('span', 'mins', J.lasts(minutes)));
-    if (RIGHTS[step.id]) what.append(p('from', RIGHTS[step.id]));
     if (step.asks) what.append(add(p('decides', ''), el('b', '', step.decides ? 'Decides: ' : ''), step.decides || 'Nothing to decide.'));
-    if (on && step.ifNot) what.append(add(p('ifnot', ''), el('b', '', 'If not: '), step.ifNot));
+    if (RIGHTS[step.id]) what.append(p('from', RIGHTS[step.id]));
+    if (on && step.ifNot) what.append(add(p('ifnot', ''), el('b', '', notGoing(step) + ': '), step.ifNot));
     const may = add(el('span', 'may'), RIGHTS[step.id] && el('span', '', RIGHTS[step.id]), el('i'));
     li.append(el('span', 'time', at), rail, what, may);
     ol.append(li);
@@ -349,7 +352,7 @@ function draw(moved) {
     const top = $('#screen .in') ? $('#screen .in').scrollTop : 0;
     drawScreen();
     $('#screen .in').scrollTop = moved ? 0 : top;
-    $('#note').textContent = 'Invented example. It works by tapping; nothing is sent.' + ((now.state.words || now.state.say) && ['budget', 'working', 'approve', 'watching', 'receipt'].includes(now.step) ? ' Your own words are carried along; the change shown stays the example’s.' : '');
+    $('#note').textContent = 'Invented example. It works by tapping; nothing is sent.' + ((now.state.words || now.state.sent) && ['budget', 'working', 'approve', 'watching', 'receipt'].includes(now.step) ? ' Your own words are carried along; the change shown stays the example’s.' : '');
   }
 }
 

@@ -515,4 +515,6 @@ It asks for nothing but its own files, reads nothing of the log and sends nothin
 - **Red is only for what is broken**, the gradient only for what waits for the customer, violet for what one taps and the small charts, a green tick on the map for what was mended.
 - **A phone shows one thing at a time**: the path, or one screen with its button at the foot. `NARROW` in `customer.js` and the query in `customer.css` hold the same words.
 - **For PROD-1**: a customer, a sign-in, a connection with its rights and their end, a scan and its findings, a goal (words, done when, leaves alone), a limit and each time it was raised, a run, a change with its checks and its reading, an approval or a sending back with its words, a release, its watching, an undo, a receipt.
-- **Not decided** (the page says so, with what was taken here): who signs in first, who pays for the first scan, repository and cloud account on one screen.
+- **What was used never gets less** (`leg`): after a raised limit or a sending back the work goes on from there, for the time that is left. A step tapped on the path goes through `opened` too.
+- **The example keeps the promises of Connect**: it reads counts and errors, never who ordered what, nor the value of a setting; a fix that needed a password would need a screen for it.
+- **Not decided** (the page says so, with what was taken here): who signs in first, who pays for the first scan, repository and cloud account on one screen, and when the customer pays (no screen asks for it yet).
