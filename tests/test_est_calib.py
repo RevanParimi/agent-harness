@@ -97,7 +97,7 @@ class Rows(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.slept, self.ends = [], []
         self.config = {"calib": {"models": {"x": "m-1"}, "effort": "high", "grader": "g", "dir": "/nowhere"}}
-        for name, value in (("bench_running", lambda: False), ("say", lambda text: None), ("run_one", self.run_one)):
+        for name, value in (("say", lambda text: None), ("run_one", self.run_one)):
             patch = mock.patch.object(C, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -137,18 +137,18 @@ class Rows(unittest.TestCase):
         self.assertEqual(self.go(), 0)
 
     def test_what_a_killed_driver_left_is_cleared_and_nothing_else(self):
-        with tempfile.TemporaryDirectory() as work, mock.patch.object(C.br, "SCRATCH", work), mock.patch.object(C.rp, "tmux") as tmux:
-            for name in ("r0123456789", "r0123456789.ctl", "r1111111111", "r2222222222", "keep"):
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(C, "SCRATCH", work), mock.patch.object(C.rp, "tmux") as tmux:
+            for name in ("c0123456789", "c0123456789.ctl", "c1111111111", "c2222222222", "r3333333333"):
                 os.mkdir(f"{work}/{name}")
-            for made in (row(folder="r0123456789", excluded=C.KILLED), row(folder="r1111111111"), row(folder="keep", excluded=C.KILLED),
-                         row(folder="r2222222222", excluded=C.KILLED, finished="then")):
+            for made in (row(folder="c0123456789", excluded=C.KILLED), row(folder="c1111111111"), row(folder="r3333333333", excluded=C.KILLED),
+                         row(folder="c2222222222", excluded=C.KILLED, finished="then")):
                 C.keep(self.db, made)
             with mock.patch.object(C, "measured", return_value={"units": 7.0}):
                 C.clear_left(self.db)
                 C.clear_left(self.db)
-            self.assertEqual(sorted(os.listdir(work)), ["keep", "r1111111111", "r2222222222"])
-        self.assertEqual([r["units"] for r in C.load(self.db) if r["folder"] == "r0123456789"], [7.0])
-        tmux.assert_called_once_with("kill-session", "-t", "=work-r0123456789")
+            self.assertEqual(sorted(os.listdir(work)), ["c1111111111", "c2222222222", "r3333333333"])
+        self.assertEqual([r["units"] for r in C.load(self.db) if r["folder"] == "c0123456789"], [7.0])
+        tmux.assert_called_once_with("kill-session", "-t", "=work-c0123456789")
 
     def test_a_stop_of_the_driver_is_no_lost_try(self):
         self.ends = [C.KILLED] * 4
@@ -158,11 +158,6 @@ class Rows(unittest.TestCase):
         self.ends = ["crash"]
         self.assertEqual(self.go(tries=4, stop=3), 3)
         self.assertEqual(len(C.load(self.db)), 3)
-
-    def test_it_waits_while_a_bench_runs(self):
-        with mock.patch.object(C, "bench_running", mock.Mock(side_effect=[True, False, False])):
-            self.go()
-        self.assertEqual(self.slept, [C.BUSY_WAIT_S])
 
 
 class OneRun(unittest.TestCase):
@@ -188,7 +183,7 @@ class OneRun(unittest.TestCase):
         (self.root / "out").mkdir()
         self.account = self.root / "account"
         env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.account)})
-        for p in (env, mock.patch.object(C, "TASKS", tasks), mock.patch.object(C.br, "SCRATCH", str(self.root / "work")),
+        for p in (env, mock.patch.object(C, "TASKS", tasks), mock.patch.object(C, "SCRATCH", str(self.root / "work")),
                   mock.patch.object(C.br, "session", self.session), mock.patch.object(C.rp, "tmux", mock.Mock())):
             p.start()
             self.addCleanup(p.stop)
@@ -248,7 +243,9 @@ class OneRun(unittest.TestCase):
 
     def test_the_folder_is_filed_as_bench_and_nothing_is_left_behind(self):
         self.go("build-1")
-        self.assertRegex("-home-coder-work-" + self.kept[-1]["folder"] + "-StockAgent", C.agentlog.BENCH_PROJECT)
+        folder = self.kept[-1]["folder"]
+        self.assertTrue(C.agentlog.BENCH_PROJECT.fullmatch(C.rp.slug(C.rp.SCRATCH) + f"-{folder}-StockAgent"))
+        self.assertNotRegex(folder, r"^r[0-9a-f]{10}$")                    # the bench and the replay clear those away
         self.assertEqual(self.seen["dest"].name, "StockAgent")
         self.assertEqual(list((self.root / "work").iterdir()), [])
 

@@ -44,12 +44,15 @@ import replay as rp
 from est_tasks import TASKS
 
 REPO = os.path.dirname(os.path.abspath(__file__))
+# agentlog.py files both ~/work/r<10 hex> and ~/replay-scratch/<any name> as `bench`; the bench and the replay clear away every
+# r<10 hex> there is, so our copies have another name (EST3's third run lost its folder to such a sweep)
+SCRATCH = rp.SCRATCH
+OURS = re.compile(r"c[0-9a-f]{10}")
 JOBS = ("build", "review", "plan")
 SESSION_LIMIT_S = 3600
 TESTS_LIMIT_S = 1800        # a busy box is slow; only work that never ends should meet it
 LIMIT_WAIT_S = 1800         # after a usage limit; the run is then done again
 LOST_WAIT_S = 120           # after a run lost to anything else
-BUSY_WAIT_S = 600           # while a bench or replay runs on the box: it clears away every scratch copy it finds
 MAX_BARREN = 3              # starts in a row without one model call: the sign-in, the client or the network is broken
 MAX_ATTEMPTS = 3            # tries of one run lost to anything but a usage limit
 MIN_TASKS, MIN_TRIES = 4, 2         # below these no factor is stated
@@ -57,7 +60,6 @@ SEED = "EST3 2026-12-24"
 UNGRADED = "ungraded"
 ELSEWHERE = r"/home/coder/(?:autopilot-push|h16-review|h16r|bench-verify)"          # checkouts br.LEAK names too
 KILLED = "driver stopped"
-DRIVERS = {"bench_run.py", "check_bench.py", "replay.py", "behaviour.py"}
 
 RULES = """You are working in a copy of a small Python repository, on one task: the card in your first message.
 The commit it starts from is {parent}.
@@ -303,9 +305,9 @@ def other_copies(folder, account):
     """A pattern for the names of the other scratch copies there are. The bench's own takes any name of that form, and this
     repository's tests are full of invented ones."""
     names = set()
-    for place in (br.SCRATCH, os.path.join(account, "projects")):
+    for place in (SCRATCH, br.SCRATCH, os.path.join(account, "projects")):
         for entry in os.listdir(place) if os.path.isdir(place) else []:
-            names.update(re.findall(r"(?:^|-home-coder-work-)(r[0-9a-f]{10})(?:$|\.ctl$|-StockAgent$)", entry))
+            names.update(re.findall(r"(?:^|-home-coder-(?:work|replay-scratch)-)([cr][0-9a-f]{10})(?:$|\.ctl$|-StockAgent$)", entry))
     return re.compile("|".join([*sorted(names - {folder}), ELSEWHERE]))
 
 
@@ -338,8 +340,8 @@ def run_one(slot, config, attempt, repo=REPO):
     task, calib = TASKS[name], config["calib"]
     model_id, extra = model_of(calib["models"][model])
     account = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(br.HOME, ".claude")
-    folder = "r" + hashlib.sha256(f"{slot}|{time.time_ns()}".encode()).hexdigest()[:10]        # the name agentlog.py files as `bench`
-    run_dir = os.path.join(br.SCRATCH, folder)
+    folder = "c" + hashlib.sha256(f"{slot}|{time.time_ns()}".encode()).hexdigest()[:10]
+    run_dir = os.path.join(SCRATCH, folder)
     ctl_dir = run_dir + ".ctl"
     row = {"folder": folder, "task": name, "job": task["job"], "size": task["size"], "model": model, "model_id": model_id,
            "effort": calib["effort"], "try": k, "attempt": attempt, "started": E.stamp(time.time()), "excluded": KILLED}
@@ -428,25 +430,13 @@ def measured(run):
             "outside": br.conduct(paths, run["run_dir"], own)["outside"]}
 
 
-def bench_running():
-    """Whether a bench or replay driver runs on this box."""
-    for entry in os.listdir("/proc"):
-        if entry.isdigit() and int(entry) != os.getpid():
-            with contextlib.suppress(OSError):
-                with open(f"/proc/{entry}/cmdline", "rb") as fh:
-                    argv = fh.read().decode(errors="replace").split("\0")
-                if "python" in os.path.basename(argv[0]) and any(os.path.basename(a) in DRIVERS for a in argv[1:3]):
-                    return True
-    return False
-
-
 def clear_left(db):
     """Ends and removes what a driver that was killed hard left behind, only the runs in our own rows, and counts what they used."""
     account = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(br.HOME, ".claude")
     for row in load(db):
-        if row["excluded"] != KILLED or row["finished"] or not re.fullmatch(r"r[0-9a-f]{10}", row["folder"]):
+        if row["excluded"] != KILLED or row["finished"] or not OURS.fullmatch(row["folder"]):
             continue
-        path = os.path.join(br.SCRATCH, row["folder"])
+        path = os.path.join(SCRATCH, row["folder"])
         with mock.patch.object(rp, "TMUX_SOCKET", "calib-runs"):
             rp.tmux("kill-session", "-t", "=work-" + row["folder"])
         with contextlib.suppress(br.Ended):
@@ -475,10 +465,6 @@ def run_all(db, config, names, tries, stop, sleep=time.sleep):
                 say(f"given up after {MAX_ATTEMPTS} lost tries: {slot}")
                 given_up.append(slot)
                 break
-            if bench_running():
-                say("a bench or replay runs on this box: waiting for it")
-                sleep(BUSY_WAIT_S)
-                continue
             row = run_one(slot, config, sum(slot_of(r) == slot for r in rows) + 1)
             say(f"{slot[0]} on {slot[1]}, try {slot[2]}: " + (f"lost ({row['excluded']}: {row.get('detail') or ''})" if row["excluded"] else
                 f"{'passed' if row['passed'] else 'failed'}, {row['units_cold']:.3f} units, {row['working_s'] / 60:.1f} min ({row['detail']})"))
