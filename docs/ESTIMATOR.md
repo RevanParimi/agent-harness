@@ -169,3 +169,128 @@ counted tries of each on both models; else "not measured". Its range comes from 
 
 **Units are not dollars for every model.** The weights are those of a price list where a cache read costs 0.05 of fresh input. A model with other ratios, or with a higher
 price above some prompt length, is priced from the counts, call by call (`session_id` leads to them in the harness log), never from the units.
+
+# How many stories a requirement becomes (EST5)
+
+An estimate starts with a requirement, and a model splits it into stories. `est_split.py` tests how far that number can be trusted: past
+requirements are split again by a model that does not know what happened, and compared with the stories really built.
+
+    python3 -B est_split.py load   --config <config.json>                     # the words, that day's outline, the real stories
+    python3 -B est_split.py split  --config <config.json> --model <model>     # every requirement, twice
+    python3 -B est_split.py match  --config <config.json> --model <model>     # which planned story asked for each real one
+    python3 -B est_split.py report --config <config.json>                     # the figures, printed and kept in est5_figures
+
+The config is `est_data.py`'s with `cards` and one more entry, `split`: the path of the requirements file. **That file holds a person's
+words: it stays outside every repository.** Its form (invented):
+
+    {"repos": {"shop": {"path": "/path/to/shop", "ref": "main"}},
+     "lists": ["/path/to/TASKS.md"],                                    tables of tasks that the planning state does not hold (optional)
+     "requirements": [
+      {"id": "R1", "name": "bread online", "repo": "shop",
+       "words": [{"session": "ab12", "n": 3},                           the log's question 3 of the session that starts with ab12
+                 {"session": "ab12", "n": 5, "parts": [{"from": "sell", "to": "bread"}]}],     only these parts of it
+       "stories": ["SHOP-1", "SHOP-2"], "repairs": ["FIX-1"], "found": ["FIX-2"]},
+      {"id": "R2", "name": "cakes", "asked_at": "2030-01-02T12:00:00Z", "repo": "shop", "text": "sell cakes too", "stories": ["SHOP-3"]}]}
+
+- **stories**: filed for the requirement, or added later for the same aim. **repairs**: mend what one of them broke. **found**: old
+  faults met on the way; never in the ratio, shown beside it.
+- **The splitter sees** the words, and the folders and code file names of the last commit before them. Documents, tests and planning files are
+  counted and not named, because a title may tell what came next (their folders are). It grades each story on the six facts of EST2; the program works out the size.
+- **The judge** reads the planned stories and the real ones' cards, repairs included, old faults not. "Planned and never built" can therefore
+  hold a story that only an old fault's repair covers.
+- An answer belongs to its question: when the words, the outline, the rule, a card or the model change, it is asked again, and `report`
+  stops while a split is missing or old. A requirement whose matches are missing, old or by two judges is listed under `unmatched`.
+- **Ratio** = real stories (repairs included) / planned ones (the mean of the tries). Each requirement is judged by the others only: their
+  median is its middle, their 90% bound its upper end. Below 19 cases that bound is simply the largest, so one odd case sets it.
+- `ratio(db)` gives the estimate `{low, middle, high, cases, passed}`. `passed` is false when the pass line failed: show such a range as
+  "not proven".
+
+# The estimate (EST6)
+
+`estimate.py` answers: what will these stories cost? It reads the `est_*` tables, writes nothing and calls no model.
+
+    python3 -B estimate.py --config <config.json> --stories 10
+    python3 -B estimate.py --db estimator.db --list stories.json [--model build=<model id>] [--factors factors.json]
+                           [--prices prices.json] [--planned] [--as-of 2030-01-31T00:00:00Z] [--json]
+    python3 -B est_backtest.py --config <config.json>          # the estimate on past runs; writes est6_runs and est6_figures
+
+**In.** A number of stories, or a list: `[{"lane": "decision", "size": 3}, {}]`. `--model` takes `job=model`, or one model for every job
+(start, plan, build, check, fix, review, shared).
+
+**One story** is the mean of the finished stories known at that time; a story's weight halves every 20 stories back. A lane or a size is
+used only if every asked story gives it (the better one when both pass) and, on the older two thirds of the known stories, it lowers both the typical error of one story
+and of a run of ten. Else the output says it was not used, and the range is that of plain counts. A group with fewer than 10 known
+stories takes the mean of all, and the output says so.
+
+**The range** comes from past errors, not from the spread of past stories. Every earlier run of as many stories as asked, all ended by
+then and each estimated as of its own start, gives real / estimate. Lower, middle and upper are the 10%, 50% and 90% points of those
+ratios times the estimate. With fewer than 10 such runs there is no range; with fewer than 10 that do not overlap it is marked
+"too few to say". The output also says how the method did at its last backtest.
+
+**Jobs** share the middle by their newest-weighted share of past units and, apart, of hours; a job that fewer than 10 past stories had
+is marked "too few to say". **Shared work** is the sessions of no story and of unfinished stories, as a share of the finished stories of
+the last 40 stories' time, always at the past's models. Chats tied to no story and benchmark runs are said and not added.
+**`--as-of`** sees only what had ended by then; a story still open then counts as unfinished.
+
+**Models.** Past work was done by some mix of models for each job. Asking for another model needs a measured factor for that job, for it
+and for each model of the past mix. Without one the job says "not measured", there is no total for the models asked, and the total at the
+past's models is shown and named as such. Nothing is ever taken as 1 in silence. A model with under 5% of a job's past units is left out
+of the mix, and the output says so. The factors file (not in the repository; EST7 writes it):
+
+    {"base": "large-1", "same_as": {"large-0": "large-1"},          "same_as": a choice made by hand, printed with every estimate
+     "jobs": {"build": {"small-1": {"units": [1.1, 1.4, 1.9], "hours": 0.8, "cases": 12}}}}
+
+A factor is units (or hours) per passed result against the base: one number above 0, or [low, middle, high]. `cases` is the number of
+tasks behind it; under 10, or not given, the job is marked "too few to say". From one past model to another the range is the widest the
+two factors allow. Hours are converted by the models' shares of units, the only split the tables hold.
+
+**Dollars** come last, from the four token counts of each job's past mix and a price list, `{model: {"input", "cache_write_5m",
+"cache_write_1h", "cache_read", "output"}}` in dollars a million tokens. A model asked for is priced at its own prices. One price a model:
+a provider with a second price above some prompt length is priced too low or too high by this.
+
+**`--planned`** says the stories are a split of a requirement: the range is multiplied by the measured ratio of EST5 (low by low, upper by
+high, so both bad cases together).
+
+**The backtest** (`est_backtest.py`) estimates every past run of 10 and of 20 stories from what had ended before its first story began,
+the choice of lane or size included, and once more as a plain count. **Pass line:** real use at or under the upper end in at least 9 of 10 runs, and the upper end at most
+1.5 times the middle in every run; fewer than 10 runs that do not overlap is "too few to say", whatever the figures.
+
+# The record (EST8)
+
+`est_record.py` keeps every estimate before the work starts and closes it with what was used. It calls no model, reads the log
+and the state file, and writes only the estimator's database.
+
+    python3 -B est_record.py --config <config.json>             # fill the est_* tables from the log, close, keep
+    python3 -B est_record.py --config <config.json> --report    # what is kept and how far off it was; writes nothing
+
+**What waits** and gets an estimate: state-file tasks that are `todo` or `blocked`, their scope not paused, removed or stretch,
+and the `todo` or `waits` rows of each lane's list. A task that stands in both takes its lane and size from the state file.
+Left out, and said: tasks under way or done (by either list's status, or because the log already holds work for them: an estimate
+made then would not be one made before); a card a lane works step by step, while one of its steps is not done (its steps are
+estimated, and a step that the config names and the list does not hold counts as not done; if the card then goes back to `todo`,
+what is left of it gets an estimate at the card's size, marked `part_done` and never judged, and while it stays `blocked` it gets
+none); a story that a lane of its own works, once a step of it is under way or done; every state-file task while a lane's list
+cannot be read; a size that is not a number; a lane
+whose list is missing.
+
+**What is kept** (`est8_record`, one row for an estimate): story, size, lane, units and hours as low, middle and upper, the method
+version, when it was made, how fresh the log was, how many finished stories it rested on, and in `detail` the jobs, the past's
+models and how the method did on past runs. The figures are the story's own: shared work is not in them, so that they can be set
+against what the story used. The size is the one in the sizes file, else the state file's points that day.
+**A row is never changed, replaced or removed** (the database refuses it). A story sized again, or a new method version, before the work
+starts adds a second row beside the first.
+
+**What was used** (`est8_used`): units and working hours of a finished story, the same figures the estimate was fitted on. The log
+is collected behind the work, so a later run may raise them; when it was first closed stays. A story done with no session in the
+log stays open.
+
+**What is judged:** for each closed story the last estimate made before its first call in the log. An estimate made after that
+(the log had not shown the start yet) is kept and never judged. A story opened again is not judged until it is finished again.
+Read the judged rows through `est_record.judged()`, which holds these rules.
+
+**The pass line** (written 24 Dec 2026, before any estimate was closed), for units and for hours apart: used at or under the upper
+end in at least 9 of 10 judged stories, and the upper end at most 1.5 times the middle for each. Under 10 judged is "too few to say".
+The two halves are said apart. The second is the line set for a whole requirement, and one story is much harder: the method of
+24 Dec gives an upper end far above 1.5 times the middle for one story, so it fails that half until the method gets narrower.
+
+**The one table that cannot be filled again** is `est8_record`: do not delete the database to refill the others.
