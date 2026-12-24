@@ -254,3 +254,43 @@ high, so both bad cases together).
 **The backtest** (`est_backtest.py`) estimates every past run of 10 and of 20 stories from what had ended before its first story began,
 the choice of lane or size included, and once more as a plain count. **Pass line:** real use at or under the upper end in at least 9 of 10 runs, and the upper end at most
 1.5 times the middle in every run; fewer than 10 runs that do not overlap is "too few to say", whatever the figures.
+
+# The record (EST8)
+
+`est_record.py` keeps every estimate before the work starts and closes it with what was used. It calls no model, reads the log
+and the state file, and writes only the estimator's database.
+
+    python3 -B est_record.py --config <config.json>             # fill the est_* tables from the log, close, keep
+    python3 -B est_record.py --config <config.json> --report    # what is kept and how far off it was; writes nothing
+
+**What waits** and gets an estimate: state-file tasks that are `todo` or `blocked`, their scope not paused, removed or stretch,
+and the `todo` or `waits` rows of each lane's list. A task that stands in both takes its lane and size from the state file.
+Left out, and said: tasks under way or done (by either list's status, or because the log already holds work for them: an estimate
+made then would not be one made before); a card a lane works step by step, while one of its steps is not done (its steps are
+estimated, and a step that the config names and the list does not hold counts as not done; if the card then goes back to `todo`,
+what is left of it gets an estimate at the card's size, marked `part_done` and never judged, and while it stays `blocked` it gets
+none); a story that a lane of its own works, once a step of it is under way or done; every state-file task while a lane's list
+cannot be read; a size that is not a number; a lane
+whose list is missing.
+
+**What is kept** (`est8_record`, one row for an estimate): story, size, lane, units and hours as low, middle and upper, the method
+version, when it was made, how fresh the log was, how many finished stories it rested on, and in `detail` the jobs, the past's
+models and how the method did on past runs. The figures are the story's own: shared work is not in them, so that they can be set
+against what the story used. The size is the one in the sizes file, else the state file's points that day.
+**A row is never changed, replaced or removed** (the database refuses it). A story sized again, or a new method version, before the work
+starts adds a second row beside the first.
+
+**What was used** (`est8_used`): units and working hours of a finished story, the same figures the estimate was fitted on. The log
+is collected behind the work, so a later run may raise them; when it was first closed stays. A story done with no session in the
+log stays open.
+
+**What is judged:** for each closed story the last estimate made before its first call in the log. An estimate made after that
+(the log had not shown the start yet) is kept and never judged. A story opened again is not judged until it is finished again.
+Read the judged rows through `est_record.judged()`, which holds these rules.
+
+**The pass line** (written 24 Dec 2026, before any estimate was closed), for units and for hours apart: used at or under the upper
+end in at least 9 of 10 judged stories, and the upper end at most 1.5 times the middle for each. Under 10 judged is "too few to say".
+The two halves are said apart. The second is the line set for a whole requirement, and one story is much harder: the method of
+24 Dec gives an upper end far above 1.5 times the middle for one story, so it fails that half until the method gets narrower.
+
+**The one table that cannot be filled again** is `est8_record`: do not delete the database to refill the others.
