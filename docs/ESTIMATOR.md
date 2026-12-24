@@ -169,3 +169,38 @@ counted tries of each on both models; else "not measured". Its range comes from 
 
 **Units are not dollars for every model.** The weights are those of a price list where a cache read costs 0.05 of fresh input. A model with other ratios, or with a higher
 price above some prompt length, is priced from the counts, call by call (`session_id` leads to them in the harness log), never from the units.
+
+# How many stories a requirement becomes (EST5)
+
+An estimate starts with a requirement, and a model splits it into stories. `est_split.py` tests how far that number can be trusted: past
+requirements are split again by a model that does not know what happened, and compared with the stories really built.
+
+    python3 -B est_split.py load   --config <config.json>                     # the words, that day's outline, the real stories
+    python3 -B est_split.py split  --config <config.json> --model <model>     # every requirement, twice
+    python3 -B est_split.py match  --config <config.json> --model <model>     # which planned story asked for each real one
+    python3 -B est_split.py report --config <config.json>                     # the figures, printed and kept in est5_figures
+
+The config is `est_data.py`'s with `cards` and one more entry, `split`: the path of the requirements file. **That file holds a person's
+words: it stays outside every repository.** Its form (invented):
+
+    {"repos": {"shop": {"path": "/path/to/shop", "ref": "main"}},
+     "lists": ["/path/to/TASKS.md"],                                    tables of tasks that the planning state does not hold (optional)
+     "requirements": [
+      {"id": "R1", "name": "bread online", "repo": "shop",
+       "words": [{"session": "ab12", "n": 3},                           the log's question 3 of the session that starts with ab12
+                 {"session": "ab12", "n": 5, "parts": [{"from": "sell", "to": "bread"}]}],     only these parts of it
+       "stories": ["SHOP-1", "SHOP-2"], "repairs": ["FIX-1"], "found": ["FIX-2"]},
+      {"id": "R2", "name": "cakes", "asked_at": "2030-01-02T12:00:00Z", "repo": "shop", "text": "sell cakes too", "stories": ["SHOP-3"]}]}
+
+- **stories**: filed for the requirement, or added later for the same aim. **repairs**: mend what one of them broke. **found**: old
+  faults met on the way; never in the ratio, shown beside it.
+- **The splitter sees** the words, and the folders and code file names of the last commit before them. Documents, tests and planning files are
+  counted and not named, because a title may tell what came next (their folders are). It grades each story on the six facts of EST2; the program works out the size.
+- **The judge** reads the planned stories and the real ones' cards, repairs included, old faults not. "Planned and never built" can therefore
+  hold a story that only an old fault's repair covers.
+- An answer belongs to its question: when the words, the outline, the rule, a card or the model change, it is asked again, and `report`
+  stops while a split is missing or old. A requirement whose matches are missing, old or by two judges is listed under `unmatched`.
+- **Ratio** = real stories (repairs included) / planned ones (the mean of the tries). Each requirement is judged by the others only: their
+  median is its middle, their 90% bound its upper end. Below 19 cases that bound is simply the largest, so one odd case sets it.
+- `ratio(db)` gives the estimate `{low, middle, high, cases, passed}`. `passed` is false when the pass line failed: show such a range as
+  "not proven".
