@@ -267,6 +267,11 @@ class Home(unittest.TestCase):
         self.assertIn("First copy restored", self.call("toldOf", state))
         self.assertEqual([e["goal"] for e in state["log"]], ["mail", "backup"])
 
+    def test_the_path_keeps_the_times_of_the_first_change(self):
+        sums = lambda step, state: self.call("sums", self.call("first", step, state))["alone"]
+        self.assertEqual((sums("home", self.home()), sums("receipt", self.read())), (167, 167))
+        self.assertEqual(sums("budget", {**self.home(), "goal": "backup"}), 132)          # a goal that is looked at shows its own
+
     def test_who_signs_in_again_comes_home(self):
         step, state = self.walk(self.home(), "home", "account", "out", "github", "yes")
         self.assertEqual((step, state["done"]), ("home", ["mail"]))

@@ -569,7 +569,7 @@ const notGoing = step => step.decides ? 'If not' : 'Afterwards';
 const RIGHTS = { connect: 'May read', budget: 'May change its own copy', approve: 'May put this one change live', receipt: 'Back to reading' };
 
 function drawPath() {
-  const times = Object.fromEntries(J.clock(now.state).map(r => [r.id, r])), box = $('#path');
+  const times = Object.fromEntries(J.clock(J.first(now.step, now.state)).map(r => [r.id, r])), box = $('#path');
   const head = el('div', 'st head');
   head.append(el('span', 'time', 'Time'), add(el('span', 'rail'), el('b', '', 'Customer'), el('b', '', 'Harness')), el('span'), el('span', 'may', 'What it may do'));
   const ol = el('ol');
@@ -624,7 +624,7 @@ const word = n => WORDS[n] || String(n);
 
 function draw(moved) {
   if (!now.step && !NARROW.matches) now.step = 'signin';
-  const { you, alone, decisions, screens: many } = J.sums(now.state);
+  const { you, alone, decisions, screens: many } = J.sums(J.first(now.step, now.state));
   const first = word(many);
   $('h1').textContent = `${first[0].toUpperCase() + first.slice(1)} screens and ${word(decisions)} decisions, from sign-in to a first change that is proven`;
   $('#sub').textContent = `An invented bakery with an ordering app. In this example the customer is needed for ${J.lasts(you)}, and the harness works ${J.lasts(alone)} alone. These times and figures are made up, not measured.`;

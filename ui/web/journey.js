@@ -258,6 +258,9 @@ function sums(state) {
   return { you: all('you'), alone: all('harness'), decisions: steps.filter(s => s.decides).length, screens: steps.filter(s => s.who === 'you').length };
 }
 
+/* the path tells of the first change; at home that one is over, and its times stay */
+const first = (step, state) => step === 'home' && state.log.length ? { ...state, ...state.log[0] } : state;
+
 const lasts = n => [n >= 60 && `${Math.floor(n / 60)} h`, n % 60 && `${n % 60} min`].filter(Boolean).join(' ');
 const tokens = n => n ? `${+n.toFixed(1)}M` : '0';
 const dollars = n => Math.round(n * RATE) < 1 ? 'under $1' : `about $${Math.round(n * RATE)}`;
@@ -495,7 +498,7 @@ function opened(step, kept) {
   return { step, state };
 }
 
-const api = { leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, shown, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, lasts, tokens, dollars, limitSays, act, opened };
+const api = { leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, shown, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);
