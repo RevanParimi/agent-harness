@@ -166,7 +166,7 @@ const out = { asked: [] }, errors = [];
   // 6c. at the size of a computer: no path, two columns, everything inside, and it stays so from screen to screen
   await p.goto(base + 'customer?step=signin');
   await p.locator('#walk .size').click();
-  const size = () => p.evaluate(() => {
+  const size = (on = p) => on.evaluate(() => {
     const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); }, a = box('#screen .a'), b = box('#screen .b'), w = box('#screen'), f = box('#screen .foot');
     return { step: document.querySelector('#screen .in').dataset.step, path: document.querySelector('#map').checkVisibility(), beside: b ? a.right <= b.left + 1 : null, foot: f.top >= a.bottom - 1 && f.bottom <= w.bottom + 1, inside: document.documentElement.scrollWidth <= innerWidth, seen: f.bottom <= innerHeight };
   });
@@ -177,11 +177,16 @@ const out = { asked: [] }, errors = [];
   await p.goBack(); out.fullBack = (await size()).path;
   await p.locator('#walk .size').click();
   out.beside = (await size()).path;
+  // every screen at three widths: it runs beside the phones below, in a page of its own
   out.fullAll = [];
-  for (const width of [930, 1180, 1440]) {
-    await p.setViewportSize({ width, height: 900 });
-    for (const step of [...steps, ...subs]) { await p.goto(base + 'customer?size=full&step=' + step); out.fullAll.push([width, await size()]); }
-  }
+  const computer = async () => {
+    const p = await open('customer?size=full&step=signin');
+    for (const width of [930, 1180, 1440]) {
+      await p.setViewportSize({ width, height: 900 });
+      for (const step of [...steps, ...subs]) { await p.goto(base + 'customer?size=full&step=' + step); out.fullAll.push([width, await size(p)]); }
+    }
+    await p.context().close();
+  };
   await p.setViewportSize({ width: 1440, height: 900 });
   await p.goto(base + 'customer');
   // 7. a step of the path opens its screen; an address that is no step shows the path
@@ -261,7 +266,7 @@ const out = { asked: [] }, errors = [];
       await p.context().close();
     }
   };
-  await Promise.all([lane(), lane(), lane()]);
+  await Promise.all([lane(), lane(), lane(), computer()]);
   out.errors = errors;
   await browser.close();
   process.stdout.write(JSON.stringify(out));

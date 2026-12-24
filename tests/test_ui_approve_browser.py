@@ -20,6 +20,9 @@ from test_ui_browser import MODULES, playwright_here  # noqa: E402
 
 LONG = "Say <b>sorry</b> in the email, and put this in it: https://example.org/a/very/long/address/that/has/no/space/in/it/anywhere?with=more " + "And please be friendly. " * 14
 BACK, YES = ["Send it back", "=" + LONG, "Send it back", "later"], ["Put it live", "you allow it"]
+# the emails are to be undone, with the backup live after them; and the emails undone, changed and live again
+NEWER = ["There is no backup", "See what", "Start", "later", *YES, "30 min later", "Choose what is next", "Make the order", "Undo this"]
+AGAIN = [*YES, "Undo now", "2 min later", "Say what was wrong", "=Two came", "Send it back", "later", *YES, "30 min later", "Choose what is next", "Undone, Wednesday"]
 # every state these screens can be in, by its own taps; "=" writes, "~" opens what is folded away
 STATES = {
     "the question": ("approve", []),
@@ -41,12 +44,18 @@ STATES = {
     "undone while it watched": ("approve", [*YES, "Undo now", "2 min later"]),
     "undone, and kept at home": ("approve", [*YES, "Undo now", "2 min later", "Back to your app"]),
     "the question about the database": ("scan", ["Home", "=Let people pick up at a time", "Give it", "See what", "Start", "later"]),
-    "undo with something newer live": ("home", ["There is no backup", "See what", "Start", "later", *YES, "30 min later", "Choose what is next", "Make the order", "Undo this"]),
+    "undo with something newer live": ("home", NEWER),
     "what was wrong": ("approve", [*YES, "Undo now", "2 min later", "Say what was wrong"]),
     "undo a past change": ("home", ["Make the order", "Undo this"]),
     "undo, the owner is asked": ("home", ["Make the order", "Undo this", "Undo it at", "~", "owner, so GitHub"]),
     "undo at GitHub": ("home", ["Make the order", "Undo this", "Undo it at"]),
     "a past change is undone": ("home", ["Make the order", "Undo this", "Undo it at", "you allow it", "2 min later"]),
+    "testing before an undo": ("home", [*NEWER, "Undo it at", "you allow it"]),
+    "tested, now put back": ("home", [*NEWER, "Undo it at", "you allow it", "10 min later"]),
+    "a newer change needs it": ("home", [*NEWER, "Undo it at", "you allow it", "~", "newer change needs"]),
+    "undone beside a newer one": ("home", [*NEWER, "Undo it at", "you allow it", "10 min later", "2 min later"]),
+    "an old receipt, live again": ("approve", AGAIN),
+    "what waits is checked once more": ("home", ["There is no backup", "See what", "Start", "later", "Home", "Make the order", "Undo this", "Undo it at", "you allow it", "2 min later", "Back", "See how far"]),
     "refused": ("approve", ["Send it back", "~", "Delete the change"]),
     "a refused one, later": ("approve", ["Send it back", "~", "Delete the change", "Make the order"]),
 }
@@ -115,6 +124,18 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Make the order', 'Undo this change'); out.undo = [await step(p), await text(p, '#screen .in')];
   await tap(p, 'Undo it at GitHub', 'you allow it', '2 min later'); out.undone = [await step(p), await text(p, '#screen h2'), await text(p, '.foot')];
   await tap(p, 'Back'); out.home = [await text(p, '#screen h2'), await text(p, '.did button'), await text(p, '.links .link-to')];
+  out.waits = await p.evaluate(() => { const y = s => document.querySelector(s).getBoundingClientRect().top; return y('.links .link-to') < y('#words'); });
+  out.strong = await text(p, '.foot .main');
+  // 5b. with something newer live the test comes first, and a no names what stands in the way
+  const fresh = async (step, name) => { await p.goto(base + 'customer?step=signin'); await p.goto(base + 'customer?' + name + '&step=' + step); };
+  await fresh('home', 'newer'); await tap(p, ...states['testing before an undo'][1]); out.testing = await text(p, '#screen .in');
+  await tap(p, '~', 'newer change needs'); out.stuck = [await step(p), await text(p, '.told-once')];
+  await tap(p, 'Undo it at GitHub', 'you allow it', '10 min later'); out.tested = await text(p, '#screen .in');
+  await tap(p, '2 min later'); out.beside = await text(p, '#screen .in');
+  // 5c. undone, changed, live again: the old receipt says so, and home counts each token once
+  await fresh('approve', 'again'); await tap(p, ...states['an old receipt, live again'][1]); out.old = await text(p, '#screen .in');
+  await tap(p, 'See the one that is live'); out.old2 = await text(p, '#screen h2');
+  await tap(p, 'Back'); out.sums = [await text(p, '#screen .meter'), await p.locator('.did small').allInnerTexts()];
   // 6. refused: deleted only after a second tap
   await p.goto(base + 'customer?step=signin'); await p.goto(base + 'customer?step=approve&drop');
   await tap(p, 'Send it back'); out.drop = [await p.locator('.delete').isVisible()];
@@ -283,6 +304,27 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["home"][0], "Orders come in, but their emails do not go out.")
         self.assertIn("Undone, Wednesday", self.got["home"][1])
         self.assertIn("What it did is kept.", self.got["home"][2])
+
+    def test_what_waits_and_is_broken_stands_before_the_empty_field(self):
+        self.assertEqual((self.got["waits"], self.got["strong"]), (True, "Say what was wrong with the emails"))
+
+    def test_with_something_newer_live_it_tests_before_it_undoes(self):
+        self.assertIn("First it tests your app without this change", self.got["testing"])
+        self.assertIn("Nothing in your live app has changed yet.", self.got["testing"])
+        step, told = self.got["stuck"]
+        self.assertEqual(step, "undo")
+        self.assertIn("“Back up the orders every night, and prove that a backup can be restored.”, live since Thursday, needs this one", told)
+        self.assertIn("Your app works without this change", self.got["tested"])
+        self.assertIn("Undone. Everything else it did stays live.", self.got["beside"])
+        self.assertIn("The shop answers", self.got["beside"])
+
+    def test_an_old_receipt_says_that_it_is_live_again(self):
+        self.assertIn("Undone on Wednesday. Live since Thursday.", self.got["old"])
+        self.assertNotIn("Order emails stop again", self.got["old"])
+        self.assertEqual(self.got["old2"], "Done, and it works")
+        month, lines = self.got["sums"]
+        self.assertIn("15.3M of 60M", month)
+        self.assertEqual(lines, ["Live, Thursday. 2.1M tokens more, 15.3M in all", "Undone, Wednesday. 13.2M tokens"])
 
     def test_a_change_is_refused_after_a_second_tap(self):
         seen, step, told, line = self.got["drop"]

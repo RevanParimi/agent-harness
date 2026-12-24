@@ -158,6 +158,9 @@ class Approve(unittest.TestCase):
         step, state = self.ready("live", "yes", "undo")
         self.assertEqual((step, state["end"]), ("undoing", None))          # it takes two minutes, and says so
         self.assertEqual(self.walk(state, step, "later")[0], "receipt")
+        # it is the newest one: what went live before it needs no test
+        _, third = self.walk(self.two(), "home", ["pick", "speed"], "next", "start", "later", "live", "yes", "undo")
+        self.assertEqual(self.walk(third, step, "later")[0], "receipt")
         self.assertEqual(self.walk(state, step, "later")[1]["end"], "undone")
 
     def test_an_undo_can_fail_and_says_so(self):
@@ -168,7 +171,71 @@ class Approve(unittest.TestCase):
         self.assertEqual((step, state["done"], state["log"][0]["end"], state["told"]), ("undo", ["mail"], "live", "stuck"))
         # with something newer live, that is why
         _, state = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "yes", "fails")
-        self.assertIn("a newer change needs this one", self.call("toldOf", state))
+        self.assertIn("“Back up the orders every night, and prove that a backup can be restored.”, live since Thursday, needs this one. Undo that one first", self.call("toldOf", state))
+
+    def test_with_something_newer_live_the_test_comes_before_the_undo(self):
+        step, state = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "yes")
+        self.assertEqual((step, state["tested"]), ("undoing", False))
+        step, state = self.walk(state, step, "later")
+        self.assertEqual((step, state["tested"], state["done"]), ("undoing", True, ["mail", "backup"]))          # tested, nothing taken back yet
+        _, stuck = self.walk(state, step, "fails")
+        self.assertIn("the old version did not start", self.call("toldOf", stuck))
+        self.assertFalse(self.walk(stuck, "undo", "yes", "yes")[1]["tested"])          # tried again, tested again
+        step, state = self.walk(state, step, "later")
+        self.assertEqual((step, state["done"]), ("receipt", ["backup"]))
+
+    def test_a_change_that_waits_is_checked_again_after_an_undo(self):
+        _, waits = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "home")
+        self.assertEqual(waits["stands"], "approve")
+        step, state = self.walk(waits, "home", ["look", 0], "undo")
+        self.assertIn("checked again first", self.call("undoSays", state)["others"])
+        _, home = self.walk(state, step, "yes", "yes", "later", "home")
+        self.assertEqual((home["stands"], home["recheck"], self.call("leg", home)["kind"]), ("working", True, "again"))          # nothing can go live unchecked
+        self.assertEqual(self.call("monthUsed", home), self.call("monthUsed", waits))          # checks use no tokens
+        step, open_ = self.walk(home, "home", "open")
+        self.assertEqual(self.call("opened", step, open_)["state"], open_)
+        self.assertTrue(self.walk(home, "home", ["pick", "speed"], "home")[1]["recheck"])          # also after another goal was looked at
+        for step, state in (self.walk(open_, step, "later"), self.walk(home, "home", "later", "open")):
+            self.assertEqual((step, state["recheck"]), ("approve", False))
+
+    def test_an_old_receipt_knows_what_came_after_it(self):
+        _, undone = self.ready("live", "yes", "undo", "later", "home")
+        look = lambda state: self.call("sequel", self.walk(state, "home", ["look", 0])[1])
+        self.assertIsNone(look(undone))
+        _, busy = self.walk(undone, "home", ["wait", 0], ["send", "x"], "home")
+        self.assertEqual(look(busy), {"live": False, "at": None, "since": None})
+        _, watched = self.walk(busy, "home", "later", "open", "live", "yes", "home")
+        self.assertEqual(look(watched), {"live": True, "at": None, "since": None})
+        _, live = self.walk(watched, "home", "later")
+        self.assertEqual(look(live), {"live": True, "at": 1, "since": "Thursday"})
+        step, state = self.walk(live, "home", ["look", 0], "newer")
+        self.assertEqual((step, state["look"]), ("receipt", 1))
+        # another goal, at work or live, is not what came of this one; nor is an end that is not live
+        _, other = self.walk(undone, "home", ["pick", "backup"], "next", "start", "home")
+        self.assertIsNone(look(other))
+        _, other = self.walk(other, "home", "later", "open", "live", "yes", "home", "later")
+        self.assertIsNone(look(other))
+        _, twice = self.walk(busy, "home", "later", "open", "live", "yes", "undo", "later", "home")
+        self.assertIsNone(look(twice))
+        # nothing came after the last one
+        self.assertIsNone(self.call("sequel", state))
+
+    def test_an_undo_says_that_the_app_is_as_it_was_only_when_nothing_else_is_live(self):
+        alone = self.ready("live", "yes", "undo", "later")[1]
+        self.assertTrue(self.call("asBefore", alone))
+        _, beside = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "yes", "later", "later")
+        self.assertFalse(self.call("asBefore", beside))
+        _, again = self.walk(beside, "receipt", "home", ["wait", 0], "not")          # taken up again, and left
+        self.assertFalse(self.call("asBefore", again))
+        _, watched = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "yes", "home", ["look", 0], "undo", "yes", "yes", "later", "later")
+        self.assertEqual(watched["stands"], "watching")
+        self.assertFalse(self.call("asBefore", watched))
+
+    def test_home_does_not_say_that_the_customer_asked_when_it_put_its_own_fault_right(self):
+        _, home = self.ready("live", "yes", "broke", "retry", "later", "home")
+        self.assertEqual(self.call("homeSays", home)["asks"], "Put right. It waits for you.")
+        _, home = self.ready("back", ["send", "x"], "later", "home")
+        self.assertEqual(self.call("homeSays", home)["asks"], "Changed as you asked. It waits for you.")
 
     def test_after_that_github_is_asked_first(self):
         live = self.ready("live", "yes", "later")[1]
@@ -205,6 +272,10 @@ class Approve(unittest.TestCase):
         _, two = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "yes", "later", "home", ["look", 0], "undo")
         # something newer stands on it: it is tested without this one first
         self.assertIn("first tests your app without this one", self.call("undoSays", two)["others"])
+        # one that is still being watched is live too
+        watched = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "yes", "home", ["look", 0], "undo")[1]
+        self.assertIn("first tests your app without this one", self.call("undoSays", watched)["others"])
+        self.assertNotIn("working on another goal", self.call("undoSays", watched)["others"])
         # not one that is undone itself
         _, gone = self.walk(self.two(), "home", ["look", 1], "undo", "yes", "yes", "later", "home", ["look", 0], "undo")
         self.assertIsNone(self.call("undoSays", gone)["others"])
@@ -251,6 +322,12 @@ class Approve(unittest.TestCase):
         _, home = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes", "later", "home")
         self.assertEqual([(k["goal"], k["fell"], k["paid"]) for k in home["kept"]], [("mail", "undone", 13.2)])
         self.assertEqual(self.call("monthUsed", home), 13.2)
+
+    def test_what_was_undone_or_broke_is_logged_also_when_it_goes_on_at_once(self):
+        for acts, fell in ((["undo", "later", "wrong", ["send", "x"]], "undone"), (["broke", "retry"], "broke")):
+            _, done = self.ready("live", "yes", *acts, "later", "live", "yes", "later", "home")
+            self.assertEqual([(e["end"], e["used"], e["paid"]) for e in done["log"]], [(fell, 13.2, 0), ("live", 15.3, 13.2)])
+            self.assertEqual(self.call("monthUsed", done), 15.3)
 
     def test_kept_work_is_deleted_only_from_its_own_card_and_stays_paid(self):
         _, home = self.ready("live", "yes", "undo", "later", "home")
