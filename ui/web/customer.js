@@ -17,13 +17,13 @@ let saying = false;                                          // the words for se
 const add = (e, ...all) => { e.append(...all.filter(Boolean)); return e; };
 const p = (cls, text) => el('p', cls, text);
 const icon = (d, cls) => { const s = svg('svg', { viewBox: '0 0 24 24', class: 'ic ' + (cls || ''), 'aria-hidden': 'true' }); svg('path', { d }, s); return s; };
-const TICK = 'M5 12.5l4.5 4.5L19 7.5', CROSS = 'M7 7l10 10M17 7L7 17', EYE = 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', WAIT = 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z';
+const NEXT = 'M9.5 6l6 6-6 6', TICK = 'M5 12.5l4.5 4.5L19 7.5', CROSS = 'M7 7l10 10M17 7L7 17', EYE = 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', WAIT = 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z';
 /* a list whose marks mean something: done, never, now, to come */
 function list(rows) {
   const ul = el('ul', 'marks');
   for (const [kind, text] of rows) {
     const li = el('li', kind);
-    li.append(icon({ yes: TICK, no: CROSS, see: EYE, now: WAIT, todo: WAIT }[kind]), el('span', '', text));
+    li.append(icon({ yes: TICK, no: CROSS, see: EYE, now: WAIT, todo: NEXT }[kind]), el('span', '', text));
     ul.append(li);
   }
   return ul;
@@ -71,7 +71,8 @@ const screens = {
   signin: () => ({
     title: 'Look after your app without a developer',
     body: [p('lead', 'Connect the app you already have. It finds what is wrong, fixes it when you say so, and shows you the proof.'),
-      block('Before you connect anything', list([['no', 'It sees nothing of your app'], ['no', 'No card, and no password to remember'], ['yes', 'You can leave, and nothing is left behind']]))],
+      block('Before you connect anything', list([['yes', 'It sees nothing of your app'], ['yes', 'No card, and no password to remember'], ['yes', 'You can leave, and nothing is left behind']])),
+      block('What happens then', list([['todo', 'You connect the app, for reading only'], ['todo', 'It reads for about 6 minutes'], ['todo', 'You see what it found, and choose']]))],
     foot: [main('Continue with GitHub', 'github'), quiet('Continue with an email link', 'email')],
   }),
 
@@ -278,7 +279,7 @@ const RIGHTS = { connect: 'May read', budget: 'May change its own copy', approve
 function drawPath() {
   const times = Object.fromEntries(J.clock(now.state).map(r => [r.id, r])), box = $('#path');
   const head = el('div', 'st head');
-  head.append(el('span', 'time', 'Example'), add(el('span', 'rail'), el('b', '', 'Customer'), el('b', '', 'Harness')), el('span', 'may', 'What it may do'));
+  head.append(el('span', 'time', 'Time'), add(el('span', 'rail'), el('b', '', 'Customer'), el('b', '', 'Harness')), el('span'), el('span', 'may', 'What it may do'));
   const ol = el('ol');
   for (const step of J.steps) {
     const { at, minutes } = times[step.id], on = now.step === step.id || (now.step === 'limit' && step.id === 'working');
@@ -293,7 +294,7 @@ function drawPath() {
     if (RIGHTS[step.id]) what.append(p('from', RIGHTS[step.id]));
     if (on && step.asks) {
       const dl = el('dl');
-      for (const [name, text] of [['Shows', step.what], ['They decide', step.decides || 'Nothing. It is only to be read.'], ['If they stop', step.ifNot], ['Built out in', step.task]]) dl.append(el('dt', '', name), el('dd', '', text));
+      for (const [name, text] of [['They decide', step.decides || 'Nothing, it is only to be read.'], ['If they stop', step.ifNot]]) dl.append(el('dt', '', name), el('dd', '', text));
       what.append(dl);
     }
     const may = add(el('span', 'may'), RIGHTS[step.id] && el('span', '', RIGHTS[step.id]), el('i'));

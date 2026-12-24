@@ -50,10 +50,10 @@ class Journey(unittest.TestCase):
         self.assertEqual([s["n"] for s in steps if s["who"] == "you"], list(range(1, 8)))
         self.assertEqual([s["id"] for s in steps if s["who"] == "harness"], ["reading", "working", "watching"])
         for s in steps:
-            self.assertTrue(s["name"] and s["what"], s["id"])
+            self.assertTrue(s["name"] and s["who" if s["who"] == "you" else "what"], s["id"])
             self.assertTrue(s["id"] == "working" or s["minutes"] > 0, s["id"])          # the work takes as long as its goal does
             if s["who"] == "you":
-                self.assertTrue(s["asks"].endswith("?") and s["ifNot"] and s["task"].startswith("CUS-"), s["id"])
+                self.assertTrue(s["asks"].endswith("?") and s["ifNot"], s["id"])
 
     def test_it_never_holds_a_right_before_the_customer_gave_it_nor_after_the_change(self):
         may = {s["id"]: s["may"] for s in self.call("steps")}

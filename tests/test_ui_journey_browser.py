@@ -131,14 +131,18 @@ const out = { asked: [] }, errors = [];
   // 9. the phone check, on the path and on every screen, at every size
   const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
   out.checks = [];
-  for (const [width, height, deviceScaleFactor] of sizes) {
-    p = await open('customer', width, height, { ...phone, deviceScaleFactor });
-    for (const step of ['', ...steps, 'limit']) {
-      if (step) { await p.goto(base + 'customer?step=' + step); await p.waitForSelector('#page[aria-busy=false]'); }
-      out.checks.push([width, height, step, (await p.evaluate(run)).faults]);
+  // several sizes beside each other in the one browser; each finding names its size
+  const left = [...sizes], lane = async () => {
+    while (left.length) {
+      const [width, height, deviceScaleFactor] = left.shift(), p = await open('customer', width, height, { ...phone, deviceScaleFactor });
+      for (const step of ['', ...steps, 'limit']) {
+        if (step) { await p.goto(base + 'customer?step=' + step); await p.waitForSelector('#page[aria-busy=false]'); }
+        out.checks.push([width, height, step, (await p.evaluate(run)).faults]);
+      }
+      await p.context().close();
     }
-    await p.context().close();
-  }
+  };
+  await Promise.all([lane(), lane(), lane()]);
   out.errors = errors;
   await browser.close();
   process.stdout.write(JSON.stringify(out));
