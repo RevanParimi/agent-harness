@@ -365,8 +365,11 @@ def make_settings(lean, run_dir, ctl_dir, base=os.path.join(AP, 'settings.json')
     q = shlex.quote
     # effect_check (HARNESS-24) reports on a phase's own commands; it is no safety rail, and a run that is being
     # measured (a bench, the paper's reviews) starts with the same hooks as before it was switched on
-    rails = [r for r in s.get('hooks', {}).get('PreToolUse', [])
-             if not any('effect_check.py' in h.get('command', '') for h in r.get('hooks', []))]
+    rails = []
+    for r in s.get('hooks', {}).get('PreToolUse', []):
+        kept = [h for h in r.get('hooks', []) if 'effect_check.py' not in h.get('command', '')]
+        if kept:                                        # a rail that shares the entry stays
+            rails.append({**r, 'hooks': kept})
     refuse = 'cat >/dev/null; echo "refused here: no production connector" >&2; exit 2'
     s['hooks'] = {
         'PreToolUse': rails + [
