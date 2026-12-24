@@ -723,8 +723,8 @@ case "${1:-}" in
         elif [ "$(ahead)" = 0 ]; then log "stop now: the push had already gone through; nothing waits"
           note "stop now: the push under way had already gone through (Railway redeploys)."
         else log "stop now ended the push under way; $(ahead) commit(s) still wait"; fi
-        flush_notes
       fi
+      flush_notes                                   # also the note of a push that ended while the phase ran
       if [ $running = 1 ]; then
         i=$(ls -t "$AP"/runs/*.sh 2>/dev/null | head -n 1); i=${i##*/}; i=${i%.sh}   # the phase running now
         [ -n "$i" ] && [ ! -e "$CFG_STATE_DIR/runs/$i.exited" ] && mark_stopped "$i"           # first: this may kill us

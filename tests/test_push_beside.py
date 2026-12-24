@@ -210,6 +210,16 @@ class StoppingIt(Beside):
         self.assertEqual(self.pushed(), self.old)
         self.assertIn("commit(s) still wait", self.runner_log())
 
+    def test_stop_now_also_writes_the_note_of_a_push_that_had_ended(self):
+        self.phase_script(1, 'read -r _')
+        self.assertEqual(self.ap_sh("start", "1").returncode, 0)
+        self.wait_for(lambda: self.pushed() != self.old and self.launched() == 1
+                      and "no push is running" in self.ap_sh("pushing").stdout, "the push to end beside the phase")
+        self.assertNotIn("Pushed 1 waiting commit", self.notes())      # it waits for the phase's own entry
+        self.assertEqual(self.ap_sh("stop", "now").returncode, 0)
+        self.wait_for(lambda: not self.running(), "the runner to end")
+        self.assertIn("Pushed 1 waiting commit", self.notes(), self.runner_log())
+
     def test_stop_now_ends_the_push_the_runner_makes_at_its_end(self):
         self.git("push", "-q", "origin", "main")
         self.old = self.pushed()
