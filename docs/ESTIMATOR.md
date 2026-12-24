@@ -204,3 +204,53 @@ words: it stays outside every repository.** Its form (invented):
   median is its middle, their 90% bound its upper end. Below 19 cases that bound is simply the largest, so one odd case sets it.
 - `ratio(db)` gives the estimate `{low, middle, high, cases, passed}`. `passed` is false when the pass line failed: show such a range as
   "not proven".
+
+# The estimate (EST6)
+
+`estimate.py` answers: what will these stories cost? It reads the `est_*` tables, writes nothing and calls no model.
+
+    python3 -B estimate.py --config <config.json> --stories 10
+    python3 -B estimate.py --db estimator.db --list stories.json [--model build=<model id>] [--factors factors.json]
+                           [--prices prices.json] [--planned] [--as-of 2030-01-31T00:00:00Z] [--json]
+    python3 -B est_backtest.py --config <config.json>          # the estimate on past runs; writes est6_runs and est6_figures
+
+**In.** A number of stories, or a list: `[{"lane": "decision", "size": 3}, {}]`. `--model` takes `job=model`, or one model for every job
+(start, plan, build, check, fix, review, shared).
+
+**One story** is the mean of the finished stories known at that time; a story's weight halves every 20 stories back. A lane or a size is
+used only if every asked story gives it (the better one when both pass) and, on the older two thirds of the known stories, it lowers both the typical error of one story
+and of a run of ten. Else the output says it was not used, and the range is that of plain counts. A group with fewer than 10 known
+stories takes the mean of all, and the output says so.
+
+**The range** comes from past errors, not from the spread of past stories. Every earlier run of as many stories as asked, all ended by
+then and each estimated as of its own start, gives real / estimate. Lower, middle and upper are the 10%, 50% and 90% points of those
+ratios times the estimate. With fewer than 10 such runs there is no range; with fewer than 10 that do not overlap it is marked
+"too few to say". The output also says how the method did at its last backtest.
+
+**Jobs** share the middle by their newest-weighted share of past units and, apart, of hours; a job that fewer than 10 past stories had
+is marked "too few to say". **Shared work** is the sessions of no story and of unfinished stories, as a share of the finished stories of
+the last 40 stories' time, always at the past's models. Chats tied to no story and benchmark runs are said and not added.
+**`--as-of`** sees only what had ended by then; a story still open then counts as unfinished.
+
+**Models.** Past work was done by some mix of models for each job. Asking for another model needs a measured factor for that job, for it
+and for each model of the past mix. Without one the job says "not measured", there is no total for the models asked, and the total at the
+past's models is shown and named as such. Nothing is ever taken as 1 in silence. A model with under 5% of a job's past units is left out
+of the mix, and the output says so. The factors file (not in the repository; EST7 writes it):
+
+    {"base": "large-1", "same_as": {"large-0": "large-1"},          "same_as": a choice made by hand, printed with every estimate
+     "jobs": {"build": {"small-1": {"units": [1.1, 1.4, 1.9], "hours": 0.8, "cases": 12}}}}
+
+A factor is units (or hours) per passed result against the base: one number above 0, or [low, middle, high]. `cases` is the number of
+tasks behind it; under 10, or not given, the job is marked "too few to say". From one past model to another the range is the widest the
+two factors allow. Hours are converted by the models' shares of units, the only split the tables hold.
+
+**Dollars** come last, from the four token counts of each job's past mix and a price list, `{model: {"input", "cache_write_5m",
+"cache_write_1h", "cache_read", "output"}}` in dollars a million tokens. A model asked for is priced at its own prices. One price a model:
+a provider with a second price above some prompt length is priced too low or too high by this.
+
+**`--planned`** says the stories are a split of a requirement: the range is multiplied by the measured ratio of EST5 (low by low, upper by
+high, so both bad cases together).
+
+**The backtest** (`est_backtest.py`) estimates every past run of 10 and of 20 stories from what had ended before its first story began,
+the choice of lane or size included, and once more as a plain count. **Pass line:** real use at or under the upper end in at least 9 of 10 runs, and the upper end at most
+1.5 times the middle in every run; fewer than 10 runs that do not overlap is "too few to say", whatever the figures.
