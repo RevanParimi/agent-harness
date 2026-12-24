@@ -105,7 +105,7 @@
   function testOf(data, what) {
     const line = data.line[what], enough = line.passed != null, wide = enough ? line.widest : line.kept_widest, narrow = wide == null ? null : enough ? line.narrow : wide <= data.width + 1e-9;
     const w = WHAT[what], widest = narrow === false && data.stories.map(s => s.estimate[what]).find(e => e.up != null && Math.abs(e.up / e.mid - wide) < 1e-6);
-    const example = widest ? `: an estimate of ${w.say(widest.mid)} may reach ${w.bare(widest.up)}, where ${w.bare(widest.mid * data.width)} is the most allowed` : '';
+    const example = widest ? `: an estimate of ${w.short(widest.mid)} may reach ${w.bare(widest.up)}, where ${w.bare(widest.mid * data.width)} is the most allowed` : '';
     const lines = [
       { state: !enough ? 'open' : line.holds ? 'met' : 'not', head: `At least ${Math.round(data.under * 10)} in 10 stay within their upper end`,
         text: enough ? `${line.under} of ${line.cases} did.` : `${line.cases ? `${line.under} of ${line.cases} so far` : 'None is judged yet'}. It takes ${data.cases} to say.` },

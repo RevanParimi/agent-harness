@@ -188,6 +188,7 @@ class Line(Page):
         self.assertEqual([(x["state"], x["head"], x["text"]) for x in got["lines"]], [
             ("open", "At least 9 in 10 stay within their upper end", "5 of 6 so far. It takes 10 to say."),
             ("not", "The upper end is at most 1.5 times the middle", "It is up to 2.4 times: an estimate of 4.0 units may reach 9.6, where 6.0 is the most allowed.")])
+        self.assertEqual(self.view(*SIX, what="hours")["test"]["lines"][1]["text"], "It is up to 2.4 times: an estimate of 2.0 h may reach 4.8 h, where 3.0 h is the most allowed.")
 
     def test_with_none_judged(self):
         got = self.view(story("A-1"))["test"]["lines"][0]
