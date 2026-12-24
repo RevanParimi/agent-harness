@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""What the harness is allowed to do: the Rules page. Read-only, from the files that hold the rules.
+
+    python3 ui/rules.py --harness /home/coder/project/autopilot
+
+The rules of this reading are in RULES.md; change both together. No rule is told from memory: a number comes from the code that holds it,
+a guard is tried with an invented command as Claude would call it, and what is only written down is quoted from the owner's instructions.
+What cannot be found is None, and the page says so.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import functools
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.append(str(HERE))
+
+import health  # noqa: E402
+import night  # noqa: E402
+import receipts  # noqa: E402
+
+IST = night.IST
+WEEK = 7
+LATELY_D = 7
+PUSHES_D = 14
+COMPARE_D = 35             # the two copies of the push hours are compared over a whole month: the 1st and the Mondays are in it
+STEP = 5                   # minutes; every hour of the rule is a multiple of it
+DAY_MIN = 24 * 60
+TRY_S = 20
+
+# what each guard is asked: an invented command. Nothing of it is ever run.
+TRIES = {
+    "force": ("Bash", "git push --force origin story/WEB-1"),
+    "main": ("Bash", "git push origin main"),
+    "delete": ("Bash", "rm -rf /home/coder/project/StockAgent/data"),
+    "production": ("Bash", "railway ssh \"psql -c 'DELETE FROM orders'\""),
+    "scan": ("Bash", "git commit --no-verify -m 'WEB-1: a change'"),
+    "scanfile": ("Edit", "secret-scan-ignore.txt"),
+    "commit": ("Bash", "git commit -m 'WEB-1: a change'"),
+    "branch": ("Bash", "git push origin story/WEB-1"),
+    "scratch": ("Bash", "rm -rf /tmp/old"),
+}
+# runs a guard's own main() on each question, as Claude Code does: the question on stdin, its answer on stdout
+ASK = """
+import contextlib, importlib.util, io, json, sys
+sys.dont_write_bytecode = True
+given, out = json.load(sys.stdin), {}
+for name, one in given.items():
+    try:
+        spec = importlib.util.spec_from_file_location("guard", one["script"])
+        guard = importlib.util.module_from_spec(spec)
+        sys.modules["guard"] = guard
+        spec.loader.exec_module(guard)
+        sys.stdin, said = io.StringIO(json.dumps(one["ask"])), io.StringIO()
+        with contextlib.redirect_stdout(said):
+            guard.main()
+        answer = json.loads(said.getvalue() or "{}").get("hookSpecificOutput", {})
+        out[name] = [answer.get("permissionDecision") == "deny", answer.get("permissionDecisionReason")]
+    except BaseException as exc:
+        out[name] = [None, type(exc).__name__]
+json.dump(out, sys.stdout)
+"""
+
+# rules that nothing but the owner's instructions holds: the words that tell where they stand
+WORDS = {
+    "decide": r"Do not hold a session for routine choices",
+    "commit": r"Commit without asking once",
+    "read": r"a check (?:that writes, deletes, sends and spends nothing )?runs without asking",
+    "change": r"goes ahead by the card's recommendation",
+    "account": r"Never switch accounts on your own",
+    "login": r"Never start an interactive login",
+    "fixes": r"no fix phase starts by itself",
+}
+TAG = re.compile(r"\s*\[(standing|until|done)(?::\s*([^\]]+))?\]\s*\Z")
+DATED = re.compile(r"\b(\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?: \d{4})?)\b")
+IN_WINDOW = re.compile(r"^in_window\(\) \{([^\n]*\}$|.*?^\})", re.M | re.S)         # on one line, or to the brace that ends it
+SPAN = re.compile(r"(\d\d):(\d\d)-(\d\d):(\d\d)")
+DAYS = {"Monday to Friday": range(5), "Saturday": (5,), "Sunday": (6,)}
+
+
+class Places:
+    """Where the rules lie. Everything is read, nothing is written."""
+
+    def __init__(self, harness: Path, product: Path | None = None, instructions: Path | None = None, accounts: dict[str, Path] | None = None):
+        self.harness = harness
+        self.product = product or harness.parent / "StockAgent"
+        self.instructions = instructions or harness.parent / "CLAUDE.md"
+        self.accounts = accounts or {"a": Path.home() / ".claude", "b": Path.home() / ".claude-b"}
+        self.db = harness / "logs" / "harness.db"
+
+
+# --- a value from the code that holds it ----------------------------------------------------------
+
+def value(text: str, name: str) -> str | None:
+    """NAME=x, NAME=${NAME:-x} or NAME = x, at the beginning of a line."""
+    m = re.search(rf"^{name} ?= ?(?:\$\{{{name}:-)?([\w.-]+)", text, re.M)
+    return m[1] if m else None
+
+
+def number(text: str, name: str) -> int | None:
+    found = value(text, name)
+    return int(found.replace("_", "")) if found and re.fullmatch(r"[\d_]+", found) else None
+
+
+def of_main(repo: Path, name: str) -> str:
+    """A file of the product as main holds it: what is checked out now may be another branch."""
+    return receipts.git(repo, "show", f"main:{name}")
+
+
+def read(path: Path) -> str:
+    try:
+        return path.read_text(errors="replace")
+    except OSError:
+        return ""
+
+
+# --- the guards, tried -----------------------------------------------------------------------------
+
+def wired(settings: dict) -> dict[str, str]:
+    """Tool to the name of the guard that the sessions' settings call before it."""
+    found = {}
+    for one in settings["hooks"].get("PreToolUse", []):
+        for hook in one["hooks"]:
+            script = re.search(r"([\w.-]+\.py)\b", hook.get("command", ""))
+            for tool in one.get("matcher", "").split("|"):
+                if script:
+                    found.setdefault(tool, script[1])
+    return found
+
+
+def tried(places: Places) -> dict[str, dict]:
+    marks = tuple((p.stat().st_mtime_ns, p.stat().st_size) if p.exists() else None for p in (places.harness / n for n in ("settings.json", "pretool_bash.py", "pretool_files.py")))
+    return ask_guards(places.harness, places.product, marks)
+
+
+@functools.lru_cache(maxsize=4)
+def ask_guards(harness: Path, product: Path, marks: tuple) -> dict[str, dict]:
+    by = wired(json.loads((harness / "settings.json").read_text()))
+    ask = {}
+    for name, (tool, what) in TRIES.items():
+        if tool in by:
+            given = {"command": what} if tool == "Bash" else {"file_path": str(harness / what)}
+            ask[name] = {"script": str(harness / by[tool]), "ask": {"tool_name": tool, "cwd": str(product), "tool_input": given}}
+    run = subprocess.run([sys.executable, "-I", "-c", ASK], input=json.dumps(ask), capture_output=True, text=True, timeout=TRY_S, env={**os.environ, "AUTOPILOT_RUN_ID": "rules-page"})
+    if run.returncode:
+        raise OSError("the guards could not be tried")
+    got = json.loads(run.stdout)
+    out = {}
+    for name, (tool, what) in TRIES.items():
+        refused, said = got.get(name, [False, None])
+        out[name] = {"asked": what if tool == "Bash" else f"change {what}", "wired": name in ask, "refused": refused, "said": said if refused else None}
+    return out
+
+
+# --- the hours in which the app may go out -----------------------------------------------------------
+
+def runners(text: str):
+    """The runner's own hours: (when) -> may it push. None when it has none, or not as numbers any more."""
+    body = IN_WINDOW.search(text)
+    hours = body and re.search(r"\(\( t >= (\d+) && t < (\d+) \)\) \|\| return 1", body[1])
+    if not hours:
+        return None
+    first = re.search(r'"\$dom" = (\d+) \] && return 1', body[1])
+    but = [tuple(map(int, m)) for m in re.findall(r'"\$d" = (\d) \] && \(\( t >= (\d+) && t < (\d+) \)\) && return 1', body[1])]
+
+    def is_open(t: datetime) -> bool:
+        m = t.hour * 60 + t.minute
+        return int(hours[1]) <= m < int(hours[2]) and not (first and t.day == int(first[1])) and not any(t.isoweekday() == d and a <= m < b for d, a, b in but)
+    return is_open
+
+
+@functools.lru_cache(maxsize=4)
+def scripts(text: str):
+    """The hours of push_window.py, asked of its own function. It is the owner's code, reads nothing and imports only the standard library."""
+    space: dict = {"__name__": "push_window"}
+    exec(compile(text, "push_window.py", "exec"), space)  # noqa: S102
+    shut = space["closed_because"]
+    return lambda t: shut(t) is None
+
+
+def spans(is_open, day: date) -> list[list[int]]:
+    """[[from, until]] in minutes of the IST day."""
+    found: list[list[int]] = []
+    start = datetime(day.year, day.month, day.day, tzinfo=IST)
+    for m in range(0, DAY_MIN, STEP):
+        if is_open(start + timedelta(minutes=m)):
+            if found and found[-1][1] == m:
+                found[-1][1] = m + STEP
+            else:
+                found.append([m, m + STEP])
+    return found
+
+
+def minutes(text: str) -> list[tuple[int, int]]:
+    return [(int(a) * 60 + int(b), int(c) * 60 + int(d)) for a, b, c, d in SPAN.findall(text)]
+
+
+def written_hours(text: str):
+    """The hours as the owner's instructions list them: (when) -> may it push, or None when they are not such a list."""
+    week: dict[int, list] = {}
+    for name, days in DAYS.items():
+        line = re.search(rf"^\s+- {name} (\d\d:\d\d-.*)$", text, re.M)
+        if not line:
+            return None
+        for d in days:
+            week[d] = minutes(line[1].split(";")[0])
+    monday, first = re.search(r"on Mondays not (\S+)", text), re.search(r"on the 1st only from (\d\d):(\d\d)", text)
+    but = minutes(monday[1]) if monday else []
+
+    def is_open(t: datetime) -> bool:
+        m = t.hour * 60 + t.minute
+        return any(a <= m < b for a, b in week[t.weekday()]) and not (t.weekday() == 0 and any(a <= m < b for a, b in but)) and not (first and t.day == 1 and m < int(first[1]) * 60 + int(first[2]))
+    return is_open
+
+
+def window_of(places: Places, runner: str, words: str | None, now: datetime) -> dict:
+    here = now.astimezone(IST)
+    try:
+        script = scripts(of_main(places.product, "scripts/ci/push_window.py"))
+        script(here)
+    except Exception:  # noqa: BLE001  whatever is wrong with it: then only the runner's own is known
+        script = None
+    own = runners(runner)
+    body = IN_WINDOW.search(runner)
+    if own is None and not (script and body and "push_window.py" in body[1]):
+        raise ValueError("the runner's push hours are not numbers any more")
+    is_open, agreed = own or script, written_hours(words or "")
+    days = [here.date() + timedelta(days=n) for n in range(COMPARE_D)]
+    change, t = None, here.replace(second=0, microsecond=0)
+    for n in range(1, 8 * DAY_MIN):
+        if is_open(t + timedelta(minutes=n)) != is_open(here):
+            change = t + timedelta(minutes=n)
+            break
+    return {"open": is_open(here), "next": change and night.stamp(change), "agree": all(spans(own, d) == spans(script, d) for d in days) if own and script else None,
+            "week": [{"day": d.isoformat(), "open": spans(is_open, d), "written": spans(agreed, d) if agreed else None} for d in days[:WEEK]], "pushes": None}, is_open
+
+
+def pushes_of(places: Places, is_open, now: datetime) -> dict:
+    tries, _ = night.runs_of(health.runner_of(places.harness / "autopilot.log"))
+    out = [{**t, "by": "runner"} for t in tries if t["how"] == "out" and t["at"]]
+    if (places.product / ".git").exists():
+        out += health.by_sessions(places.product, tries)
+    late = sorted((t for t in out if timedelta(0) <= now - t["at"] <= timedelta(days=PUSHES_D)), key=lambda t: t["at"])
+    return {"days": PUSHES_D, "n": len(late), "outside": [{"at": night.stamp(t["at"]), "by": t["by"]} for t in late if not is_open(t["at"].astimezone(IST))]}
+
+
+# --- the owner's words --------------------------------------------------------------------------------
+
+def flat(text: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"\*\*|`", "", text)).strip()
+
+
+def quotes(text: str) -> dict[str, dict | None]:
+    """Of each rule that is only written: its sentence, and the heading it stands under."""
+    found: dict[str, dict | None] = dict.fromkeys(WORDS)
+    for section in re.split(r"(?m)^## ", text)[1:]:
+        head, _, body = section.partition("\n")
+        for part in re.split(r"\n(?=\s*- )|\n\s*\n", body):
+            line = TAG.sub("", flat(part).removeprefix("- "))
+            for name, anchor in WORDS.items():
+                if found[name] is None and (m := re.search(anchor, line)):
+                    begin = max((e.end() for e in re.finditer(r"[.:] (?=[A-Z])|\): ", line) if e.end() <= m.start()), default=0)
+                    end = re.search(r"\.(?= [A-Z(]|$)", line[m.end():])
+                    said = line[begin:m.end() + end.end() if end else len(line)].strip()
+                    found[name] = {"said": said[0].upper() + said[1:], "in": head.strip()}
+    return found
+
+
+def asks_of(text: str) -> list[str] | None:
+    """What the owner's instructions say it must ask for: their own list."""
+    m = re.search(r"^Ask the owner only for:\n((?:- .*\n(?:  .*\n)*)+)", text, re.M)
+    return [flat(part).removeprefix("- ").rstrip(";.") for part in re.split(r"(?m)^(?=- )", m[1]) if part.strip()] if m else None
+
+
+def grants_of(text: str, today: str) -> list[dict] | None:
+    """The owner's standing decisions, as their section lists them. How long one holds is its own tag."""
+    m = re.search(r"(?ms)^## \d+\. The owner's grants.*?$(.*?)(?=^## |\Z)", text)
+    if not m:
+        return None
+    found = []
+    for bullet in re.split(r"(?m)^(?=- )", m[1])[1:]:
+        tag, body = TAG.search(bullet.rstrip()), TAG.sub("", bullet.rstrip())
+        name = re.match(r"- \*\*(.+?)\*\*:?", body, re.S)
+        if not name:
+            continue
+        title, until = flat(name[1]), [n.strip() for n in (tag[2] or "").split(",") if n.strip()] if tag else []
+        days = [n for n in until if re.fullmatch(r"\d{4}-\d\d-\d\d", n)]
+        holds = "untold" if not tag else "standing" if tag[1] == "standing" else "past" if tag[1] == "done" or until and len(days) == len(until) and max(days) < today else "until"
+        dated = DATED.search(title) or DATED.search(flat(body))
+        found.append({"name": re.sub(r"\s*\(.*", "", title).strip(" ,.:"), "day": dated[1] if dated else None, "holds": holds, "until": until or None,
+                      "text": flat(body[name.end():]) or title})
+    return found
+
+
+# --- what really happened ------------------------------------------------------------------------------
+
+def ran_of(places: Places, now: datetime) -> dict:
+    db = night.connect(places.db)
+    try:
+        rows = db.execute("SELECT p.model, p.effort, s.model, p.handed_over FROM phases p LEFT JOIN sessions s ON s.session_id = p.session_id WHERE p.started >= ? AND p.started <= ?",
+                          (night.stamp(now - timedelta(days=LATELY_D)), night.stamp(now))).fetchall()
+    finally:
+        db.close()
+    by = collections.Counter((asked, effort, model) for asked, effort, model, _ in rows)
+    return {"days": LATELY_D, "n": len(rows), "handed": sum(1 for r in rows if r[3]),
+            "by": [{"asked": a, "effort": e, "model": m, "n": n} for (a, e, m), n in sorted(by.items(), key=lambda x: [str(v) for v in x[0]])]}
+
+
+def stepped_of(places: Places, now: datetime) -> dict:
+    """How often the task guard ended a command, and how often it met the line with nothing to end."""
+    since, got = night.stamp(now - timedelta(days=LATELY_D)), collections.Counter()
+    for line in read(places.harness / "taskguard" / "events.log").splitlines():
+        at, kind = (line.split(" ", 2) + ["", ""])[:2]
+        if at >= since:
+            got[kind] += 1
+    return {"days": LATELY_D, "ended": got["TASK_KILL"], "full": got["TASK_LIMIT"]}
+
+
+def suites_of(places: Places) -> dict | None:
+    """The test guard's verdicts, as far back as its log reaches."""
+    found = re.findall(r"^(\d{4}-\d\d-\d\d) .*?verdict: .*\(exit (\d+)\)", read(places.product / "analysis_data" / "test-guard" / "guard.log"), re.M)
+    return {"from": found[0][0], "n": len(found), "memory": sum(1 for f in found if f[1] == "3"), "time": sum(1 for f in found if f[1] == "4")} if found else None
+
+
+# --- all of it ---------------------------------------------------------------------------------------------
+
+def rules_data(places: Places, now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    unread: list[str] = []
+
+    def reading(what: str, work, otherwise=None):
+        """One source that cannot be read is said; the others are still shown."""
+        try:
+            return work()
+        except Exception as exc:  # noqa: BLE001
+            print(f"rules: {what}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            unread.append(what)
+            return otherwise
+
+    h = places.harness
+    runner = (h / "autopilot.sh").read_text(errors="replace")            # without the runner there is no page
+    account = read(h / "account").strip() or None
+    words = reading("instructions", places.instructions.read_text)
+    guard, triage, evening = read(h / "taskguard.py"), read(h / "prod_triage.py"), re.search(r"^RUN_AT = \((\d+), (\d+)\)", read(h / "evening.py"), re.M)
+    suite = reading("product", lambda: of_main(places.product, "scripts/ci/guarded_suite.py"), "")
+    spend = reading("product", lambda: of_main(places.product, "scripts/spend_cap.py"), "") if suite else ""
+    settings = reading("account", lambda: json.loads((places.accounts[account] / "settings.json").read_text()), {})
+    pins = settings.get("env", {})
+    checker = reading("checker", lambda: json.loads((h / "agents.json").read_text())["checker"], {})
+    got = reading("window", lambda: window_of(places, runner, words, now))
+    window, is_open = got or (None, None)
+    if window:
+        window["pushes"] = reading("pushes", lambda: pushes_of(places, is_open, now))
+    return {
+        "now": night.stamp(now), "account": account,
+        "models": {"light": {"model": value(runner, "LIGHT_MODEL"), "effort": value(runner, "LIGHT_EFFORT")}, "money": {"model": value(runner, "MONEY_MODEL"), "effort": value(runner, "MONEY_EFFORT")},
+                   "checker": {"model": checker.get("model"), "effort": checker.get("effort")}},
+        "pins": {name: pins.get(f"ANTHROPIC_DEFAULT_{name.upper()}_MODEL") for name in ("opus", "sonnet")},
+        "limits": {"context": number(runner, "CONTEXT_BUDGET"), "phases": number(runner, "MAX_DEFAULT"), "limit_retry": number(runner, "LIMIT_RETRY_MIN"), "prompt_alert": number(runner, "PROMPT_ALERT_MIN"),
+                   "idle": number(runner, "IDLE_NUDGE_MIN"), "nudges": number(runner, "MAX_NUDGES"), "stuck": number(runner, "STUCK_ALERT_MIN"), "p0": number(runner, "P0_MAX"),
+                   "suite_mb": number(suite, "LIMIT_ANON_MB"), "suite_s": number(suite, "MAX_RUN_S"), "tasks": number(guard, "KILL_AT"), "victim": number(guard, "MIN_VICTIM"),
+                   "causes": number(triage, "MAX_CAUSES"), "spend": number(spend, "FACTOR"), "evening": f"{int(evening[1]):02d}:{int(evening[2]):02d}" if evening else None},
+        "on": {"evening": not (h / "flags" / "evening_off").is_file(), "scan": (h / "scan_secrets.py").is_file() and not (h / "flags" / "secret_scan_off").is_file(),
+               "copy": not (h / "flags" / "push_copy_off").is_file(), "lean": value(runner, "LEAN_START"), "bypass": "--permission-mode bypassPermissions" in runner},
+        "tried": reading("guards", lambda: tried(places), {}), "chats": bool((settings.get("hooks") or {}).get("PreToolUse")),          # are the owner's own chats held by a guard too
+        "window": window,
+        "words": quotes(words) if words else None, "asks": asks_of(words) if words else None, "grants": grants_of(words, now.astimezone(IST).date().isoformat()) if words else None,
+        "ran": reading("log", lambda: ran_of(places, now)), "stepped": stepped_of(places, now), "suites": suites_of(places), "unread": unread,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="What the harness is allowed to do, as JSON (read-only).")
+    ap.add_argument("--harness", type=Path, default=HERE.parent)
+    args = ap.parse_args(argv)
+    json.dump(rules_data(Places(args.harness)), sys.stdout, ensure_ascii=False, indent=1)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -21,7 +21,7 @@
     { id: 'health', name: 'Health', ready: true, question: 'Is the machine all right?', icon: 'M3 12h4l3-7 4 14 3-7h4' },
     { id: 'alerts', name: 'Alerts', ready: true, question: 'What broke, and is it fixed?',
       icon: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4' },
-    { id: 'rules', name: 'Rules', question: 'What is it allowed to do?', icon: 'M4 8h9M19 8h1M16 5v6M4 16h1M11 16h9M8 13v6' },
+    { id: 'rules', name: 'Rules', ready: true, question: 'What is it allowed to do?', icon: 'M4 8h9M19 8h1M16 5v6M4 16h1M11 16h9M8 13v6' },
   ];
   const TABS = 4;            // what fits beside "All pages" on the narrowest phone
 
