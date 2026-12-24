@@ -138,3 +138,34 @@ began), a story's weight halving every 20 stories back. The typical error is the
 Beside each error stand its 90% range (the test stories drawn again 2,000 times) and how often it beats an estimate that ignores the
 size: **a size that does not beat that is no use for estimating**, however well two raters agree on it. Ways of estimating are chosen on
 the older stories only.
+
+# The same tasks on every model (EST3)
+
+Models do not use the same number of tokens for the same work. `est_calib.py` measures it: twelve small tasks from accepted commits of
+this repository (`est_tasks.py`), the same for every model, each in a scratch copy that holds no later commit.
+
+    python3 -B est_calib.py verify                                      # the tasks are sound; no model is called
+    python3 -B est_calib.py run    --config <config.json> --tries N --stop U    # every run not done yet, one at a time
+    python3 -B est_calib.py regrade --config <config.json>              # answers whose grade is missing
+    python3 -B est_calib.py report --config <config.json> [--base opus]
+
+| Job | What the session gets | What decides |
+|---|---|---|
+| build | the parent of the commit and a card | the commit's own tests, which it never sees |
+| review | the finished work with one fault planted | a grader: do its findings (ten at most) name the fault? |
+| plan | the parent and a card; it writes no code | a grader: does the plan hold enough points of a written key? |
+
+**The config** needs one more entry, `calib`: `dir` (answers and the lock), `effort` (one for all), `grader` (a model id) and `models`, a name for each model id.
+A model of another provider is a row there too: `{"model": id, "env": {variable: the name of the variable that holds its value}}`.
+
+**One row a run**, in `est3_runs`: task, job, size, model, effort, try, the counts, units, calls, working time, passed or not, and why a run does not count.
+- `units` are as used; `units_cold` prices what the first call read from the cache as written, because that depends on what ran just before. **Compare models by `units_cold`.**
+- A run that failed counts: its units are part of what a passed result costs. A run lost to a usage limit, a crash or a cleared copy is kept with its reason and done again.
+- `working_s` is `est_data.py`'s: a model or its tools at work. On a busy box tools are slower, for every model alike.
+- The grader is told neither the model nor the run. It is a model too, and may favour text like its own. Its cost is in `grade_usd`, in no other figure.
+
+**A factor** (a model against the base, for one job) is units per passed result against units per passed result. It is stated only for a job with at least 4 tasks and 2
+counted tries of each on both models; else "not measured". Its range comes from drawing the tasks, and the tries in each, again 2,000 times (the middle 90%).
+
+**Units are not dollars for every model.** The weights are those of a price list where a cache read costs 0.05 of fresh input. A model with other ratios, or with a higher
+price above some prompt length, is priced from the counts, call by call (`session_id` leads to them in the harness log), never from the units.
