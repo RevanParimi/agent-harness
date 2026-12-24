@@ -1,5 +1,6 @@
 /* The customer's journey, drawn: the path of steps on one side, and beside it the customer's screen, which works. On a
    phone the path is the page, and a screen opens as a page of its own.
+   On a computer a screen can also be shown at full size, as the customer has it there (`&size=full`).
    An address is `customer` or `customer?step=budget`. Every step is one in the browser's history and carries the state of
    the example (journey.js), so Back takes back a choice too. The page asks for nothing and sends nothing. */
 (function () {
@@ -10,6 +11,8 @@ const NARROW = matchMedia('(max-width:920px),(max-height:500px) and (max-width:1
 const APP = 'Crumb & Co orders';
 
 let now = { step: null, state: J.start() };                 // step null: the path alone, on a phone
+let full = false;                                            // the screen at the size of a computer, without the path
+const opened = new Set();                                    // the rights whose words are open
 let saying = false;                                          // the words for sending back are being written
 
 /* ---------- small parts ---------- */
@@ -37,11 +40,19 @@ const facts = rows => {
   }
   return dl;
 };
-const go = (name, given) => () => { const got = J.act(now.step, now.state, name, given); show(got.step, got.state); };
+const go = (name, given) => () => {
+  const { step, state } = J.act(now.step, now.state, name, given);
+  if (step !== now.step) return show(step, state);
+  now.state = state;
+  keep();
+  draw(false);
+  ($('#screen .told-once') || $('#screen h2')).focus({ preventScroll: true });
+};
 const main = (text, name, given) => button('main', text, go(name, given));
 const quiet = (text, name, given) => button('quiet', text, typeof name === 'function' ? name : go(name, given));
 /* not a part of the product: in the example, time passes at a tap */
-const later = minutes => button('later', `Example: ${J.lasts(minutes)} later`, go('later'));
+const example = (text, name) => button('later', 'Example: ' + text, go(name));
+const later = minutes => example(`${J.lasts(minutes)} later`, 'later');
 
 /* ---------- the customer's app as a map ----------
    Four parts and how an order goes through them. A finding, a change and its result are shown where they are. */
@@ -65,33 +76,140 @@ function map(marks, label) {
 const partName = goal => PARTS[goal.part][2];
 const mended = state => Object.fromEntries(J.goals.filter(g => state.done.includes(g.id)).map(g => [g.part, { kind: 'mended' }]));
 
+/* ---------- signing in and connecting ---------- */
+
+const off = b => { b.disabled = true; return b; };
+/* what comes, in its order */
+function then(rows) {
+  const ol = el('ol', 'then');
+  rows.forEach(([name, text], i) => ol.append(add(el('li'), el('i', '', i + 1), add(el('div'), el('b', '', name), p('', text)))));
+  return ol;
+}
+/* one connection: to whom, what is connected, how it stands, and what one can do about it */
+function link(to, name, text, how, more) {
+  const e = el('div', 'link-to ' + how), state = { on: 'Connected', waits: 'Not yet' }[how] || 'Not connected';
+  const head = add(el('div', 'who'), el('span', '', to), add(el('span', 'how'), icon({ on: TICK, waits: WAIT }[how] || 'M7 12h10'), state));
+  return add(e, head, el('b', '', name), p('', text), more);
+}
+/* let into all of them: it asks which one is the app, and opens no other */
+function which(s) {
+  const box = el('div', 'which');
+  box.setAttribute('role', 'radiogroup');
+  box.setAttribute('aria-label', 'Which one is your app?');
+  for (const name of J.REPOS) {
+    const row = el('label'), dot = el('input');
+    Object.assign(dot, { type: 'radio', name: 'repo', checked: s.repo === name });
+    dot.onchange = go('repo', name);
+    box.append(add(row, dot, el('span', '', name)));
+  }
+  return box;
+}
+/* A page that is not ours: whose it is stands at its top, its words on one side and what they mean here under them. */
+const orElse = rows => add(el('details', 'or'), add(el('summary'), el('span', '', 'Example: what else can happen here'), icon('M6 9.5l6 6 6-6', 'more')),
+  add(el('div'), ...rows.map(([name, text]) => button('later', text[0].toUpperCase() + text.slice(1), go(name)))));
+function away(id) {
+  const { at, title, pick, says, yes, or = [] } = J.AWAY[id], dl = el('dl', 'says');
+  for (const [words, means] of says) dl.append(add(el('div'), el('dt', '', words), el('dd', '', means)));
+  return {
+    at, title,
+    body: [p('lead', `You are at ${at} now. This page is theirs, so we only tell you what it says.`),
+      pick && block('What you do there', then(pick.map(text => ['', text]))), block('What it says, and what that means', dl), orElse([...or, ['no', 'you go back without allowing it']])],
+    foot: [example(yes, 'yes')],
+  };
+}
+/* What it may do, in four groups. A right moves up when it is given, and back when it is taken. */
+const WHEN = [['now', 'Now', EYE], ['connect', 'Once you connect it', NEXT], ['later', 'Later, only if you say so', WAIT], ['never', 'Never', CROSS]];
+function rightsOf(s) {
+  const all = J.rights(s), box = add(el('section', 'rights'), el('h3', 'title', 'What it may do'));
+  for (const [when, name, mark] of WHEN) {
+    const some = all.filter(r => r.when === when);
+    if (!some.length && when !== 'now') continue;
+    const group = add(el('div', 'when is-' + when), el('h4', '', name));
+    if (!some.length) group.append(p('none', 'Nothing. It has not seen your app.'));
+    for (const r of some) {
+      const d = el('details'), head = el('summary');
+      d.open = opened.has(r.id);
+      d.ontoggle = () => opened[d.open ? 'add' : 'delete'](r.id);
+      add(head, icon(mark), add(el('span'), r.name, r.by && when !== 'now' && el('small', '', when === 'connect' ? 'with ' + r.by : r.by)), icon('M6 9.5l6 6 6-6', 'more'));
+      const dl = el('dl');
+      for (const [k, v] of [['It can', r.can], ['It cannot', r.cannot], ['Good to know', r.know], ['Its name there', r.called], ['It ends', r.ends]]) if (v) dl.append(add(el('div'), el('dt', '', k), el('dd', '', v)));
+      group.append(add(d, head, r.why ? p('because', r.why) : dl));
+    }
+    box.append(group);
+  }
+  return box;
+}
+
 /* ---------- the screens ----------
-   Each gives { title, body, foot }. */
+   Each gives { title, body, foot }; side: what stands beside the body on a computer, and under it on a phone. */
 const screens = {
   signin: () => ({
     title: 'Look after your app without a developer',
     body: [p('lead', 'Connect the app you already have. It finds what is wrong, fixes it when you say so, and shows you the proof.'),
-      block('Before you connect anything', list([['yes', 'It sees nothing of your app'], ['yes', 'No card, and no password to remember'], ['yes', 'You can leave, and nothing is left behind']])),
-      block('What happens then', list([['todo', 'You connect the app, for reading only'], ['todo', 'It reads for about 6 minutes'], ['todo', 'You see what it found, and choose']]))],
+      block('Before you connect anything', list([['yes', 'It sees nothing of your app'], ['yes', 'No card, and no password to remember'], ['yes', 'You can leave, and nothing is left behind']]))],
+    side: [block('What you get: your app as a map, and what is wrong with it', add(el('div', 'taste'), map({ mail: { text: 1, broken: true, kind: 'bad' }, data: { text: 2, kind: 'risk' }, shop: { text: 3, kind: 'risk' } }, 'An example of such a map: four parts of an app, with three findings on them'),
+        p('fine', 'An example: orders come in, but their emails do not go out.'))),
+      block('How you get there', then([['Connect', 'You let it read your app. It can change nothing.'], ['It reads', 'About 6 minutes. You can close the page.'], ['You choose', 'It shows what is wrong. You say what comes first, and what it may use.']]))],
     foot: [main('Continue with GitHub', 'github'), quiet('Continue with an email link', 'email')],
   }),
 
-  connect: s => {
-    const cloud = el('label', 'pick cloud' + (s.cloud ? ' on' : '')), box = el('input');
-    box.type = 'checkbox';
-    box.checked = s.cloud;
-    box.onchange = () => { stay('cloud', box.checked); $('#screen .cloud input').focus({ preventScroll: true }); };
-    add(cloud, add(el('span'), el('b', '', 'Railway'), el('small', '', s.cloud ? 'Where your app runs' : 'Where your app runs. You can add it later.')), box);
-    const code = add(el('div', 'pick on'), add(el('span'), el('b', '', 'crumb-orders'), el('small', '', 'Your code, on GitHub')), icon(TICK));
+  'github-in': () => away('github-in'),
+
+  email: s => {
+    const box = el('input'), label = el('label', '', 'Your email address');
+    Object.assign(box, { type: 'email', id: 'words', autocomplete: 'email', placeholder: J.MAIL, value: s.mail || '' });
+    box.setAttribute('inputmode', 'email');
+    label.htmlFor = 'words';
+    const form = el('form', 'write');
+    form.noValidate = true;                    // the page says it itself, in its own words
+    form.onsubmit = e => {
+      e.preventDefault();
+      const typed = box.value;
+      go('send', typed)();
+      if (now.step === 'email') { const again = $('#words'); again.value = typed; again.setAttribute('aria-invalid', 'true'); again.setAttribute('aria-describedby', 'told'); again.focus(); }
+    };
+    form.id = 'mailform';
+    const send = el('button', 'main', 'Send me the link');
+    send.type = 'submit';
+    send.setAttribute('form', 'mailform');
     return {
-      title: 'Connect your app',
-      body: [code, cloud,
-        block('What it may do now', list([['see', 'Read the code of this one repository'], ...(s.cloud ? [['see', 'Read errors and counts, and the names of settings, not their values']] : []),
-          ['no', 'Change anything, anywhere'], ['no', 'See who your customers are, or what they ordered']])),
-        p('fine', 'Reading uses at most 2M tokens, about $1. You can take these rights back at any time.')],
-      foot: [main('Read my app', 'read')],
+      title: 'Sign in with a link',
+      body: [add(form, label, box), p('fine', 'We send you a link that signs you in. There is no password. Your code still comes from GitHub: you connect that next.')],
+      foot: [send, quiet('Continue with GitHub instead', () => show('github-in', { ...now.state, told: null }))],
     };
   },
+
+  mailed: s => ({
+    title: 'Look in your mail',
+    body: [p('lead', `We sent a link to ${s.mail}. It works once, for 15 minutes.`), p('fine', 'Nothing there after a minute? Look in the spam folder, or send it again.'),
+      add(el('div', 'row'), quiet('Send it again', 'again'), quiet('Use another address', 'other')), orElse([['old', 'the link is too old']])],
+    foot: [example('you open the link', 'open')],
+  }),
+
+  connect: s => {
+    const ready = J.ready(s), left = !ready ? 'code' : !s.cloud ? 'cloud' : null;
+    const code = s.code === 'asked' ? link('GitHub', s.repo, 'Waits for the owner of the repository. GitHub has asked them.', 'waits', quiet('Choose another repository', 'code'))
+      : s.code === 'all' && !s.repo ? link('GitHub', 'All your repositories', 'It needs only one. Which one is your app?', 'waits', which(s))
+      : s.code === 'all' ? link('GitHub', s.repo, 'Your code. GitHub would also let it into your other repositories.', 'on', add(el('div', 'row'), quiet('Let it into one only', 'code'), quiet('Disconnect GitHub', 'offCode')))
+      : s.code ? link('GitHub', s.repo, 'Your code, this one repository', 'on', quiet('Disconnect GitHub', 'offCode'))
+      : link('GitHub', 'Your code', 'You choose one repository. The others stay shut.', '');
+    const cloud = s.cloud ? link('Railway', J.REPOS[0], 'Your live app, this one project', 'on', quiet('Disconnect Railway', 'offCloud'))
+      : link('Railway', 'Your live app', 'Its errors. Without them it cannot see what fails while the app runs.', '');
+    return {
+      title: { code: 'Connect your app', cloud: 'Now the place where it runs', null: 'It can read your app' }[left],
+      body: [add(el('div', 'links'), code, cloud),
+        left === 'cloud' && p('fine', 'Your app runs somewhere else? Only Railway can be connected so far. It can read the code alone.'),
+        p('fine', 'Reading uses at most 2M tokens, about $1.')],
+      side: [rightsOf(s)],
+      foot: s.code === 'asked' ? [example('the owner says yes', 'owner')]
+        : s.code === 'all' && !s.repo ? [off(main('Choose your app first', 'read'))]
+        : left === 'code' ? [main('Choose a repository at GitHub', 'code')]
+        : left === 'cloud' ? [main('Connect Railway', 'cloud'), quiet('Read the code alone', 'read')] : [main('Read my app', 'read')],
+    };
+  },
+
+  'github-code': () => away('github-code'),
+  railway: () => away('railway'),
 
   reading: s => ({
     title: 'Reading your app',
@@ -122,7 +240,7 @@ const screens = {
     return {
       title,
       body: [map(marks, `Your app: the shop sends orders, orders send emails and go to the database. ${said}`), found.length ? rows : p('lead', 'It goes on watching, and tells you when something does.'),
-        !s.cloud && add(el('div', 'hint'), p('', 'It read the code only. What fails while the app runs, it could not see.'), quiet('Connect Railway and look again', 'cloud', true))],
+        !s.cloud && add(el('div', 'hint'), p('', 'It read the code only. What fails while the app runs, it could not see.'), quiet('Connect Railway and look again', 'cloud'))],
       foot: [found.length ? main('Start with this one', 'choose') : button('main', 'Start the example again', () => show('signin', J.start()))],
     };
   },
@@ -208,7 +326,7 @@ const screens = {
         block('What changes', list([...s.said.map(t => ['yes', `Changed after your words: “${t}”`]), ...g.changes.map(t => ['yes', t])])),
         facts([['Risk', g.risk, g.why], ['Undo', 'One tap', 'The old version is back within 2 minutes.'],
           ['Checked', `${J.checked(s)[0]} checks passed`, `${J.checked(s)[1]} of them new. A second agent read the change.`], ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)}`, J.dollars(J.used(s))]])],
-      foot: [main(s.cloud ? 'Put it live' : 'Connect Railway and put it live', 'live'), quiet('Send it back', () => { saying = true; draw(true); })],
+      foot: [main(s.cloud ? 'Put it live' : 'Connect Railway first', 'live'), quiet('Send it back', () => { saying = true; draw(true); })],
     };
   },
 
@@ -252,18 +370,25 @@ function meter(s, n) {
 /* ---------- the screen, and the steps under it ---------- */
 
 function drawScreen() {
-  const box = $('#screen'), { asks, title, body, foot } = screens[now.step](now.state);
-  const head = add(el('div', 'top'), svgLogo(), el('span', '', now.step === 'signin' ? 'Harness' : APP));
+  const box = $('#screen'), { asks, at: whose, title, body, side, foot } = screens[now.step](now.state);
+  const of = J.stepOf(now.step), { by, mail, told } = now.state;
+  const head = whose ? add(el('div', 'top theirs'), el('span', '', `${whose}’s own page`))
+    : add(el('div', 'top'), svgLogo(), el('span', '', of.id === 'signin' || (of.id === 'connect' && !J.ready(now.state)) ? 'Harness' : APP),
+      of.id === 'connect' && el('span', 'me', by === 'email' ? mail || J.MAIL : 'Signed in with GitHub'));
   const h2 = el('h2', '', title);
   h2.tabIndex = -1;
-  const inside = add(el('div', 'in'), asks ? add(el('div', 'asks'), p('', asks), h2) : h2, ...body);
+  const once = told && p('told-once', J.TOLD[told]);
+  if (once) { once.id = 'told'; once.tabIndex = -1; once.setAttribute('role', 'status'); }
+  const inside = add(el('div', 'in'), add(el('div', 'a'), once, asks ? add(el('div', 'asks'), p('', asks), h2) : h2, ...body), side && add(el('div', 'b'), ...side));
+  box.className = (side ? 'two' : '') + (whose ? ' away' : '');
   inside.dataset.step = now.step;
   box.replaceChildren(head, inside, add(el('div', 'foot'), ...foot));
-  const step = J.find(now.step);
+  const step = J.find(now.step), stage = $('#stage');
+  stage.dataset.of = of.id;
   // the example's own words, on a phone only: beside the path they stand in the row
   if (step && step.ifNot && (step.decides || now.state.end === 'live')) inside.append(add(el('div', 'else'), el('b', '', notGoing(step)), p('', step.ifNot)));
 
-  const at = J.steps.findIndex(s => s.id === (now.step === 'limit' ? 'working' : now.step)), here = J.steps[at];
+  const at = J.steps.findIndex(s => s.id === of.id), here = J.steps[at];
   const move = (to, text, d) => {
     const b = button('', null, () => jump(to.id));
     b.append(icon(d));
@@ -272,7 +397,8 @@ function drawScreen() {
     return b;
   };
   const all = button('all', 'The journey', () => jump(null));
-  $('#walk').replaceChildren(all, el('span', '', here.n ? `Screen ${here.n} of ${J.sums(now.state).screens}` : 'In between'),
+  const size = button('size', full ? 'Beside the path' : 'On a computer', () => { full = !full; show(now.step, now.state); $('#walk .size').focus(); });
+  $('#walk').replaceChildren(all, size, el('span', '', here.n ? `Screen ${here.n} of ${J.sums(now.state).screens}` : 'In between'),
     move(J.steps[at - 1] || false, 'Earlier step', 'M14.5 5.5L8 12l6.5 6.5'), move(J.steps[at + 1] || false, 'Next step', 'M9.5 5.5L16 12l-6.5 6.5'));
 }
 function svgLogo() {
@@ -294,7 +420,7 @@ function drawPath() {
   head.append(el('span', 'time', 'Time'), add(el('span', 'rail'), el('b', '', 'Customer'), el('b', '', 'Harness')), el('span'), el('span', 'may', 'What it may do'));
   const ol = el('ol');
   for (const step of J.steps) {
-    const { at, minutes } = times[step.id], on = now.step === step.id || (now.step === 'limit' && step.id === 'working');
+    const { at, minutes } = times[step.id], on = !!now.step && J.stepOf(now.step).id === step.id;
     const li = el('li', `st ${step.who} m${step.may}` + (on ? ' on' : ''));
     const rail = el('span', 'rail');
     rail.append(step.who === 'you' ? el('i', '', step.n) : el('i'));
@@ -323,6 +449,7 @@ const OPEN = [
   ['Who signs in first?', 'This path is for one person with a live app. A company would first add its team and its own rules, as one more screen after Connect.'],
   ['Who pays for the first scan?', 'Here the customer does, at most 2M tokens, said before it starts. The other way is a free first scan, which we pay for.'],
   ['Repository and cloud account together?', 'Here both on one screen, and the cloud can wait. Without it the worst finding of the example would stay unseen.'],
+  ['One app at GitHub, or two?', 'GitHub gives an app the same rights at every customer. Here it is two: one that only reads, and one that may write, asked for at Approve. One app would hold the right to write from the first day.'],
   ['When does the customer pay?', 'No screen asks for it yet. The likely place is Budget, before the start, once pricing is decided.'],
 ];
 function drawWhy() {
@@ -346,7 +473,8 @@ function draw(moved) {
   $('h1').textContent = `${first[0].toUpperCase() + first.slice(1)} screens and ${word(decisions)} decisions, from sign-in to a first change that is proven`;
   $('#sub').textContent = `An invented bakery with an ordering app. In this example the customer is needed for ${J.lasts(you)}, and the harness works ${J.lasts(alone)} alone. These times and figures are made up, not measured.`;
   document.body.classList.toggle('one', !!now.step);
-  document.title = (now.step ? (J.find(now.step) || { name: 'At the limit' }).name + ' · ' : '') + 'The customer’s journey, an invented example';
+  document.body.classList.toggle('full', !!now.step && full && !NARROW.matches);
+  document.title = (now.step ? (J.find(now.step) || J.subs[now.step]).name + ' · ' : '') + 'The customer’s journey, an invented example';
   drawPath();
   if (now.step) {
     const top = $('#screen .in') ? $('#screen .in').scrollTop : 0;
@@ -356,7 +484,7 @@ function draw(moved) {
   }
 }
 
-const address = step => step ? '?step=' + step : location.pathname.slice(location.pathname.lastIndexOf('/') + 1);
+const address = step => step ? '?step=' + step + (full ? '&size=full' : '') : location.pathname.slice(location.pathname.lastIndexOf('/') + 1);
 const keep = () => history.replaceState({ ...history.state, state: now.state }, '');
 
 /* another step: a new one in the history */
@@ -382,8 +510,9 @@ function arrive(moved, y = 0) {
 }
 
 function read() {
-  const step = new URLSearchParams(location.search).get('step'), kept = history.state && history.state.state;
-  now = J.opened(step, kept) || { step: null, state: J.opened('goal', kept).state };
+  const asked = new URLSearchParams(location.search), step = asked.get('step'), kept = history.state && history.state.state;
+  full = asked.get('size') === 'full';
+  now = J.opened(step, kept) || { step: null, state: J.opened('signin', kept).state };
   saying = false;
 }
 

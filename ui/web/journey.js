@@ -2,8 +2,11 @@
    each takes, and where every choice leads. Nothing here reads the harness's log, and nothing is sent anywhere.
 
    A state is a small plain object, kept in the browser's history, so that Back brings each choice again:
-     { by, cloud, goal, words, limit, from, sent, said, end, done }
-   by     how the customer signed in          cloud  the cloud account is connected
+     { by, mail, code, repo, cloud, told, back, goal, words, limit, from, sent, said, end, done }
+   by     how the customer signed in          mail   the address the link went to
+   code   GitHub let it into 'one' repository or 'all' of them, or has 'asked' the owner; null: not connected
+   repo   the repository that is the app      cloud  the cloud account is connected; false: left out, null: not yet
+   told   what is said once at the top (TOLD) back   where Railway's page leads, if not to Connect
    goal   the finding they chose              words  the goal in their own words, null: as proposed
    limit  in millions of tokens               sent   how often they sent the change back, said: with which words, one for each
    from   what was used when the work went on: after the limit was raised, or after a sending back
@@ -49,6 +52,16 @@ const steps = [
     ifNot: 'They can still undo it here. The receipt also says what was not done.' },
 ];
 
+/* screens between: they belong to a step, have an address of their own, and stand on no line of the path */
+const subs = {
+  'github-in': { of: 'signin', name: 'At GitHub' },
+  email: { of: 'signin', name: 'Email link' },
+  mailed: { of: 'signin', name: 'Look in your mail' },
+  'github-code': { of: 'connect', name: 'At GitHub' },
+  railway: { of: 'connect', name: 'At Railway' },
+  limit: { of: 'working', name: 'At the limit' },
+};
+
 steps.filter(s => s.who === 'you').forEach((s, i) => { s.n = i + 1; });
 
 const goals = [
@@ -84,12 +97,78 @@ const goals = [
     proof: 'Opens in 2.4 seconds, before 9.1', left: 'The page for past orders is still slow. That would be another goal.' },
 ];
 
-const start = () => ({ by: null, cloud: true, goal: 'mail', words: null, limit: 20, from: 0, sent: 0, said: [], end: null, done: [] });
+/* ---------- signing in and connecting ---------- */
 
+const MAIL = 'hello@crumb.example', REPO = 'crumb-orders';
+const REPOS = [REPO, 'crumb-website', 'recipes', 'old-shop'];
+
+/* The pages of GitHub and Railway, which are not ours: what they say, and what it means here.
+   GitHub's words are from its documentation (24 Dec 2026); the pages themselves are seen first with a real app (INT-1). */
+const AWAY = {
+  'github-in': { at: 'GitHub', title: 'GitHub asks if it is you', says: [
+    ['Verify your GitHub identity', 'It gets your name and email address, so that you can come back.'],
+    ['Know which resources you can access', 'It learns which repositories you could connect. It cannot open one yet.'],
+    ['Act on your behalf', 'GitHub writes this for every app of this kind. It can never do more than what you allow at the next step.']],
+    yes: 'you allow it' },
+  'github-code': { at: 'GitHub', title: 'GitHub asks which repositories', pick: ['Choose “Only select repositories”', `Pick ${REPO}`, 'Tap “Install”'], says: [
+    ['Read access to code', 'It can open the files and their history. It cannot change them.']],
+    yes: `you pick ${REPO}`, or: [['all', 'you let it into all your repositories'], ['asked', 'you are not the owner, so GitHub asks them']] },
+  railway: { at: 'Railway', title: 'Railway asks which project', pick: [`Pick the project ${REPO}, and no other`, 'Allow it'], says: [
+    ['Viewer', 'It can look at this project. Railway shows a Viewer no settings and no passwords, and lets it change nothing.']],
+    yes: `you pick ${REPO}` },
+};
+
+/* said once, at the top of the screen one comes back to */
+const TOLD = {
+  'no-in': 'GitHub did not sign you in. Nothing was shared.',
+  'no-code': 'You came back without choosing a repository. It can read nothing new.',
+  'no-cloud': 'Railway was not connected. Everything else is as it was.',
+  bad: 'This is not a whole email address. It looks like name@shop.com.',
+  old: 'That link was more than 15 minutes old. We sent a new one.',
+  again: 'Sent again. Only the newest link works.',
+  owner: `The owner said yes. It can read ${REPO} now.`,
+  'off-code': 'GitHub is disconnected. It can no longer read your code, and what it had read is deleted.',
+  'off-cloud': 'Railway is disconnected. It can no longer see your errors, and what it had read is deleted.',
+};
+
+const mailOk = mail => /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(mail);
+const ready = state => (state.code === 'one' || state.code === 'all') && !!state.repo;
+
+/* What it may do, and when: now, once connected, later at the customer's word, never. Everything the screen says about a right is here. */
+function rights(state) {
+  const repo = state.repo || 'one repository', wide = state.code === 'all';
+  return [
+    { id: 'code', when: ready(state) ? 'now' : 'connect', by: 'GitHub', name: `Read the code of ${repo}`,
+      can: 'Open every file of this one repository, and what it looked like before.', cannot: 'Change a file.',
+      know: 'A password that is written in the code can be read too. It tells you, so that you can change it.',
+      called: 'GitHub calls it “Contents: read-only”.', ends: 'When you disconnect GitHub, here or in GitHub’s settings.' },
+    ...(wide ? [{ id: 'others', when: 'now', by: 'GitHub', name: `Open your other ${REPOS.length - 1} repositories`,
+      can: 'GitHub would let it in, because you chose all of them. It uses a key for one repository only.', cannot: 'Change a file in them.',
+      called: 'GitHub calls it “All repositories”.', ends: 'When you choose “Only select repositories” at GitHub.' }] : []),
+    { id: 'errors', when: state.cloud ? 'now' : 'connect', by: 'Railway', name: 'Read errors and counts of the live app',
+      can: 'See what fails, how often, and how much memory the app takes.', cannot: 'Restart the app or change it.',
+      know: 'An error can hold the name or address of a customer. Those are blanked out before it reads them.',
+      called: 'Railway calls it “Viewer”, for one project.', ends: 'When you disconnect Railway.' },
+    { id: 'copy', when: 'later', by: 'when you start a goal', name: 'Change a copy of its own',
+      can: 'Try a change and test it on a copy that no customer sees.', cannot: 'Touch your repository or the live app.',
+      called: 'Nothing new at GitHub or Railway: the copy is with us.', ends: 'When the goal is done, or you stop it.' },
+    { id: 'live', when: 'later', by: 'each time you approve', name: 'Put one change live',
+      can: 'Save the change you approved in your repository. Railway then puts it live.', cannot: 'Put anything else live.',
+      called: 'GitHub calls it “Contents: read and write”, and asks you itself the first time.', ends: '30 minutes after the change went live. To undo it later is a new yes.' },
+    ...(wide ? [] : [{ id: 'others', when: 'never', name: 'Open your other repositories', why: 'GitHub opens only the one you pick.' }]),
+    { id: 'secrets', when: 'never', name: 'See your settings, passwords and keys', why: 'Railway shows them to no Viewer. If a fix needs one, you type it in at Railway yourself.' },
+    { id: 'data', when: 'never', name: 'Open the database with customers and orders', why: 'It gets no way in. It counts errors, not people.' },
+  ];
+}
+
+const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null, told: null, back: null, goal: 'mail', words: null, limit: 20, from: 0, sent: 0, said: [], end: null, done: [] });
+
+/* the step of the path that a screen belongs to */
+const stepOf = id => find(subs[id] ? subs[id].of : id);
 const find = id => steps.find(s => s.id === id) || null;
 const goalOf = state => goals.find(g => g.id === state.goal);
 /* what the scan shows: what is broken while the app runs needs the cloud account */
-const found = state => goals.filter(g => !state.done.includes(g.id) && (state.cloud || !g.cloud));
+const found = state => goals.filter(g => !state.done.includes(g.id) && (state.cloud !== false || !g.cloud));
 const wordsOf = state => state.words || goalOf(state).words;
 
 /* millions of tokens: what the whole work takes; at the limit it is the limit itself */
@@ -142,12 +221,38 @@ const chosen = state => found(state).some(g => g.id === state.goal) || !found(st
 
 /* where an act of the customer leads: { step, state }. 'later' is the example's own: time has passed */
 const ways = {
-  signin: { github: s => ['connect', { ...s, by: 'github' }], email: s => ['connect', { ...s, by: 'email' }] },
-  connect: { cloud: (s, on) => ['connect', { ...s, cloud: on }], read: s => ['reading', chosen(s)] },
+  signin: { github: s => ['github-in', s], email: s => ['email', s] },
+  'github-in': { yes: s => ['connect', { ...s, by: 'github' }], no: s => ['signin', { ...s, told: 'no-in' }] },
+  email: { send: (s, mail) => mailOk(mail.trim()) ? ['mailed', { ...s, mail: mail.trim() }] : ['email', { ...s, told: 'bad' }] },
+  mailed: {
+    open: s => ['connect', { ...s, by: 'email' }],
+    old: s => ['mailed', { ...s, told: 'old' }],
+    again: s => ['mailed', { ...s, told: 'again' }],
+    other: s => ['email', s],
+  },
+  connect: {
+    code: s => ['github-code', s],
+    repo: (s, repo) => ['connect', s.code === 'all' && REPOS.includes(repo) ? { ...s, repo } : s],
+    owner: s => ['connect', s.code === 'asked' ? { ...s, code: 'one', told: 'owner' } : s],
+    cloud: s => ['railway', { ...s, back: null }],
+    offCode: s => ['connect', { ...s, code: null, repo: null, told: 'off-code' }],
+    offCloud: s => ['connect', { ...s, cloud: null, told: 'off-cloud' }],
+    read: s => ready(s) ? ['reading', chosen({ ...s, cloud: !!s.cloud })] : ['connect', s],
+  },
+  'github-code': {
+    yes: s => ['connect', { ...s, code: 'one', repo: REPO }],
+    all: s => ['connect', { ...s, code: 'all', repo: null }],
+    asked: s => ['connect', { ...s, code: 'asked', repo: REPO }],
+    no: s => ['connect', { ...s, told: 'no-code' }],
+  },
+  railway: {
+    yes: s => [s.back === 'scan' ? 'reading' : s.back || 'connect', { ...s, cloud: true, back: null }],
+    no: s => [s.back || 'connect', { ...s, told: 'no-cloud', back: null }],
+  },
   reading: { later: s => ['scan', chosen(s)] },
   scan: {
     pick: (s, goal) => ['scan', goal === s.goal ? s : { ...s, goal, words: null, ...FRESH }],
-    cloud: s => ['reading', { ...s, cloud: true }],
+    cloud: s => ['railway', { ...s, back: 'scan' }],
     choose: s => ['goal', s],
   },
   goal: { words: (s, words) => ['goal', { ...s, words: words.trim() && words !== goalOf(s).words ? words : null }], next: s => ['budget', s] },
@@ -155,27 +260,32 @@ const ways = {
   working: { later: s => [over(s) ? 'limit' : 'approve', s] },
   limit: { more: s => ['working', { ...s, limit: s.limit + 10, from: s.limit }], stop: s => ['receipt', { ...s, end: 'stopped' }] },
   approve: {
-    live: s => ['watching', { ...s, cloud: true }],
+    live: s => s.cloud === false ? ['railway', { ...s, back: 'approve' }] : ['watching', s],          // it cannot watch what it cannot see
     back: (s, say) => ['working', { ...s, from: needs(s), sent: s.sent + 1, said: [...s.said, say] }],
   },
   watching: { later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['receipt', { ...s, end: 'undone' }] },
   receipt: {
     undo: s => ['receipt', { ...s, end: 'undone' }],
     on: s => s.end === 'stopped' ? ['limit', { ...s, end: null }] : ['receipt', s],           // the work that stopped is still there
-    again: s => ['scan', chosen({ ...start(), by: s.by, cloud: s.cloud, done: s.end === 'live' ? [...s.done, s.goal] : s.done })],
+    again: s => ['scan', chosen({ ...start(), by: s.by, mail: s.mail, code: s.code, repo: s.repo, cloud: s.cloud, done: s.end === 'live' ? [...s.done, s.goal] : s.done })],
   },
 };
 function act(step, state, name, given) {
   const way = (ways[step] || {})[name];
   if (!way) return { step, state };
-  const [next, after] = way(state, given);
+  const [next, after] = way({ ...state, told: null }, given);
   return { step: next, state: after };
 }
 
 /* An address opened by itself, or a step chosen on the path: the state it is shown in must be one that can be. */
 function opened(step, kept) {
   if (!ways[step]) return null;
-  const state = { ...(kept && kept.goal && kept.done && kept.said ? kept : start()) };
+  const state = { ...start(), ...(kept && kept.goal && kept.done && kept.said ? kept : {}) };
+  const past = steps.indexOf(stepOf(step)) > 1;
+  if (past || stepOf(step).id === 'connect') state.by = state.by || 'github';
+  if (past && !ready(state)) Object.assign(state, { code: 'one', repo: REPO });
+  if (past && state.cloud === null) state.cloud = true;
+  if (step === 'mailed') state.mail = state.mail || MAIL;
   if (step === 'limit' && !over(state)) Object.assign(state, FRESH, { goal: 'mail', limit: LIMITS[0] });
   state.end = step === 'receipt' ? state.end || 'live' : null;
   if (['approve', 'watching', 'receipt'].includes(step) && state.end !== 'stopped') while (over(state)) state.limit += 10;
@@ -183,7 +293,7 @@ function opened(step, kept) {
   return { step, state };
 }
 
-const api = { steps, goals, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, lasts, tokens, dollars, limitSays, act, opened };
+const api = { steps, subs, goals, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);

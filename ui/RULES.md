@@ -506,6 +506,19 @@ It asks for nothing but its own files, reads nothing of the log and sends nothin
 - **CUS-1 is the path**: seven screens (sign in, connect, first scan, first goal, budget, approve, receipt) and three stretches in which the harness works alone. A first,
   working version of each screen stands beside it. CUS-2 to CUS-5 build them out: change the screen in `customer.js`, keep its place in `journey.js`.
 - **`journey.js` holds the order, the example and every way** (`act`: step, state, what was tapped ─► the next step and state). No drawing there, no fact in `customer.js`: a new way gets its test in node.
+- **Signing in and connecting (CUS-2)** are ten screens on two steps. Those between (`subs`: at GitHub twice, the email link twice, at Railway) have an address of their own and light the step they belong to (`stepOf`).
+  A tap that stays on the screen makes no new entry in the history; what it says stands once at the top (`TOLD`) and goes with the next tap.
+- **A page that is not ours never looks like ours** (`AWAY`): no logo, a dashed line under "GitHub's own page", its words first and what they mean under them. In the real product GitHub and Railway show their own page there.
+  GitHub's three sentences at sign-in and the two choices of repositories are in its documentation (read 24 Dec 2026); "Read access to code" is not, and nor is the look of Railway's page: check both with a real app (INT-1).
+- **The rights have one list** (`rights` in `journey.js`): what each allows, what not, its name at GitHub or Railway, and how it ends. Four groups: now, once you connect it, later if you say so, never. A right moves as it is given or taken.
+  Let into every repository, "your other repositories" stands under *now*, not *never*: GitHub would let it in, and the page says so.
+- **What the documentation allows** (24 Dec 2026): a GitHub App has one set of rights for all its customers, so "read first, write at Approve" takes two apps, or one with the right to write from the first day (the page lists the choice). A key can be made
+  for one repository and fewer rights, and lives an hour; the app can remove itself at GitHub. Railway's `project:viewer` lets the customer pick projects, and a Viewer sees no variables: so "the names of settings" of CUS-1 is gone. That a Viewer
+  can read logs and counts is written nowhere: try it before anything is built on it. How a customer takes Railway's access back at Railway is not written either.
+- **Promises these screens make, for PROD-3 to keep or strike out**: names and addresses in an error are blanked out before a model reads them; what was read is deleted on disconnecting; a sign-in link works once, for 15 minutes; the right to put live ends 30 minutes after the change.
+- **For CUS-4**: the right to write is asked for at Approve, on GitHub's own page. That page is not there yet: `approve` goes straight to live, or by way of Railway when it is not connected.
+- **On a computer** (`size=full`, "On a computer" under the screen): the screen is a window of its own on the glass, without the path. A screen that gives a `side` has two columns there (sign in and connect);
+  the others stay one column until their task gives them one. On a phone the `side` stands under the body.
 - **The state is in the browser's history**, one entry a step, so Back takes back a choice and a new load keeps it. `opened` gives an address that is opened by itself a state that can be
   (the receipt of a change that went live; a limit that was reached).
 - **What it may do** rises and falls with the step (`may`): nothing, read, change its own copy, put this one change live, and back to reading. The band on the right of the path is that number, and nothing else.
@@ -516,5 +529,5 @@ It asks for nothing but its own files, reads nothing of the log and sends nothin
 - **A phone shows one thing at a time**: the path, or one screen with its button at the foot. `NARROW` in `customer.js` and the query in `customer.css` hold the same words.
 - **For PROD-1**: a customer, a sign-in, a connection with its rights and their end, a scan and its findings, a goal (words, done when, leaves alone), a limit and each time it was raised, a run, a change with its checks and its reading, an approval or a sending back with its words, a release, its watching, an undo, a receipt.
 - **What was used never gets less** (`leg`): after a raised limit or a sending back the work goes on from there, for the time that is left. A step tapped on the path goes through `opened` too.
-- **The example keeps the promises of Connect**: it reads counts and errors, never who ordered what, nor the value of a setting; a fix that needed a password would need a screen for it.
+- **The example keeps the promises of Connect**: it reads counts and errors, never who ordered what, nor a setting; a fix that needed a password would need a screen for it.
 - **Not decided** (the page says so, with what was taken here): who signs in first, who pays for the first scan, repository and cloud account on one screen, and when the customer pays (no screen asks for it yet).

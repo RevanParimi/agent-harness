@@ -19,11 +19,17 @@ import server  # noqa: E402
 from test_ui_browser import MODULES, playwright_here  # noqa: E402
 
 STEPS = ["signin", "connect", "reading", "scan", "goal", "budget", "working", "approve", "watching", "receipt"]
+SUBS = ["github-in", "email", "mailed", "github-code", "railway", "limit"]          # screens between, with an address of their own
+ALLOW, PICK, RAILWAY = "Example: you allow it", "Example: you pick crumb-orders", "Connect Railway"
+WAY = ["Continue with GitHub", ALLOW, "Choose a repository", PICK, RAILWAY, PICK, "Read my app", "6 min later", "Start with this one", "See what it takes", "Start",
+       "2 h 11 min later", "Put it live", "30 min later"]
+SEEN = ["github-in", "connect", "github-code", "connect", "railway", "connect", *STEPS[2:]]
+OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-code": "connect", "railway": "connect", "limit": "working"}
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
 const fs = require('fs');
-const { base, check, sizes, steps } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { base, check, sizes, steps, subs, words: way } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const out = { asked: [] }, errors = [];
 (async () => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
@@ -46,7 +52,7 @@ const out = { asked: [] }, errors = [];
   out.head = [await text(p, 'h1'), await text(p, '#sub')];
   out.first = await p.evaluate(() => [document.querySelector('#screen .in').dataset.step, document.querySelectorAll('#path li').length]);
   out.way = [];
-  for (const words of ['Continue with GitHub', 'Read my app', '6 min later', 'Start with this one', 'See what it takes', 'Start', '2 h 11 min later', 'Put it live', '30 min later']) {
+  for (const words of way) {
     await tap(p, words);
     out.way.push(await at(p));
   }
@@ -93,12 +99,69 @@ const out = { asked: [] }, errors = [];
   out.next = [await text(p, '#screen h2'), await p.locator('.find').count(), await p.locator('.dot.mended').count()];
   // 6. without the cloud account
   await p.goto(base + 'customer?step=connect');
-  await p.locator('.cloud input').uncheck();
-  out.boxFocus = await p.evaluate(() => document.activeElement.type);
-  await tap(p, 'Read my app'); await tap(p, 'later');
+  await tap(p, 'Choose a repository'); await tap(p, 'you pick');
+  await tap(p, 'Read the code alone'); await tap(p, 'later');
   out.noCloud = [await p.locator('.find').count(), await text(p, '.hint')];
-  await p.locator('.hint button').click(); await tap(p, 'later');
+  await p.locator('.hint button').click(); await tap(p, 'you pick'); await tap(p, 'later');
   out.withCloud = await p.locator('.find').count();
+  // 6b. signing in and connecting (CUS-2): no at GitHub, the email way, every way a repository can come, and the rights that follow
+  const rights = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.when')].map(w => [w.classList[1].slice(3), [...w.querySelectorAll('summary>span')].map(e => e.firstChild.textContent)])));
+  const other = async words => { await p.locator('.or summary').click(); await p.locator('.or button', { hasText: words }).click(); };          // what else can happen, folded away
+  const told = () => text(p, '.told-once');
+  await p.goto(base + 'customer');
+  await tap(p, 'Continue with GitHub');
+  out.theirs = [await text(p, '.top'), await p.locator('.top .logo').count(), await p.locator('#screen .main').count()];
+  await other('without allowing');
+  out.noIn = [(await at(p))[0], await told()];
+  await tap(p, 'email link');
+  out.stale = await p.locator('.told-once').count();
+  await p.locator('#words').fill('hello@'); await p.keyboard.press('Enter');
+  out.bad = [(await at(p))[0], await told(), await p.evaluate(() => { const a = document.activeElement; return [a.id, a.value, a.getAttribute('aria-invalid')]; })];
+  await p.locator('#words').fill('anna@crumb.example'); await p.keyboard.press('Enter');
+  out.mailed = [(await at(p))[0], await text(p, '.lead')];
+  await other('too old'); out.old = [(await at(p))[0], await told(), await p.evaluate(() => document.activeElement.id)];
+  await tap(p, 'open the link');
+  out.me = [(await at(p))[0], await text(p, '.top .me'), await text(p, '.top span')];
+  out.rights = [await rights()];
+  await tap(p, 'Choose a repository'); await other('all your');
+  out.all = [await p.locator('.foot .main').isDisabled(), await p.locator('.which label').allInnerTexts()];
+  await p.locator('.which label', { hasText: 'recipes' }).click();
+  out.all.push(await text(p, '.link-to b'), (await rights()).now);
+  await p.locator('.link-to button', { hasText: 'one only' }).click(); await other('not the owner');
+  out.asked = [await text(p, '.link-to'), await p.locator('.foot .main').count()];
+  await tap(p, 'owner says yes');
+  out.owner = [await told(), await text(p, '.link-to .how')];
+  await tap(p, 'Connect Railway'); await other('without allowing');
+  out.noCloudTold = await told();
+  await tap(p, 'Connect Railway'); await tap(p, 'you pick');
+  out.rights.push(await rights());
+  await p.locator('.rights summary', { hasText: 'Read the code' }).click();
+  out.right = await text(p, '.rights details[open]');
+  await p.locator('.link-to button', { hasText: 'Disconnect Railway' }).click();
+  out.offCloud = [await told(), await rights(), await p.locator('.rights details[open]').count(), await text(p, '.foot .main')];
+  // approving without the cloud account asks for it, then comes back
+  await p.goto(base + 'customer?step=connect');
+  await tap(p, 'Choose a repository'); await tap(p, 'you pick'); await tap(p, 'Read the code alone'); await tap(p, 'later'); await tap(p, 'Start with this one');
+  await tap(p, 'See what it takes'); await tap(p, 'Start'); await tap(p, 'later'); await tap(p, 'Connect Railway first'); await tap(p, 'you pick');
+  out.cameBack = [(await at(p))[0], await text(p, '.foot .main')];
+  // 6c. at the size of a computer: no path, two columns, everything inside, and it stays so from screen to screen
+  await p.goto(base + 'customer?step=signin');
+  await p.locator('#walk .size').click();
+  const wide = () => p.evaluate(() => {
+    const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); }, a = box('#screen .a'), b = box('#screen .b'), w = box('#screen'), f = box('#screen .foot');
+    return { step: document.querySelector('#screen .in').dataset.step, path: document.querySelector('#map').checkVisibility(), beside: b ? a.right <= b.left + 1 : null, foot: f.top >= a.bottom - 1 && f.bottom <= w.bottom + 1, inside: document.documentElement.scrollWidth <= innerWidth, seen: f.bottom <= innerHeight };
+  });
+  out.full = [await wide()];
+  for (const words of way.slice(0, 7)) { await tap(p, words); out.full.push(await wide()); }
+  await p.goBack(); out.fullBack = (await wide()).path;
+  await p.locator('#walk .size').click();
+  out.beside = (await wide()).path;
+  out.fullAll = [];
+  for (const width of [930, 1180, 1440]) {
+    await p.setViewportSize({ width, height: 900 });
+    for (const step of [...steps, ...subs]) { await p.goto(base + 'customer?size=full&step=' + step); out.fullAll.push([width, await wide()]); }
+  }
+  await p.setViewportSize({ width: 1440, height: 900 });
   // 7. a step of the path opens its screen; an address that is no step shows the path
   await p.locator('.open[data-step=approve]').click();
   out.jump = await at(p);
@@ -117,7 +180,7 @@ const out = { asked: [] }, errors = [];
   // every screen keeps its button in sight on a low computer window
   await p.setViewportSize({ width: 1280, height: 720 });
   out.foot = [];
-  for (const step of [...steps, 'limit']) {
+  for (const step of [...steps, ...subs]) {
     await p.goto(base + 'customer?step=' + step);
     out.foot.push(await p.evaluate(() => { const r = document.querySelector('#screen .foot').getBoundingClientRect(); return r.bottom <= innerHeight && document.querySelector('#screen .in').clientHeight > 260; }));
   }
@@ -167,9 +230,11 @@ const out = { asked: [] }, errors = [];
   const left = [...sizes], lane = async () => {
     while (left.length) {
       const [width, height, deviceScaleFactor] = left.shift(), p = await open('customer', width, height, { ...phone, deviceScaleFactor });
-      for (const step of ['', ...steps, 'limit']) {
+      for (const step of ['', ...steps, ...subs]) {
         if (step) { await p.goto(base + 'customer?step=' + step); await p.waitForSelector('#page[aria-busy=false]'); }
         out.checks.push([width, height, step, (await p.evaluate(run)).faults]);
+        // the words of every right, and what else can happen, open
+        if (['connect', 'mailed', 'github-in', 'github-code', 'railway'].includes(step)) { await p.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; })); out.checks.push([width, height, step + ', all open', (await p.evaluate(run)).faults]); }
       }
       await p.context().close();
     }
@@ -191,9 +256,9 @@ class Browser(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         httpd = server.make_server(0, db=Path(tmp.name) / "none.db", font=server.FONT)            # no log at all: the page needs none
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(), "steps": STEPS}
+        given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(), "steps": STEPS, "subs": SUBS, "words": WAY}
         try:
-            run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True, timeout=240,
+            run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True, timeout=420,
                                  env={**os.environ, "NODE_PATH": str(MODULES)})
         finally:
             httpd.shutdown()
@@ -210,7 +275,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(g["first"], ["signin", 10])
 
     def test_the_screens_own_buttons_lead_the_whole_way(self):
-        self.assertEqual(self.got["way"], [[s, s, s] for s in STEPS[1:]])
+        self.assertEqual(self.got["way"], [[s, s, OF.get(s, s)] for s in SEEN])
         for words in ("9 orders since, 9 emails arrived", "Live since 21:28", "13.2M of 20M", "Read only"):
             self.assertIn(words, self.got["receipt"])
         self.assertEqual((self.got["focus"], self.got["whole"]), ("H2", True))
@@ -248,8 +313,64 @@ class Browser(unittest.TestCase):
 
     def test_without_the_cloud_it_says_what_it_could_not_see(self):
         g = self.got
-        self.assertEqual((g["boxFocus"], g["noCloud"][0], g["withCloud"]), ("checkbox", 2, 3))
+        self.assertEqual((g["noCloud"][0], g["withCloud"]), (2, 3))
         self.assertIn("could not see", g["noCloud"][1])
+
+    # ---- signing in and connecting (CUS-2) ----
+
+    def test_another_companys_page_never_looks_like_ours(self):
+        self.assertEqual(self.got["theirs"], ["GitHub’s own page", 0, 0])
+
+    def test_a_no_leads_back_and_says_what_it_means(self):
+        g = self.got
+        self.assertEqual(g["noIn"], ["signin", "GitHub did not sign you in. Nothing was shared."])
+        self.assertEqual(g["stale"], 0)          # said once
+        self.assertIn("Railway was not connected", g["noCloudTold"])
+
+    def test_the_email_way(self):
+        g = self.got
+        self.assertEqual((g["bad"][0], g["bad"][2]), ("email", ["words", "hello@", "true"]))
+        self.assertIn("not a whole email address", g["bad"][1])
+        self.assertEqual(g["mailed"][0], "mailed")
+        self.assertIn("anna@crumb.example", g["mailed"][1])
+        self.assertEqual((g["old"][0], g["old"][2]), ("mailed", "told"))
+        self.assertIn("15 minutes old", g["old"][1])
+        self.assertEqual(g["me"], ["connect", "anna@crumb.example", "Harness"])          # it knows no app yet
+
+    def test_the_rights_move_as_they_are_given_and_taken(self):
+        first, both = self.got["rights"]
+        self.assertEqual(first["now"], [])
+        self.assertEqual(first["connect"], ["Read the code of one repository", "Read errors and counts of the live app"])
+        self.assertEqual(both["now"], ["Read the code of crumb-orders", "Read errors and counts of the live app"])
+        self.assertNotIn("connect", both)
+        self.assertEqual((first["never"], first["later"]), (both["never"], both["later"]))
+        told, after, still_open, button = self.got["offCloud"]
+        self.assertIn("Railway is disconnected", told)
+        self.assertEqual((after["now"], after["connect"], still_open, button), (both["now"][:1], both["now"][1:], 1, "Connect Railway"))
+        for words in ("It can", "It cannot", "Contents: read-only", "It ends"):
+            self.assertIn(words, self.got["right"])
+
+    def test_every_way_a_repository_can_come(self):
+        g = self.got
+        self.assertEqual(g["all"], [True, ["crumb-orders", "crumb-website", "recipes", "old-shop"], "recipes", ["Read the code of recipes", "Open your other 3 repositories"]])
+        self.assertIn("Waits for the owner", g["asked"][0])
+        self.assertEqual(g["asked"][1], 0)
+        self.assertEqual(g["owner"], ["The owner said yes. It can read crumb-orders now.", "Connected"])
+
+    def test_approving_without_the_cloud_connects_it_and_comes_back(self):
+        self.assertEqual(self.got["cameBack"], ["approve", "Put it live"])
+
+    def test_at_the_size_of_a_computer_the_screen_stands_alone_in_two_columns(self):
+        g = self.got
+        self.assertEqual([f["step"] for f in g["full"]], ["signin", *SEEN[:7]])
+        self.assertEqual([f["beside"] for f in g["full"]], [True if f["step"] in ("signin", "connect") else None for f in g["full"]])
+        self.assertEqual((g["fullBack"], g["beside"]), (False, True))
+        self.assertEqual(len(g["fullAll"]), 48)
+        for width, f in g["fullAll"]:
+            with self.subTest(width=width, step=f["step"]):
+                self.assertEqual((f["path"], f["foot"], f["inside"]), (False, True, True))
+                if OF.get(f["step"], f["step"]) in ("signin", "connect") and width == 1440:
+                    self.assertTrue(f["seen"], "the button is on the first screen")
 
     def test_the_path_names_every_decision(self):
         self.assertEqual(len(self.got["decides"]), 7)
@@ -262,7 +383,7 @@ class Browser(unittest.TestCase):
 
     def test_the_path_opens_any_step(self):
         self.assertEqual((self.got["jump"], self.got["nothing"]), (["approve"] * 3, "signin"))
-        self.assertEqual(self.got["foot"], [True] * 11)
+        self.assertEqual(self.got["foot"], [True] * 16)
 
     def test_a_phone_shows_one_thing_at_a_time(self):
         self.assertEqual(self.got["phone"], [[True, False], [False, True], [True, False], [True, False]])
@@ -283,7 +404,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["both"], 2)
 
     def test_every_screen_passes_the_phone_check_at_every_size(self):
-        self.assertEqual(len(self.got["checks"]), 120)
+        self.assertEqual(len(self.got["checks"]), 230)
         for width, height, step, faults in self.got["checks"]:
             with self.subTest(size=(width, height), step=step or "the path"):
                 self.assertEqual(faults, [])

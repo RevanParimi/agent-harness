@@ -102,8 +102,9 @@ class Journey(unittest.TestCase):
     # ---- where the choices lead ----
 
     def test_the_straight_way_leads_through_every_step_in_order(self):
-        seen, state = self.walk(("github",), ("read",), ("later",), ("choose",), ("next",), ("start",), ("later",), ("live",), ("later",))
-        self.assertEqual(["signin", *seen], [s["id"] for s in self.call("steps")])
+        seen, state = self.walk(("github",), ("yes",), ("code",), ("yes",), ("cloud",), ("yes",), ("read",), ("later",), ("choose",), ("next",), ("start",), ("later",), ("live",), ("later",))
+        way = [s["id"] for s in self.call("steps")]
+        self.assertEqual(["signin", *seen], ["signin", "github-in", "connect", "github-code", "connect", "railway", *way[1:]])
         self.assertEqual(state["end"], "live")
 
     def test_without_the_cloud_it_finds_only_what_the_code_shows(self):
@@ -112,14 +113,16 @@ class Journey(unittest.TestCase):
         fewer = [g["id"] for g in self.call("found", {**state, "cloud": False})]
         self.assertEqual(every, ["mail", "backup", "speed"])
         self.assertEqual(fewer, ["backup", "speed"])
-        _, after = self.walk(("read",), ("later",), step="connect", state={**state, "cloud": False})
-        self.assertEqual(after["goal"], "backup")          # what is chosen is always one that was found
+        _, after = self.walk(("read",), ("later",), step="connect", state={**state, "code": "one", "repo": "crumb-orders"})
+        self.assertEqual((after["cloud"], after["goal"]), (False, "backup"))          # what is chosen is always one that was found
 
     def test_going_live_without_the_cloud_asks_for_it_first(self):
         state = {**self.call("start"), "cloud": False, "goal": "backup"}
         self.assertFalse(state["cloud"])
-        _, after = self.walk(("live",), step="approve", state=state)
-        self.assertTrue(after["cloud"])
+        seen, after = self.walk(("live",), ("yes",), ("live",), step="approve", state=state)
+        self.assertEqual((seen, after["cloud"]), (["railway", "approve", "watching"], True))
+        seen, after = self.walk(("live",), ("no",), step="approve", state=state)
+        self.assertEqual((seen, after["cloud"], after["told"]), (["railway", "approve"], False, "no-cloud"))
 
     def test_a_limit_below_what_the_work_needs_stops_it_and_asks(self):
         state = {**self.call("start"), "limit": 10}
@@ -219,9 +222,96 @@ class Journey(unittest.TestCase):
         low = {**start, "limit": 10}
         self.assertGreater(self.call("opened", "approve", low)["state"]["limit"], self.call("used", low))
         self.assertEqual(self.call("opened", "nothing", None), None)
-        self.assertEqual(self.call("opened", "goal", None), {"step": "goal", "state": start})
+        there = {**start, "by": "github", "code": "one", "repo": "crumb-orders", "cloud": True}          # past Connect both are connected
+        self.assertEqual(self.call("opened", "goal", None), {"step": "goal", "state": there})
         # a broken history of the browser is no state
-        self.assertEqual(self.call("opened", "goal", {"layer": True}), {"step": "goal", "state": start})
+        self.assertEqual(self.call("opened", "goal", {"layer": True}), {"step": "goal", "state": there})
+        # and at Connect nothing is connected that was not
+        self.assertEqual(self.call("opened", "connect", None)["state"]["code"], None)
+        self.assertEqual(self.call("opened", "goal", {**start, "cloud": False})["state"]["cloud"], False)
+
+    # ---- signing in and connecting (CUS-2) ----
+
+    def rights(self, state):
+        groups = {}
+        for right in self.call("rights", state):
+            groups.setdefault(right["when"], []).append(right["id"])
+        return groups
+
+    def test_no_at_github_or_railway_leads_back_and_gives_nothing(self):
+        start = self.call("start")
+        for first, act, told, back in (("signin", "github", "no-in", "signin"), ("connect", "code", "no-code", "connect"), ("connect", "cloud", "no-cloud", "connect")):
+            seen, state = self.walk((act,), ("no",), step=first)
+            self.assertEqual((seen[-1], state), (back, {**start, "told": told}))
+        self.assertTrue(all(self.call("TOLD")[k] for k in ("no-in", "no-code", "no-cloud", "old", "again", "off-code", "off-cloud", "owner", "bad")))
+
+    def test_what_was_told_goes_with_the_next_tap(self):
+        _, state = self.walk(("code",), ("no",), ("code",), step="connect")
+        self.assertIsNone(state["told"])
+
+    def test_the_email_way_checks_the_address_and_ends_at_connect(self):
+        for wrong in ("", "hello", "hello@", "a b@crumb.example", "hello@crumb", "@crumb.example"):
+            seen, state = self.walk(("email",), ("send", wrong))
+            self.assertEqual((seen[-1], state["told"], state["mail"]), ("email", "bad", None), wrong)
+        seen, state = self.walk(("email",), ("send", " hello@crumb.example "), ("old",), ("again",), ("open",))
+        self.assertEqual(seen, ["email", "mailed", "mailed", "mailed", "connect"])
+        self.assertEqual((state["by"], state["mail"]), ("email", "hello@crumb.example"))
+
+    def test_nothing_is_read_before_a_repository_is_there(self):
+        start = self.call("start")
+        for state in (start, {**start, "code": "all"}, {**start, "code": "asked", "repo": "crumb-orders"}, {**start, "cloud": True}):
+            self.assertFalse(self.call("ready", state))
+            self.assertEqual(self.walk(("read",), step="connect", state=state)[0], ["connect"])
+        _, state = self.walk(("code",), ("asked",), ("owner",), step="connect")
+        self.assertTrue(self.call("ready", state))
+
+    def test_let_into_every_repository_it_waits_for_one_and_says_that_it_could_open_the_rest(self):
+        _, state = self.walk(("code",), ("all",), step="connect")
+        self.assertFalse(self.call("ready", state))
+        _, state = self.walk(("repo", "recipes"), step="connect", state=state)
+        self.assertTrue(self.call("ready", state))
+        self.assertIn("others", self.rights(state)["now"])
+        _, state = self.walk(("code",), ("yes",), step="connect", state=state)
+        self.assertIn("others", self.rights(state)["never"])
+        # a name that is not on the list is no choice
+        _, state = self.walk(("code",), ("all",), ("repo", "nothing"), step="connect")
+        self.assertIsNone(state["repo"])
+
+    def test_the_rights_follow_what_is_connected(self):
+        start = self.call("start")
+        never = ["others", "secrets", "data"]
+        self.assertEqual(self.rights(start), {"connect": ["code", "errors"], "later": ["copy", "live"], "never": never})
+        self.assertEqual(self.rights({**start, "code": "one", "repo": "crumb-orders"}), {"now": ["code"], "connect": ["errors"], "later": ["copy", "live"], "never": never})
+        both = {**start, "code": "one", "repo": "crumb-orders", "cloud": True}
+        self.assertEqual(self.rights(both), {"now": ["code", "errors"], "later": ["copy", "live"], "never": never})
+        self.assertEqual(self.rights({**start, "code": "asked", "repo": "crumb-orders"})["connect"], ["code", "errors"])          # asked for is not given
+        _, state = self.walk(("offCode",), ("offCloud",), step="connect", state=both)
+        self.assertEqual(self.rights(state), self.rights(start))
+        self.assertEqual((state["code"], state["repo"], state["cloud"], state["told"]), (None, None, None, "off-cloud"))
+
+    def test_every_right_is_explained(self):
+        for right in self.call("rights", self.call("start")):
+            with self.subTest(right["id"]):
+                self.assertTrue(right["name"] and right["why" if right["when"] == "never" else "can"])
+                if right["when"] != "never":
+                    for key in ("cannot", "called", "ends"):
+                        self.assertTrue(right[key], key)
+
+    def test_from_the_scan_railway_leads_to_a_new_reading(self):
+        state = {**self.call("start"), "code": "one", "repo": "crumb-orders", "cloud": False, "goal": "backup"}
+        seen, after = self.walk(("cloud",), ("yes",), ("later",), step="scan", state=state)
+        self.assertEqual((seen, after["cloud"], after["back"]), (["railway", "reading", "scan"], True, None))
+        self.assertEqual(self.walk(("cloud",), ("no",), step="scan", state=state)[0], ["railway", "scan"])
+
+    def test_every_screen_between_belongs_to_a_step(self):
+        ids = {s["id"] for s in self.call("steps")}
+        subs = self.call("subs")
+        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "limit"})
+        for name, sub in subs.items():
+            self.assertIn(sub["of"], ids)
+            self.assertEqual(self.call("stepOf", name)["id"], sub["of"])
+            self.assertEqual(self.call("opened", name, None)["step"], name)
+        self.assertTrue(self.call("opened", "mailed", None)["state"]["mail"])
 
     # ---- the example agrees with itself ----
 
