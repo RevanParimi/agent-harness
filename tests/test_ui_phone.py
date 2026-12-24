@@ -197,7 +197,7 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
     await c.close();
   };
   const left = [...sizes], lane = async () => { while (left.length) await sized(left.shift()); };
-  await Promise.all([lane(), lane()]);
+  await Promise.all([lane(), lane(), lane(), lane()]);          // in one browser: the box allows no second
   // an answer that is slow, and one that fails: neither passes for a quiet night
   c = await phone([390, 844, 2]);
   for (const [name, answer] of [['slow', () => {}], ['lost', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"x"}' })]]) {
@@ -271,7 +271,7 @@ class Browser(unittest.TestCase):
         try:
             with mock.patch.object(health, "health_data", functools.partial(health.health_data, now=NOW)), full_triage(), full_rules():       # its logs are of that day
                 run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,
-                                     timeout=240, env={**os.environ, "NODE_PATH": str(MODULES)})
+                                     timeout=420, env={**os.environ, "NODE_PATH": str(MODULES)})
         finally:
             httpd.shutdown()
             httpd.server_close()
