@@ -102,3 +102,39 @@ A session's time, from the first to the last thing it did, is cut into pieces; e
 - Work done before the log began or by a session that left no record: such a task has no row (`est_meta` counts them).
 - Sizes: a task may have none, or one recorded after its first session began (`points_before_start`).
 - Why a check happened: a second check is one job with the first.
+
+# Sizes from a card (EST2)
+
+A size only helps if it is known before the work starts and two people (or two models) give the same one. `est_points.py` tests that
+on the finished stories of the log.
+
+    python3 -B est_points.py cards  --config <config.json>        # each story's card as it stood before its first session
+    python3 -B est_points.py rate   --config <config.json> --rater one=<model> --rater two=<model>
+    python3 -B est_points.py report --config <config.json>        # the figures, printed and kept in est2_figures
+
+The config is `est_data.py`'s with one more entry, `cards`: the path of a card in the planning repository, with `{card}` in it.
+
+**The rule** is `RULE` in the file. Six facts a card shows are graded 0 to 3 and added; the program works out the size, not the rater.
+
+| Fact | What it asks | Sum | Size |
+|---|---|---|---|
+| places | how many separate parts change or are written about | 0 to 3 | 1 |
+| unknowns | what must be found out or decided on the way | 4 to 6 | 2 |
+| risk | what a mistake would do | 7 to 9 | 3 |
+| tests | the proof the card asks for | 10 to 12 | 5 |
+| screens | what a person sees change | 13 or more | 8 |
+| services | systems outside the code | | |
+
+**Which card counts:** the last version committed before the story's first logged session. A story is left out, with its reason, when it
+had no card by then or its state said that work had begun. The size the card was given is cut out of the text.
+
+**The raters** see the rule, the title, the lane and the card: no tools, no settings, an empty folder, one call a card. An answer that
+cannot be read is asked again; a card without an answer keeps no row, and the next run asks for it. When the rule or a card's text
+changes, the card is sized again. `report` stops while a card lacks two sizes, unless `--part` is given. The raters' tokens are in
+`est2_ratings`; the calls leave no transcript, so `harness.db` does not have them.
+
+**The test** estimates each of the newest third of the stories from older ones only (those that had ended before the first of the third
+began), a story's weight halving every 20 stories back. The typical error is the median of |estimate - real| / real.
+Beside each error stand its 90% range (the test stories drawn again 2,000 times) and how often it beats an estimate that ignores the
+size: **a size that does not beat that is no use for estimating**, however well two raters agree on it. Ways of estimating are chosen on
+the older stories only.
