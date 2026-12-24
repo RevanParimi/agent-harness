@@ -85,6 +85,8 @@ class Page(unittest.TestCase):
         self.assertEqual((len(v["waits"]["list"]), v["warn"]), (5, "1 number could not be found where it was kept, and is left out."))
 
     def test_the_limits_in_words(self):
+        self.assertEqual(self.rule("production", lambda d: d["limits"].update(backup_h=6))["say"], "Only after a backup, made in the last 6 hours.")
+        self.assertEqual(self.rule("production", lambda d: d["limits"].update(backup_h=None))["say"], "Only after a backup.")
         self.assertEqual(self.rule("context")["say"], "Up to 200,000 tokens. Then it finishes its step and a fresh session goes on.")
         self.assertEqual(self.rule("context")["lately"], "1 of 3 phases in the last 7 days reached it.")
         self.assertEqual(self.rule("suite")["say"], "One run at a time. It is stopped over 2,400 MB, or after 90 minutes.")

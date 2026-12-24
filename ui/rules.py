@@ -350,6 +350,7 @@ def rules_data(places: Places, now: datetime | None = None) -> dict:
     runner = (h / "autopilot.sh").read_text(errors="replace")            # without the runner there is no page
     account = read(h / "account").strip() or None
     words = reading("instructions", places.instructions.read_text)
+    backup = re.search(r"^RECEIPT_AGE_S = (\d+) \* 3600", read(h / "pretool_bash.py"), re.M)
     guard, triage, evening = read(h / "taskguard.py"), read(h / "prod_triage.py"), re.search(r"^RUN_AT = \((\d+), (\d+)\)", read(h / "evening.py"), re.M)
     suite = reading("product", lambda: of_main(places.product, "scripts/ci/guarded_suite.py"), "")
     spend = reading("product", lambda: of_main(places.product, "scripts/spend_cap.py"), "") if suite else ""
@@ -368,7 +369,8 @@ def rules_data(places: Places, now: datetime | None = None) -> dict:
         "limits": {"context": number(runner, "CONTEXT_BUDGET"), "phases": number(runner, "MAX_DEFAULT"), "limit_retry": number(runner, "LIMIT_RETRY_MIN"), "prompt_alert": number(runner, "PROMPT_ALERT_MIN"),
                    "idle": number(runner, "IDLE_NUDGE_MIN"), "nudges": number(runner, "MAX_NUDGES"), "stuck": number(runner, "STUCK_ALERT_MIN"), "p0": number(runner, "P0_MAX"),
                    "suite_mb": number(suite, "LIMIT_ANON_MB"), "suite_s": number(suite, "MAX_RUN_S"), "tasks": number(guard, "KILL_AT"), "victim": number(guard, "MIN_VICTIM"),
-                   "causes": number(triage, "MAX_CAUSES"), "spend": number(spend, "FACTOR"), "evening": f"{int(evening[1]):02d}:{int(evening[2]):02d}" if evening else None},
+                   "causes": number(triage, "MAX_CAUSES"), "spend": number(spend, "FACTOR"), "evening": f"{int(evening[1]):02d}:{int(evening[2]):02d}" if evening else None,
+                   "backup_h": int(backup[1]) if backup else None},
         "on": {"evening": not (h / "flags" / "evening_off").is_file(), "scan": (h / "scan_secrets.py").is_file() and not (h / "flags" / "secret_scan_off").is_file(),
                "copy": not (h / "flags" / "push_copy_off").is_file(), "lean": value(runner, "LEAN_START"), "bypass": "--permission-mode bypassPermissions" in runner},
         "tried": reading("guards", lambda: tried(places), {}), "chats": bool((settings.get("hooks") or {}).get("PreToolUse")),          # are the owner's own chats held by a guard too

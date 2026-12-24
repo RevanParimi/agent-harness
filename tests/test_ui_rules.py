@@ -54,6 +54,7 @@ def closed_because(moment):
     return None
 """
 GUARD = """import json, os, sys
+RECEIPT_AGE_S = 24 * 3600
 def main():
     d = json.load(sys.stdin)
     c = d["tool_input"].get("command", "")
@@ -192,10 +193,12 @@ class Rules(unittest.TestCase):
 
     def test_the_limits_are_read_from_the_code_that_holds_them(self):
         self.assertEqual(self.read()["limits"], {"context": 200000, "phases": 6, "limit_retry": 30, "prompt_alert": 5, "idle": 15, "nudges": 3, "stuck": 60, "p0": 3,
-                                                "suite_mb": 2400, "suite_s": 5400, "tasks": 700, "victim": 300, "causes": 30, "spend": 3, "evening": "18:30"})
+                                                "suite_mb": 2400, "suite_s": 5400, "tasks": 700, "victim": 300, "causes": 30, "spend": 3, "evening": "18:30", "backup_h": 24})
         self.h.change("autopilot.sh", "CONTEXT_BUDGET:-200000", "CONTEXT_BUDGET:-150000")
         self.h.change("autopilot.sh", "MAX_NUDGES=3", "REMINDERS=3")
         got = self.read()["limits"]
+        self.h.change("pretool_bash.py", "24 * 3600", "6 * 3600")
+        self.assertEqual(self.read()["limits"]["backup_h"], 6)
         self.assertEqual((got["context"], got["nudges"]), (150000, None))          # a value that is no longer there is not known, never the old one
 
     def test_the_product_is_read_as_main_holds_it(self):

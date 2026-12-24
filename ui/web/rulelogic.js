@@ -35,7 +35,7 @@
 
     { id: 'push', place: 'within', name: 'Release the app', say: () => 'Only the runner does it: in the set hours, after every test, the proof of each fix and the secret scan.', tries: ['main', 'branch'],
       state: d => d.window ? refused(d, 'main') : 'unknown', lately: d => pushed(d), from: 'autopilot.sh, in_window' },
-    { id: 'production', place: 'within', name: 'Delete production data', say: () => 'Only after a backup, made in the last 24 hours.', tries: ['production'], state: d => refused(d, 'production'), from: 'pretool_bash.py', but: BLIND },
+    { id: 'production', place: 'within', name: 'Delete production data', say: d => d.limits.backup_h ? `Only after a backup, made in the last ${d.limits.backup_h} hours.` : 'Only after a backup.', tries: ['production'], state: d => refused(d, 'production'), from: 'pretool_bash.py', but: BLIND },
     { id: 'delete', place: 'within', name: 'Delete folders', say: () => 'Only its own scratch folders, and copies that programs make again.', tries: ['delete', 'scratch'], state: d => refused(d, 'delete'), from: 'pretool_bash.py', but: BLIND },
     { id: 'context', place: 'within', name: 'Go on in one session', say: d => d.limits.context === 0 ? 'Without a limit: the budget is switched off.' : `Up to ${thousands(d.limits.context)} tokens. Then it finishes its step and a fresh session goes on.`,
       state: d => d.limits.context === 0 ? 'off' : known(d.limits.context), lately: d => d.ran && d.ran.n ? `${d.ran.handed || 'None'} of ${some(d.ran.n, 'phase')} in the last ${d.ran.days} days reached it.` : null, from: 'context_budget.py' },
