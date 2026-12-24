@@ -29,6 +29,10 @@ class Approve(unittest.TestCase):
         self.assertEqual(step, "approve")
         return self.walk(state, step, *more) if more else state
 
+    def two(self):
+        """The emails and then the backup, both live."""
+        return self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "yes", "later", "home")[1]
+
     # ---- the yes ----
 
     def test_nothing_goes_live_before_github_gave_the_right_to_write(self):
@@ -54,10 +58,23 @@ class Approve(unittest.TestCase):
             self.assertIn("any change", means)          # GitHub's right is for the whole repository
             self.assertIn("30 minutes", means)
 
+    def test_what_touches_the_database_says_so(self):
+        for goal in self.call("goals"):
+            parts = [goal["part"], goal.get("also")]
+            self.assertEqual("data" in parts, any(name.startswith(("data/", "backup/")) for name, *_ in goal["files"]), goal["id"])
+        pickup = next(g for g in self.call("goals") if g["id"] == "pickup")
+        self.assertIn("database gets one new field", " ".join(pickup["changes"]))
+        self.assertIn("new field", pickup["stays"])
+
+    def test_the_owner_is_told_which_change_to_take_back(self):
+        _, state = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "asked")
+        self.assertIn("“Make the order emails arrive again, and tell me if they ever stop.”, live since Wednesday", self.call("toldOf", state))
+        self.assertNotIn("last change", self.call("toldOf", state))
+
     def test_every_goal_says_what_is_needed_for_a_yes(self):
         for goal in self.call("goals"):
             with self.subTest(goal["id"]):
-                for key in ("today", "after", "risk", "why", "worst", "fault", "returns", "stays", "bill"):
+                for key in ("today", "after", "risk", "why", "worst", "fault", "mended", "returns", "stays", "bill"):
                     self.assertTrue(goal[key], key)
                 self.assertIn(goal["risk"], ("Low", "Medium", "High"))
                 # every line of "it is done when" has its own proof, so that none is left out unseen
@@ -127,19 +144,31 @@ class Approve(unittest.TestCase):
         _, state = self.walk(state, "goal", "home", "open", "back")
         self.assertEqual((state["goal"], state["note"], state["about"]), ("mail", "Say sorry", [1]))
         # a goal that was left with words never sent does not hand them to the next
-        _, state = self.ready("live", "yes", "undo", "wrong", ["typing", "Two came"], ["about", 1], "home", ["pick", "speed"], "next", "start", "later")
+        _, state = self.ready("live", "yes", "undo", "later", "wrong", ["typing", "Two came"], ["about", 1], "home", ["pick", "speed"], "next", "start", "later")
         self.assertEqual((state["goal"], state["note"], state["about"]), ("speed", "", []))
 
     def test_the_receipt_offers_only_what_its_end_allows(self):
         live = self.ready("live", "yes", "later")[1]
         for act in ("wrong", "retry"):
             self.assertEqual(self.walk(live, "receipt", act), ("receipt", live), act)
-        undone = self.ready("live", "yes", "undo", "wrong")[1]
+        undone = self.ready("live", "yes", "undo", "later", "wrong")[1]
         self.assertEqual(self.walk(undone, "sendback", "drop"), ("sendback", undone))          # it is not live any more: nothing to refuse
 
     def test_undo_is_one_tap_while_it_watches(self):
         step, state = self.ready("live", "yes", "undo")
-        self.assertEqual((step, state["end"]), ("receipt", "undone"))
+        self.assertEqual((step, state["end"]), ("undoing", None))          # it takes two minutes, and says so
+        self.assertEqual(self.walk(state, step, "later")[0], "receipt")
+        self.assertEqual(self.walk(state, step, "later")[1]["end"], "undone")
+
+    def test_an_undo_can_fail_and_says_so(self):
+        step, state = self.ready("live", "yes", "undo", "fails")
+        self.assertEqual((step, state["end"], state["told"]), ("watching", None, "stuck"))
+        self.assertIn("Nothing was undone", self.call("toldOf", state))
+        step, state = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes", "fails")
+        self.assertEqual((step, state["done"], state["log"][0]["end"], state["told"]), ("undo", ["mail"], "live", "stuck"))
+        # with something newer live, that is why
+        _, state = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "yes", "fails")
+        self.assertIn("a newer change needs this one", self.call("toldOf", state))
 
     def test_after_that_github_is_asked_first(self):
         live = self.ready("live", "yes", "later")[1]
@@ -150,13 +179,13 @@ class Approve(unittest.TestCase):
             step, state = self.walk(live, "receipt", "undo", "yes", act)
             self.assertEqual((step, state["end"], state["told"]), ("undo", "live", told))
         self.assertEqual(self.walk(live, "undo", "home")[1]["done"], ["mail"])
-        step, state = self.walk(live, "receipt", "undo", "yes", "yes")
+        step, state = self.walk(live, "receipt", "undo", "yes", "yes", "later")
         self.assertEqual((step, state["end"]), ("receipt", "undone"))
         step, state = self.walk(state, "receipt", "home")
         self.assertEqual((state["done"], [e["end"] for e in state["log"]]), ([], ["undone"]))
 
     def test_a_past_change_is_undone_from_its_receipt(self):
-        step, state = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes")
+        step, state = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes", "later")
         self.assertEqual((step, state["look"], state["done"], [e["end"] for e in state["log"]]), ("receipt", 0, [], ["undone"]))
         self.assertEqual(self.call("monthUsed", state), 13.2)
         step, state = self.walk(state, "receipt", "home")
@@ -166,7 +195,7 @@ class Approve(unittest.TestCase):
 
     def test_a_past_change_can_be_undone_while_another_goal_is_at_work(self):
         _, busy = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
-        step, state = self.walk(busy, "home", ["look", 0], "undo", "yes", "yes", "home")
+        step, state = self.walk(busy, "home", ["look", 0], "undo", "yes", "yes", "later", "home")
         self.assertEqual((step, state["stands"], state["goal"], state["done"], state["look"]), ("home", "working", "backup", [], None))
         self.assertIn("another goal", self.call("undoSays", self.walk(busy, "home", ["look", 0], "undo")[1])["others"])
 
@@ -174,24 +203,79 @@ class Approve(unittest.TestCase):
         alone = self.walk(self.home(), "home", ["look", 0], "undo")[1]
         self.assertIsNone(self.call("undoSays", alone)["others"])
         _, two = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "yes", "later", "home", ["look", 0], "undo")
-        self.assertIn("stays live", self.call("undoSays", two)["others"])
+        # something newer stands on it: it is tested without this one first
+        self.assertIn("first tests your app without this one", self.call("undoSays", two)["others"])
+        # not one that is undone itself
+        _, gone = self.walk(self.two(), "home", ["look", 1], "undo", "yes", "yes", "later", "home", ["look", 0], "undo")
+        self.assertIsNone(self.call("undoSays", gone)["others"])
+        # the newest one takes nothing with it
+        self.assertIn("Everything else it did stays live", self.call("undoSays", self.walk(self.two(), "home", ["look", 1], "undo")[1])["others"])
         self.assertTrue(self.call("undoSays", two)["watches"])
         self.assertFalse(self.call("undoSays", {**alone, "cloud": False})["watches"])
 
     def test_after_an_undo_the_customer_can_say_what_was_wrong(self):
-        undone = self.ready("live", "yes", "undo")[1]
+        undone = self.ready("live", "yes", "undo", "later")[1]
         step, state = self.walk(undone, "receipt", "wrong")
         self.assertEqual(step, "sendback")
         self.assertEqual(self.walk(state, step, "not")[0], "receipt")          # not "it waits for you": they had undone it
         self.assertEqual(self.walk(state, step, "not")[1]["end"], "undone")
         step, home = self.walk(state, step, "home")
         self.assertEqual((step, home["stands"], [e["end"] for e in home["log"]]), ("home", None, ["undone"]))
+        self.assertEqual(self.walk(home, step, ["wait", 0], "home")[1]["log"], home["log"])          # looked at again, it is not logged again
         step, state = self.walk(state, "sendback", ["send", "Two came"], "later")
         self.assertEqual((step, state["end"], state["sent"]), ("approve", None, 1))
-        # a past one has no copy to go on from
-        self.assertEqual(self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes", "wrong")[0], "receipt")
+        # a past one waits at home
+        self.assertEqual(self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes", "later", "wrong")[0], "receipt")
 
     # ---- something breaks ----
+
+    def test_work_that_was_undone_or_broke_waits_at_home_with_what_was_paid_for_it(self):
+        for acts, fell in ((["undo", "later", "home"], "undone"), (["undo", "later", "wrong", ["typing", "Two came"], "home"], "undone"), (["broke", "home"], "broke")):
+            _, home = self.ready("live", "yes", *acts)
+            self.assertEqual([(k["goal"], k["fell"], k["paid"]) for k in home["kept"]], [("mail", fell, 13.2)])
+            self.assertEqual(self.call("monthUsed", home), 13.2)          # once, not twice
+            self.assertNotIn("mail", [g["id"] for g in self.call("choices", home)])          # it is not begun from zero beside it
+            step, on = self.walk(home, "home", ["wait", 0])
+            if fell == "undone":
+                self.assertEqual((step, on["note"]), ("sendback", home["kept"][0]["note"]))
+                step, on = self.walk(on, step, ["send", "Two came"])
+            else:
+                self.assertEqual(step, "receipt")          # what broke, and what putting it right uses, before anything is spent
+                self.assertEqual(self.walk(on, step, "home")[1]["log"], home["log"])
+                step, on = self.walk(on, step, "retry")
+            self.assertEqual((step, on["sent"], on["from"], on["end"], on["fell"]), ("working", 1, 13.2, None, None))
+            _, done = self.walk(on, step, "later", "live", "yes", "later", "home")
+            self.assertEqual(([e["end"] for e in done["log"]], done["done"], done["kept"]), ([fell, "live"], ["mail"], []))
+            self.assertEqual(self.call("monthUsed", done), 15.3)
+        # a past one too
+        _, home = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes", "later", "home")
+        self.assertEqual([(k["goal"], k["fell"], k["paid"]) for k in home["kept"]], [("mail", "undone", 13.2)])
+        self.assertEqual(self.call("monthUsed", home), 13.2)
+
+    def test_kept_work_is_deleted_only_from_its_own_card_and_stays_paid(self):
+        _, home = self.ready("live", "yes", "undo", "later", "home")
+        step, gone = self.walk(home, "home", ["drop", 0])
+        self.assertEqual((step, gone["kept"], gone["taken"], gone["log"]), ("home", [], None, home["log"]))
+        self.assertEqual(self.call("monthUsed", gone), 13.2)
+        self.assertIn("13.2M tokens stay used", self.call("toldOf", gone))
+        self.assertIn("mail", [g["id"] for g in self.call("choices", gone)])
+
+    def test_kept_work_does_not_go_on_beside_another_goal_nor_past_the_month(self):
+        _, home = self.ready("live", "yes", "broke", "home", ["pick", "backup"], "next", "start", "home")
+        self.assertEqual(self.walk(home, "home", ["wait", 0])[0], "home")
+        _, home = self.ready("live", "yes", "broke", "home")
+        full = {**home, "log": [{**home["log"][0], "used": 59}], "kept": [{**home["kept"][0], "paid": 13.2}]}          # 1M left
+        step, on = self.walk(full, "home", ["wait", 0], "retry")
+        self.assertEqual((step, on["limit"]), ("working", 14.2))
+        step, on = self.walk(on, step, "later")
+        self.assertEqual(step, "limit")
+        self.assertLessEqual(self.call("raised", on), 14.2)
+        for way in (["home"], ["stop", "home"]):          # asked, or stopped there: what was paid before counts once
+            self.assertEqual(self.call("monthUsed", self.walk(on, step, *way)[1]), 60, way)
+        # with room in the month it can go up by that room, on top of what was paid
+        some = {**home, "log": [{**home["log"][0], "used": 50}], "kept": [{**home["kept"][0], "limit": 14}]}          # 10M left
+        step, on = self.walk(some, "home", ["wait", 0], "retry", "later")
+        self.assertEqual((step, self.call("raised", on)), ("limit", 23))
 
     def test_what_breaks_is_put_back_by_itself_and_can_be_put_right(self):
         step, state = self.ready("live", "yes", "broke")
@@ -203,6 +287,9 @@ class Approve(unittest.TestCase):
         step, again = self.walk(state, "receipt", "retry")
         self.assertEqual((step, again["end"], again["sent"], again["said"]), ("working", None, 1, [{"text": fault, "about": [], "it": True}]))
         self.assertGreater(self.call("leg", again)["now"], 13.2)
+        # words that were written and never sent are still there
+        _, noted = self.ready("back", ["typing", "Say sorry"], "not", "live", "yes", "broke", "retry", "later", "back")
+        self.assertEqual(noted["note"], "Say sorry")
         # its own finding is never shown as the customer's words
         self.assertNotIn("your words", self.call("changed", again)[0])
         _, home = self.walk(state, "receipt", "home")
@@ -212,13 +299,17 @@ class Approve(unittest.TestCase):
 
     def test_each_new_screen_keeps_its_state_over_a_new_load(self):
         for acts, step in ((["back", ["typing", "Say sorry"], ["about", 1]], "sendback"), (["live"], "github-live"), (["live", "yes", "later", "undo"], "undo"),
-                           (["live", "yes", "later", "undo", "yes"], "github-undo"), (["live", "yes", "undo", "wrong"], "sendback"), (["live", "yes", "broke"], "receipt")):
+                           (["live", "yes", "later", "undo", "yes"], "github-undo"), (["live", "yes", "undo"], "undoing"), (["live", "yes", "later", "undo", "yes", "yes"], "undoing"), (["live", "yes", "undo", "later", "wrong"], "sendback"), (["live", "yes", "broke"], "receipt")):
             got, state = self.ready(*acts)
             self.assertEqual(got, step)
             self.assertEqual(self.call("opened", step, state), {"step": step, "state": state}, acts)
         _, past = self.walk(self.home(), "home", ["look", 0], "undo")
-        for step in ("undo", "github-undo"):
+        for step in ("undo", "github-undo", "undoing"):
             self.assertEqual(self.call("opened", step, past)["state"], past)
+        # work taken up again keeps its place in the log
+        for acts in (["undo", "later", "home", ["wait", 0]], ["broke", "home", ["wait", 0]]):
+            step, state = self.ready("live", "yes", *acts)
+            self.assertEqual(self.call("opened", step, state)["state"], state)
 
     def test_an_address_of_these_screens_never_shows_more_used_than_allowed(self):
         low = {**self.read(), "limit": 10}
@@ -228,8 +319,8 @@ class Approve(unittest.TestCase):
             self.assertEqual(got["end"], "live" if "undo" in step else None)
 
     def test_a_change_that_is_undone_opens_as_its_receipt(self):
-        _, state = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes")
-        for step in ("receipt", "undo", "github-undo"):
+        _, state = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes", "later")
+        for step in ("receipt", "undo", "github-undo", "undoing"):
             self.assertEqual(self.call("opened", step, state), {"step": "receipt", "state": state})
 
     def test_words_kept_by_an_older_version_are_no_state(self):
@@ -239,8 +330,8 @@ class Approve(unittest.TestCase):
     def test_every_state_that_a_question_leads_to_can_be(self):
         """Every tap from the question, six deep: nothing live without a yes at GitHub, no goal twice, the month kept."""
         taps = {"approve": ["live", "back", "home"], "sendback": [["send", "x"], "not", "drop", "home", ["about", 0]], "github-live": ["yes", "no", "asked"], "working": ["later", "home"],
-                "watching": ["later", "undo", "broke", "home"], "receipt": ["undo", "wrong", "retry", "home"], "undo": ["yes", "not", "home"], "github-undo": ["yes", "no", "asked"],
-                "limit": ["more", "stop", "home"], "home": ["open", "later", ["look", 0], ["pick", "speed"]], "goal": ["home", "next"], "budget": ["start", "home"]}
+                "watching": ["later", "undo", "broke", "home"], "receipt": ["undo", "wrong", "retry", "home"], "undo": ["yes", "not", "home"], "github-undo": ["yes", "no", "asked"], "undoing": ["later", "fails"],
+                "limit": ["more", "stop", "home"], "home": ["open", "later", ["look", 0], ["wait", 0], ["drop", 0], ["pick", "speed"]], "goal": ["home", "next"], "budget": ["start", "home"]}
         seen, edge = 0, [("approve", self.ready()), ("approve", self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later")[1])]
         for _ in range(6):
             after = {}
@@ -249,7 +340,7 @@ class Approve(unittest.TestCase):
                     to, got = self.walk(state, step, tap)
                     seen += 1
                     self.assertIn(to, taps, (step, tap))
-                    if to == "watching" and step not in ("home", "watching"):
+                    if to == "watching" and step not in ("home", "watching", "undoing"):
                         self.assertEqual(step, "github-live")
                     ids = [k["goal"] for k in got["kept"]] + got["done"] + ([got["goal"]] if got["stands"] or to in ("budget", "working", "limit", "approve", "sendback", "watching") else [])
                     self.assertEqual(len(ids), len(set(ids)), (step, tap, ids))

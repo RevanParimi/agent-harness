@@ -155,9 +155,8 @@ button.pick:hover{background:#FAF8FE}
 .waiting i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:600;color:#fff;background:#4D4670}
 .waiting i.bad{background:#D2334C}
 .for-goal{color:var(--ink2);margin-top:-8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-/* home and the question at the limit show a long goal in three lines; the whole of it stands where it is approved.
-   Why a change went back is cut there too: the whole of it stands in the list of what changed */
-[data-on=home] .asks h2,[data-on=home] blockquote p,[data-on=limit] blockquote p,[data-on=approve] blockquote p:not(.fine),[data-on=home] .waiting b,[data-on=home] .did b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+/* home and the question at the limit show a long goal in three lines; the whole of it stands where it is approved. */
+[data-on=home] .asks h2,[data-on=home] blockquote p,[data-on=limit] blockquote p,[data-on=home] .waiting b,[data-on=home] .did b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .meter+.told{margin-top:10px;min-height:0}
 .link-to .gone{margin-top:8px;border-top:1px solid var(--line)}
 .link-to .gone p{font-size:15px}
@@ -173,11 +172,24 @@ button.pick:hover{background:#FAF8FE}
 
 /* ---------- the question ---------- */
 .block>.amap+.marks{margin-top:14px}
+/* asked again: what went back above, what it did below */
+.new{border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.new>div{padding:9px 16px 11px}
+.new>div+div{border-top:1px solid var(--line)}
+.new>div:first-child{background:var(--pale)}
+.in .new h3{margin-bottom:1px}
+.stands-for{color:var(--ink2);font-size:15px}
+.cut{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.all-of-it{min-height:40px;font-size:15px;text-decoration:underline;text-underline-offset:4px}
+.new .all-of-it{margin-bottom:-8px}
+.asks .all-of-it{margin-bottom:-12px}
+.next{text-align:center}
+[data-on=undo] .facts>div{grid-template-columns:96px minmax(0,1fr)}
 .marks small{display:block;font-size:14px;color:var(--ink2);line-height:1.34}
 /* today above, after the yes below: the half that is new has the colour and the weight */
 /* on a phone all that one decides on stands above the button before the first scroll */
-[data-on=approve] .a{gap:15px}
-[data-on=approve] .facts>div{padding:8px 0}
+[data-on=approve] .a{gap:13px}
+[data-on=approve] .facts>div{padding:7px 0}
 .turn{border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative}
 .turn>div{padding:10px 16px 12px}
 .in .turn h3{margin-bottom:2px}
@@ -396,4 +408,12 @@ textarea:focus{outline:2px solid var(--violet);outline-offset:0}
   .write label{margin-bottom:4px}
   input[type=email]{height:44px}
   #note{max-width:680px;order:0;padding-bottom:8px}
+}
+/* on a phone the words under a fact have the whole width, so that all of them are seen at once */
+@media (max-width:560px){
+  [data-on=approve] .facts>div{grid-template-columns:42px minmax(0,1fr);gap:0 12px}
+  [data-on=approve] .facts dd{display:contents}
+  [data-on=approve] .facts small{grid-column:1/-1}
+  [data-on=approve] .turn>div{padding-top:8px;padding-bottom:9px}
+  [data-on=approve] .turn .today+.ic+.after{padding-top:12px}
 }

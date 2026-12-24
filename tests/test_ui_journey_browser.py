@@ -19,12 +19,12 @@ import server  # noqa: E402
 from test_ui_browser import MODULES, playwright_here  # noqa: E402
 
 STEPS = ["signin", "connect", "reading", "scan", "goal", "budget", "working", "approve", "watching", "receipt"]
-SUBS = ["github-in", "email", "mailed", "github-code", "railway", "account", "limit", "sendback", "github-live", "undo", "github-undo"]          # screens between, with an address of their own
+SUBS = ["github-in", "email", "mailed", "github-code", "railway", "account", "limit", "sendback", "github-live", "undo", "undoing", "github-undo"]          # screens between, with an address of their own
 ALLOW, PICK, RAILWAY = "Example: you allow it", "Example: you pick crumb-orders", "Connect Railway"
 WAY = ["Continue with GitHub", ALLOW, "Choose a repository", PICK, RAILWAY, PICK, "Read my app", "6 min later", "Start with this one", "See what it takes", "Start",
        "2 h 11 min later", "Put it live", ALLOW, "30 min later"]
 SEEN = ["github-in", "connect", "github-code", "connect", "railway", "connect", *STEPS[2:8], "github-live", *STEPS[8:]]
-OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-code": "connect", "railway": "connect", "account": "connect", "limit": "working", "sendback": "approve", "github-live": "approve", "undo": "receipt", "github-undo": "receipt"}
+OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-code": "connect", "railway": "connect", "account": "connect", "limit": "working", "sendback": "approve", "github-live": "approve", "undo": "receipt", "undoing": "receipt", "github-undo": "receipt"}
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
@@ -88,11 +88,11 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Send it back');
   out.sent = [await at(p), await text(p, 'blockquote')];
   await tap(p, 'later');
-  out.again = [await text(p, '.asks'), await text(p, '.marks'), await text(p, '#note')];
-  await tap(p, 'Put it live'); await tap(p, 'you allow it'); await tap(p, 'Undo now');
+  out.again = [await text(p, '.asks'), await text(p, '.new'), await text(p, '#note')];
+  await tap(p, 'Put it live'); await tap(p, 'you allow it'); await tap(p, 'Undo now'); await tap(p, '2 min later');
   out.undone = await text(p, '#screen .in');
   await tap(p, 'Back to your app');
-  out.foundAgain = [(await at(p))[0], await p.locator('.picks .find').count()];
+  out.foundAgain = [(await at(p))[0], await p.locator('.picks .find').count(), await p.locator('.links .link-to').count()];
   // 5. a mended part stays mended on the map, and what is left is offered
   await p.goto(base + 'customer?step=receipt');
   await tap(p, 'Choose what is next');
@@ -236,7 +236,7 @@ const out = { asked: [] }, errors = [];
     await tap(p, 'Send it back'); await p.locator('#words').fill(words); await tap(p, 'Send it back'); await wide();
     await tap(p, 'later'); await wide();
   }
-  out.both = await p.locator('.marks li', { hasText: 'after your words' }).count();
+  out.both = await p.locator('.marks li', { hasText: 'after your words' }).count() + await p.locator('.new', { hasText: 'And ' + link }).count();
   const sides = () => p.evaluate(() => { const r = document.querySelector('#screen .asks').getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; });
   out.sides = await sides();
   await tap(p, 'Put it live'); await tap(p, 'you allow it'); await tap(p, 'later'); await wide();
@@ -322,12 +322,12 @@ class Browser(unittest.TestCase):
         self.assertEqual(g["words"], ["Keep my orders safe <b>please</b>", 0])
         self.assertEqual(g["sent"], [["working"] * 3, "Keep the copies for 60 days"])
         self.assertIn("Changed as you asked", g["again"][0])
-        self.assertTrue(g["again"][1].startswith("Changed after your words: “Keep the copies for 60 days”"))
+        self.assertIn("Keep the copies for 60 days", g["again"][1])
         self.assertIn("the change shown stays the example’s", g["again"][2])
 
     def test_undo_brings_the_app_back_and_nothing_counts_as_done(self):
         self.assertIn("Undone. Your app is as it was.", self.got["undone"])
-        self.assertEqual(self.got["foundAgain"], ["home", 3])
+        self.assertEqual(self.got["foundAgain"], ["home", 2, 1])          # what was undone waits on a card of its own
 
     def test_after_a_receipt_the_rest_is_offered(self):
         self.assertEqual(self.got["next"], ["Your app works. Two things could be better.", 2, 1])
@@ -400,7 +400,7 @@ class Browser(unittest.TestCase):
         self.assertEqual([f["step"] for f in g["full"]], ["signin", *SEEN[:7]])
         self.assertEqual([f["beside"] for f in g["full"]], [True if f["step"] in ("signin", "connect") else None for f in g["full"]])
         self.assertEqual((g["fullBack"], g["beside"]), (False, True))
-        self.assertEqual(len(g["fullAll"]), 63)
+        self.assertEqual(len(g["fullAll"]), 66)
         for width, f in g["fullAll"]:
             with self.subTest(width=width, step=f["step"]):
                 self.assertEqual((f["path"], f["foot"], f["inside"]), (False, True, True))
@@ -418,7 +418,7 @@ class Browser(unittest.TestCase):
 
     def test_the_path_opens_any_step(self):
         self.assertEqual((self.got["jump"], self.got["nothing"]), (["approve"] * 3, "signin"))
-        self.assertEqual(self.got["foot"], [True] * 21)
+        self.assertEqual(self.got["foot"], [True] * 22)
 
     def test_a_phone_shows_one_thing_at_a_time(self):
         self.assertEqual(self.got["phone"], [[True, False], [False, True], [True, False], [True, False]])
@@ -436,10 +436,10 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["after"], [1, 0])
 
     def test_every_sending_back_keeps_its_words(self):
-        self.assertEqual(self.got["both"], 2)
+        self.assertEqual(self.got["both"], 2)          # the first in the list of what changed, the last beside what is new
 
     def test_every_screen_passes_the_phone_check_at_every_size(self):
-        self.assertEqual(len(self.got["checks"]), 280)
+        self.assertEqual(len(self.got["checks"]), 290)
         for width, height, step, faults in self.got["checks"]:
             with self.subTest(size=(width, height), step=step or "the path"):
                 self.assertEqual(faults, [])

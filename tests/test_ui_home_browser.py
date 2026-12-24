@@ -322,7 +322,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["removed"], [0, "Taken off your list.", 1, 0])
         remove, seen, words, cards, month = self.got["paid"]
         self.assertEqual((remove, seen, cards), (0, False, 0))
-        self.assertIn("The 10M stay used.", words)
+        self.assertIn("The 10M tokens stay used.", words)
         self.assertIn("23.2M of 60M", month)
 
     def test_with_every_goal_taken_home_is_still_home(self):

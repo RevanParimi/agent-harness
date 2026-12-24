@@ -100,7 +100,7 @@ class Home(unittest.TestCase):
         # a goal under way counts with what it has used so far, one undone with all of it
         _, working = self.walk(home, "home", ["pick", "backup"], "next", "start", "home")
         self.assertAlmostEqual(self.call("monthUsed", working), 13.2 + self.call("leg", working)["now"], places=1)
-        _, undone = self.walk(working, "home", "later", "open", "live", "yes", "undo", "home")
+        _, undone = self.walk(working, "home", "later", "open", "live", "yes", "undo", "later", "home")
         self.assertEqual(self.call("monthUsed", undone), 24.6)
         self.assertEqual([(e["goal"], e["end"], e["used"]) for e in undone["log"]], [("mail", "live", 13.2), ("backup", "undone", 11.4)])
         self.assertEqual(undone["done"], ["mail"])
@@ -221,7 +221,7 @@ class Home(unittest.TestCase):
         # taken off the list, what it used still counts
         _, gone = self.walk(state, "home", ["drop", 0])
         self.assertEqual((gone["kept"], self.call("monthUsed", gone), gone["log"][-1]["end"]), ([], 23.2, "stopped"))
-        self.assertEqual(self.call("toldOf", gone), "Deleted. The 10M stay used.")
+        self.assertEqual(self.call("toldOf", gone), "Deleted. The 10M tokens stay used.")
 
     # ---- home ----
 
@@ -314,7 +314,7 @@ class Home(unittest.TestCase):
         self.assertIn("9 emails", self.call("liveSays", self.home()))
         self.assertIn("no email", self.call("liveSays", self.home(done=[], log=[])))
         self.assertIsNone(self.call("liveSays", self.home(cloud=False)))
-        _, undone = self.walk(self.read(), "watching", "undo", "home")
+        _, undone = self.walk(self.read(), "watching", "undo", "later", "home")
         self.assertIn("no email", self.call("liveSays", undone))
 
     def test_the_emails_count_as_mended_while_the_change_is_watched(self):
@@ -386,7 +386,7 @@ class Home(unittest.TestCase):
         texts, seen, edge = [MINE, "hm"], 0, [("home", self.home()), ("home", self.read())]
         taps = {"home": ["open", "later", "new", ["write", MINE], ["write", "hm"], ["pick", "speed"], ["wait", 0], ["drop", 0], ["look", 0]], "own": [["write", t] for t in texts] + ["home"],
                 "ask": [["pick", "backup"], "home"], "goal": ["next", "home"], "budget": [["limit", 10], "start", "keep", "home"], "working": ["later", "home"], "limit": ["more", "stop", "home"],
-                "approve": ["live", "home"], "github-live": ["yes", "no"], "undo": ["yes", "home"], "github-undo": ["yes"], "watching": ["later", "undo", "home"], "receipt": ["home", "undo"]}
+                "approve": ["live", "home"], "github-live": ["yes", "no"], "undo": ["yes", "home"], "github-undo": ["yes"], "undoing": ["later"], "sendback": [["send", "x"], "home"], "watching": ["later", "undo", "home"], "receipt": ["home", "undo"]}
         for _ in range(7):
             after = {}
             for step, state in edge:

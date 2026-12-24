@@ -19,6 +19,8 @@
    taken  the goal just taken off the list, to be put back
    log    what was done, with what it used    look   the past receipt that is open
    held   it waited before                    stopped  it stopped at its limit, and what it did is kept
+   fell   work that is kept after it was 'undone' or 'broke'      paid   how much of what was used is in the log already
+   gone   millions that the work used which was just deleted
    ui/RULES.md, "The customer's screens"; tests/test_ui_journey.py. */
 (function (root) {
 'use strict';
@@ -80,6 +82,7 @@ const subs = {
   sendback: { of: 'approve', name: 'Send it back' },
   'github-live': { of: 'approve', name: 'At GitHub' },
   undo: { of: 'receipt', name: 'Undo' },
+  undoing: { of: 'receipt', name: 'Undoing' },
   'github-undo': { of: 'receipt', name: 'At GitHub' },
 };
 
@@ -97,7 +100,7 @@ const goals = [
     today: 'A customer orders, and no email comes.', after: 'The email comes within a minute. If one fails, you hear of it.',
     changes: ['Order emails go out through the mail service’s new address', 'An email that fails is tried three more times', 'You get a message if it still fails'],
     risk: 'Low', why: 'Only the emails change. Orders go through whatever happens.',
-    worst: 'An email comes twice, or not at all.', fault: 'An order got the same email twice.',
+    worst: 'An email comes twice, or not at all.', fault: 'An order got the same email twice.', mended: 'An order that has its email gets no second one.',
     returns: 'Order emails stop again, until they are fixed another way.', stays: 'Emails that were sent stay sent.', bill: 'Your bill at Railway stays as it is.',
     live: ['The shop answers as before', 'No new errors', '2 orders so far, 2 emails arrived'],
     proof: '9 orders since, 9 emails arrived', left: '41 customers got no email. It did not write to them; your app can list them for you.' },
@@ -108,14 +111,14 @@ const goals = [
     leaves: 'The shop, prices and payments',
     guess: [9, 14], uses: 11.4, minutes: 96, checks: [217, 9],
     files: [['backup/nightly.py', 62, 0], ['backup/restore.py', 48, 0], ['tests/test_backup.py', 71, 0]],
-    proved: ['Started by hand: the copy was made. The first one at 03:00 comes tonight', '500 of 500 made-up orders came back. It has no way to your real ones'],
+    proved: ['Started by hand on made-up orders: the copy was made', '500 of 500 made-up orders came back. It has no way to your real ones'],
     today: 'One lost disk would lose every order.', after: 'Every night a copy is made. Your customers notice nothing.',
-    changes: ['All orders are copied every night at 03:00', 'Copies are kept for 30 days in your own cloud account', 'Once a week one copy is restored as a test'],
+    changes: ['All orders are copied every night at 03:00, and once as soon as this is live', 'Copies are kept for 30 days in your own cloud account', 'The first copy is restored as a test, and then one a week'],
     risk: 'Low', why: 'No order changes. The copies stay in your own cloud account.',
-    worst: 'A night goes by without a copy, and you get a message.', fault: 'The first copy was not complete.',
-    returns: 'No copy is made at night any more.', stays: 'Copies that were made stay until you delete them.', bill: 'The copies need a little space at Railway: under $1 a month.',
+    worst: 'A night has no copy, and you hear of it.', fault: 'The first copy was not complete.', mended: 'A copy is made again until its count is right, and only then kept.',
+    returns: 'No copy is made at night any more.', stays: 'Copies already made stay.', bill: 'The copies need space at Railway: under $1 a month.',
     live: ['The shop answers as before', 'No new errors', 'The first copy is made'],
-    proof: 'First copy restored: 2,318 of 2,318 orders', left: 'Orders lost before today cannot be brought back.' },
+    proof: 'First copy restored: 2,318 of 2,318 orders', left: 'Orders lost before today cannot be brought back. The first nightly copy comes at 03:00.' },
   { id: 'speed', part: 'shop', cloud: false, title: 'The order page is slow on a phone',
     seen: 'It loads 38 photos at full size, 64 MB, before it shows the menu.',
     words: 'Make the order page open in under 3 seconds on a phone.',
@@ -127,12 +130,12 @@ const goals = [
     today: 'On a phone the menu takes 9 seconds.', after: 'The menu is there in under 3 seconds, and the photos follow.',
     changes: ['The menu shows first, the photos follow', 'A phone gets photos in the size it needs', 'Your own photos stay as they are'],
     risk: 'Medium', why: 'Every customer sees this page. It was checked on four phone sizes.',
-    worst: 'A photo is missing or looks wrong. Orders still go through.', fault: 'Two photos did not show.',
+    worst: 'A photo is missing or looks wrong. Orders still go through.', fault: 'Two photos did not show.', mended: 'A photo that cannot be made smaller is shown as it is.',
     returns: 'The page takes 9 seconds on a phone again.', stays: 'Your own photos were never changed.', bill: 'Your bill at Railway stays as it is.',
     live: ['The shop answers as before', 'No new errors', 'The page opens in 2.4 seconds'],
     proof: 'Opens in 2.4 seconds, before 9.1', left: 'The page for past orders is still slow. That would be another goal.' },
   // a wish, not a finding: the scan never shows it
-  { id: 'pickup', part: 'order', own: true, cloud: false, title: 'Customers cannot choose when to pick up',
+  { id: 'pickup', part: 'order', also: 'data', own: true, cloud: false, title: 'Customers cannot choose when to pick up',
     seen: 'An order has no time today. People come when they like.',
     words: 'Let customers choose when they pick up their order.',
     doneWhen: ['A customer can choose a half hour between 08:00 and 18:00', 'You see the time beside each order'],
@@ -141,10 +144,10 @@ const goals = [
     files: [['order/form.html', 27, 3], ['order/times.py', 39, 0], ['order/save.py', 12, 4], ['order/list.html', 8, 1], ['order/order.css', 11, 0], ['data/add_time.py', 14, 0], ['tests/test_times.py', 83, 0]],
     proved: ['Ordered once for each of the 20 half hours', 'The time stood beside all 20 test orders'],
     today: 'An order has no time. People come when they like.', after: 'Customers choose a half hour, and you see it beside the order.',
-    changes: ['The order page asks for a pick-up time', 'The time is kept with the order', 'Orders from before stay as they are'],
-    risk: 'Medium', why: 'Every customer sees the new question. An order without a time still goes through.',
-    worst: 'Somebody cannot finish an order. That is what it watches first.', fault: 'One order could not be finished.',
-    returns: 'Customers can no longer choose a time.', stays: 'Times that were chosen stay in the database, but nobody sees them.', bill: 'Your bill at Railway stays as it is.',
+    changes: ['The order page asks for a pick-up time', 'Your database gets one new field, the pick-up time. Your app adds it; the harness still cannot open the database', 'Orders from before stay as they are'],
+    risk: 'Medium', why: 'Every customer sees the new question. Orders without a time still go through.',
+    worst: 'Somebody cannot finish an order.', fault: 'One order could not be finished.', mended: 'An order goes through also when no time was chosen.',
+    returns: 'Customers can no longer choose a time.', stays: 'The new field and the times in it stay.', bill: 'Your bill at Railway stays as it is.',
     live: ['The shop answers as before', 'No new errors', '2 orders so far, both with a time'],
     proof: '9 orders since, 8 with a pick-up time', left: 'It does not limit how many people choose the same half hour. That would be another goal.' },
 ];
@@ -207,12 +210,13 @@ const TOLD = {
   'no-write': 'GitHub gave no right to write. Nothing went live, and the change still waits for you.',
   'asked-write': `GitHub has asked the owner of ${REPO}. We email you when they answer. Then tap “Put it live” again.`,
   'no-undo': 'GitHub gave no right to write. Nothing was undone, and the change is still live.',
-  'asked-undo': `GitHub has asked the owner of ${REPO}, and we email you when they answer. If it cannot wait: the owner can take back the last change at GitHub themselves.`,
   'no-words': 'Write what should be different. One sentence is enough.',
 };
 const toldOf = state => state.told === 'proved' ? `Done, and it works. ${goals.find(g => g.id === state.log.at(-1).goal).proof}.`
-  : state.told === 'left' ? `The change is deleted, and your app stays as it is. The ${tokens(state.log.at(-1).used)} stay used.`
-  : state.told === 'deleted' ? `Deleted. The ${tokens(state.log.at(-1).used)} stay used.` : TOLD[state.told];
+  : state.told === 'asked-undo' ? `GitHub has asked the owner of ${REPO}, and we email you when they answer. If it cannot wait, the owner can take back this one change at GitHub: ${sinceOf(state)}.`
+  : state.told === 'stuck' ? `Nothing was undone: ${newer(state) ? 'a newer change needs this one. Undo that one first' : 'the old version did not start. The change is still live, and your app runs as before. Try it once more'}, or give it a goal that takes this one out.`
+  : state.told === 'left' ? `The change is deleted, and your app stays as it is. The ${tokens(state.log.at(-1).used)} tokens stay used.`
+  : state.told === 'deleted' ? `Deleted. The ${tokens(state.gone)} tokens stay used.` : TOLD[state.told];
 
 const mailOk = mail => /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(mail);
 const ready = state => (state.code === 'one' || state.code === 'all') && !!state.repo;
@@ -245,8 +249,8 @@ function rights(state) {
 }
 
 const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null, scanned: false, told: null, back: null,
-  goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], note: '', about: [], held: false, stopped: false, stands: null,
-  end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '' });
+  goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], note: '', about: [], held: false, stopped: false, fell: null, paid: 0, stands: null,
+  end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '', gone: null });
 
 /* the step of the path that a screen belongs to */
 const stepOf = id => id === 'home' ? HOME : find(subs[id] ? subs[id].of : id);
@@ -313,26 +317,29 @@ const limitSays = state => !fits(state) ? `Nothing can start: you have ${tokens(
 /* what the change does, line by line: what came of each sending back first */
 const changed = state => [...state.said.map(w => w.it ? `Put right after it broke: ${w.text}` : `Changed after your words: “${w.text}”`), ...goalOf(state).changes];
 /* it goes back to work, from what was used; the limit is asked about when it is reached */
-const again = (state, word) => ['working', { ...state, from: needs(state), sent: state.sent + 1, said: [...state.said, word], note: '', about: [], end: null }];
+const again = (state, word) => ['working', { ...state, from: needs(state), sent: state.sent + 1, said: [...state.said, word], end: null, ...(word.it ? {} : { note: '', about: [] }) }];          // words not sent yet are kept
 function backSays(state) {
   const more = needs({ ...state, sent: state.sent + 1 });
   return `That uses about ${tokens(AGAIN.tokens)} more: ${tokens(needs(state))} so far, ` + (more > state.limit ? `and your limit is ${tokens(state.limit)}. It stops at ${tokens(state.limit)} and asks you.` : `about ${tokens(more)} of your ${tokens(state.limit)} then.`);
 }
-/* undoing, now or later: what it does to the rest */
+/* undoing a past change: something newer that is live stands on it, and work under way was tried on it */
+const newer = state => state.look != null && state.log.some((e, i) => i > state.look && e.end === 'live');
+const sinceOf = state => `“${wordsOf(shown(state))}”, live since ${state.look == null ? at(state, 'watching') : shown(state).day}`;
 function undoSays(state) {
-  const { goal } = shown(state);
-  return { others: state.stands ? 'It is working on another goal. That one goes on, and is checked again on the old version before you see it.' : state.done.some(g => g !== goal) ? 'Everything else it did stays live.' : null, watches: state.cloud !== false };
+  const others = [newer(state) ? 'Newer changes are live. It first tests your app without this one: if they need it, nothing is undone and it tells you.' : state.done.some(g => g !== shown(state).goal) && 'Everything else it did stays live.',
+    state.stands && 'It is working on another goal. That one goes on, and is checked again on the old version before you see it.'].filter(Boolean).join(' ');
+  return { others: others || null, watches: state.cloud !== false };
 }
 
 /* ---------- one goal after the other, and the month ---------- */
 
 /* what belongs to one goal; the rest of the state belongs to the customer */
-const RUN = ['goal', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'note', 'about', 'held', 'stopped', 'stands'];
+const RUN = ['goal', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'note', 'about', 'held', 'stopped', 'fell', 'paid', 'stands'];
 const packed = state => Object.fromEntries(RUN.map(k => [k, state[k]]));
 
 /* millions used by a goal that stands there */
-const spent = (run, stands) => !stands ? 0 : stands === 'working' ? leg(run).now : used(run, stands);
-const monthUsed = state => +([...state.log.map(e => e.used), ...state.kept.filter(k => k.stopped).map(k => k.limit)].reduce((a, b) => a + b, 0)
+const spent = (run, stands) => !stands ? 0 : (stands === 'working' ? leg(run).now : used(run, stands)) - run.paid;
+const monthUsed = state => +([...state.log.map(e => e.used - e.paid), ...state.kept.filter(k => k.stopped).map(k => k.limit - k.paid)].reduce((a, b) => a + b, 0)
   + (state.under ? spent(state.under, state.under.stands) : 0) + spent(state, state.stands)).toFixed(1);
 const left = state => Math.max(0, +(MONTH - monthUsed(state)).toFixed(1));
 
@@ -344,11 +351,11 @@ const firstLimit = state => {
 };
 const fits = state => state.limit <= left(state);
 /* at the limit: how far it can go up */
-const raised = state => Math.max(state.limit, Math.min(state.limit + 10, Math.floor(left(state))));
+const raised = state => Math.max(state.limit, Math.min(state.limit + 10, Math.floor(left(state) + state.paid)));
 
 /* a goal from its beginning */
 function begin(state, goal, more) {
-  const next = { ...state, goal, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, stands: null, end: null, ...more };
+  const next = { ...state, goal, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, fell: null, paid: 0, stands: null, end: null, ...more };
   return { ...next, limit: firstLimit(next) };
 }
 const clear = state => { const [first] = [...found(state), ...choices(state)]; return begin(state, first ? first.id : state.goal); };
@@ -366,8 +373,16 @@ const away = state => touched(state) ? keep(state) : restored(state);
 /* a goal that ended goes to what was done; one that stopped at its limit waits, with what it did */
 function ended(state) {
   if (state.end === 'stopped') return restored({ ...state, kept: [...state.kept, { ...packed(state), stopped: true, stands: null }] });
+  if (['undone', 'broke'].includes(state.end)) return restored(fallen(state, state.end));
   return restored({ ...state, done: state.end === 'live' ? [...state.done, state.goal] : state.done, log: [...state.log, entry(state, state.end, used(state))] });
 }
+/* undone, or put back by itself: the log says so once, and the work waits at home with what was paid for it */
+function fallen(state, fell) {
+  const n = needs(state);
+  return { ...state, kept: [...state.kept, { ...packed(state), fell, paid: n, stands: null }], log: n > state.paid ? [...state.log, entry(state, fell, n)] : state.log };
+}
+/* taken up again: never past what the month has left */
+const resumed = (state, run) => ({ ...state, ...run, fell: null, limit: Math.min(run.limit, +(left(state) + run.paid).toFixed(1)) });
 const entry = (state, end, n) => ({ ...packed(state), stands: null, end, used: n, day: DAYS[state.log.length % DAYS.length] });
 /* what a receipt shows: the goal that just ended, or a past one */
 const shown = state => state.look == null ? state : { ...state, ...state.log[state.look] };
@@ -510,13 +525,21 @@ const ways = {
   },
   'github-live': { yes: s => ['watching', s], no: s => ['approve', { ...s, told: 'no-write' }], asked: s => ['approve', { ...s, told: 'asked-write' }] },
   undo: { yes: s => ['github-undo', s], not: s => ['receipt', s], home: s => ways.receipt.home(s) },
+  undoing: {
+    // a past one: its line in the log changes, what it mended is broken again, and the work waits at home
+    later: s => {
+      if (s.look == null) return ['receipt', { ...s, end: 'undone' }];
+      const run = s.log[s.look];
+      return ['receipt', { ...s, log: s.log.map((e, i) => i === s.look ? { ...e, end: 'undone' } : e), done: s.done.filter(g => g !== run.goal), kept: [...s.kept, { ...packed(run), fell: 'undone', paid: run.used }] }];
+    },
+    fails: s => [s.look == null && !s.end ? 'watching' : 'undo', { ...s, told: 'stuck' }],
+  },
   'github-undo': {
-    // a past one: its line in the log changes, and what it mended is broken again
-    yes: s => ['receipt', s.look == null ? { ...s, end: 'undone' } : { ...s, log: s.log.map((e, i) => i === s.look ? { ...e, end: 'undone' } : e), done: s.done.filter(g => g !== s.log[s.look].goal) }],
+    yes: s => ['undoing', s],
     no: s => ['undo', { ...s, told: 'no-undo' }],
     asked: s => ['undo', { ...s, told: 'asked-undo' }],
   },
-  watching: { broke: s => ['receipt', { ...s, end: 'broke' }], later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['receipt', { ...s, end: 'undone' }], home: s => ['home', { ...s, stands: 'watching' }] },
+  watching: { broke: s => ['receipt', { ...s, end: 'broke' }], later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['undoing', s], home: s => ['home', { ...s, stands: 'watching' }] },
   receipt: {
     undo: s => [shown(s).end === 'live' ? 'undo' : 'receipt', s],
     wrong: s => [s.end === 'undone' ? 'sendback' : 'receipt', s],
@@ -533,15 +556,17 @@ const ways = {
     pick: (s, goal) => choices(s).some(g => g.id === goal) ? ['goal', begin(aside(s), goal)] : ['home', s],
     wait: (s, i) => {
       const goal = s.kept[i];
-      if (!goal || (goal.stopped && s.stands)) return ['home', s];
+      if (!goal || ((goal.stopped || goal.fell) && s.stands)) return ['home', s];
       const next = { ...aside(s), ...goal, kept: without(s.kept, i) };
+      if (goal.fell === 'undone') return ['sendback', { ...resumed(next, goal), end: 'undone' }];
+      if (goal.fell) return ['receipt', { ...resumed(next, goal), end: 'broke' }];          // there it says what putting it right uses
       if (goal.stopped) return ['limit', { ...next, stopped: false }];
       return ['budget', fits(next) ? next : { ...next, limit: firstLimit(next) }];
     },
     drop: (s, i) => {
       const goal = s.kept[i];
       if (!goal) return ['home', s];
-      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', goal.limit) }] : s.log, told: goal.stopped ? 'deleted' : 'dropped', taken: goal.stopped ? null : { goal, i } }];
+      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', goal.limit) }] : s.log, told: goal.stopped || goal.fell ? 'deleted' : 'dropped', gone: goal.fell ? goal.paid : goal.limit, taken: goal.stopped || goal.fell ? null : { goal, i } }];
     },
     back: s => ['home', s.taken && choices(s).some(g => g.id === s.taken.goal.goal) ? { ...s, kept: [...s.kept.slice(0, s.taken.i), s.taken.goal, ...s.kept.slice(s.taken.i)] } : s],
     look: (s, i) => s.log[i] ? ['receipt', { ...s, look: i }] : ['home', s],
@@ -576,11 +601,11 @@ function opened(step, kept) {
   if (step === 'limit' && !over(state)) Object.assign(state, FRESH, { goal: 'mail', limit: LIMITS[0] });
   if (past && !['reading', 'scan'].includes(step)) {
     const other = g => g !== state.goal && g.goal !== state.goal;
-    Object.assign(state, { done: state.done.filter(other), log: state.log.filter(other), kept: state.kept.filter(other) });
+    Object.assign(state, { done: state.done.filter(other), log: state.log.filter(e => other(e) || e.end !== 'live'), kept: state.kept.filter(other) });
   }
   if (step === 'ask') state.typed = state.typed || 'Make it better';
   if (step === 'mailed') state.mail = state.mail || MAIL;
-  state.end = step === 'receipt' ? state.end || 'live' : of === 'receipt' ? 'live' : step === 'sendback' && state.end === 'undone' ? 'undone' : null;
+  state.end = step === 'receipt' ? state.end || 'live' : step === 'undoing' ? state.end : of === 'receipt' ? 'live' : step === 'sendback' && state.end === 'undone' ? 'undone' : null;
   if (['approve', 'watching', 'receipt'].includes(of) && state.end !== 'stopped') while (over(state)) state.limit += 10;
   if (state.from >= Math.min(needs(state), state.limit)) state.from = 0;
   return { step, state };

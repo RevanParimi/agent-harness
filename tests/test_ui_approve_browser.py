@@ -36,12 +36,17 @@ STATES = {
     "it broke": ("approve", [*YES, "~", "something breaks"]),
     "it puts that right": ("approve", [*YES, "~", "something breaks", "Let it put"]),
     "asked after it broke": ("approve", [*YES, "~", "something breaks", "Let it put", "later"]),
-    "undone while it watched": ("approve", [*YES, "Undo now"]),
-    "what was wrong": ("approve", [*YES, "Undo now", "Say what was wrong"]),
+    "putting it back": ("approve", [*YES, "Undo now"]),
+    "an undo that fails": ("approve", [*YES, "Undo now", "~", "old version does not start"]),
+    "undone while it watched": ("approve", [*YES, "Undo now", "2 min later"]),
+    "undone, and kept at home": ("approve", [*YES, "Undo now", "2 min later", "Back to your app"]),
+    "the question about the database": ("scan", ["Home", "=Let people pick up at a time", "Give it", "See what", "Start", "later"]),
+    "undo with something newer live": ("home", ["There is no backup", "See what", "Start", "later", *YES, "30 min later", "Choose what is next", "Make the order", "Undo this"]),
+    "what was wrong": ("approve", [*YES, "Undo now", "2 min later", "Say what was wrong"]),
     "undo a past change": ("home", ["Make the order", "Undo this"]),
     "undo, the owner is asked": ("home", ["Make the order", "Undo this", "Undo it at", "~", "owner, so GitHub"]),
     "undo at GitHub": ("home", ["Make the order", "Undo this", "Undo it at"]),
-    "a past change is undone": ("home", ["Make the order", "Undo this", "Undo it at", "you allow it"]),
+    "a past change is undone": ("home", ["Make the order", "Undo this", "Undo it at", "you allow it", "2 min later"]),
     "refused": ("approve", ["Send it back", "~", "Delete the change"]),
     "a refused one, later": ("approve", ["Send it back", "~", "Delete the change", "Make the order"]),
 }
@@ -79,6 +84,7 @@ const out = { asked: [] }, errors = [];
   // 1. what a yes is given for: today and after, risk, undo, cost, and each line of "done when" with its proof
   let p = await open('customer?step=approve');
   out.question = await text(p, '#screen .in');
+  out.foot = await text(p, '.foot');
   out.level = await p.locator('.level .on').count();
   out.files = [await p.locator('.files').isVisible()];
   await tap(p, '~'); out.files.push(await p.locator('.files li').count());
@@ -101,14 +107,14 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Let it put that right'); out.right = [await step(p), await text(p, '#screen .in')];
   await tap(p, 'later'); out.putRight = await text(p, '#screen .in');
   // 4. undone at one tap while it is watched, what was wrong, and Back
-  await tap(p, 'Put it live', 'you allow it', 'Undo now', 'Say what was wrong'); out.wrong = [await step(p), await text(p, '#screen h2'), await p.locator('.gone').count()];
+  await tap(p, 'Put it live', 'you allow it', 'Undo now'); out.undoing = [await step(p), await text(p, '#screen .in')]; await tap(p, '2 min later'); out.checked = await text(p, '#screen .marks'); await tap(p, 'Say what was wrong'); out.wrong = [await step(p), await text(p, '#screen h2'), await p.locator('.gone').count()];
   await tap(p, 'Not now'); out.wrong.push(await step(p), await text(p, '#screen h2'));
   await p.goBack(); out.wrong.push(await step(p));
   // 5. a past change is undone from home: what it mended is broken again
   await p.goto(base + 'customer?step=signin'); await p.goto(base + 'customer?step=home&past');
   await tap(p, 'Make the order', 'Undo this change'); out.undo = [await step(p), await text(p, '#screen .in')];
-  await tap(p, 'Undo it at GitHub', 'you allow it'); out.undone = [await step(p), await text(p, '#screen h2'), await text(p, '.foot')];
-  await tap(p, 'Back'); out.home = [await text(p, '#screen h2'), await text(p, '.did button')];
+  await tap(p, 'Undo it at GitHub', 'you allow it', '2 min later'); out.undone = [await step(p), await text(p, '#screen h2'), await text(p, '.foot')];
+  await tap(p, 'Back'); out.home = [await text(p, '#screen h2'), await text(p, '.did button'), await text(p, '.links .link-to')];
   // 6. refused: deleted only after a second tap
   await p.goto(base + 'customer?step=signin'); await p.goto(base + 'customer?step=approve&drop');
   await tap(p, 'Send it back'); out.drop = [await p.locator('.delete').isVisible()];
@@ -119,24 +125,36 @@ const out = { asked: [] }, errors = [];
   await tap(p, ...states['Railway first'][1]); out.alone = [await text(p, '.foot .main'), await text(p, '.then li'), await p.locator('.then li').count()];
   await p.context().close();
 
-  // 7. at the size of a computer
+  // 7. at the size of a computer; it runs beside the phones, in pages of its own
   out.full = [];
-  p = await open('customer?size=full&step=approve', 1280, 720);
-  for (const [name, [first, taps]] of Object.entries(states)) for (const width of [1440, 960]) {
-    await p.setViewportSize({ width, height: 900 });
-    await p.goto(base + 'customer?size=full&' + (name + width).replace(/\W/g, '') + '&step=' + first); await tap(p, ...taps);
-    out.full.push([name, width, await step(p), await p.evaluate(() => {
-      const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); }, a = box('#screen .a'), b = box('#screen .b'), f = box('#screen .foot'), w = box('#screen');
-      const wide = [...document.querySelectorAll('#screen *')].filter(e => e.getBoundingClientRect().right > w.right + 1).length;
-      return { beside: b ? a.right <= b.left + 1 : null, under: f.top >= a.bottom - 1 && f.bottom <= w.bottom + 1, wide, page: document.documentElement.scrollWidth <= innerWidth };
-    })]);
-  }
-  await p.context().close();
+  const computer = async () => {
+    const p = await open('customer?size=full&step=approve', 1280, 720);
+    for (const [name, [first, taps]] of Object.entries(states)) for (const width of [1440, 960]) {
+      await p.setViewportSize({ width, height: 900 });
+      await p.goto(base + 'customer?size=full&' + (name + width).replace(/\W/g, '') + '&step=' + first); await tap(p, ...taps);
+      out.full.push([name, width, await step(p), await p.evaluate(() => {
+        const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); }, a = box('#screen .a'), b = box('#screen .b'), f = box('#screen .foot'), w = box('#screen');
+        const wide = [...document.querySelectorAll('#screen *')].filter(e => e.getBoundingClientRect().right > w.right + 1).length;
+        return { beside: b ? a.right <= b.left + 1 : null, under: f.top >= a.bottom - 1 && f.bottom <= w.bottom + 1, wide, page: document.documentElement.scrollWidth <= innerWidth };
+      })]);
+    }
+    await p.context().close();
+  };
 
   // 8. a phone: what one decides on is seen before the first scroll, and the phone check in every state at every size
   const phone = { isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
   p = await open('customer?step=approve', 390, 844, phone);
-  out.first = await p.evaluate(() => { const foot = document.querySelector('.foot').getBoundingClientRect().top; return [...document.querySelectorAll('.turn, .facts>div')].map(e => e.getBoundingClientRect().bottom <= foot); });
+  out.first = []; out.long = [];
+  const seen = () => p.evaluate(() => { const foot = document.querySelector('.foot').getBoundingClientRect().top; return [...document.querySelectorAll('.turn, .facts>div')].map(e => e.getBoundingClientRect().bottom <= foot); });
+  // each of the four goals, and one in their own words that is long
+  for (const goal of ['mail', 'backup', 'speed', 'pickup']) {
+    await p.evaluate(goal => { const s = Journey.opened('approve', null).state; history.replaceState({ state: { ...s, goal } }, ''); }, goal);
+    await p.reload(); await p.waitForSelector('#page[aria-busy=false]'); out.first.push([goal, await seen()]);
+  }
+  await p.evaluate(words => { const s = Journey.opened('approve', null).state; history.replaceState({ state: { ...s, words } }, ''); }, 'Make the emails arrive again. '.repeat(12));
+  await p.reload(); await p.waitForSelector('#page[aria-busy=false]');
+  const tall = () => p.evaluate(() => Math.round(document.querySelector('.asks h2').clientHeight / parseFloat(getComputedStyle(document.querySelector('.asks h2')).lineHeight)));
+  out.long.push(await tall()); await p.locator('.asks .all-of-it').tap(); out.long.push(await tall(), await text(p, '.asks .all-of-it'));
   await p.context().close();
   const run = '(' + fs.readFileSync(check, 'utf8') + ')()', kept = [];
   out.checks = [];
@@ -157,7 +175,7 @@ const out = { asked: [] }, errors = [];
       await p.context().close();
     }
   };
-  await Promise.all([lane(), lane(), lane()]);
+  await Promise.all([lane(), lane(), computer()]);
   out.errors = errors;
   await browser.close();
   process.stdout.write(JSON.stringify(out));
@@ -187,13 +205,21 @@ class Browser(unittest.TestCase):
         cls.got = json.loads(run.stdout)
 
     def test_the_question_says_what_a_yes_is_given_for(self):
-        for words in ("A customer orders, and no email comes.", "The email comes within a minute.", "At worst: an email comes twice", "One tap for 30 minutes", "After that GitHub asks you first", "13.2M of 20M used",
+        for words in ("A customer orders, and no email comes.", "The email comes within a minute.", "At worst: an email comes twice", "One tap for 30 minutes", "After that GitHub asks you first", "13.2M of 20M tokens", "GitHub then lets it change anything in it",
                       "Your bill at Railway stays as it is.", "A test order got its email after 8 seconds", "We made one fail", "214 checks passed, 6 of them new", "GitHub asks you", "Prices, payments"):
             self.assertIn(words, self.got["question"])
+        self.assertIn("Next, GitHub asks for your yes.", self.got["foot"])
         self.assertEqual((self.got["level"], self.got["files"]), (1, [False, 4]))
 
     def test_on_a_phone_what_one_decides_on_is_seen_before_the_first_scroll(self):
-        self.assertEqual(self.got["first"], [True] * 4)          # today and after, risk, undo, cost
+        for goal, seen in self.got["first"]:
+            with self.subTest(goal):
+                self.assertEqual(seen, [True] * 4)          # today and after, risk, undo, cost
+
+    def test_a_long_goal_is_cut_and_shown_whole_at_a_tap(self):
+        cut, whole, words = self.got["long"]
+        self.assertEqual((cut, words), (3, "Show less"))
+        self.assertGreater(whole, 5)
 
     def test_sending_back_needs_words_and_keeps_them(self):
         g = self.got
@@ -209,8 +235,9 @@ class Browser(unittest.TestCase):
         self.assertIn("About: An email that fails is tried three more times", words)
         again = self.got["again"]
         self.assertIn("Changed as you asked. It waits for you.", again)
-        self.assertLess(again.index("Why it went back"), again.index("Today"))
-        self.assertIn("15.3M of 20M used", again)
+        self.assertLess(again.index("You said"), again.index("After your yes"))
+        self.assertNotIn("Changed after your words", again)          # their words stand there once
+        self.assertIn("15.3M of 20M tokens", again)
         self.assertIn("What you sent back is now a check of its own", again)
 
     def test_github_asks_on_a_page_of_its_own_and_a_no_puts_nothing_live(self):
@@ -236,10 +263,16 @@ class Browser(unittest.TestCase):
         self.assertIn("It puts that right", words)
         self.assertNotIn("your words", words.lower())
         self.assertIn("Put right. It waits for you.", self.got["putRight"])
-        self.assertIn("What broke is now a check of its own", self.got["putRight"])
+        self.assertIn("An order that has its email gets no second one.", self.got["putRight"])
 
     def test_after_an_undo_it_asks_what_was_wrong(self):
         self.assertEqual(self.got["wrong"], ["sendback", "Say what was wrong", 0, "receipt", "Undone. Your app is as it was.", "sendback"])
+
+    def test_undoing_takes_two_minutes_and_is_checked(self):
+        step, words = self.got["undoing"]
+        self.assertEqual(step, "undoing")
+        self.assertIn("Until then your customers still see the new one.", words)
+        self.assertIn("The shop answers", self.got["checked"])
 
     def test_a_past_change_is_undone_with_a_new_yes(self):
         step, words = self.got["undo"]
@@ -249,11 +282,12 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["undone"], ["receipt", "Undone. Your app is as it was.", "Back"])
         self.assertEqual(self.got["home"][0], "Orders come in, but their emails do not go out.")
         self.assertIn("Undone, Wednesday", self.got["home"][1])
+        self.assertIn("What it did is kept.", self.got["home"][2])
 
     def test_a_change_is_refused_after_a_second_tap(self):
         seen, step, told, line = self.got["drop"]
         self.assertEqual((seen, step), (False, "home"))
-        self.assertIn("The 13.2M stay used.", told)
+        self.assertIn("The 13.2M tokens stay used.", told)
         self.assertIn("Not put live, work deleted", line)
 
     def test_at_the_size_of_a_computer(self):
