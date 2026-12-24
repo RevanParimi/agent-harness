@@ -71,7 +71,9 @@ const out = { asked: [] }, errors = [];
   // 3. the limit is reached: it stops, asks, and goes on
   await tap(p, 'Start'); await tap(p, 'later');
   out.limit = [await at(p), await text(p, '.asks'), await text(p, '.meter')];
-  await tap(p, 'Allow up to 20M'); await tap(p, 'later');
+  await tap(p, 'Allow up to 20M');
+  out.goesOn = [await text(p, '.meter'), await text(p, '.later')];
+  await tap(p, 'later');
   out.words = [await text(p, '.asks h2'), await p.locator('.asks b').count()];
   // 4. sent back in the customer's words, and undone
   await tap(p, 'Send it back');
@@ -80,7 +82,7 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Send it back');
   out.sent = [await at(p), await text(p, 'blockquote')];
   await tap(p, 'later');
-  out.again = [await text(p, '.asks'), await text(p, 'blockquote')];
+  out.again = [await text(p, '.asks'), await text(p, '.marks'), await text(p, '#note')];
   await tap(p, 'Put it live'); await tap(p, 'Undo now');
   out.undone = await text(p, '#screen .in');
   await tap(p, 'Back to what it found');
@@ -102,6 +104,16 @@ const out = { asked: [] }, errors = [];
   out.jump = await at(p);
   await p.goto(base + 'customer?step=nothing');
   out.nothing = await p.evaluate(() => document.querySelector('#screen .in').dataset.step);
+  // a tap on the path never shows a state that cannot be: the receipt of a change that went live, a limit that was enough
+  await p.goto(base + 'customer');
+  out.decides = await p.locator('#path .decides').allInnerTexts();
+  await p.locator('.open[data-step=receipt]').click();
+  out.jumpEnd = await text(p, '#screen h2');
+  await p.goto(base + 'customer?step=budget');
+  await p.locator('.seg button', { hasText: '10M' }).click();
+  await p.locator('.open[data-step=watching]').click();
+  await p.locator('#walk button[aria-label^=Next]').click();
+  out.jumpLow = [await text(p, '#screen h2'), await text(p, '.facts')];
   // every screen keeps its button in sight on a low computer window
   await p.setViewportSize({ width: 1280, height: 720 });
   out.foot = [];
@@ -196,6 +208,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(at, ["limit", "limit", "working"])
         self.assertIn("It stopped at your limit, 10M", asks)
         self.assertIn("10M of 10M tokens used", used)
+        self.assertEqual(self.got["goesOn"], ["10.8M of 20M tokens used", "Example: 12 min later"])         # on from where it stopped
 
     def test_the_customers_words_are_text_and_come_back(self):
         g = self.got
@@ -203,19 +216,29 @@ class Browser(unittest.TestCase):
         self.assertTrue(g["empty"])
         self.assertEqual(g["sent"], [["working"] * 3, "Keep the copies for 60 days"])
         self.assertIn("Changed as you asked", g["again"][0])
-        self.assertIn("Keep the copies for 60 days", g["again"][1])
+        self.assertTrue(g["again"][1].startswith("Changed after your words: “Keep the copies for 60 days”"))
+        self.assertIn("the change shown stays the example’s", g["again"][2])
 
     def test_undo_brings_the_app_back_and_nothing_counts_as_done(self):
         self.assertIn("Undone. Your app is as it was.", self.got["undone"])
         self.assertEqual(self.got["foundAgain"], 3)
 
     def test_after_a_receipt_the_rest_is_offered(self):
-        self.assertEqual(self.got["next"], ["Two things are left", 2, 1])
+        self.assertEqual(self.got["next"], ["Two things need care.", 2, 1])
 
     def test_without_the_cloud_it_says_what_it_could_not_see(self):
         g = self.got
         self.assertEqual((g["boxFocus"], g["noCloud"][0], g["withCloud"]), ("checkbox", 2, 3))
         self.assertIn("could not see", g["noCloud"][1])
+
+    def test_the_path_names_every_decision(self):
+        self.assertEqual(len(self.got["decides"]), 7)
+        self.assertEqual([d for d in self.got["decides"] if not d.startswith("Decides: ")], ["Nothing to decide."])
+
+    def test_a_tap_on_the_path_shows_what_can_be(self):
+        self.assertEqual(self.got["jumpEnd"], "Done, and it works")
+        self.assertEqual(self.got["jumpLow"][0], "Done, and it works")
+        self.assertIn("13.2M of 20M", self.got["jumpLow"][1])
 
     def test_the_path_opens_any_step(self):
         self.assertEqual((self.got["jump"], self.got["nothing"]), (["approve"] * 3, "signin"))

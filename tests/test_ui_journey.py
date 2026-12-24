@@ -54,6 +54,7 @@ class Journey(unittest.TestCase):
             self.assertTrue(s["id"] == "working" or s["minutes"] > 0, s["id"])          # the work takes as long as its goal does
             if s["who"] == "you":
                 self.assertTrue(s["asks"].endswith("?") and s["ifNot"], s["id"])
+                self.assertLessEqual(len(s.get("decides", "")), 44, s["id"])          # one line of the path
 
     def test_it_never_holds_a_right_before_the_customer_gave_it_nor_after_the_change(self):
         may = {s["id"]: s["may"] for s in self.call("steps")}
@@ -130,6 +131,52 @@ class Journey(unittest.TestCase):
         state = {**self.call("start"), "sent": 4}
         self.assertGreater(self.call("used", state), 20)
         self.assertEqual(self.walk(("later",), step="working", state=state)[0], ["limit"])
+
+    def test_work_never_runs_backwards(self):
+        # stopped at the limit: it goes on from there, for the time that is left
+        state = {**self.call("start"), "limit": 10}
+        first = self.call("leg", state)
+        self.assertEqual((first["from"], first["to"], first["kind"]), (0, 10, "first"))
+        _, more = self.walk(("more",), step="limit", state=state)
+        second = self.call("leg", more)
+        self.assertEqual((second["from"], second["to"], second["kind"]), (10, 13.2, "limit"))
+        self.assertGreater(second["now"], 10)
+        self.assertLessEqual(second["now"], 13.2)
+        self.assertAlmostEqual(first["minutes"] + second["minutes"], 131, delta=1)
+        # sent back: it goes on from what was used, for the 25 minutes that the words cost
+        _, back = self.walk(("back", "x"), step="approve", state=self.call("start"))
+        third = self.call("leg", back)
+        self.assertEqual((third["from"], third["to"], third["minutes"], third["kind"]), (13.2, 15.3, 25, "sent"))
+        # a new start is a new run
+        _, new = self.walk(("start",), step="budget", state=back)
+        self.assertEqual((new["from"], new["sent"], new["say"]), (0, 0, None))
+        _, other = self.walk(("pick", "speed"), step="scan", state=back)
+        self.assertEqual((other["from"], other["sent"], other["say"]), (0, 0, None))
+
+    def test_every_step_reached_by_a_tap_on_the_path_can_be(self):
+        start = self.call("start")
+        for state in (start, {**start, "limit": 10}, {**start, "goal": "backup", "limit": 10}, {**start, "end": "stopped", "limit": 10}, {**start, "sent": 4, "from": 19.5}):
+            for step in (s["id"] for s in self.call("steps")):
+                with self.subTest(step=step, state=state):
+                    got = self.call("opened", step, state)["state"]
+                    leg = self.call("leg", got)
+                    self.assertLess(leg["from"], leg["to"])
+                    if step in ("approve", "watching") or (step == "receipt" and got["end"] == "live"):
+                        self.assertLessEqual(self.call("used", got), got["limit"])
+                    if step == "receipt":
+                        self.assertEqual(got["end"], state["end"] or "live")
+
+    def test_what_the_checks_count_grows_with_the_customers_words(self):
+        start = self.call("start")
+        self.assertEqual(self.call("checked", start), [214, 6])
+        self.assertEqual(self.call("checked", {**start, "sent": 2}), [216, 8])
+
+    def test_the_example_keeps_the_promises_of_connect(self):
+        # it reads counts and errors; it never holds names, a list of customers, or the value of a setting
+        for goal in self.call("goals"):
+            told = json.dumps(goal).lower()
+            for word in ("password", "on a list", "sign-in"):
+                self.assertNotIn(word, told, goal["id"])
 
     def test_undo_is_one_tap_while_it_watches_and_after(self):
         for step in ("watching", "receipt"):

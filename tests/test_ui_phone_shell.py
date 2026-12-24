@@ -238,6 +238,8 @@ const NIGHT = '?night=2025-03-09';
   out.cold = [await text(p, 'h1'), ...await said(), await see(p, '#page .grid')];
   await p.goto(base + 'rules'); await settle(p);
   out.coldOther = await text(p, 'h1');
+  await p.goto(base + 'customer?step=budget'); await ready(p);
+  out.coldCustomer = [await p.title(), await text(p, '#screen h2')];
   await c.setOffline(false);
   await p.goto(base + NIGHT); await ready(p);
   out.warm = [await said(), await see(p, '#page .grid')];
@@ -398,6 +400,11 @@ class Browser(unittest.TestCase):
         self.assertFalse(grid)
         self.assertEqual(self.got["coldOther"], "The Rules page is not built yet.")
         self.assertEqual(self.got["warm"], [["", ""], True])
+
+    def test_with_no_connection_the_customers_screens_open_as_themselves(self):
+        title, screen = self.got["coldCustomer"]
+        self.assertIn("The customer’s journey", title)
+        self.assertEqual(screen, "What may it use?")
 
     def test_no_reading_of_the_log_is_kept_on_the_phone(self):
         self.assertIn("/shell.js", self.got["kept"])

@@ -86,8 +86,8 @@ const screens = {
     return {
       title: 'Connect your app',
       body: [code, cloud,
-        block('What it may do now', list([['see', 'Read the code of this one repository'], ...(s.cloud ? [['see', 'Read errors, and the names of settings, not their values']] : []),
-          ['no', 'Change anything, anywhere'], ['no', 'See your customers’ names, emails or orders']])),
+        block('What it may do now', list([['see', 'Read the code of this one repository'], ...(s.cloud ? [['see', 'Read errors and counts, and the names of settings, not their values']] : []),
+          ['no', 'Change anything, anywhere'], ['no', 'See who your customers are, or what they ordered']])),
         p('fine', 'Reading uses at most 2M tokens, about $1. You can take these rights back at any time.')],
       foot: [main('Read my app', 'read')],
     };
@@ -115,9 +115,12 @@ const screens = {
       box.onchange = () => { stay('pick', g.id); $('#screen input:checked').focus({ preventScroll: true }); };
       rows.append(add(row, el('i', g.id === 'mail' ? 'bad' : 'risk', i + 1), add(el('span'), el('b', '', g.title), el('small', '', g.seen)), box));
     });
+    // the worst first, also in the title
+    const care = n => `${['No', 'One', 'Two', 'Three'][n]} thing${n === 1 ? ' needs' : 's need'} care.`;
+    const title = !found.length ? 'Nothing else stands out' : found[0].id === 'mail' ? `Orders come in, but their emails do not go out.${found.length > 1 ? ' ' + care(found.length - 1).replace(' thing', ' more thing') : ''}` : care(found.length);
     const said = found.map((g, i) => `${i + 1}, ${partName(g)}: ${g.title}`).join('. ');
     return {
-      title: !found.length ? 'Nothing else stands out' : s.done.length ? `${found.length === 1 ? 'One thing is' : 'Two things are'} left` : `Your app works. ${found.length === 3 ? 'Three' : 'Two'} things need care.`,
+      title,
       body: [map(marks, `Your app: the shop sends orders, orders send emails and go to the database. ${said}`), found.length ? rows : p('lead', 'It goes on watching, and tells you when something does.'),
         !s.cloud && add(el('div', 'hint'), p('', 'It read the code only. What fails while the app runs, it could not see.'), quiet('Connect Railway and look again', 'cloud', true))],
       foot: [found.length ? main('Start with this one', 'choose') : button('main', 'Start the example again', () => show('signin', J.start()))],
@@ -161,14 +164,18 @@ const screens = {
   },
 
   working: s => {
-    const g = J.goalOf(s);
+    const g = J.goalOf(s), { kind, now: far, minutes } = J.leg(s);
+    const doing = {
+      first: [['yes', 'Wrote a test that fails today'], ['yes', `Changed ${g.files} files in its own copy`], ['now', 'Runs every check'], ['todo', 'A second agent reads the change']],
+      limit: [['yes', 'The change is written'], ['yes', 'Most checks are done'], ['now', 'Runs the last checks'], ['todo', 'A second agent reads the change']],
+      sent: [['yes', 'Read your words'], ['now', 'Changes its own copy'], ['todo', 'Runs every check again'], ['todo', 'A second agent reads what is new']],
+    }[kind];
     return {
-      title: s.sent ? 'It works on your words' : 'It is working',
-      body: [s.say && add(el('blockquote'), p('', s.say)),
+      title: { first: 'It is working', limit: 'It goes on where it stopped', sent: 'It works on your words' }[kind],
+      body: [kind === 'sent' && add(el('blockquote'), p('', s.say)),
         p('lead', 'It needs nothing from you. You can close this: a message comes when it is ready, or if it needs you.'),
-        list([['yes', 'Wrote a test that fails today'], ['yes', `Changed ${g.files} files in its own copy`], ['now', 'Runs every check'], ['todo', 'A second agent reads the change']]),
-        meter(s, Math.min(J.used(s) * .6, s.limit * .8))],
-      foot: [later(J.clock(s).find(r => r.id === 'working').minutes)],
+        list(doing), meter(s, far)],
+      foot: [later(minutes)],
     };
   },
 
@@ -197,11 +204,10 @@ const screens = {
     return {
       asks: s.sent ? 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.',
       title: J.wordsOf(s),
-      body: [s.say && add(el('blockquote'), p('fine', 'You asked for'), p('', s.say)),
-        map({ [g.part]: { kind: 'change' } }, `What changes: ${partName(g)}. The other parts stay as they are.`),
-        block('What changes', list(g.changes.map(t => ['yes', t]))),
+      body: [map({ [g.part]: { kind: 'change' } }, `What changes: ${partName(g)}. The other parts stay as they are.`),
+        block('What changes', list([...(s.say ? [['yes', `Changed after your words: “${s.say}”`]] : []), ...g.changes.map(t => ['yes', t])])),
         facts([['Risk', g.risk, g.why], ['Undo', 'One tap', 'The old version is back within 2 minutes.'],
-          ['Checked', `${g.checks[0]} checks passed`, `${g.checks[1]} of them new. A second agent read the change.`], ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)}`, J.dollars(J.used(s))]])],
+          ['Checked', `${J.checked(s)[0]} checks passed`, `${J.checked(s)[1]} of them new. A second agent read the change.`], ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)}`, J.dollars(J.used(s))]])],
       foot: [main(s.cloud ? 'Put it live' : 'Connect Railway and put it live', 'live'), quiet('Send it back', () => { saying = true; draw(true); })],
     };
   },
@@ -218,7 +224,7 @@ const screens = {
 
   receipt: s => {
     const g = J.goalOf(s), live = s.end === 'live', rest = J.found({ ...s, done: live ? [...s.done, g.id] : s.done }).length;
-    const asked = block('You asked', p('', J.wordsOf(s))), use = ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)}`, J.dollars(J.used(s))];
+    const asked = block('You asked', p('', J.wordsOf(s))), use = ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)}`, `${J.dollars(J.used(s))}. The first scan is counted apart: at most 2M.`];
     const on = rest > 0 && main(live ? 'Choose what is next' : 'Back to what it found', 'again');
     if (!live) return {
       title: s.end === 'undone' ? 'Undone. Your app is as it was.' : 'Stopped at your limit. Nothing went live.',
@@ -228,7 +234,7 @@ const screens = {
     return {
       title: 'Done, and it works',
       body: [map({ ...mended(s), [g.part]: { kind: 'mended' } }, `${partName(g)}: mended`), add(el('div', 'say'), p('big', g.proof), p('fine', `Live since ${J.at(s, 'watching')}, watched for 30 minutes`)), asked,
-        facts([['Checked', `${g.checks[0]} checks passed`, 'A second agent read the change.'], use, ['It may now', 'Read only', 'Its right to put live ended with this change.']]),
+        facts([['Checked', `${J.checked(s)[0]} checks passed`, 'A second agent read the change.'], use, ['It may now', 'Read only', 'Its right to put live ended with this change.']]),
         block('Not done', p('', g.left))],
       foot: [on || button('main', 'Start the example again', () => show('signin', J.start())), quiet('Undo this change', 'undo')],
     };
@@ -253,16 +259,19 @@ function drawScreen() {
   const inside = add(el('div', 'in'), asks ? add(el('div', 'asks'), p('', asks), h2) : h2, ...body);
   inside.dataset.step = now.step;
   box.replaceChildren(head, inside, add(el('div', 'foot'), ...foot));
+  const step = J.find(now.step);
+  // the example's own words, on a phone only: beside the path they stand in the row
+  if (step && step.ifNot) inside.append(add(el('div', 'else'), el('b', '', 'If they do not go on'), p('', step.ifNot)));
 
   const at = J.steps.findIndex(s => s.id === (now.step === 'limit' ? 'working' : now.step)), here = J.steps[at];
   const move = (to, text, d) => {
-    const b = button('', null, () => show(to.id, now.state));
+    const b = button('', null, () => jump(to.id));
     b.append(icon(d));
     b.setAttribute('aria-label', text + (to ? ': ' + to.name : ''));
     b.disabled = !to;
     return b;
   };
-  const all = button('all', 'The journey', () => show(null, now.state));
+  const all = button('all', 'The journey', () => jump(null));
   $('#walk').replaceChildren(all, el('span', '', here.n ? `Screen ${here.n} of ${J.sums(now.state).screens}` : 'In between'),
     move(J.steps[at - 1] || false, 'Earlier step', 'M14.5 5.5L8 12l6.5 6.5'), move(J.steps[at + 1] || false, 'Next step', 'M9.5 5.5L16 12l-6.5 6.5'));
 }
@@ -286,17 +295,14 @@ function drawPath() {
     const li = el('li', `st ${step.who} m${step.may}` + (on ? ' on' : ''));
     const rail = el('span', 'rail');
     rail.append(step.who === 'you' ? el('i', '', step.n) : el('i'));
-    const b = button('open', step.name, () => show(step.id, now.state));
+    const b = button('open', step.name, () => jump(step.id));
     b.dataset.step = step.id;
     if (on) b.setAttribute('aria-current', 'step');
     const what = add(el('div', 'what'), el('h2'), p('q', step.asks ? `“${step.asks}”` : step.what));
     what.firstChild.append(b, el('span', 'mins', J.lasts(minutes)));
     if (RIGHTS[step.id]) what.append(p('from', RIGHTS[step.id]));
-    if (on && step.asks) {
-      const dl = el('dl');
-      for (const [name, text] of [['They decide', step.decides || 'Nothing, it is only to be read.'], ['If not', step.ifNot]]) dl.append(el('dt', '', name), el('dd', '', text));
-      what.append(dl);
-    }
+    if (step.asks) what.append(add(p('decides', ''), el('b', '', step.decides ? 'Decides: ' : ''), step.decides || 'Nothing to decide.'));
+    if (on && step.ifNot) what.append(add(p('ifnot', ''), el('b', '', 'If not: '), step.ifNot));
     const may = add(el('span', 'may'), RIGHTS[step.id] && el('span', '', RIGHTS[step.id]), el('i'));
     li.append(el('span', 'time', at), rail, what, may);
     ol.append(li);
@@ -305,7 +311,7 @@ function drawPath() {
 }
 
 const WHY = [
-  ['It shows what it knows before it asks for anything.', 'The scan needs only the right to read. The customer sees that it understands the app before a goal, a limit or a card comes up.'],
+  ['It shows what it knows before it asks for anything.', 'The scan needs only the right to read. The customer sees that it understands the app before a goal or a limit comes up.'],
   ['A right is given at the step that needs it.', 'Reading at Connect, its own copy at Budget, the live app at Approve, for this one change. After that it can only read again.'],
   ['The limit comes after the goal.', 'A guess needs a goal to guess about. Before that a limit would be a number from nowhere.'],
   ['A person taps before anything goes live.', 'For the first change always. Later the customer may let small ones through by a rule.'],
@@ -314,6 +320,7 @@ const OPEN = [
   ['Who signs in first?', 'This path is for one person with a live app. A company would first add its team and its own rules, as one more screen after Connect.'],
   ['Who pays for the first scan?', 'Here the customer does, at most 2M tokens, said before it starts. The other way is a free first scan, which we pay for.'],
   ['Repository and cloud account together?', 'Here both on one screen, and the cloud can wait. Without it the worst finding of the example would stay unseen.'],
+  ['When does the customer pay?', 'No screen asks for it yet. The likely place is Budget, before the start, once pricing is decided.'],
 ];
 function drawWhy() {
   const part = (title, rows, cls) => {
@@ -342,7 +349,7 @@ function draw(moved) {
     const top = $('#screen .in') ? $('#screen .in').scrollTop : 0;
     drawScreen();
     $('#screen .in').scrollTop = moved ? 0 : top;
-    $('#note').textContent = 'Invented example. It works by tapping; nothing is sent.' + (now.state.words && ['budget', 'working', 'approve', 'watching', 'receipt'].includes(now.step) ? ' Your own words are carried along; the change shown stays the example’s.' : '');
+    $('#note').textContent = 'Invented example. It works by tapping; nothing is sent.' + ((now.state.words || now.state.say) && ['budget', 'working', 'approve', 'watching', 'receipt'].includes(now.step) ? ' Your own words are carried along; the change shown stays the example’s.' : '');
   }
 }
 
@@ -357,6 +364,8 @@ function show(step, state) {
   history.pushState({ state }, '', address(step));
   arrive(true);
 }
+/* a step chosen on the path or with the arrows, not reached by the screen's own button: shown in a state that can be */
+const jump = step => show(step, step ? J.opened(step, now.state).state : now.state);
 /* a choice on the same step: no new one */
 function stay(name, given) {
   now.state = J.act(now.step, now.state, name, given).state;
