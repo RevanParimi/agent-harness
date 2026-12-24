@@ -294,7 +294,7 @@ function drawPath() {
     if (RIGHTS[step.id]) what.append(p('from', RIGHTS[step.id]));
     if (on && step.asks) {
       const dl = el('dl');
-      for (const [name, text] of [['They decide', step.decides || 'Nothing, it is only to be read.'], ['If they stop', step.ifNot]]) dl.append(el('dt', '', name), el('dd', '', text));
+      for (const [name, text] of [['They decide', step.decides || 'Nothing, it is only to be read.'], ['If not', step.ifNot]]) dl.append(el('dt', '', name), el('dd', '', text));
       what.append(dl);
     }
     const may = add(el('span', 'may'), RIGHTS[step.id] && el('span', '', RIGHTS[step.id]), el('i'));
