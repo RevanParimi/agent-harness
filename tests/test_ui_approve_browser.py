@@ -114,6 +114,9 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Send it back'); out.drop = [await p.locator('.delete').isVisible()];
   await p.locator('.gone summary').click(); await tap(p, 'Delete the change');
   out.drop.push(await step(p), await text(p, '.told-once'), await text(p, '.did button'));
+  // without Railway the yes begins there, and it says why
+  await p.goto(base + 'customer?step=signin'); await p.goto(base + 'customer?step=connect&alone');
+  await tap(p, ...states['Railway first'][1]); out.alone = [await text(p, '.foot .main'), await text(p, '.then li'), await p.locator('.then li').count()];
   await p.context().close();
 
   // 7. at the size of a computer
@@ -208,11 +211,17 @@ class Browser(unittest.TestCase):
         self.assertIn("Changed as you asked. It waits for you.", again)
         self.assertLess(again.index("Why it went back"), again.index("Today"))
         self.assertIn("15.3M of 20M used", again)
+        self.assertIn("What you sent back is now a check of its own", again)
 
     def test_github_asks_on_a_page_of_its_own_and_a_no_puts_nothing_live(self):
         self.assertEqual(self.got["theirs"], ["github-live", "GitHub’s own page", 0])
         self.assertEqual(self.got["no"][0], "approve")
         self.assertIn("Nothing went live", self.got["no"][1])
+
+    def test_without_railway_the_yes_begins_there(self):
+        button, first, steps = self.got["alone"]
+        self.assertEqual((button, steps), ("Connect Railway first", 4))
+        self.assertIn("nobody would notice if something breaks", first)
 
     def test_what_breaks_is_put_back_and_put_right(self):
         step, words = self.got["watch"]
@@ -227,7 +236,7 @@ class Browser(unittest.TestCase):
         self.assertIn("It puts that right", words)
         self.assertNotIn("your words", words.lower())
         self.assertIn("Put right. It waits for you.", self.got["putRight"])
-        self.assertIn("What broke", self.got["putRight"])
+        self.assertIn("What broke is now a check of its own", self.got["putRight"])
 
     def test_after_an_undo_it_asks_what_was_wrong(self):
         self.assertEqual(self.got["wrong"], ["sendback", "Say what was wrong", 0, "receipt", "Undone. Your app is as it was.", "sendback"])

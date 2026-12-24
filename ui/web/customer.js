@@ -491,10 +491,10 @@ const screens = {
           ['Cost', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)} used`, `${J.dollars(J.used(s)).replace('about', 'About')}. Going live uses nothing more. ${g.bill}`]]),
         p('fine', 'It waits as long as you like. If your app changes meanwhile, every check runs again before you can put this live.')],
       side: [block('What it changed', map({ [g.part]: { kind: 'change' } }, `What changes: ${partName(g)}. The other parts stay as they are.`), list(J.changed(s).map(t => ['yes', t]))),
-        block('Proved on its own copy', list([...g.doneWhen.map((t, i) => ['yes', t, g.proved[i]]), ...s.more.map(t => ['yes', t, 'Also checked, as you asked']),
+        block('Proved on its own copy', list([...(s.sent ? [['yes', s.said.at(-1).it ? 'What broke is now a check of its own' : 'What you sent back is now a check of its own', 'It failed before, and passes now']] : []), ...g.doneWhen.map((t, i) => ['yes', t, g.proved[i]]), ...s.more.map(t => ['yes', t, 'Also checked, as you asked']),
           ['yes', `${J.checked(s)[0]} checks passed, ${J.checked(s)[1]} of them new`, 'A second agent, which did not write it, read the change']])),
         block('Left alone', list([g.leaves, ...s.leave].map(t => ['no', t]))),
-        block('After you tap “Put it live”', then([['GitHub asks you', `Pick only ${J.REPOS[0]} there. It needs the right to write, for this one change.`], ['It goes live', 'In about 2 minutes. Nobody has to stop ordering.'], ['It watches for 30 minutes', 'If something breaks, it puts the old version back by itself and tells you.']])),
+        block('After your yes', then([...(s.cloud ? [] : [['Railway asks you', 'It has to see your live app. Without that nobody would notice if something breaks.']]), ['GitHub asks you', `Pick only ${J.REPOS[0]} there. It needs the right to write, for this one change.`], ['It goes live', 'In about 2 minutes. Nobody has to stop ordering.'], ['It watches for 30 minutes', 'If something breaks, it puts the old version back by itself and tells you.']])),
         files(g)],
       foot: [main(s.cloud ? 'Put it live' : 'Connect Railway first', 'live'), quiet(s.note ? 'Go on with what you wrote' : 'Send it back', 'back')],
     };
