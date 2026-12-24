@@ -126,8 +126,8 @@ class Headline(Page):
     def test_under_a_filter_it_does_not_speak_of_our_points_as_a_whole(self):
         up = data([*ONES, *TWOS, *some(3, [60, 61, 62, 63, 64])])
         for chosen in ({"q": "web"}, {"model": ["opus"]}):
-            self.assertEqual(self.view(up, chosen)["headline"], "Among these stories, by tokens, each of these sizes took clearly more than the one below it.")
-        self.assertEqual(self.view(chosen={"q": "web"})["headline"], "Among these stories, by tokens, of these sizes only 1-point stories stand apart: 2, 3 and 5 cannot be told from each other.")
+            self.assertEqual(self.view(up, chosen)["headline"], "Among these stories, by tokens, each size took clearly more than the one below it.")
+        self.assertEqual(self.view(chosen={"q": "web"})["headline"], "Among these stories, by tokens, only 1-point stories stand apart: 2, 3 and 5 cannot be told from each other.")
         self.assertEqual(self.view(chosen={"q": "web", "points": ["2", "3"]})["headline"], "Among these stories, 2- and 3-point stories cannot be told apart by their tokens: 58 of 100 pairs.")
         self.assertEqual(self.view(chosen={"q": "web", "points": ["3"]})["headline"], "Among these stories, a typical 3-point story took 33.5M tokens. The middle half took 27.3M to 39.8M.")
 

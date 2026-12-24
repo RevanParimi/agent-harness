@@ -89,7 +89,7 @@
   const took = (what, v) => amount(what, v) + (what === 'tokens' ? ' tokens' : ' of work');
 
   function headline(v, f, what) {
-    const chose = f.on, lead = f.other ? 'Among these stories, ' : '', w = { ...WHAT[what], by: lead ? lead + WHAT[what].by.toLowerCase() : WHAT[what].by };     // under a filter it never speaks of our points as a whole
+    const chose = f.on, sizes = f.points.length > 0, lead = f.other ? 'Among these stories, ' : '', w = { ...WHAT[what], by: lead ? lead + WHAT[what].by.toLowerCase() : WHAT[what].by };     // under a filter it never speaks of our points as a whole
     if (!v.all.length) return 'No finished story has points yet.';
     if (!v.sessions.length) return 'Nothing matches. Loosen a filter to see the stories again.';
     if (f.on && v.sessions.length === 1) {
@@ -110,19 +110,19 @@
     }
     const less = next.find(p => p.says === 'less');
     if (less) return `${w.by}, more points do not mean more: stories of ${sized(less.b)} took ${w.fewer} than those of ${less.a}.`;
-    if (next.every(p => p.says === 'more')) return `${w.by}, ${chose ? 'each of these sizes' : 'our points mean something: each size'} took clearly more than the one below it.`;
+    if (next.every(p => p.says === 'more')) return `${w.by}, ${sizes ? 'each of these sizes' : chose ? 'each size' : 'our points mean something: each size'} took clearly more than the one below it.`;
     const runs = runsOf(rows), last = runs[runs.length - 1], names = list => and(list.map(r => r.points)), rises = run => run.length > 2 && apart(run[0], run[run.length - 1]).says !== 'same';
     const alike = `${names(last)}${chose && runs.length === 1 ? ' points' : ''} cannot be told from each other`;
     if (runs.length === 1) {
-      return rises(last) ? `${w.by}, ${chose ? 'of these sizes only the far ones stand apart' : 'our points set only far sizes apart'}: ${last[0].points} from ${last[last.length - 1].points} points, but no size from the next.`
+      return rises(last) ? `${w.by}, ${sizes ? 'of these sizes only the far ones stand apart' : chose ? 'only far sizes stand apart' : 'our points set only far sizes apart'}: ${last[0].points} from ${last[last.length - 1].points} points, but no size from the next.`
         : chose ? `${w.by}, ${alike}.` : `${w.by}, our points set no size apart: ${alike}.`;
     }
     if (last.length > 1 && runs.slice(0, -1).every(run => run.length === 1) && !rises(last)) {
       if (runs.length > 2) return `${w.by}, ${and([...runs.slice(0, -1).map(([r]) => r.points), last[0].points])} points differ, but ${alike}.`;
       const alone = `${runs[0][0].points}-point stories`;
-      return `${w.by}, ${chose ? `of these sizes only ${alone} stand apart` : `our points only set ${alone} apart`}: ${alike}.`;
+      return `${w.by}, ${sizes ? `of these sizes only ${alone} stand apart` : chose ? `only ${alone} stand apart` : `our points only set ${alone} apart`}: ${alike}.`;
     }
-    return `${w.by}, ${chose ? 'only some of these sizes stand apart' : 'our points set only some sizes apart'}: not ${next.filter(p => p.says === 'same').map(p => `${p.a} from ${p.b} points`).join(', nor ')}.`;
+    return `${w.by}, ${sizes ? 'only some of these sizes stand apart' : chose ? 'only some sizes stand apart' : 'our points set only some sizes apart'}: not ${next.filter(p => p.says === 'same').map(p => `${p.a} from ${p.b} points`).join(', nor ')}.`;
   }
 
   const HEAD = { unsure: 'Knowing the points is no proven help.', worse: 'Knowing the points made the estimates worse.', better: 'Knowing the points brings the estimate closer.' };
