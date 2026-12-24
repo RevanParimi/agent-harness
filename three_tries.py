@@ -354,6 +354,13 @@ def judge(state: dict, command: str, out: str, failed: bool, redact) -> str | No
         if not failed:
             reset(held, command, out)
         return None
+    return tally(state, found, scratch)
+
+
+def tally(state: dict, found: list[dict], scratch: bool = False) -> str | None:
+    """Count these errors, one try each, into the state; the message for the phase, or None. The one count:
+    effect_check.py (HARNESS-24) puts its "no change" failures through it too."""
+    held = state["errors"]
     stop, again = [], []
     for error in found:
         name = f"{error['text']} #{error['output']}" if error["kind"] == "exit" else error["text"]
@@ -362,7 +369,7 @@ def judge(state: dict, command: str, out: str, failed: bool, redact) -> str | No
         rewritten = error.get("code", "") != entry["code"]
         entry.update({k: v for k, v in error.items() if k != "output"})
         now = state["edits"] + (state["scratch"] if scratch else 0)
-        if error["kind"] != "exit" and entry["seen"] == now and not rewritten:
+        if error["kind"] in ("test", "crash") and entry["seen"] == now and not rewritten:
             continue                              # the same failure looked at again
         entry.update(count=entry["count"] + 1, seen=now)
         if entry["count"] >= TRIES:
@@ -429,6 +436,18 @@ def handle(data: dict, env: dict) -> str | None:
             return None
     else:
         return None
+    def change(state: dict) -> str | None:
+        if command is None:
+            state["scratch" if path_written.startswith("/tmp/") else "edits"] += 1
+            return None
+        from agentlog import Redactor
+        return judge(state, command, out, failed, Redactor())
+
+    return with_state(run, change)
+
+
+def with_state(run: str, change):
+    """change(state) on the phase's tries file, under its lock; what it returns."""
     runs = AP / "runs"
     runs.mkdir(exist_ok=True)
     with (runs / f"{run}.tries.lock").open("a") as lock:
@@ -440,12 +459,7 @@ def handle(data: dict, env: dict) -> str | None:
             state["scratch"] = int(state["scratch"])
         except (OSError, ValueError, KeyError, TypeError):
             state = {"edits": 0, "scratch": 0, "errors": {}}
-        said = None
-        if command is None:
-            state["scratch" if path_written.startswith("/tmp/") else "edits"] += 1
-        else:
-            from agentlog import Redactor
-            said = judge(state, command, out, failed, Redactor())
+        said = change(state)
         part = path.with_suffix(".part")
         part.write_text(json.dumps(state))
         part.replace(path)
