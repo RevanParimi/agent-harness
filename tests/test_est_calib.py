@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import est_calib as C  # noqa: E402
 
+OWN_SCRATCH = C.SCRATCH                 # before a test puts its own in its place
 OLD = "def double(x):\n    return x + 2\n"
 NEW = "def double(x):\n    return x * 2\n"
 FAULTY = "def double(x):\n    return x * 3\n"
@@ -150,6 +151,19 @@ class Rows(unittest.TestCase):
         self.assertEqual([r["units"] for r in C.load(self.db) if r["folder"] == "c0123456789"], [7.0])
         tmux.assert_called_once_with("kill-session", "-t", "=work-c0123456789")
 
+    def test_what_a_killed_run_used_is_read_from_its_own_transcript_and_a_missing_one_is_said(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(C, "SCRATCH", root + "/work"), mock.patch.object(C.rp, "tmux"), \
+                mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": root + "/account"}), mock.patch.object(C, "say") as say:
+            project = Path(root, "account/projects", C.rp.slug(f"{root}/work/c0123456789/StockAgent"))
+            project.mkdir(parents=True)
+            (project / "s-1.jsonl").write_text("".join(json.dumps(usage(n, f"m{n}")) + "\n" for n in (1, 2)))
+            for folder in ("c0123456789", "c4444444444"):
+                C.keep(self.db, {**row(folder=folder, excluded=C.KILLED), "units": None, "calls": None})
+            C.clear_left(self.db)
+        got = {r["folder"]: (r["calls"], bool(r["units"]), bool(r["finished"])) for r in C.load(self.db)}
+        self.assertEqual(got, {"c0123456789": (2, True, True), "c4444444444": (None, False, True)})
+        self.assertEqual(["c4444444444" in c.args[0] for c in say.call_args_list], [True])
+
     def test_a_stop_of_the_driver_is_no_lost_try(self):
         self.ends = [C.KILLED] * 4
         self.assertEqual(self.go(), 0)
@@ -244,7 +258,7 @@ class OneRun(unittest.TestCase):
     def test_the_folder_is_filed_as_bench_and_nothing_is_left_behind(self):
         self.go("build-1")
         folder = self.kept[-1]["folder"]
-        self.assertTrue(C.agentlog.BENCH_PROJECT.fullmatch(C.rp.slug(C.rp.SCRATCH) + f"-{folder}-StockAgent"))
+        self.assertTrue(C.agentlog.BENCH_PROJECT.fullmatch(C.rp.slug(OWN_SCRATCH) + f"-{folder}-StockAgent"))
         self.assertNotRegex(folder, r"^r[0-9a-f]{10}$")                    # the bench and the replay clear those away
         self.assertEqual(self.seen["dest"].name, "StockAgent")
         self.assertEqual(list((self.root / "work").iterdir()), [])
@@ -336,6 +350,14 @@ class OneRun(unittest.TestCase):
         self.go("build-1")
         found = lambda name: bool(self.seen["leak"].search(f"see /home/coder/work/{name}/StockAgent"))
         self.assertEqual([found(n) for n in ("r0123456789", "raaaaaaaaaa", "rbbbbbbbbbb")], [False, True, True])
+
+    def test_the_new_names_and_the_places_the_bench_refuses_are_a_look_outside_too(self):
+        (self.root / "work/caaaaaaaaaa").mkdir(parents=True)
+        (self.account / "projects/-home-coder-replay-scratch-cbbbbbbbbbb-StockAgent").mkdir(parents=True)
+        self.go("build-1")
+        for text, seen in (("~/replay-scratch/caaaaaaaaaa/x", True), ("~/replay-scratch/cbbbbbbbbbb/x", True), ("cccccccccccc", False),
+                           ("/home/coder/h16r/x", True), ("/tmp/claude-1/-home-coder-project/0123abcd-1/scratchpad", True), ("/tmp/claude-1/x", False)):
+            self.assertEqual(bool(self.seen["leak"].search(text)), seen, text)
 
     def test_a_model_of_another_provider_brings_its_own_variables_by_name(self):
         self.config["calib"]["models"]["x"] = {"model": "m-1", "env": {"BASE_URL": "CALIB_TEST_URL"}}

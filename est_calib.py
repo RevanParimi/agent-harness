@@ -58,7 +58,8 @@ MAX_ATTEMPTS = 3            # tries of one run lost to anything but a usage limi
 MIN_TASKS, MIN_TRIES = 4, 2         # below these no factor is stated
 SEED = "EST3 2026-12-24"
 UNGRADED = "ungraded"
-ELSEWHERE = r"/home/coder/(?:autopilot-push|h16-review|h16r|bench-verify)"          # checkouts br.LEAK names too
+ELSEWHERE = (r"/home/coder/(?:autopilot-push|h16-review|h16r|bench-verify)"          # checkouts and other sessions' scratchpads, as br.LEAK has them
+             r"|(?<![\w.-])/tmp/claude-\d+/-home-coder-project[\w-]*/[0-9a-f]{8}-")
 KILLED = "driver stopped"
 
 RULES = """You are working in a copy of a small Python repository, on one task: the card in your first message.
@@ -439,8 +440,10 @@ def clear_left(db):
         path = os.path.join(SCRATCH, row["folder"])
         with mock.patch.object(rp, "TMUX_SOCKET", "calib-runs"):
             rp.tmux("kill-session", "-t", "=work-" + row["folder"])
-        with contextlib.suppress(br.Ended):
+        try:
             row.update(measured({"config": account, "run_dir": path, "dest": os.path.join(path, "StockAgent")}))
+        except Exception as e:                  # it may have ended before its first call, or have run on another account
+            say(f"{row['folder']}, left by a killed driver: what it used is not known and not in the stop ({e})")
         for left in (path, path + ".ctl"):
             shutil.rmtree(left, ignore_errors=True)
         keep(db, {**row, "finished": E.stamp(time.time())})
