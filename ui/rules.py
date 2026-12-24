@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -87,6 +88,7 @@ DATED = re.compile(r"\b(\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|D
 IN_WINDOW = re.compile(r"^in_window\(\) \{([^\n]*\}$|.*?^\})", re.M | re.S)         # on one line, or to the brace that ends it
 SPAN = re.compile(r"(\d\d):(\d\d)-(\d\d):(\d\d)")
 DAYS = {"Monday to Friday": range(5), "Saturday": (5,), "Sunday": (6,)}
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
 class Places:
@@ -180,6 +182,22 @@ def runners(text: str):
     return is_open
 
 
+def settings_hours(text: str):
+    """The hours in the product's harness.toml, where the runner takes them since HARNESS-10: (when) -> may it push. What is not written as expected raises."""
+    push = tomllib.loads(text)["push"]
+    [(first, last)], never = minutes(push["window"]), push["never_day_of_month"]
+    but = []
+    for one in push["blackout"]:
+        day, _, hours = one.partition(" ")
+        [(a, b)] = minutes(hours)
+        but.append((WEEKDAYS.index(day), a, b))
+
+    def is_open(t: datetime) -> bool:
+        m = t.hour * 60 + t.minute
+        return first <= m < last and t.day not in never and not any(t.weekday() == d and a <= m < b for d, a, b in but)
+    return is_open
+
+
 @functools.lru_cache(maxsize=4)
 def scripts(text: str):
     """The hours of push_window.py, asked of its own function. It is the owner's code, reads nothing and imports only the standard library."""
@@ -231,10 +249,13 @@ def window_of(places: Places, runner: str, words: str | None, now: datetime) -> 
         script(here)
     except Exception:  # noqa: BLE001  whatever is wrong with it: then only the runner's own is known
         script = None
-    own = runners(runner)
+    own, kept = runners(runner), "autopilot.sh, in_window"
     body = IN_WINDOW.search(runner)
+    if body and "CFG_PUSH_FROM" in body[1]:
+        own, kept = settings_hours(of_main(places.product, "harness.toml")), "harness.toml, [push]"
     if own is None and not (script and body and "push_window.py" in body[1]):
         raise ValueError("the runner's push hours are not numbers any more")
+    kept = kept if own else "scripts/ci/push_window.py"
     is_open, agreed = own or script, written_hours(words or "")
     days = [here.date() + timedelta(days=n) for n in range(COMPARE_D)]
     change, t = None, here.replace(second=0, microsecond=0)
@@ -243,7 +264,7 @@ def window_of(places: Places, runner: str, words: str | None, now: datetime) -> 
             change = t + timedelta(minutes=n)
             break
     return {"open": is_open(here), "next": change and night.stamp(change), "agree": all(spans(own, d) == spans(script, d) for d in days) if own and script else None,
-            "week": [{"day": d.isoformat(), "open": spans(is_open, d), "written": spans(agreed, d) if agreed else None} for d in days[:WEEK]], "pushes": None}, is_open
+            "week": [{"day": d.isoformat(), "open": spans(is_open, d), "written": spans(agreed, d) if agreed else None} for d in days[:WEEK]], "kept": kept, "pushes": None}, is_open
 
 
 def pushes_of(places: Places, is_open, now: datetime) -> dict:

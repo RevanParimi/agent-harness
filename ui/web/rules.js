@@ -15,7 +15,7 @@ const addressOf = id => 'rules?rule=' + encodeURIComponent(id);
 const words = (cls, text) => el('span', cls, text);
 
 /* a shut lock: code holds it. A note: it is only written. */
-const MARKS = { part: 'M5.5 8.2h7v5h-7zM7 8.2V6.4a2 2 0 0 1 3.9-.5', lock: 'M5.5 8.2h7v5h-7zM7 8.2V6.6a2 2 0 0 1 4 0v1.6', note: 'M6 6.4h6M6 9h6M6 11.6h3.5', free: 'M5 9.4l2.7 2.7L13 6.6', gap: 'M6 6l6 6M12 6l-6 6', thin: 'M6 9h.01M9 9h.01M12 9h.01' };
+const MARKS = { half: 'M5.5 8.2h7v5h-7zM7 8.2V6.4a2 2 0 0 1 3.9-.5', lock: 'M5.5 8.2h7v5h-7zM7 8.2V6.6a2 2 0 0 1 4 0v1.6', note: 'M6 6.4h6M6 9h6M6 11.6h3.5', free: 'M5 9.4l2.7 2.7L13 6.6', gap: 'M6 6l6 6M12 6l-6 6', thin: 'M6 9h.01M9 9h.01M12 9h.01' };
 function mark(kind) {
   const s = svg('svg', { viewBox: '0 0 18 18', class: 'rk ' + kind, 'aria-hidden': 'true' });
   svg('circle', { cx: 9, cy: 9, r: 8.25 }, s);
@@ -42,7 +42,7 @@ function row(id, inside) {
 
 function may() {
   const p = panel('may', 'What it may do'), key = el('p', 'rkey'), box = el('div', 'mays'), there = new Set(view.rules.map(r => r.mark));
-  for (const [kind, text] of [['lock', 'Held by code'], ['part', 'In part'], ['note', 'Only written'], ['gap', 'Not held'], ['thin', 'Cannot be told']]) if (there.has(kind)) { const s = words('', text); s.prepend(mark(kind)); key.append(s); }
+  for (const [kind, text] of [['lock', 'Held by code'], ['half', 'In part'], ['note', 'Only written'], ['gap', 'Not held'], ['thin', 'Cannot be told']]) if (there.has(kind)) { const s = words('', text); s.prepend(mark(kind)); key.append(s); }
   p.firstChild.append(key);
   for (const place of view.places) {
     const col = el('section', 'mcol ' + place.key), list = el('ul');

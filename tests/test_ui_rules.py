@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from contextlib import closing
 from datetime import datetime, timezone
 from http.client import HTTPConnection
 from pathlib import Path
@@ -52,6 +53,19 @@ def closed_because(moment):
     if not 10 <= m < CLOSES: return "hours"
     if t.weekday() == 0 and 180 <= m < 240: return "monday"
     return None
+"""
+IN_SETTINGS = """in_window() {
+  local d dom t x day from to
+  [ -z "$CFG_ERR" ] || return 1
+  (( t >= CFG_PUSH_FROM && t < CFG_PUSH_TO )) || return 1
+  return 0
+}
+"""
+SETTINGS = """[push]
+window = "00:10-06:20"   # the old window
+never_day_of_month = [1]
+blackout = ["Mon 03:00-04:00"]
+docs_alone_from = "04:45"
 """
 GUARD = """import json, os, sys
 RECEIPT_AGE_S = 24 * 3600
@@ -168,7 +182,7 @@ class Harness:
         subprocess.run([*git, "commit", "-qm", "x"], check=True)
 
     def phase(self, run, started, model="sonnet", effort="high", ran="claude-sonnet-5-6", handed=None):
-        with sqlite3.connect(self.path / "logs" / "harness.db") as db:
+        with closing(sqlite3.connect(self.path / "logs" / "harness.db")) as db, db:
             db.execute("INSERT INTO phases(run_id, session_id, started, model, effort, handed_over) VALUES(?, ?, ?, ?, ?, ?)", (run, run, started, model, effort, handed))
             db.execute("INSERT INTO sessions(session_id, started, model) VALUES(?, ?, ?)", (run, started, ran))
 
@@ -293,6 +307,26 @@ class Rules(unittest.TestCase):
         self.h.change("autopilot.sh", "in_window() {", "in_window() { python3 -I scripts/ci/push_window.py; }\nold() {")
         got = self.read()["window"]
         self.assertEqual((got["agree"], got["week"][0]["open"]), (None, [[10, 380]]))                      # the runner asks the script itself
+
+    def test_the_hours_are_read_from_the_products_settings_when_the_runner_takes_them_there(self):
+        # HARNESS-10 moved them out of the runner's code into harness.toml, as main holds it
+        old = self.read()["window"]
+        self.h.write("autopilot.sh", RUNNER[:RUNNER.index("in_window() {")] + IN_SETTINGS + RUNNER[RUNNER.index("P0_MAX"):])
+        got = self.read()
+        self.assertEqual((got["window"], got["unread"]), (None, ["window"]))                               # no settings: nothing is guessed
+        self.h.commit({"harness.toml": SETTINGS})
+        got = self.read()["window"]
+        self.assertEqual((old["kept"], got["kept"]), ("autopilot.sh, in_window", "harness.toml, [push]"))
+        self.assertEqual({**got, "kept": None}, {**old, "kept": None})
+        first = self.read(datetime(2027, 3, 31, 4, 0, tzinfo=timezone.utc))["window"]["week"][1]
+        self.assertEqual((first["day"], first["open"]), ("2027-04-01", []))
+        (self.h.product / "harness.toml").write_text("[push]\n")
+        self.assertEqual(self.read()["window"]["agree"], True)                                             # a file that is not on main does not count
+        self.h.commit({"harness.toml": SETTINGS.replace("06:20", "05:45")})
+        got = self.read()["window"]
+        self.assertEqual((got["agree"], got["week"][0]["open"]), (False, [[10, 345]]))
+        self.h.commit({"harness.toml": SETTINGS.replace("Mon 03", "Moon 03")})
+        self.assertEqual(self.read()["unread"], ["window"])
 
     def test_with_no_hours_to_read_the_window_is_not_known(self):
         self.h.change("autopilot.sh", "(( t >= 10 && t < 380 )) || return 1", "")

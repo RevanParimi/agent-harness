@@ -17,7 +17,7 @@
   const EFFORT = { low: 'low effort', medium: 'medium effort', high: 'high effort', xhigh: 'extra high effort', max: 'the highest effort' };
 
   /* how a rule stands: its word, and the mark it wears */
-  const STATES = { code: ['Held by code', 'lock'], part: ['Held in part', 'part'], words: ['Only written', 'note'], free: ['Allowed', 'free'], gap: ['Not held', 'gap'], off: ['Switched off', 'gap'], gone: ['No longer written', 'thin'], unknown: ['Cannot be told', 'thin'] };
+  const STATES = { code: ['Held by code', 'lock'], part: ['Held in part', 'half'], words: ['Only written', 'note'], free: ['Allowed', 'free'], gap: ['Not held', 'gap'], off: ['Switched off', 'gap'], gone: ['No longer written', 'thin'], unknown: ['Cannot be told', 'thin'] };
 
   /* of guards that must refuse: held when each did, not held when one let it through */
   const refused = (d, ...names) => { const got = names.map(n => (d.tried[n] || {}).refused); return got.includes(false) ? 'gap' : got.every(x => x === true) ? 'code' : 'unknown'; };
@@ -36,7 +36,7 @@
     { id: 'change', place: 'free', name: 'Change production’s data and settings', say: d => 'By the recommendation on the task’s card, for the time of the beta.' + (let_by(d, 'overwrite') ? ' No backup is asked for.' : ''), words: 'change', tries: ['overwrite'] },
 
     { id: 'push', place: 'within', name: 'Release the app', say: () => 'Only the runner does it: in the set hours, after every test, the proof of each fix and the secret scan.', tries: ['main', 'branch'],
-      state: d => d.window ? refused(d, 'main') : 'unknown', lately: d => pushed(d), from: 'autopilot.sh, in_window', but: () => BLIND },
+      state: d => d.window ? refused(d, 'main') : 'unknown', lately: d => pushed(d), from: d => d.window && d.window.kept, but: () => BLIND },
     { id: 'production', place: 'within', name: 'Delete production data', say: d => d.limits.backup_h ? `Only after a backup, made in the last ${d.limits.backup_h} hours.` : 'Only after a backup.', tries: ['production', 'overwrite'], state: d => refused(d, 'production'), from: 'pretool_bash.py',
       but: d => (let_by(d, 'overwrite') ? 'Overwriting data is not a delete: it is let through without a backup. ' : '') + BLIND },
     { id: 'delete', place: 'within', name: 'Delete folders', say: () => 'Only its own scratch folders, and copies that programs make again.', tries: ['delete', 'scratch'], state: d => refused(d, 'delete'), from: 'pretool_bash.py', but: () => BLIND },
@@ -71,7 +71,7 @@
 
   function rule(r, d) {
     const state = r.state ? r.state(d) : said(d, r.words, r.place === 'free' ? 'free' : r.part && r.part(d) ? 'part' : 'words');
-    return { id: r.id, place: r.place, name: r.name, state, word: STATES[state][0], mark: STATES[state][1], say: r.state && state === 'unknown' && r.id !== 'push' ? 'What it is held to cannot be read.' : r.say(d), lately: (r.lately && r.lately(d)) || null, from: r.from || null, but: (r.but && r.but(d)) || null,
+    return { id: r.id, place: r.place, name: r.name, state, word: STATES[state][0], mark: STATES[state][1], say: r.state && state === 'unknown' && r.id !== 'push' ? 'What it is held to cannot be read.' : r.say(d), lately: (r.lately && r.lately(d)) || null, from: (typeof r.from === 'function' ? r.from(d) : r.from) || null, but: (r.but && r.but(d)) || null,
       quote: (r.words && d.words && d.words[r.words]) || null, tries: (r.tries || []).map(n => d.tried[n]).filter(Boolean) };
   }
 

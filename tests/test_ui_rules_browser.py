@@ -64,6 +64,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.asks = await texts(p, '.askfor li');
   out.bar = await p.locator('#bar').isVisible();
   out.week = await p.evaluate(() => [...document.querySelectorAll('.wd')].map(d => [d.querySelector('.wl').textContent, d.querySelectorAll('.wo').length, d.querySelectorAll('.ww').length, d.querySelectorAll('.wn').length]));
+  out.marks = await p.evaluate(() => [...document.querySelectorAll('svg.rk')].map(m => { const r = m.getBoundingClientRect(), c = m.querySelector('circle').getBoundingClientRect(); return [m.getAttribute('class'), Math.round(r.width), Math.round(r.height), c.width > 17]; }));
   out.now = await p.evaluate(() => { const t = document.querySelector('.wt').getBoundingClientRect(), n = document.querySelector('.wn').getBoundingClientRect(); return (n.left + n.width / 2 - t.left) / t.width; });
   out.bold = await p.locator('#yours b').count();
   await p.locator('[data-k="rule:force"]').click();
@@ -129,6 +130,12 @@ class Browser(unittest.TestCase):
         self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works without asking you. Code fully holds 6 of its 12 limits.", "Rules", False, False))
         self.assertEqual(g["columns"], [["By itself", 4], ["Within a limit", 7], ["Never", 5]])
         self.assertEqual(g["asks"], ["What only you can do: your mailbox, a login.", "Jobs, messages to users.", "Scope you set: a story, changing their targets.", "Anything that cannot be undone."])
+
+    def test_every_mark_is_drawn_whole(self):
+        # no other page's style reaches a mark: the half-held one was a dot under Cost's `.part`
+        marks = self.got["marks"]
+        self.assertEqual([m for m in marks if m[1:] != [20, 20, True]], [])
+        self.assertIn("rk half", [m[0] for m in marks])
 
     def test_the_hours_are_drawn_where_they_are(self):
         self.assertEqual([w[:3] for w in self.got["week"]], [["Today", 1, 2], ["Fri 12", 1, 2], ["Sat 13", 1, 1], ["Sun 14", 1, 1], ["Mon 15", 2, 3], ["Tue 16", 1, 2], ["Wed 17", 1, 2]])
