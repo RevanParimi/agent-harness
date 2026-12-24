@@ -518,6 +518,24 @@ class BesideTheRunner(Story):
         self.assertIn(f"--- story suite: none running; last: passed on {sha[:7]}", self.ap_sh("status").stdout)
 
 
+class StatusListsSessions(Story):
+    """HARNESS-33: `status`, and so the status page, shows what sessions.py says, and stands without it."""
+
+    def test_the_list_is_part_of_status_and_gets_the_runners_folders(self):
+        (self.ap / "sessions.py").write_text(
+            "import sys\nprint('--- Claude sessions on this box: 1'); print(' '.join(sys.argv[1:]))\n")
+        out = self.ap_sh("status")
+        self.assertIn("--- Claude sessions on this box: 1", out.stdout)
+        self.assertIn("--state-dir ", out.stdout)
+        self.assertIn("--- box", out.stdout)
+
+    def test_a_list_that_fails_is_said_and_the_rest_of_status_shows(self):
+        (self.ap / "sessions.py").write_text("raise SystemExit(3)\n")
+        out = self.ap_sh("status")
+        self.assertIn("--- Claude sessions on this box: UNREADABLE", out.stdout)
+        self.assertIn("--- box", out.stdout)
+
+
 class TheHandOver(unittest.TestCase):
     """A story's suite runs on its own, so it delays no phase's hand-over (context_budget.py)."""
 

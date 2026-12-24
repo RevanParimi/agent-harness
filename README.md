@@ -8,7 +8,7 @@ Runs StockAgent's "continue" (AGENTS.md) one phase per fresh Claude session, in 
 |---|---|
 | `autopilot/autopilot.sh test` | One cheap session that sends a test push to your phone. Run this first. |
 | `autopilot/autopilot.sh start [N]` | Start; at most N phases (default 6), then it pauses. |
-| `autopilot/autopilot.sh status` | What is running or waiting, the box's last 5 events and its memory now, the last phases with their model calls and tokens, and the last log lines. |
+| `autopilot/autopilot.sh status` | What is running or waiting, every Claude session at work on the box however it was started (`sessions.py`, HARNESS-33), the box's last 5 events and its memory now, the last phases with their model calls and tokens, and the last log lines. |
 | `autopilot/autopilot.sh check` | Has the box restarted or run short of memory since the owner last looked? Exit 0: nothing new. |
 | `autopilot/autopilot.sh seen` | The owner has seen those events: `start` works again. A session runs it only at the owner's word. |
 | `autopilot/autopilot.sh health` | Append yesterday's box health line to `SESSION_LOG.md`, once a day. `health --day 2026-11-26` prints that day's line and writes nothing. |
@@ -67,6 +67,18 @@ log and time limit, the push window with its exceptions, the documents-only hour
 - Not yet read from it: the other tools' own paths (`prod_triage.py`, `proof.py`, `evening.py`, the hooks,
   `settings.json`), the prompts, and the account folders. `agentlog.py` still reads only log lines stamped `IST`, so
   a product in another zone, and a refusal for a bad file (stamped `UTC`), do not reach the harness log.
+
+## Every session on the box (HARNESS-33, 24 Dec 2026)
+
+`sessions.py` lists every Claude session at work, however it was started: the autopilot, another track's script, a bench
+run, by hand in a terminal or from the Claude app. It reads `/proc` (the connection is in the process's environment),
+Claude Code's own `<config>/sessions/<pid>.json` and the end of each transcript; it calls no model. `status`, and so
+the status page, groups the rows by model connection: working, waiting for a test run, idle or stuck (a question on
+screen, or a turn with no write and no real work for 60 min), the task, who started it and its last write, plus one
+line when a run is on and no model works. Titles and tasks only, never message text. A task is one the session wrote a
+record or a commit for, or is named for; otherwise a card it read, shown with a `?`. The phase brief shows the other
+sessions with the files and folders they touched in the last 6 h. Not seen: a file written by a command whose path
+is not in it, and a session on another machine. Tests: `tests/test_harness33.py`.
 
 ## The status page (TOKEN-1, 3 Dec 2026)
 

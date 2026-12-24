@@ -8,7 +8,8 @@
 #                            (the evening scheduler passes N=1: it files, the owner starts the fixes)
 #   autopilot.sh stop        let the current phase finish, then stop
 #   autopilot.sh stop now    stop at once (the running conversation is kept and can be resumed)
-#   autopilot.sh status      what is running, waiting or finished; the box's events and memory;
+#   autopilot.sh status      what is running, waiting or finished; every Claude session at work on the box,
+#                            however it was started (sessions.py); the box's events and memory;
 #                            each last phase's model calls and tokens
 #   autopilot.sh test [a|b]  one cheap session that sends a test push to the phone
 #   autopilot.sh check       has the box restarted or run short of memory? (exit 0: nothing new)
@@ -793,6 +794,9 @@ case "${1:-}" in
     echo "    now: $(ahead) commit(s) on main wait · only in the checkout: $(left_behind)"
     ! push_busy || echo "    a push is under way: $(cat "$FLAGS/push_testing" 2>/dev/null || echo 'its copy is being made')"
     [ ! -d "$CFG_STATE_DIR/runs/suite" ] || echo "--- $("$AP/story-suite.sh" status)"
+    # HARNESS-33: every Claude session at work, however it was started (titles and tasks only)
+    [ ! -f "$AP/sessions.py" ] || timeout 10 python3 -I "$AP/sessions.py" --state-dir "$CFG_STATE_DIR" --workspace "${CFG_WORKSPACE:-$AP/..}" 2>&1 ||
+      echo "--- Claude sessions on this box: UNREADABLE (sessions.py failed or gave no answer in 10 s)"
     echo "--- box"; python3 -I "$AP/box_events.py" status 2>&1
     if [ -f "$GUARD" ]; then
       guard_running && g=running || g='NOT RUNNING (autopilot.sh guard starts it)'
