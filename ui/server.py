@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; from the files that hold the rules: Rules.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; from the files that hold the rules: Rules. The customer's screens (web/customer.html) are an invented example.
 
     python3 ui/server.py [--port 8768]
 
@@ -45,6 +45,7 @@ FILES = {
     "/logic.js": ("logic.js", "text/javascript; charset=utf-8"),
     "/pages.js": ("pages.js", "text/javascript; charset=utf-8"),
     "/parts.js": ("parts.js", "text/javascript; charset=utf-8"),
+    "/glass.js": ("glass.js", "text/javascript; charset=utf-8"),
     "/shell.js": ("shell.js", "text/javascript; charset=utf-8"),
     "/tonight.js": ("tonight.js", "text/javascript; charset=utf-8"),
     "/sessionlogic.js": ("sessionlogic.js", "text/javascript; charset=utf-8"),
@@ -65,6 +66,11 @@ FILES = {
     "/alerts.js": ("alerts.js", "text/javascript; charset=utf-8"),
     "/rulelogic.js": ("rulelogic.js", "text/javascript; charset=utf-8"),
     "/rules.js": ("rules.js", "text/javascript; charset=utf-8"),
+    # the customer's screens, on an invented example: a page of their own, which reads nothing
+    "/customer": ("customer.html", "text/html; charset=utf-8"),
+    "/customer.css": ("customer.css", "text/css; charset=utf-8"),
+    "/journey.js": ("journey.js", "text/javascript; charset=utf-8"),
+    "/customer.js": ("customer.js", "text/javascript; charset=utf-8"),
     # for a phone's home screen
     "/app.webmanifest": ("app.webmanifest", "application/manifest+json; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -158,7 +164,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
             elif url.path in FILES:
                 name, kind = FILES[url.path]
                 body = (HERE / "web" / name).read_bytes()
-                if name == "index.html":
+                if name.endswith(".html"):
                     body = body.replace(b"{{version}}", version().encode())
                 self.send(200, kind, body)
             elif url.path == "/outfit.woff2" and font.is_file():

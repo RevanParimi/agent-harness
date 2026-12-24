@@ -1,0 +1,227 @@
+"""The customer's journey (CUS-1): its steps and their order, what the harness may do at each, the clock, and where every choice leads.
+
+ui/web/journey.js is run in node. The page is driven in tests/test_ui_journey_browser.py.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ui"))
+
+import server  # noqa: E402
+
+WEB = ROOT / "ui" / "web"
+RUN = ("const J = require(process.argv[1]);"
+       "const calls = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+       "process.stdout.write(JSON.stringify(calls.map(([name, ...args]) => { const got = typeof J[name] === 'function' ? J[name](...args) : J[name]; return got === undefined ? null : got; })))")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Journey(unittest.TestCase):
+    def call(self, name, *args):
+        run = subprocess.run(["node", "-e", RUN, str(WEB / "journey.js")], input=json.dumps([[name, *args]]), capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)[0]
+
+    def walk(self, *acts, step="signin", state=None):
+        """The steps that the acts lead through, and the state at the end."""
+        state, seen = state or self.call("start"), []
+        for act, *given in acts:
+            got = self.call("act", step, state, act, *given)
+            step, state = got["step"], got["state"]
+            seen.append(step)
+        return seen, state
+
+    # ---- the order, and what it may do ----
+
+    def test_the_seven_screens_stand_in_the_order_of_the_task(self):
+        steps = self.call("steps")
+        self.assertEqual([s["id"] for s in steps if s["who"] == "you"], ["signin", "connect", "scan", "goal", "budget", "approve", "receipt"])
+        self.assertEqual([s["n"] for s in steps if s["who"] == "you"], list(range(1, 8)))
+        self.assertEqual([s["id"] for s in steps if s["who"] == "harness"], ["reading", "working", "watching"])
+        for s in steps:
+            self.assertTrue(s["name"] and s["what"], s["id"])
+            self.assertTrue(s["id"] == "working" or s["minutes"] > 0, s["id"])          # the work takes as long as its goal does
+            if s["who"] == "you":
+                self.assertTrue(s["asks"].endswith("?") and s["ifNot"] and s["task"].startswith("CUS-"), s["id"])
+
+    def test_it_never_holds_a_right_before_the_customer_gave_it_nor_after_the_change(self):
+        may = {s["id"]: s["may"] for s in self.call("steps")}
+        self.assertEqual(may, {"signin": 0, "connect": 1, "reading": 1, "scan": 1, "goal": 1, "budget": 2, "working": 2, "approve": 3, "watching": 3, "receipt": 1})
+
+    def test_the_customer_decides_six_times_and_the_receipt_asks_nothing(self):
+        steps = self.call("steps")
+        self.assertEqual([s["id"] for s in steps if s.get("decides")], ["signin", "connect", "scan", "goal", "budget", "approve"])
+        self.assertEqual(self.call("sums", self.call("start"))["decisions"], 6)
+
+    # ---- the clock ----
+
+    def test_the_clock_is_the_sum_of_the_minutes(self):
+        state = self.call("start")
+        rows = self.call("clock", state)
+        self.assertEqual(rows[0], {"id": "signin", "at": "19:00", "minutes": 1})
+        for a, b in zip(rows, rows[1:]):
+            mins = lambda t: int(t[:2]) * 60 + int(t[3:])
+            self.assertEqual(mins(a["at"]) + a["minutes"], mins(b["at"]), b["id"])
+        sums = self.call("sums", state)
+        by = {s["id"]: s["who"] for s in self.call("steps")}
+        self.assertEqual(sums["you"], sum(r["minutes"] for r in rows if by[r["id"]] == "you"))
+        self.assertEqual(sums["alone"], sum(r["minutes"] for r in rows if by[r["id"]] == "harness"))
+        self.assertEqual((sums["you"], sums["alone"]), (12, 167))
+
+    def test_sending_back_costs_time_and_tokens(self):
+        state = self.call("start")
+        _, after = self.walk(("back", "Say sorry in the email"), step="approve", state=state)
+        self.assertGreater(self.call("sums", after)["alone"], self.call("sums", state)["alone"])
+        self.assertGreater(self.call("sums", after)["you"], self.call("sums", state)["you"])
+        self.assertGreater(self.call("used", after), self.call("used", state))
+
+    def test_minutes_in_words(self):
+        for n, words in ((6, "6 min"), (60, "1 h"), (167, "2 h 47 min")):
+            self.assertEqual(self.call("lasts", n), words)
+
+    # ---- where the choices lead ----
+
+    def test_the_straight_way_leads_through_every_step_in_order(self):
+        seen, state = self.walk(("github",), ("read",), ("later",), ("choose",), ("next",), ("start",), ("later",), ("live",), ("later",))
+        self.assertEqual(["signin", *seen], [s["id"] for s in self.call("steps")])
+        self.assertEqual(state["end"], "live")
+
+    def test_without_the_cloud_it_finds_only_what_the_code_shows(self):
+        state = self.call("start")
+        every = [g["id"] for g in self.call("found", state)]
+        fewer = [g["id"] for g in self.call("found", {**state, "cloud": False})]
+        self.assertEqual(every, ["mail", "backup", "speed"])
+        self.assertEqual(fewer, ["backup", "speed"])
+        _, after = self.walk(("read",), ("later",), step="connect", state={**state, "cloud": False})
+        self.assertEqual(after["goal"], "backup")          # what is chosen is always one that was found
+
+    def test_going_live_without_the_cloud_asks_for_it_first(self):
+        state = {**self.call("start"), "cloud": False, "goal": "backup"}
+        self.assertFalse(state["cloud"])
+        _, after = self.walk(("live",), step="approve", state=state)
+        self.assertTrue(after["cloud"])
+
+    def test_a_limit_below_what_the_work_needs_stops_it_and_asks(self):
+        state = {**self.call("start"), "limit": 10}
+        self.assertEqual(self.walk(("start",), ("later",), step="budget", state=state)[0], ["working", "limit"])
+        self.assertEqual(self.call("used", state, "limit"), 10)          # never past it
+        seen, more = self.walk(("more",), ("later",), step="limit", state=state)
+        self.assertEqual((seen, more["limit"]), (["working", "approve"], 20))
+        seen, stopped = self.walk(("stop",), step="limit", state=state)
+        self.assertEqual((seen, stopped["end"]), (["receipt"], "stopped"))
+
+    def test_sending_back_keeps_the_words_and_comes_to_the_customer_again(self):
+        seen, state = self.walk(("back", "Say sorry in the email"), ("later",), step="approve")
+        self.assertEqual(seen, ["working", "approve"])
+        self.assertEqual((state["sent"], state["say"]), (1, "Say sorry in the email"))
+
+    def test_sent_back_often_enough_it_reaches_the_limit_too(self):
+        state = {**self.call("start"), "sent": 4}
+        self.assertGreater(self.call("used", state), 20)
+        self.assertEqual(self.walk(("later",), step="working", state=state)[0], ["limit"])
+
+    def test_undo_is_one_tap_while_it_watches_and_after(self):
+        for step in ("watching", "receipt"):
+            seen, state = self.walk(("undo",), step=step)
+            self.assertEqual((seen, state["end"]), (["receipt"], "undone"), step)
+
+    def test_the_next_goal_leaves_out_what_is_done_and_starts_clean(self):
+        _, state = self.walk(("later",), ("again",), step="watching", state={**self.call("start"), "words": "Mine", "sent": 1, "say": "x"})
+        self.assertEqual(state["done"], ["mail"])
+        self.assertEqual([g["id"] for g in self.call("found", state)], ["backup", "speed"])
+        self.assertEqual((state["goal"], state["words"], state["sent"], state["say"], state["end"]), ("backup", None, 0, None, None))
+        # what was undone or stopped is not done: it can be chosen again
+        for end in ("undone", "stopped"):
+            _, state = self.walk(("again",), step="receipt", state={**self.call("start"), "end": end})
+            self.assertEqual(state["done"], [], end)
+
+    def test_an_act_that_a_step_does_not_know_changes_nothing(self):
+        state = self.call("start")
+        self.assertEqual(self.call("act", "signin", state, "live"), {"step": "signin", "state": state})
+
+    def test_an_address_opened_by_itself_shows_a_state_that_can_be(self):
+        start = self.call("start")
+        self.assertEqual(self.call("opened", "receipt", None)["state"]["end"], "live")
+        self.assertLess(self.call("opened", "limit", None)["state"]["limit"], self.call("used", start))
+        low = {**start, "limit": 10}
+        self.assertGreater(self.call("opened", "approve", low)["state"]["limit"], self.call("used", low))
+        self.assertEqual(self.call("opened", "nothing", None), None)
+        self.assertEqual(self.call("opened", "goal", None), {"step": "goal", "state": start})
+        # a broken history of the browser is no state
+        self.assertEqual(self.call("opened", "goal", {"layer": True}), {"step": "goal", "state": start})
+
+    # ---- the example agrees with itself ----
+
+    def test_each_goal_is_told_to_its_end(self):
+        for goal in self.call("goals"):
+            with self.subTest(goal["id"]):
+                low, high = goal["guess"]
+                self.assertTrue(low < goal["uses"] < high, "what it used lies in what it guessed")
+                self.assertLessEqual(high, 20, "the limit that is chosen at first is enough")
+                for key in ("title", "seen", "words", "doneWhen", "leaves", "changes", "risk", "why", "proof", "left", "live", "part"):
+                    self.assertTrue(goal[key], key)
+                self.assertGreater(goal["checks"][0], goal["checks"][1])
+
+    def test_dollars_come_from_tokens_by_one_rate(self):
+        self.assertEqual(self.call("dollars", 13.2), "about $6")
+        self.assertEqual(self.call("dollars", 0.5), "under $1")
+        self.assertEqual(self.call("tokens", 13.2), "13.2M")
+        self.assertEqual(self.call("tokens", 20), "20M")
+
+    def test_a_limit_that_is_likely_too_low_says_so(self):
+        start = self.call("start")
+        self.assertIn("probably", self.call("limitSays", {**start, "limit": 10}))
+        self.assertNotIn("probably", self.call("limitSays", start))
+        self.assertIn("20M", self.call("limitSays", start))
+
+
+class Apart(unittest.TestCase):
+    """The customer's screens never touch the harness's log."""
+
+    def test_the_scripts_ask_for_nothing(self):
+        for name in ("journey.js", "customer.js", "customer.html"):
+            text = (WEB / name).read_text()
+            self.assertNotRegex(text, r"fetch\(|XMLHttp|\.json\b|localStorage|innerHTML", name)
+        self.assertNotIn("shell.js", (WEB / "customer.html").read_text())
+
+    def test_it_says_that_it_is_invented(self):
+        self.assertRegex((WEB / "customer.html").read_text(), r"(?i)invented")
+
+    def test_no_name_from_the_owners_products(self):
+        text = "".join((WEB / n).read_text() for n in ("journey.js", "customer.js", "customer.html")).lower()
+        for word in ("stock", "splitfamilia", "revan", "nse"):
+            self.assertIsNone(re.search(rf"\b{word}", text), word)
+
+    def test_the_server_gives_it_at_an_address_of_its_own(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            httpd = server.make_server(0, db=Path(tmp) / "none.db", font=Path(tmp) / "none")
+            thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            thread.start()
+            try:
+                conn = HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+                conn.request("GET", "/customer?step=budget")
+                reply = conn.getresponse()
+                body = reply.read().decode()
+                self.assertEqual(reply.status, 200)
+                self.assertIn("customer.js", body)
+                self.assertNotIn("{{version}}", body)
+                conn.close()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                thread.join(5)
+
+
+if __name__ == "__main__":
+    unittest.main()

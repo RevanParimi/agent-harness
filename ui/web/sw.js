@@ -5,9 +5,9 @@
    The network always comes first; the kept copy is used only when there is no answer. The copy is changed as a
    whole, when every file of one version has arrived, so old and new files are never mixed. */
 'use strict';
-const APP = ['./', 'page.css', 'logic.js', 'pages.js', 'parts.js', 'shell.js', 'tonight.js',
+const APP = ['./', 'page.css', 'logic.js', 'pages.js', 'parts.js', 'glass.js', 'shell.js', 'tonight.js',
   'sessionlogic.js', 'sessions.js', 'costlogic.js', 'cost.js', 'decisionlogic.js', 'decisions.js', 'trendlogic.js', 'trends.js',
-  'tasklogic.js', 'tasks.js', 'prooflogic.js', 'proof.js', 'healthlogic.js', 'health.js', 'alertlogic.js', 'alerts.js', 'rulelogic.js', 'rules.js', 'app.webmanifest',
+  'tasklogic.js', 'tasks.js', 'prooflogic.js', 'proof.js', 'healthlogic.js', 'health.js', 'alertlogic.js', 'alerts.js', 'rulelogic.js', 'rules.js', 'customer', 'customer.css', 'journey.js', 'customer.js', 'app.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-full.png', 'outfit.woff2'];
 const KEPT = 'harness-app';
 const address = name => new URL(name, registration.scope).href;
@@ -29,7 +29,9 @@ async function keep() {
   await Promise.all(all.map(([name, reply]) => box.put(address(name), reply)));
 }
 
-const kept = async request => (await caches.open(KEPT)).match(request.mode === 'navigate' ? address('./') : request.url);
+/* every address of the harness's own pages is one page; the customer's screens are another */
+const pageOf = url => address(new URL(url).pathname.endsWith('/customer') ? 'customer' : './');
+const kept = async request => (await caches.open(KEPT)).match(request.mode === 'navigate' ? pageOf(request.url) : request.url);
 
 async function answer(event) {
   const { request } = event;

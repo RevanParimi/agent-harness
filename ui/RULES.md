@@ -499,3 +499,20 @@ What the harness may do. All read-only, and **no rule is told from memory**: eac
 - **What a guard cannot do** is said with it: it reads the command, so it does not see what a script deletes once it runs.
 - **One rule or decision** has an address (`rules?rule=push`). **No filter**: none of the shared groups fits a rule.
 - **Left:** how often a command guard refused something is in no log. The product's own rules (`AGENTS.md`) are not here. Nothing can be changed on this page.
+
+# The customer's screens (`web/customer.html`, `customer.css`, `customer.js`, `journey.js`; tests `tests/test_ui_journey.py`, `tests/test_ui_journey_browser.py`)
+A product of its own at the address `customer`: an invented bakery with an ordering app. It is not in `pages.js`: the menu names it apart ("Customer screens, an invented example").
+It asks for nothing but its own files, reads nothing of the log and sends nothing; a test holds that. Never put a name, a number or a sentence of a real product in it.
+- **CUS-1 is the path**: seven screens (sign in, connect, first scan, first goal, budget, approve, receipt) and three stretches in which the harness works alone. A first,
+  working version of each screen stands beside it. CUS-2 to CUS-5 build them out: change the screen in `customer.js`, keep its place in `journey.js`.
+- **`journey.js` holds the order, the example and every way** (`act`: step, state, what was tapped ─► the next step and state). No drawing there, no fact in `customer.js`: a new way gets its test in node.
+- **The state is in the browser's history**, one entry a step, so Back takes back a choice and a new load keeps it. `opened` gives an address that is opened by itself a state that can be
+  (the receipt of a change that went live; a limit that was reached).
+- **What it may do** rises and falls with the step (`may`): nothing, read, change its own copy, put this one change live, and back to reading. The band on the right of the path is that number, and nothing else.
+- **The clock** is the sum of the example's minutes; the sentence under the headline adds them up. They are made up and the page says so. The guess and what was used follow the size of a real task here (about 10 to 20M tokens); dollars are one rate.
+- **Off the straight way**: no cloud account (fewer findings, and going live asks for it), a limit that is too low (it stops and asks), sent back (time and tokens go up), undone, stopped, a goal in the customer's own words.
+- **The dashed button is the example's, not the product's**: in it, time passes. A real screen will change by itself and send a message.
+- **Red is only for what is broken**, the gradient only for what waits for the customer, violet for what one taps and the small charts, a green tick on the map for what was mended.
+- **A phone shows one thing at a time**: the path, or one screen with its button at the foot. `NARROW` in `customer.js` and the query in `customer.css` hold the same words.
+- **For PROD-1**: a customer, a sign-in, a connection with its rights and their end, a scan and its findings, a goal (words, done when, leaves alone), a limit and each time it was raised, a run, a change with its checks and its reading, an approval or a sending back with its words, a release, its watching, an undo, a receipt.
+- **Not decided** (the page says so, with what was taken here): who signs in first, who pays for the first scan, repository and cloud account on one screen.

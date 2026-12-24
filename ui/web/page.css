@@ -20,6 +20,9 @@ body{font-family:'F',system-ui,sans-serif;color:var(--ink);background:#B9B4E6;-w
 .pl.on{background:#E7E0F8;font-weight:500}
 .pl svg,#more svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .pl b{margin-left:auto;background:var(--you);font-size:13px;font-weight:600;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center}
+.aside-link{display:block;margin-top:10px;padding:10px 12px;border-radius:10px;border-top:1px solid var(--line);color:inherit;text-decoration:none;font-size:15px;line-height:1.3}
+.aside-link small{display:block;font-size:13px;color:var(--ink2)}
+.aside-link:hover{background:#F3F0FB}
 /* named, so the owner sees what is to come; quiet, and no link, because there is nothing there yet */
 #later-pages{margin-top:18px}
 #later-pages p{padding:0 12px 6px}
@@ -929,6 +932,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #menu .pl{position:relative;flex-direction:column;justify-content:center;gap:5px;min-height:60px;padding:0 4px;font-size:14px}
   #menu .pl b{position:absolute;top:4px;left:calc(50% + 6px);margin:0}
   #later-pages{display:none}
+  .aside-link{padding:12px 2px;text-align:center;font-size:14px;overflow-wrap:break-word}
   #run{padding:14px 4px 0;text-align:center}
   #run strong{font-size:14px}
   #main{padding:26px 28px 40px}

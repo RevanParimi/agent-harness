@@ -96,8 +96,8 @@ class Served(unittest.TestCase):
         text = (WEB / "sw.js").read_text()
         kept = re.search(r"const APP = \[(.*?)\]", text, re.S).group(1)
         names = set(re.findall(r"'([^']+)'", kept))
-        files = {n for n, _ in server.FILES.values()} - {"index.html", "sw.js"}
-        self.assertEqual(names, files | {"./", "outfit.woff2"})
+        files = {n for n, _ in server.FILES.values()} - {"index.html", "customer.html", "sw.js"}
+        self.assertEqual(names, files | {"./", "customer", "outfit.woff2"})        # the two pages by their addresses
         self.assertNotIn("night.json", names)
 
 

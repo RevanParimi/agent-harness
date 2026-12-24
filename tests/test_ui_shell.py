@@ -137,7 +137,8 @@ const base = process.argv[1], out = {}, errors = [];
   // 1. a computer: the menu says where you are, and what is not built is said and is no link
   let p = await open(1440, '?night=2025-03-09');
   out.here = await current(p);
-  out.links = await p.locator('#side a').evaluateAll(all => all.map(a => a.textContent.replace(/\d+$/, '')));
+  out.customer = await p.locator('#side a:not(.pl)').evaluateAll(all => all.map(a => [a.getAttribute('href'), a.innerText.replace(/\s+/g, ' ')]));
+  out.links = await p.locator('#side a.pl').evaluateAll(all => all.map(a => a.textContent.replace(/\d+$/, '')));
   out.later = await text(p, '#later-pages');
   out.laterLinks = await p.locator('#later-pages a, #later-pages button').count();
   out.tabsOnPc = await see(p, '#tabs');
@@ -290,6 +291,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["home"], ["/", "Harness · Tonight", "Tonight"])
 
     def test_the_menu_links_only_to_pages_that_work_and_names_the_rest(self):
+        self.assertEqual(self.got["customer"], [["customer", "Customer screens an invented example"]])       # named as what it is, and no page of the harness
         self.assertEqual(self.got["links"], ["Tonight", "Sessions", "Cost", "Decisions", "Trends", "Tasks", "Proof", "Health", "Alerts"])
         self.assertIn("Not built yet", self.got["later"])
         self.assertIn("Rules", self.got["later"])

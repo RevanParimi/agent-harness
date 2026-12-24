@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="version" content="{{version}}">
+<meta name="theme-color" content="#B9B4E6">
+<title>The customer’s journey · invented example</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="customer.css">
+</head>
+<body>
+<canvas id="glass" aria-hidden="true"></canvas>
+<div id="page" aria-busy="true">
+  <header>
+    <a id="home" href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg>Harness</a>
+    <h1></h1>
+    <p id="sub"></p>
+  </header>
+  <main id="map">
+    <section id="path" aria-label="The journey, step by step"></section>
+    <section id="why"></section>
+  </main>
+  <section id="stage" aria-label="The customer’s screen">
+    <div id="screen"></div>
+    <nav id="walk" aria-label="Steps of the example"></nav>
+    <p id="note"></p>
+  </section>
+</div>
+<script src="logic.js"></script>
+<script src="parts.js"></script>
+<script src="glass.js"></script>
+<script src="journey.js"></script>
+<script src="customer.js"></script>
+</body>
+</html>
