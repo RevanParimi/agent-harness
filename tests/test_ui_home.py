@@ -125,6 +125,12 @@ class Home(unittest.TestCase):
         self.assertEqual(self.walk(none, "home", ["pick", "backup"], "next", "start")[0], "budget")
         self.assertIn("Nothing can start", self.call("limitSays", self.walk(none, "home", ["pick", "backup"], "next")[1]))
 
+    def test_with_too_little_left_it_names_the_choice_that_is_there(self):
+        _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
+        full = {**state, "log": [{**state["log"][0], "used": 50}]}
+        self.assertIn("put this goal next", self.call("limitSays", self.walk(full, "home", ["pick", "speed"], "next")[1]))
+        self.assertIn("keep this goal for later", self.call("limitSays", self.walk({**self.home(), "log": [{**state["log"][0], "used": 55}]}, "home", ["pick", "speed"], "next")[1]))
+
     def test_at_the_limit_with_an_empty_month_it_can_only_stop(self):
         home = self.home()
         full = {**home, "log": [{**home["log"][0], "used": 50}]}

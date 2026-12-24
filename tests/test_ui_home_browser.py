@@ -154,6 +154,9 @@ const out = { asked: [] }, errors = [];
   out.taken = [await strong(), await p.locator('#words').count(), await p.locator('.a .later').innerText(), await p.locator('.links .link-to').count()];
   out.order = await p.evaluate(() => document.querySelector('.a .later').getBoundingClientRect().top > [...document.querySelectorAll('.links .link-to')].at(-1).getBoundingClientRect().bottom);
   out.lines = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.waiting b')].map(b => Math.round(b.clientHeight / parseFloat(getComputedStyle(b).lineHeight)))));
+  await p.locator('.links .link-to').last().locator('button', { hasText: 'Open' }).click(); await tap(p, '10M', 'Start', 'later');
+  out.cut = await p.evaluate(() => { const q = document.querySelector('blockquote p'); return [document.querySelector('#screen .in').dataset.step, Math.round(q.clientHeight / parseFloat(getComputedStyle(q).lineHeight)), q.scrollHeight > q.clientHeight]; });
+  await p.goBack(); await p.goBack(); await p.goBack();
   await tap(p, '=Gift cards', 'Give it this goal'); out.end = [await step(p), await text(p, '#screen h2')];
   await p.context().close();
 
@@ -326,6 +329,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["taken"], ["Open the first one", 1, "Example: start again", 3])
         self.assertTrue(self.got["order"])          # the example’s button stands under what is the customer’s
         self.assertEqual(self.got["lines"], 3)          # a long goal is cut there
+        self.assertEqual(self.got["cut"], ["limit", 3, True])          # and where it asks for more
         self.assertEqual(self.got["end"], ["ask", "The example ends here"])
 
     def test_at_the_size_of_a_computer(self):

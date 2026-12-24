@@ -266,7 +266,7 @@ const first = (step, state) => step === 'home' && state.log.length ? { ...state,
 const lasts = n => [n >= 60 && `${Math.floor(n / 60)} h`, n % 60 && `${n % 60} min`].filter(Boolean).join(' ');
 const tokens = n => n ? `${+n.toFixed(1)}M` : '0';
 const dollars = n => Math.round(n * RATE) < 1 ? 'under $1' : `about $${Math.round(n * RATE)}`;
-const limitSays = state => !fits(state) ? `Nothing can start: you have ${tokens(left(state))} left this month. You can keep this goal for later.` : (goalOf(state).guess[1] > state.limit
+const limitSays = state => !fits(state) ? `Nothing can start: you have ${tokens(left(state))} left this month. You can ${state.under ? 'put this goal next, and start it when your month has room' : 'keep this goal for later'}.` : (goalOf(state).guess[1] > state.limit
   ? `That is less than it may need: it will probably stop at ${tokens(state.limit)} and ask you.`
   : `At ${tokens(state.limit)} it stops and asks you.`) + ' What is done by then is kept.' + (LIMITS.at(-1) > left(state) ? ` You have ${tokens(left(state))} left this month.` : '');
 
