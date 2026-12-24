@@ -99,7 +99,7 @@ class ThePush(unittest.TestCase):
         (self.root / "answers").write_text("".join(f"{rc} {line}\n" for rc, line in answers))
         (self.root / "asked").write_text("")
         (self.root / "suites").write_text("")
-        text = STAND_INS + "\n".join(function(n) for n in ("in_window", "said_once", "docs_wait", "maybe_push"))
+        text = STAND_INS + "\n".join(function(n) for n in ("shadow", "in_window", "said_once", "docs_wait", "maybe_push"))
         text += "\n" + "\n".join('maybe_push; say "rc $?"' for _ in range(times)) + "\n"
         return bash(text, self.root).splitlines()
 
@@ -158,7 +158,7 @@ class ThePush(unittest.TestCase):
         self.assertEqual(self.suites(), [])
 
     def test_a_failed_fetch_or_copy_is_tried_again_not_the_end_of_the_waiting(self):
-        text = STAND_INS + "\n".join(function(n) for n in ("in_window", "said_once", "docs_wait", "maybe_push"))
+        text = STAND_INS + "\n".join(function(n) for n in ("shadow", "in_window", "said_once", "docs_wait", "maybe_push"))
         for stub in ('git() { case " $* " in *" fetch "*) return 1 ;; esac; }',
                      "push_copy() { echo no room; return 1; }"):
             got = bash(f'{text}\n{stub}\nmaybe_push; say "rc $?"; maybe_push; say "rc $?"\n', self.root).splitlines()
