@@ -15,7 +15,7 @@ const addressOf = id => 'rules?rule=' + encodeURIComponent(id);
 const words = (cls, text) => el('span', cls, text);
 
 /* a shut lock: code holds it. A note: it is only written. */
-const MARKS = { lock: 'M5.5 8.2h7v5h-7zM7 8.2V6.6a2 2 0 0 1 4 0v1.6', note: 'M6 6.4h6M6 9h6M6 11.6h3.5', free: 'M5 9.4l2.7 2.7L13 6.6', gap: 'M6 6l6 6M12 6l-6 6', thin: 'M6 9h.01M9 9h.01M12 9h.01' };
+const MARKS = { part: 'M5.5 8.2h7v5h-7zM7 8.2V6.4a2 2 0 0 1 3.9-.5', lock: 'M5.5 8.2h7v5h-7zM7 8.2V6.6a2 2 0 0 1 4 0v1.6', note: 'M6 6.4h6M6 9h6M6 11.6h3.5', free: 'M5 9.4l2.7 2.7L13 6.6', gap: 'M6 6l6 6M12 6l-6 6', thin: 'M6 9h.01M9 9h.01M12 9h.01' };
 function mark(kind) {
   const s = svg('svg', { viewBox: '0 0 18 18', class: 'rk ' + kind, 'aria-hidden': 'true' });
   svg('circle', { cx: 9, cy: 9, r: 8.25 }, s);
@@ -42,7 +42,7 @@ function row(id, inside) {
 
 function may() {
   const p = panel('may', 'What it may do'), key = el('p', 'rkey'), box = el('div', 'mays'), there = new Set(view.rules.map(r => r.mark));
-  for (const [kind, text] of [['lock', 'Held by code'], ['note', 'Only written'], ['gap', 'Not held'], ['thin', 'Cannot be told']]) if (there.has(kind)) { const s = words('', text); s.prepend(mark(kind)); key.append(s); }
+  for (const [kind, text] of [['lock', 'Held by code'], ['part', 'In part'], ['note', 'Only written'], ['gap', 'Not held'], ['thin', 'Cannot be told']]) if (there.has(kind)) { const s = words('', text); s.prepend(mark(kind)); key.append(s); }
   p.firstChild.append(key);
   for (const place of view.places) {
     const col = el('section', 'mcol ' + place.key), list = el('ul');
@@ -58,8 +58,10 @@ function may() {
     col.append(el('h3', '', place.name), list);
     if (place.key === 'free' && view.asks && view.asks.length) {
       const ask = el('div', 'askfor'), ul = el('ul');
-      for (const a of view.asks) ul.append(el('li', '', `“${a[0].toUpperCase()}${a.slice(1)}.”`));
-      ask.append(el('h3', '', 'It has to ask you for'), ul, el('p', 'mut', 'In the words of your instructions.'));
+      for (const a of view.asks) ul.append(el('li', '', `${a[0].toUpperCase()}${a.slice(1)}.`));
+      const h = el('h3', '', 'It has to ask you for');
+      h.prepend(mark('note'));
+      ask.append(h, ul, el('p', 'mut', 'Only written, in your instructions: each session has to keep to it. Code stops only some of it, such as deleting production data without a backup.'));
       col.append(ask);
     }
     box.append(col);
@@ -145,7 +147,7 @@ function decisions() {
     const list = chosen.more ? g.list : g.list.slice(0, FEW), side = el('section');
     side.append(el('h3', '', g.name), ...list.map(x => {
       const what = words('what');
-      what.append(words('name', x.name), ...(g.key === 'now' ? [words('sub', x.says)] : []));
+      what.append(words('name', x.name), ...(g.key === 'now' ? [words('sub', x.says)] : []), words('sub gist', x.text));
       return row(x.id, [what, words('since', x.day || '')]);
     }));
     sides.append(side);
@@ -187,7 +189,7 @@ function sheet() {
   top.append(keyed('d:back', button('dx', 'Back to the rules', shut)));
   root.append(top);
   if (d) {
-    root.append(el('h2', '', d.name), el('p', 'trust', d.says + '.'), ...(d.day ? [el('p', 'mut', `Your last word on it: ${d.day}`)] : []), el('h3', '', 'As it is written'), el('p', 'words', d.text));
+    root.append(el('h2', '', d.name), el('p', 'trust', d.says + '.'), ...(d.day ? [el('p', 'mut', `The newest date in it: ${d.day}`)] : []), el('h3', '', 'As it is written'), el('p', 'words', d.text));
   } else if (r) {
     const is = el('p', 'held1');
     is.append(mark(r.mark), words('', r.word));
@@ -205,6 +207,7 @@ function sheet() {
       if (said) root.append(el('h3', '', 'What it answers'), el('p', 'words quote', said.said));
     }
     if (r.quote) root.append(el('h3', '', 'What your instructions say'), el('p', 'words quote', r.quote.said), el('p', 'mut', `Under “${r.quote.in.replace(/^\d+\. /, '').replace(/ \(.*/, '')}”`));
+    if (r.state === 'part' && r.quote) root.append(el('p', 'words', 'The rest is only written: it holds as long as each session keeps to it.'));
     if (r.state === 'words') root.append(el('p', 'words', 'No code checks it. It holds as long as each session reads it and keeps to it.'));
     if (r.state === 'gone') root.append(el('p', 'words', 'The sentence this rested on is no longer in your instructions.'));
     if (r.but) root.append(el('h3', '', 'What it cannot do'), el('p', 'words', r.but));

@@ -126,9 +126,9 @@ class Browser(unittest.TestCase):
 
     def test_the_page_opens_from_the_menu_with_every_rule_in_its_place(self):
         g = self.got
-        self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works without asking you, but the app goes out only in set hours, next tomorrow from 00:10.", "Rules", False, False))
+        self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works without asking you. Code fully holds 6 of its 12 limits.", "Rules", False, False))
         self.assertEqual(g["columns"], [["By itself", 4], ["Within a limit", 7], ["Never", 5]])
-        self.assertEqual(g["asks"], ["“What only they can do: a login.”", "“Anything that cannot be undone.”"])
+        self.assertEqual(g["asks"], ["What only you can do: your mailbox, a login.", "Jobs, messages to users.", "Scope you set: a story, changing their targets.", "Anything that cannot be undone."])
 
     def test_the_hours_are_drawn_where_they_are(self):
         self.assertEqual([w[:3] for w in self.got["week"]], [["Today", 1, 2], ["Fri 12", 1, 2], ["Sat 13", 1, 1], ["Sun 14", 1, 1], ["Mon 15", 2, 3], ["Tue 16", 1, 2], ["Wed 17", 1, 2]])
@@ -145,8 +145,8 @@ class Browser(unittest.TestCase):
             self.assertIn(words, g["written"])
 
     def test_a_decision_is_read_in_its_own_words(self):
-        self.assertEqual((self.got["before"], self.got["after"]), (9, 15))
-        for words in ("Beta grant", "Holds until you change it.", "goes ahead by the card's recommendation"):
+        self.assertEqual((self.got["before"], self.got["after"]), (11, 17))
+        for words in ("Beta grant", "Holds until you change it.", "Goes ahead by the card's recommendation"):
             self.assertIn(words, self.got["decision"])
         self.assertEqual(self.got["bold"], 0)                             # what the file holds is text, never a tag
 

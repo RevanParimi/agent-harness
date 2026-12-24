@@ -49,15 +49,15 @@ class Page(unittest.TestCase):
 
     def test_the_first_line_says_whether_it_asks_and_when_the_app_goes_out(self):
         v = self.view()
-        self.assertEqual(v["headline"], "It works without asking you, but the app goes out only in set hours, next tomorrow from 00:10.")
-        self.assertEqual(v["subLine"], "Of 12 limits 9 are held by code. 3 are only written down: nothing stops a session that misses them.")
+        self.assertEqual(v["headline"], "It works without asking you. Code fully holds 6 of its 12 limits.")
+        self.assertEqual(v["subLine"], "4 are held in part, 2 are only written. What it must ask you for is only written too. The app can next go out tomorrow at 00:10.")
         self.assertIsNone(v["warn"])
 
         def now_open(d):
             d["window"].update(open=True, next="2027-03-11T04:50:00Z")
-        self.assertEqual(self.view(now_open)["headline"], "It works without asking you, but the app may go out now, until 10:20.")
-        self.assertTrue(self.view(lambda d: d["on"].update(bypass=False))["headline"].startswith("Whether it works without asking you cannot be told;"))
-        self.assertIn("when the app may go out cannot be read", self.view(lambda d: d.update(window=None))["headline"])
+        self.assertTrue(self.view(now_open)["subLine"].endswith("The app may go out now, until 10:20."))
+        self.assertTrue(self.view(lambda d: d["on"].update(bypass=False))["headline"].startswith("Whether it works without asking you cannot be told."))
+        self.assertIn("When the app may go out cannot be read.", self.view(lambda d: d.update(window=None))["subLine"])
 
     def test_a_guard_that_let_something_through_comes_first(self):
         v = self.view(lambda d: d["tried"]["force"].update(refused=False))
@@ -66,7 +66,6 @@ class Page(unittest.TestCase):
         v = self.view(lambda d: (d["tried"]["delete"].update(refused=False), d["on"].update(scan=False)))
         self.assertEqual(v["headline"], "2 guards do not hold: delete folders and get round the secret scan.")
         self.assertEqual([r["word"] for r in v["bad"]], ["Not held", "Switched off"])
-        self.assertIn("Of 12 limits 7 are held", v["subLine"])
 
     def test_one_of_two_answers_that_is_missing_is_no_yes(self):
         self.assertEqual(self.rule("scan", lambda d: d["tried"]["scanfile"].update(refused=None))["state"], "unknown")
@@ -87,9 +86,14 @@ class Page(unittest.TestCase):
     def test_the_limits_in_words(self):
         self.assertEqual(self.rule("production", lambda d: d["limits"].update(backup_h=6))["say"], "Only after a backup, made in the last 6 hours.")
         self.assertEqual(self.rule("production", lambda d: d["limits"].update(backup_h=None))["say"], "Only after a backup.")
-        self.assertEqual(self.rule("context")["say"], "Up to 200,000 tokens. Then it finishes its step and a fresh session goes on.")
-        self.assertEqual(self.rule("context")["lately"], "1 of 3 phases in the last 7 days reached it.")
-        self.assertEqual(self.rule("suite")["say"], "One run at a time. It is stopped over 2,400 MB, or after 90 minutes.")
+        self.assertEqual(self.rule("context")["say"], "Past 200,000 tokens it is asked, once, to finish its step and hand over to a fresh session.")
+        self.assertEqual(self.rule("context", lambda d: d["on"].update(budget=False))["word"], "Switched off")
+        self.assertEqual(self.rule("context")["lately"], "1 of 3 phases in the last 7 days was asked.")
+        self.assertEqual(self.rule("suite")["say"], "Through the test guard: one run at a time, stopped over 2,400 MB or after 90 minutes. Nothing stops a run without it.")
+        self.assertNotIn("Nothing stops", self.rule("suite", lambda d: d["tried"]["tests"].update(refused=True))["say"])
+        self.assertEqual(self.rule("tasks")["say"], "At 700 processes the largest command is ended, if that one holds 300 or more.")
+        self.assertTrue(self.rule("tasks", lambda d: d["stepped"].update(full=2))["say"].endswith(" Reached twice in the last 7 days: nothing was ended."))
+        self.assertTrue(self.rule("tasks", lambda d: d["stepped"].update(full=2, ended=1))["say"].endswith(" Reached 3 times in the last 7 days: 1 ended."))
         self.assertEqual(self.rule("tasks")["lately"], "Not reached in the last 7 days.")
         self.assertEqual(self.rule("tasks", lambda d: d["stepped"].update(ended=1, full=2))["lately"],
                          "In the last 7 days: it ended a command once and the line was reached twice with no single large command to end.")
@@ -99,6 +103,23 @@ class Page(unittest.TestCase):
         self.assertEqual([r["word"] for r in self.view()["rules"] if r["id"] in ("account", "commit")], ["Allowed", "Only written"])
         self.assertEqual(self.rule("account", lambda d: d["words"].update(account=None))["word"], "No longer written")
         self.assertEqual(self.rule("account", lambda d: d.update(words=None))["word"], "Cannot be told")
+
+    def test_a_lock_is_only_for_what_code_holds_whole(self):
+        rules = {r["id"]: r["word"] for r in self.view()["rules"]}
+        self.assertEqual({k for k, w in rules.items() if w == "Held by code"}, {"push", "production", "delete", "tasks", "force", "scan"})
+        self.assertEqual({k for k, w in rules.items() if w == "Held in part"}, {"context", "spend", "suite", "fixes"})
+        self.assertEqual(self.rule("fixes", lambda d: d["on"].update(one_phase=False))["word"], "Only written")
+
+    def test_what_gets_past_a_guard_is_said_with_it(self):
+        self.assertIn("Overwriting data is not a delete: it is let through without a backup.", self.rule("production")["but"])
+        self.assertIn("No backup is asked for.", self.rule("change")["say"])
+
+        def held(d):
+            d["tried"]["overwrite"].update(refused=True)
+        self.assertNotIn("Overwriting", self.rule("production", held)["but"])                               # the day the guard learns it, the page stops saying so
+        self.assertNotIn("No backup", self.rule("change", held)["say"])
+        for name in ("push", "delete", "force", "scan"):
+            self.assertIn("does not see what is hidden in a script", self.rule(name)["but"])
 
     def test_the_hours_and_what_is_written_beside_them(self):
         h = self.view()["hours"]
@@ -135,8 +156,8 @@ class Page(unittest.TestCase):
 
     def test_decisions_by_how_long_they_hold(self):
         d = self.view()["decisions"]
-        self.assertEqual([(g["name"], [x["name"] for x in g["list"]]) for g in d["groups"]], [("For now", ["The bench, after the paper", "A night", "An old thing"]), ("Until you change them", ["Beta grant", "Read-only production reads", "Evening triage"])])
-        self.assertEqual([x["says"] for x in d["groups"][0]["list"]], ["Until WEB-1 and WEB-2 are done", *["Its time is over; it is cleared away in the evening"] * 2])
+        self.assertEqual([(g["name"], [x["name"] for x in g["list"]]) for g in d["groups"]], [("For now", ["The bench, after the paper", "A night", "Go on, until 11 Mar 06:30 IST", "Go on, until 11 Mar 21:00 IST", "An old thing"]), ("Until you change them", ["Beta grant", "Read-only production reads", "Evening triage"])])
+        self.assertEqual([x["says"] for x in d["groups"][0]["list"]], ["Until WEB-1 and WEB-2 are done", "Its time is over; it is cleared away in the evening", "Ended today at 06:30", "Until today at 21:00", "Its time is over; it is cleared away in the evening"])
         self.assertEqual((d["all"][0]["id"], d["all"][0]["day"]), ("d-beta-grant", "9 Dec 2026"))           # another year is said
         self.assertEqual(d["all"][3]["day"], "1 Mar")
 

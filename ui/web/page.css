@@ -795,6 +795,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .rk circle{stroke:none;fill:#ECE8F6}
 .rk.lock circle{fill:var(--ink)}
 .rk.lock path{stroke:#fff}
+.rk.part circle{fill:#D5CFE6}
 .rk.note circle{fill:#fff;stroke:#655F80;stroke-dasharray:2.4 2.2;stroke-width:1.3}
 .rk.free circle{fill:#E3F4F1}
 .rk.free path{stroke:#0B6E64}
@@ -811,7 +812,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .mays li+li .tk{border-top:1px solid #EEEBF5;border-radius:0}
 .mays .bad{display:inline-block!important;margin-top:5px;padding:2px 9px;border-radius:6px;background:#FBE4E8;color:#8E1A30;font-size:14px;font-weight:500}
 .askfor{margin-top:16px;padding:14px 16px 13px;border-radius:12px;background:#FFF3D1}
-.askfor h3{border:0;padding:0;font-size:16px}
+.mays .askfor h3{border:0;padding:0;font-size:16px;display:flex;align-items:center;gap:8px}
 .askfor ul{margin:7px 0 6px;font-size:15px;line-height:1.4}
 .askfor li{position:relative;padding-left:15px}
 .askfor li::before{content:'';position:absolute;left:0;top:.55em;width:6px;height:6px;border-radius:3px;background:#B27C00}
@@ -854,6 +855,8 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 #yours h3{margin:14px 0 2px;font-size:15px;font-weight:500;color:var(--ink2)}
 #yours .tk{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 16px;align-items:center}
 #yours .tk .name{font-weight:400}
+#yours .gist{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;overflow-wrap:normal}
+#yours .what{min-width:0}
 #yours .since{font-size:14px;color:var(--ink2);white-space:nowrap}
 #yours .all{width:100%;margin-top:8px}
 .held1{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:500}

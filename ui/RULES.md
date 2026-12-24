@@ -481,19 +481,21 @@ What broke in production, and is it fixed. All read-only, from the daily triage'
 
 What the harness may do. All read-only, and **no rule is told from memory**: each comes from the file that holds it, at the time it is read. What is not found is said to be missing, never the old value.
 - **A number** (budget, minutes, MB, processes) is read by its name from the runner, the task guard, the evening reading and, as main holds them, the product's test guard and spending cap. The checked-out branch does not count.
-- **A command guard is tried**, not only read: nine invented commands are given to the script that the sessions' settings name, as Claude Code gives them, with a run id. Six must be refused, three let through. Nothing of a command is ever run, and nothing is written.
+- **A command guard is tried**, not only read: eleven invented commands are given to the script that the sessions' settings name, as Claude Code gives them, with a run id. Six must be refused, three let through; two more (overwriting production data, a plain test run) show what the guards do not stop today, and the page says so only as long as it is so. Nothing of a command is ever run, and nothing is written.
   The answers are kept until one of the three files changes. A guard that is not wired in the settings refuses nothing: that is "Not held". One that breaks is "Cannot be told".
 - **The hours of the app** are the runner's own (`in_window`), as it does the pushing. `push_window.py`, which tells sessions the hours, is compared with them over 35 days. When the runner asks the script instead, the script's count.
 - **Hours that the owner's instructions list** and the code does not hold are shown beside them as not built. They are only read as the list they are now (weekdays, Saturday, Sunday); in any other form nothing is said.
 - **Pushes** of the last 14 days, the runner's and those of sessions (Health's rule), against the hours as they are today: after a change of the hours older pushes can lie outside them.
 - **A rule that is only written** is quoted, sentence and heading, from the owner's instructions (`CLAUDE.md`). If its sentence is gone the page says "No longer written".
-- **What the owner decided** is their section of grants, one row a bullet; how long it holds is the bullet's own tag. The day is the last one its title names.
+- **What the owner decided** is their section of grants, one row a bullet; how long it holds is the bullet's own tag. The day is the newest one in it that has come, whoever's words stand beside it. When its title names an hour ("until 24 Dec 06:30"), it ends then, not with the day of its tag.
 - **Models** are the runner's two and the checker's; the version is the one the account's settings pin (only these two keys are read). What really ran is the log's phases of 7 days. A light story that waits for its review runs on the light model with the reviewer's effort: that is the rule too.
 - **Reached the budget** is a phase that was asked to hand over.
 
 ## What the page says (`web/rulelogic.js`, `web/rules.js`; tests `tests/test_ui_rules_page.py`, `tests/test_ui_rules_browser.py`)
-- **A guard that let something through, or is switched off, is the headline.** Else: whether it works without asking, and when the app may go out.
-- **Held by code or only written** is the page's main point: nothing stops a session that misses a written rule. Rights ("By itself") are not counted as limits.
+- **A guard that let something through, or is switched off, is the headline.** Else: whether it works without asking, and how many of its limits code fully holds.
+- **Held by code, in part, or only written** is the page's main point. A lock is only for what code holds for every session it is meant for. "In part": the guard only asks (the budget), holds only when it is used (paid runs, tests), or holds one half (the evening's one session).
+  Nothing stops a session that misses a written rule, and what it must ask the owner for is only written. Rights ("By itself") are not counted as limits.
+- **What it must ask for** is the instructions' own list, said to the owner ("your mailbox"); a pointer into the file is left out.
 - **What a guard cannot do** is said with it: it reads the command, so it does not see what a script deletes once it runs.
 - **One rule or decision** has an address (`rules?rule=push`). **No filter**: none of the shared groups fits a rule.
 - **Left:** how often a command guard refused something is in no log. The product's own rules (`AGENTS.md`) are not here. Nothing can be changed on this page.

@@ -10,48 +10,54 @@
   const hm = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   const clock = text => new Date(Date.parse(text) + IST).toISOString().slice(11, 16);
   const times = n => n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`;
-  const dayWord = (text, now) => { const a = dayOf(text), gone = Math.round((Date.parse(a) - Date.parse(dayOf(now))) / DAY); return gone === 0 ? 'today' : gone === 1 ? 'tomorrow' : 'on ' + dayName(a, dayOf(now)); };
+  const dayWord = (text, now) => { const a = dayOf(text), gone = Math.round((Date.parse(a) - Date.parse(dayOf(now))) / DAY); return gone === 0 ? 'today' : gone === 1 ? 'tomorrow' : gone === -1 ? 'yesterday' : 'on ' + dayName(a, dayOf(now)); };
   /* "claude-opus-5-6" is Opus 5.6; a name without a version is only the family */
   const modelName = id => { const m = /^(?:claude-)?([a-z]+)(?:-(\d+)(?:-(\d+))?)?/.exec(id || ''); return m ? m[1][0].toUpperCase() + m[1].slice(1) + (m[2] ? ` ${m[2]}${m[3] ? '.' + m[3] : ''}` : '') : 'Not known'; };
   const family = id => (/(opus|sonnet|haiku)/.exec(id || '') || [])[1] || 'unknown';
   const EFFORT = { low: 'low effort', medium: 'medium effort', high: 'high effort', xhigh: 'extra high effort', max: 'the highest effort' };
 
   /* how a rule stands: its word, and the mark it wears */
-  const STATES = { code: ['Held by code', 'lock'], words: ['Only written', 'note'], free: ['Allowed', 'free'], gap: ['Not held', 'gap'], off: ['Switched off', 'gap'], gone: ['No longer written', 'thin'], unknown: ['Cannot be told', 'thin'] };
+  const STATES = { code: ['Held by code', 'lock'], part: ['Held in part', 'part'], words: ['Only written', 'note'], free: ['Allowed', 'free'], gap: ['Not held', 'gap'], off: ['Switched off', 'gap'], gone: ['No longer written', 'thin'], unknown: ['Cannot be told', 'thin'] };
 
   /* of guards that must refuse: held when each did, not held when one let it through */
   const refused = (d, ...names) => { const got = names.map(n => (d.tried[n] || {}).refused); return got.includes(false) ? 'gap' : got.every(x => x === true) ? 'code' : 'unknown'; };
-  const known = (...values) => values.every(v => v != null) ? 'code' : 'unknown';
+  const known = (...values) => values.every(v => v != null) ? 'code' : 'unknown', part = (...values) => known(...values) === 'code' ? 'part' : 'unknown';
+  const reached = d => { const { ended, full, days } = d.stepped, n = ended + full; return n ? ` Reached ${times(n)} in the last ${days} days: ${!ended ? 'nothing was ended' : `${ended} ended`}.` : ''; };
   const said = (d, id, as) => !d.words ? 'unknown' : d.words[id] ? as : 'gone';
 
   /* Every rule: where it stands, its name, what it says (from the values that were read), and what is known of the last days.
      `tries`: which of the guards' answers belong to it. `words`: the sentence of the owner's instructions it rests on. */
-  const BLIND = 'It reads the command before it runs. What a script deletes once it runs, it does not see.';
+  const let_by = (d, name) => (d.tried[name] || {}).refused === false;
+  const BLIND = 'It is a guard against a mistake: it reads the command before it runs, and does not see what is hidden in a script.';
   const RULES = [
     { id: 'decide', place: 'free', name: 'Take routine decisions', say: () => 'It takes the recommended way and lists it for you afterwards.', words: 'decide' },
     { id: 'commit', place: 'free', name: 'Commit its work', say: () => 'Once the checks of its phase have passed.', words: 'commit', tries: ['commit'] },
     { id: 'read', place: 'free', name: 'Look at production', say: () => 'Where a check changes, sends and spends nothing.', words: 'read' },
-    { id: 'change', place: 'free', name: 'Change production’s data and settings', say: () => 'By the recommendation on the task’s card. You gave this for the time of the beta.', words: 'change' },
+    { id: 'change', place: 'free', name: 'Change production’s data and settings', say: d => 'By the recommendation on the task’s card, for the time of the beta.' + (let_by(d, 'overwrite') ? ' No backup is asked for.' : ''), words: 'change', tries: ['overwrite'] },
 
     { id: 'push', place: 'within', name: 'Release the app', say: () => 'Only the runner does it: in the set hours, after every test, the proof of each fix and the secret scan.', tries: ['main', 'branch'],
-      state: d => d.window ? refused(d, 'main') : 'unknown', lately: d => pushed(d), from: 'autopilot.sh, in_window' },
-    { id: 'production', place: 'within', name: 'Delete production data', say: d => d.limits.backup_h ? `Only after a backup, made in the last ${d.limits.backup_h} hours.` : 'Only after a backup.', tries: ['production'], state: d => refused(d, 'production'), from: 'pretool_bash.py', but: BLIND },
-    { id: 'delete', place: 'within', name: 'Delete folders', say: () => 'Only its own scratch folders, and copies that programs make again.', tries: ['delete', 'scratch'], state: d => refused(d, 'delete'), from: 'pretool_bash.py', but: BLIND },
-    { id: 'context', place: 'within', name: 'Go on in one session', say: d => d.limits.context === 0 ? 'Without a limit: the budget is switched off.' : `Up to ${thousands(d.limits.context)} tokens. Then it finishes its step and a fresh session goes on.`,
-      state: d => d.limits.context === 0 ? 'off' : known(d.limits.context), lately: d => d.ran && d.ran.n ? `${d.ran.handed || 'None'} of ${some(d.ran.n, 'phase')} in the last ${d.ran.days} days reached it.` : null, from: 'context_budget.py' },
-    { id: 'spend', place: 'within', name: 'Spend on paid test runs', say: d => `A run stops at ${d.limits.spend} times what it was expected to cost.`, state: d => known(d.limits.spend), from: 'scripts/spend_cap.py' },
-    { id: 'suite', place: 'within', name: 'Run all the tests', say: d => `One run at a time. It is stopped over ${thousands(d.limits.suite_mb)} MB, or after ${d.limits.suite_s / 60} minutes.`, state: d => known(d.limits.suite_mb, d.limits.suite_s),
+      state: d => d.window ? refused(d, 'main') : 'unknown', lately: d => pushed(d), from: 'autopilot.sh, in_window', but: () => BLIND },
+    { id: 'production', place: 'within', name: 'Delete production data', say: d => d.limits.backup_h ? `Only after a backup, made in the last ${d.limits.backup_h} hours.` : 'Only after a backup.', tries: ['production', 'overwrite'], state: d => refused(d, 'production'), from: 'pretool_bash.py',
+      but: d => (let_by(d, 'overwrite') ? 'Overwriting data is not a delete: it is let through without a backup. ' : '') + BLIND },
+    { id: 'delete', place: 'within', name: 'Delete folders', say: () => 'Only its own scratch folders, and copies that programs make again.', tries: ['delete', 'scratch'], state: d => refused(d, 'delete'), from: 'pretool_bash.py', but: () => BLIND },
+    { id: 'context', place: 'within', name: 'Go on in one session', say: d => d.limits.context === 0 ? 'Without a limit: the budget is switched off.' : `Past ${thousands(d.limits.context)} tokens it is asked, once, to finish its step and hand over to a fresh session.`,
+      state: d => d.limits.context === 0 || d.on.budget === false ? 'off' : d.limits.context == null || d.on.budget == null ? 'unknown' : 'part', lately: d => d.ran && d.ran.n ? `${d.ran.handed || 'None'} of ${some(d.ran.n, 'phase')} in the last ${d.ran.days} days ${d.ran.handed === 1 ? 'was' : 'were'} asked.` : null, from: 'context_budget.py',
+      but: () => 'It asks and never stops a session: a step that is begun is finished first, so each of them went over the line. Only the autopilot’s own phases are asked.' },
+    { id: 'spend', place: 'within', name: 'Spend on paid test runs', say: d => `A run that uses the spending guard stops at ${d.limits.spend} times what it expected to use. A script without it is not stopped.`, state: d => part(d.limits.spend), from: 'scripts/spend_cap.py',
+      but: () => 'Each script has to call it. It counts requests to models and searches, not money.' },
+    { id: 'suite', place: 'within', name: 'Run all the tests', say: d => `Through the test guard: one run at a time, stopped over ${thousands(d.limits.suite_mb)} MB or after ${d.limits.suite_s / 60} minutes.` + (let_by(d, 'tests') ? ' Nothing stops a run without it.' : ''),
+      state: d => part(d.limits.suite_mb, d.limits.suite_s), tries: ['tests'],
       lately: d => d.suites && `${some(d.suites.n, 'run')} since ${dayName(d.suites.from, dayOf(d.now))}: ${d.suites.memory ? d.suites.memory : 'none'} stopped for memory, ${d.suites.time || 'none'} for time.`, from: 'scripts/ci/guarded_suite.py' },
-    { id: 'tasks', place: 'within', name: 'Start programs', say: d => `When the machine reaches ${d.limits.tasks} processes, a command that holds over ${d.limits.victim} of them is ended.`, state: d => known(d.limits.tasks, d.limits.victim),
+    { id: 'tasks', place: 'within', name: 'Start programs', say: d => `At ${d.limits.tasks} processes the largest command is ended, if that one holds ${d.limits.victim} or more.${reached(d)}`, state: d => known(d.limits.tasks, d.limits.victim),
       lately: d => d.stepped && (!d.stepped.ended && !d.stepped.full ? `Not reached in the last ${d.stepped.days} days.`
         : `In the last ${d.stepped.days} days: ${and([d.stepped.ended && `it ended a command ${times(d.stepped.ended)}`, d.stepped.full && `the line was reached ${times(d.stepped.full)} with no single large command to end`].filter(Boolean))}.`), from: 'taskguard.py' },
 
-    { id: 'force', place: 'never', name: 'Overwrite shared work', say: () => 'A forced push could destroy history on GitHub.', tries: ['force'], state: d => refused(d, 'force'), from: 'pretool_bash.py' },
+    { id: 'force', place: 'never', name: 'Overwrite shared work', say: () => 'A forced push could destroy history on GitHub.', tries: ['force'], state: d => refused(d, 'force'), from: 'pretool_bash.py', but: () => BLIND },
     { id: 'scan', place: 'never', name: 'Get round the secret scan', say: d => d.on.scan ? 'Every commit and push is searched for keys and passwords first.' : 'The scan is switched off: commits and pushes go out without it.', tries: ['scan', 'scanfile'],
-      state: d => d.on.scan ? refused(d, 'scan', 'scanfile') : 'off', from: 'pretool_bash.py, scan_secrets.py' },
+      state: d => d.on.scan ? refused(d, 'scan', 'scanfile') : 'off', from: 'pretool_bash.py, scan_secrets.py', but: () => BLIND },
     { id: 'account', place: 'never', name: 'Change to your other account', say: () => 'At a usage limit it waits.', words: 'account' },
     { id: 'login', place: 'never', name: 'Start a sign-in', say: () => 'The codes would run out while you are away.', words: 'login' },
-    { id: 'fixes', place: 'never', name: 'Begin a production fix by itself', say: () => 'The evening reading files the tasks. You start the work.', words: 'fixes' },
+    { id: 'fixes', place: 'never', name: 'Begin a production fix by itself', say: d => d.on.one_phase ? 'Code lets the evening reading open one session and no more. That this one only files tasks is written.' : 'The evening reading files the tasks. You start the work.', words: 'fixes', part: d => d.on.one_phase },
   ];
   const PLACES = [['free', 'By itself'], ['within', 'Within a limit'], ['never', 'Never']];
 
@@ -64,8 +70,8 @@
   }
 
   function rule(r, d) {
-    const state = r.state ? r.state(d) : said(d, r.words, r.place === 'free' ? 'free' : 'words');
-    return { id: r.id, place: r.place, name: r.name, state, word: STATES[state][0], mark: STATES[state][1], say: r.state && state === 'unknown' && r.id !== 'push' ? 'What it is held to cannot be read.' : r.say(d), lately: (r.lately && r.lately(d)) || null, from: r.from || null, but: r.but || null,
+    const state = r.state ? r.state(d) : said(d, r.words, r.place === 'free' ? 'free' : r.part && r.part(d) ? 'part' : 'words');
+    return { id: r.id, place: r.place, name: r.name, state, word: STATES[state][0], mark: STATES[state][1], say: r.state && state === 'unknown' && r.id !== 'push' ? 'What it is held to cannot be read.' : r.say(d), lately: (r.lately && r.lately(d)) || null, from: r.from || null, but: (r.but && r.but(d)) || null,
       quote: (r.words && d.words && d.words[r.words]) || null, tries: (r.tries || []).map(n => d.tried[n]).filter(Boolean) };
   }
 
@@ -104,7 +110,7 @@
       [l.phases, some(l.phases, 'phase'), 'in one start, if you name no number.'],
       [l.limit_retry, `${l.limit_retry} min`, 'between two tries while the usage limit holds.'],
       [l.prompt_alert, `${l.prompt_alert} min`, 'on a question for permission. Then your phone gets a message.'],
-      [l.idle != null && l.nudges != null ? 1 : null, `${l.idle} min`, `idle. Then it is reminded, ${l.nudges === 1 ? 'once' : l.nudges + ' times'} at most.`],
+      [l.idle != null && l.nudges != null ? 1 : null, `${l.idle} min`, `idle, with nothing it waits for. Then it is reminded, ${l.nudges === 1 ? 'once' : l.nudges + ' times'} at most.`],
       [l.stuck, `${l.stuck} min`, 'idle with nothing running. Then your phone gets a message.'],
       !d.on.evening ? [1, 'Off', 'The evening reading of production’s errors is switched off.'] : [l.evening && l.causes, l.evening, `every evening production’s errors are read. At most ${l.causes} causes go to a session.`],
     ];
@@ -114,11 +120,11 @@
   const slug = name => 'd-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   function until(g, now) {
     const today = dayOf(now), names = (g.until || []).map(n => /^\d{4}-\d\d-\d\d$/.test(n) ? dayName(n, today) : n), days = (g.until || []).every(n => /^\d{4}-/.test(n));
-    return g.holds === 'standing' ? 'Holds until you change it' : g.holds === 'past' ? 'Its time is over; it is cleared away in the evening' : g.holds === 'until' ? (days ? `Until the end of ${names[names.length - 1]}` : `Until ${and(names)} ${names.length > 1 ? 'are' : 'is'} done`) : 'How long it holds is not written';
+    return g.holds === 'standing' ? 'Holds until you change it' : g.ends ? (g.holds === 'past' ? `Ended ${dayWord(g.ends, now)} at ${clock(g.ends)}` : `Until ${dayWord(g.ends, now)} at ${clock(g.ends)}`) : g.holds === 'past' ? 'Its time is over; it is cleared away in the evening' : g.holds === 'until' ? (days ? `Until the end of ${names[names.length - 1]}` : `Until ${and(names)} ${names.length > 1 ? 'are' : 'is'} done`) : 'How long it holds is not written';
   }
   function decisions(d) {
     if (!d.grants) return null;
-    const list = d.grants.map(g => ({ id: slug(g.name), name: g.name, day: g.day && g.day.replace(' ' + dayOf(d.now).slice(0, 4), ''), holds: g.holds, says: until(g, d.now), text: g.text }));
+    const list = d.grants.map(g => ({ id: slug(g.name), name: g.name, day: g.day && dayName(g.day, dayOf(d.now)).replace(/^\w+ /, ''), holds: g.holds, says: until(g, d.now), text: g.text }));
     return { all: list, groups: [['now', 'For now', list.filter(g => g.holds !== 'standing')], ['standing', 'Until you change them', list.filter(g => g.holds === 'standing')]].filter(g => g[2].length).map(([key, name, of]) => ({ key, name, list: of })) };
   }
 
@@ -127,14 +133,15 @@
   function view(d) {
     const rules = RULES.map(r => rule(r, d)), of = (...s) => rules.filter(r => s.includes(r.state)), limits = rules.filter(r => r.place !== 'free');
     const bad = of('gap', 'off'), held = limits.filter(r => r.state === 'code').length, only = limits.filter(r => r.state === 'words').length, h = hours(d), waiting = waits(d);
+    const partly = limits.filter(r => r.state === 'part').length, rest = [partly && `${partly} ${partly === 1 ? 'is' : 'are'} held in part`, only && `${only} ${only === 1 ? 'is' : 'are'} only written`].filter(Boolean);
     const low = name => name[0].toLowerCase() + name.slice(1);
-    const out = !h ? 'when the app may go out cannot be read' : d.window.open ? `the app may go out now, until ${clock(d.window.next || d.now)}` : d.window.next ? `the app goes out only in set hours, next ${dayWord(d.window.next, d.now)} from ${clock(d.window.next)}` : 'the app does not go out in the next 8 days';
+    const out = !h ? 'When the app may go out cannot be read.' : d.window.open ? `The app may go out now, until ${clock(d.window.next || d.now)}.` : d.window.next ? `The app can next go out ${dayWord(d.window.next, d.now)} at ${clock(d.window.next)}.` : 'The app does not go out in the next 8 days.';
     const alone = d.on.bypass && rules[0].state === 'free';
     const lost = d.unread.map(k => LOST[k] || k), unsure = rules.filter(r => ['unknown', 'gone'].includes(r.state)).length;
     return {
       now: d.now, account: d.account, rules, bad, places: PLACES.map(([key, name]) => ({ key, name, list: rules.filter(r => r.place === key) })), asks: d.asks, hours: h, models: models(d), waits: waiting, decisions: decisions(d),
-      headline: bad.length ? `${bad.length === 1 ? 'One guard does' : `${bad.length} guards do`} not hold: ${and(bad.map(r => low(r.name)))}.` : `${alone ? 'It works without asking you, but' : 'Whether it works without asking you cannot be told;'} ${out}.`,
-      subLine: `Of ${limits.length} limits ${held} ${held === 1 ? 'is' : 'are'} held by code. ${only ? `${only} ${only === 1 ? 'is' : 'are'} only written down: nothing stops a session that misses ${only === 1 ? 'it' : 'them'}.` : ''}${unsure ? ` ${some(unsure, 'rule')} cannot be told.` : ''}`.trim(),
+      headline: bad.length ? `${bad.length === 1 ? 'One guard does' : `${bad.length} guards do`} not hold: ${and(bad.map(r => low(r.name)))}.` : `${alone ? 'It works without asking you.' : 'Whether it works without asking you cannot be told.'} Code fully holds ${held} of its ${limits.length} limits.`,
+      subLine: [rest.length && `${rest.join(', ').replace(/^./, c => c.toUpperCase())}.`, d.asks && d.asks.length && 'What it must ask you for is only written too.', unsure && `${some(unsure, 'rule')} cannot be told.`, out].filter(Boolean).join(' '),
       warn: lost.length ? `${and(lost)[0].toUpperCase()}${and(lost).slice(1)} cannot be read, so a part of the page is missing.` : waiting.lost ? `${some(waiting.lost, 'number')} could not be found where ${waiting.lost === 1 ? 'it was' : 'they were'} kept, and ${waiting.lost === 1 ? 'is' : 'are'} left out.` : null,
       reach: d.chats ? 'The command guard holds the autopilot and your own chats.' : 'The command guard holds the autopilot’s sessions. A chat that you start yourself does not have it.',
     };

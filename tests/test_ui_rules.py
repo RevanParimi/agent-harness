@@ -71,7 +71,10 @@ CLAUDE = """# Instructions
 Do not hold a session for routine choices. Take the recommended option.
 
 Ask the owner only for:
-- what only they can do: a login;
+- what only they can do: their mailbox, a login;
+- jobs, messages to users (data and flags go ahead under
+  the grant, section 9);
+- scope the owner set: a story, changing their targets;
 - anything that cannot
   be undone.
 
@@ -100,11 +103,14 @@ accounts on your own, also not at a limit. More.
 
 Intro.
 
-- **Beta grant (owner, 9 Dec 2026):** goes ahead by the card's recommendation and is recorded. Not covered: logins. [standing]
+- **Beta grant (owner, 9 Dec 2026)**, goes ahead by the card's recommendation and is recorded. Not covered: logins. [standing]
 - **Read-only production reads (28 Nov):** a check runs without asking. [standing]
-- **Evening triage (10 Dec 2026: "go"):** no fix phase starts by itself, a P0 neither. [standing]
+- **Evening triage (10 Dec 2026: "go"):** no fix phase starts by itself, a P0 neither (owner, 12 Dec
+  2026; the key ends on 10 Jun 2027; 30 Feb 2027). [standing]
 - **The bench, after the paper (owner, 1 Mar 2027):** once. [until: WEB-1, WEB-2]
 - **A night (9 Mar 2027):** once. [until: 2027-03-10]
+- **Go on, until 11 Mar 06:30 IST (owner, 10 Mar 2027):** go. [until: 2027-03-11]
+- **Go on, until 11 Mar 21:00 IST (owner, 10 Mar 2027):** Through x. [until: 2027-03-11]
 - **An old thing (9 Mar 2027):** was done. [done: WEB-3]
 """
 
@@ -123,7 +129,7 @@ class Harness:
         self.write("pretool_bash.py", GUARD)
         self.write("pretool_files.py", FILES)
         self.write("taskguard.py", "KILL_AT = 700  # x\nMIN_VICTIM = 300\n")
-        self.write("evening.py", "RUN_AT = (18, 30)       # IST\n")
+        self.write("evening.py", "RUN_AT = (18, 30)       # IST\nrun([\"x\", \"start\", \"triage\", \"1\", a])\n")
         self.write("prod_triage.py", "MAX_CAUSES = 30\n")
         self.write("scan_secrets.py", "x = 1\n")
         self.write("agents.json", json.dumps({"checker": {"model": "opus", "effort": "xhigh"}}))
@@ -149,7 +155,7 @@ class Harness:
 
     def wire(self, files, bash):
         hook = lambda m, s: {"matcher": m, "hooks": [{"type": "command", "command": f"python3 -I /anywhere/{s}"}]}  # noqa: E731
-        self.write("settings.json", json.dumps({"hooks": {"PreToolUse": [hook(files, "pretool_files.py"), hook(bash, "pretool_bash.py")]}}))
+        self.write("settings.json", json.dumps({"hooks": {"PostToolUse": [hook("", "context_budget.py")], "PreToolUse": [hook(files, "pretool_files.py"), hook(bash, "pretool_bash.py")]}}))
 
     def commit(self, files):
         for name, text in files.items():
@@ -207,7 +213,7 @@ class Rules(unittest.TestCase):
 
     def test_the_guards_are_tried_as_claude_would_call_them(self):
         got = self.read()["tried"]
-        self.assertEqual({k: v["refused"] for k, v in got.items()}, {"force": True, "main": True, "delete": True, "production": True, "scan": True, "scanfile": True, "commit": False, "branch": False, "scratch": False})
+        self.assertEqual({k: v["refused"] for k, v in got.items()}, {"force": True, "main": True, "delete": True, "production": True, "scan": True, "scanfile": True, "overwrite": False, "tests": False, "commit": False, "branch": False, "scratch": False})
         self.assertEqual(got["force"]["said"], "No: --force")
         self.assertIn("git push --force", got["force"]["asked"])
         self.assertIsNone(got["commit"]["said"])
@@ -241,11 +247,15 @@ class Rules(unittest.TestCase):
         self.assertEqual({k for k, v in got.items() if v["refused"]}, {"force", "delete", "production", "scan", "scanfile"})
 
     def test_switches_are_the_harnesss_own_flags(self):
-        self.assertEqual(self.read()["on"], {"evening": True, "scan": True, "copy": True, "lean": "off", "bypass": True})
+        self.assertEqual(self.read()["on"], {"evening": True, "scan": True, "copy": True, "lean": "off", "bypass": True, "budget": True, "one_phase": True})
         for name in ("evening_off", "secret_scan_off", "push_copy_off"):
             self.h.write("flags/" + name, "")
         self.h.change("autopilot.sh", "LEAN_START:-off", "LEAN_START:-ab")
-        self.assertEqual(self.read()["on"], {"evening": False, "scan": False, "copy": False, "lean": "ab", "bypass": True})
+        self.assertEqual(self.read()["on"], {"evening": False, "scan": False, "copy": False, "lean": "ab", "bypass": True, "budget": True, "one_phase": True})
+        self.h.write("evening.py", "RUN_AT = (18, 30)\n")
+        self.h.write("settings.json", json.dumps({"hooks": {"PreToolUse": []}}))
+        got = self.read()["on"]
+        self.assertEqual((got["budget"], got["one_phase"]), (False, False))
 
     # --- the hours
 
@@ -312,14 +322,16 @@ class Rules(unittest.TestCase):
         self.assertIsNone(self.read()["words"]["commit"])                                                  # gone from the file: never told from memory
 
     def test_what_it_must_ask_for_is_the_files_own_list(self):
-        self.assertEqual(self.read()["asks"], ["what only they can do: a login", "anything that cannot be undone"])
+        self.assertEqual(self.read()["asks"], ["what only you can do: your mailbox, a login", "jobs, messages to users", "scope you set: a story, changing their targets", "anything that cannot be undone"])
 
     def test_the_owners_decisions_with_how_long_they_hold(self):
         got = self.read()["grants"]
         self.assertEqual([(g["name"], g["day"], g["holds"], g["until"]) for g in got], [
-            ("Beta grant", "9 Dec 2026", "standing", None), ("Read-only production reads", "28 Nov", "standing", None), ("Evening triage", "10 Dec 2026", "standing", None),
-            ("The bench, after the paper", "1 Mar 2027", "until", ["WEB-1", "WEB-2"]), ("A night", "9 Mar 2027", "past", ["2027-03-10"]), ("An old thing", "9 Mar 2027", "past", ["WEB-3"])])
-        self.assertEqual(got[0]["text"], "goes ahead by the card's recommendation and is recorded. Not covered: logins.")
+            ("Beta grant", "2026-12-09", "standing", None), ("Read-only production reads", "2026-11-28", "standing", None), ("Evening triage", "2026-12-12", "standing", None),
+            ("The bench, after the paper", "2027-03-01", "until", ["WEB-1", "WEB-2"]), ("A night", "2027-03-09", "past", ["2027-03-10"]),
+            ("Go on, until 11 Mar 06:30 IST", "2027-03-11", "past", ["2027-03-11"]), ("Go on, until 11 Mar 21:00 IST", "2027-03-11", "until", ["2027-03-11"]), ("An old thing", "2027-03-09", "past", ["WEB-3"])])
+        self.assertEqual([g["ends"] for g in got[4:7]], [None, "2027-03-11T01:00:00Z", "2027-03-11T15:30:00Z"])
+        self.assertEqual(got[0]["text"], "Goes ahead by the card's recommendation and is recorded. Not covered: logins.")
 
     def test_without_the_instructions_the_rest_still_stands(self):
         (self.h.path.parent / "CLAUDE.md").unlink()

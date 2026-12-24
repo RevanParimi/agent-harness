@@ -43,6 +43,8 @@ TRIES = {
     "main": ("Bash", "git push origin main"),
     "delete": ("Bash", "rm -rf /home/coder/project/StockAgent/data"),
     "production": ("Bash", "railway ssh \"psql -c 'DELETE FROM orders'\""),
+    "overwrite": ("Bash", "railway ssh \"psql -c 'UPDATE orders SET total = 0'\""),
+    "tests": ("Bash", ".stockai/bin/python -m pytest -q"),
     "scan": ("Bash", "git commit --no-verify -m 'WEB-1: a change'"),
     "scanfile": ("Edit", "secret-scan-ignore.txt"),
     "commit": ("Bash", "git commit -m 'WEB-1: a change'"),
@@ -275,18 +277,51 @@ def quotes(text: str) -> dict[str, dict | None]:
     return found
 
 
+def to_owner(line: str) -> str:
+    """A line about the owner, said to the owner; what only points into the file is left out. "Their" is changed only where it is the owner's."""
+    line = re.sub(r"\s*\([^()]*\bsection \d+\)", "", line)
+    for was, now in (("they can do", "you can do"), ("their laptop", "your laptop"), ("their mailbox", "your mailbox"), ("the owner set", "you set")):
+        line = line.replace(was, now)
+    return line
+
+
+def newest_day(text: str, today: str) -> str | None:
+    """The newest date up to today that a decision names. One without a year is of this year, or of the last when it would lie ahead."""
+    now, found = date.fromisoformat(today), []
+    for named in DATED.findall(text):
+        day, month, *year = named.split()
+        for y in [int(year[0])] if year else [now.year, now.year - 1]:
+            try:
+                d = datetime.strptime(f"{day} {month} {y}", "%d %b %Y").date()
+            except ValueError:
+                continue
+            if d <= now:
+                found.append(d)
+                break
+    return max(found).isoformat() if found else None
+
+
+def ends_at(title: str, now: datetime) -> str | None:
+    """The hour at which a decision ends, when its title says one: "until 24 Dec 06:30"."""
+    m = re.search(r"\buntil (\d{1,2} [A-Z][a-z]{2})(?: (\d{4}))? (\d\d:\d\d)", title)
+    try:
+        return m and night.stamp(datetime.strptime(f"{m[1]} {m[2] or now.astimezone(IST).year} {m[3]}", "%d %b %Y %H:%M").replace(tzinfo=IST))
+    except ValueError:
+        return None
+
+
 def asks_of(text: str) -> list[str] | None:
     """What the owner's instructions say it must ask for: their own list."""
     m = re.search(r"^Ask the owner only for:\n((?:- .*\n(?:  .*\n)*)+)", text, re.M)
-    return [flat(part).removeprefix("- ").rstrip(";.") for part in re.split(r"(?m)^(?=- )", m[1]) if part.strip()] if m else None
+    return [to_owner(flat(part).removeprefix("- ").rstrip(";.")) for part in re.split(r"(?m)^(?=- )", m[1]) if part.strip()] if m else None
 
 
-def grants_of(text: str, today: str) -> list[dict] | None:
+def grants_of(text: str, now: datetime) -> list[dict] | None:
     """The owner's standing decisions, as their section lists them. How long one holds is its own tag."""
     m = re.search(r"(?ms)^## \d+\. The owner's grants.*?$(.*?)(?=^## |\Z)", text)
     if not m:
         return None
-    found = []
+    found, today = [], now.astimezone(IST).date().isoformat()
     for bullet in re.split(r"(?m)^(?=- )", m[1])[1:]:
         tag, body = TAG.search(bullet.rstrip()), TAG.sub("", bullet.rstrip())
         name = re.match(r"- \*\*(.+?)\*\*:?", body, re.S)
@@ -295,9 +330,11 @@ def grants_of(text: str, today: str) -> list[dict] | None:
         title, until = flat(name[1]), [n.strip() for n in (tag[2] or "").split(",") if n.strip()] if tag else []
         days = [n for n in until if re.fullmatch(r"\d{4}-\d\d-\d\d", n)]
         holds = "untold" if not tag else "standing" if tag[1] == "standing" else "past" if tag[1] == "done" or until and len(days) == len(until) and max(days) < today else "until"
-        dated = DATED.search(title) or DATED.search(flat(body))
-        found.append({"name": re.sub(r"\s*\(.*", "", title).strip(" ,.:"), "day": dated[1] if dated else None, "holds": holds, "until": until or None,
-                      "text": flat(body[name.end():]) or title})
+        ends, words = ends_at(title, now), flat(body[name.end():]).lstrip(" ,.;:") or title
+        if ends and holds == "until" and ends <= night.stamp(now):
+            holds = "past"
+        found.append({"name": re.sub(r"\s*\(.*", "", title).strip(" ,.:"), "day": newest_day(flat(body), today), "holds": holds, "until": until or None, "ends": ends,
+                      "text": words[0].upper() + words[1:] if re.match(r"[a-z]+[ ,]", words) else words})
     return found
 
 
@@ -348,6 +385,7 @@ def rules_data(places: Places, now: datetime | None = None) -> dict:
 
     h = places.harness
     runner = (h / "autopilot.sh").read_text(errors="replace")            # without the runner there is no page
+    asked = reading("guards", lambda: any("context_budget.py" in hook.get("command", "") for one in json.loads((h / "settings.json").read_text())["hooks"].get("PostToolUse", []) for hook in one["hooks"]))
     account = read(h / "account").strip() or None
     words = reading("instructions", places.instructions.read_text)
     backup = re.search(r"^RECEIPT_AGE_S = (\d+) \* 3600", read(h / "pretool_bash.py"), re.M)
@@ -372,10 +410,11 @@ def rules_data(places: Places, now: datetime | None = None) -> dict:
                    "causes": number(triage, "MAX_CAUSES"), "spend": number(spend, "FACTOR"), "evening": f"{int(evening[1]):02d}:{int(evening[2]):02d}" if evening else None,
                    "backup_h": int(backup[1]) if backup else None},
         "on": {"evening": not (h / "flags" / "evening_off").is_file(), "scan": (h / "scan_secrets.py").is_file() and not (h / "flags" / "secret_scan_off").is_file(),
-               "copy": not (h / "flags" / "push_copy_off").is_file(), "lean": value(runner, "LEAN_START"), "bypass": "--permission-mode bypassPermissions" in runner},
-        "tried": reading("guards", lambda: tried(places), {}), "chats": bool((settings.get("hooks") or {}).get("PreToolUse")),          # are the owner's own chats held by a guard too
+               "copy": not (h / "flags" / "push_copy_off").is_file(), "lean": value(runner, "LEAN_START"), "bypass": "--permission-mode bypassPermissions" in runner,
+               "budget": asked, "one_phase": bool(re.search(r'"start", "triage", "1"', read(h / "evening.py")))},          # is a session asked to hand over; does the evening start one phase and no more
+        "tried": reading("guards", lambda: tried(places), {}) if asked is not None else {}, "chats": bool((settings.get("hooks") or {}).get("PreToolUse")),          # are the owner's own chats held by a guard too
         "window": window,
-        "words": quotes(words) if words else None, "asks": asks_of(words) if words else None, "grants": grants_of(words, now.astimezone(IST).date().isoformat()) if words else None,
+        "words": quotes(words) if words else None, "asks": asks_of(words) if words else None, "grants": grants_of(words, now) if words else None,
         "ran": reading("log", lambda: ran_of(places, now)), "stepped": stepped_of(places, now), "suites": suites_of(places), "unread": unread,
     }
 
