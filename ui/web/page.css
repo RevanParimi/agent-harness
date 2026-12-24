@@ -1260,3 +1260,86 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 @media (max-width:760px),(max-height:500px) and (max-width:1000px){
   #pt-sizes .tell.here{scroll-margin-bottom:150px;gap:0}
 }
+
+/* the Estimate page: the choice on the left, what it would take on the right; on a phone the answer comes first */
+.grid.es{grid-template-rows:auto auto auto 1fr}
+.es>.p{align-self:start;padding:22px 24px 20px;transition:opacity .15s}
+#es-pick{grid-column:1/span 5;grid-row:1/span 4}
+#es-answer,#es-jobs,#es-trust,#es-money{grid-column:6/span 7}
+.es>.was{opacity:.45}
+.es-range{display:grid;grid-template-columns:minmax(0,170px) minmax(0,1fr);gap:0 24px;align-items:center;padding:16px 0 12px;border-top:1px solid #EEEBF5;font-variant-numeric:tabular-nums}
+.ph+.es-range{border-top:0}
+.es-range h3{grid-column:1/-1;font-size:14px;font-weight:400;color:var(--ink2)}
+.es-range .big{white-space:nowrap}
+.es-track{padding-right:10px}
+.es-plot{position:relative;height:30px;border-radius:9px;background:#F1EEF8}
+.es-plot .half{position:absolute;top:0;bottom:0;border-radius:9px;background:#C9B8F0}
+.es-plot .typ{position:absolute;top:-5px;bottom:-5px;width:4px;margin-left:-2px;border-radius:2px;background:var(--ink)}
+.es-ends{position:relative;height:24px;font-size:15px}
+.es-ends span{position:absolute;top:5px;transform:translateX(-50%);white-space:nowrap}
+.es-held{font-size:16px;line-height:1.45;margin-top:8px}
+#es-pick .seg{margin-top:14px}
+#es-pick .seg button{flex:1;text-align:center}
+.es-group{margin-top:16px}
+.es-head{display:flex;align-items:center;gap:10px}
+.es-head .sub{font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.es-all{margin-left:auto;min-width:52px;min-height:40px;padding:0 8px;border-radius:9px;text-align:right;font-size:15px;text-decoration:underline;text-underline-offset:4px}
+.es-row{display:flex;gap:12px;align-items:flex-start;width:calc(100% + 16px);margin:0 -8px;padding:9px 8px;min-height:44px;border-radius:9px;line-height:1.35;overflow-wrap:anywhere}
+.es-row:hover{background:#F3F0FB}
+.es-row .what{min-width:0}
+.es-row .name{display:block;font-size:16px}
+.es-row .sub{display:block;font-size:14px;color:var(--ink2);margin-top:1px}
+.es-row .box{flex:none;width:20px;height:20px;margin-top:1px;border:2px solid #8E86A8;border-radius:6px;background:#fff}
+.es-row[aria-checked=true] .box{border-color:var(--violet);background:var(--violet) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.4l3.2 3.2L13 4.8' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/16px no-repeat}
+#es-pick .all{width:100%;margin-top:8px}
+.es-sum{display:none}
+.es-field{display:block;width:100%;margin-top:14px;font:inherit;font-size:16px;line-height:1.45;color:inherit;padding:12px 14px;border:1px solid #8E86A8;border-radius:12px;resize:vertical;background:#fff}
+.es-field:focus{outline:2px solid var(--violet);outline-offset:0}
+.es-field::placeholder{color:var(--ink2);opacity:1}
+.es-field:disabled{background:#F8F6FE;color:var(--ink2);-webkit-text-fill-color:currentColor;opacity:1}
+.es-repo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 14px;margin-top:12px;font-size:15px}
+#es-pick .es-repo .seg{margin:0}
+.es-go{display:block;width:100%;min-height:48px;margin-top:14px;border-radius:11px;background:var(--violet);color:#fff;text-align:center;font-size:16px;font-weight:500}
+.es-go:hover{background:#5B36AF}
+.es-go:disabled{background:#8E86A8;cursor:default}
+.es-trouble{margin-top:10px;color:#8E1128;font-size:15px;line-height:1.4}
+.es-words{margin:16px 0 0;padding-left:14px;border-left:3px solid #C9B8F0;font-size:15px;line-height:1.45}
+.es-words.clamp{-webkit-line-clamp:4}
+.es-every{display:flex;align-items:center;gap:10px;font-size:15px}
+.es-model{min-height:40px;max-width:100%;padding:0 30px 0 12px;border:1px solid var(--line);border-radius:10px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.2L6 7.8l3.5-3.6' fill='none' stroke='%231D1738' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 11px center/12px no-repeat;font:inherit;font-size:16px;color:inherit;appearance:none;cursor:pointer}
+#es-jobs>.mut{margin-top:8px;line-height:1.45}
+.es-list{list-style:none;padding:0;margin-top:8px;font-variant-numeric:tabular-nums}
+.es-list li{display:grid;grid-template-columns:minmax(0,1fr) 96px 104px 158px;gap:4px 18px;align-items:center;padding:11px 0;border-top:1px solid #EEEBF5;line-height:1.35}
+.es-list li:first-child{border-top-color:transparent}
+.es-list .name{display:block;font-size:16px;font-weight:500}
+.es-list .sub{display:block;font-size:14px;color:var(--ink2)}
+.es-list .fig{text-align:right}
+.es-list .fig b{display:block;font-size:16px;font-weight:500}
+.es-bar{height:10px;border-radius:5px;background:#F1EEF8}
+.es-bar i{display:block;height:100%;min-width:3px;border-radius:5px;background:var(--violet)}
+.unsure .es-bar i{background:#A8A3BC}
+#es-trust dl{margin-top:4px;line-height:1.45}
+#es-trust dt{font-size:16px;font-weight:500;margin-top:12px}
+#es-trust dd{margin:2px 0 0;font-size:15px;color:var(--ink2);max-width:72ch}
+.es-usd{font-size:20px;font-weight:500;margin-top:10px}
+#es-money .mut{margin-top:4px}
+@media(max-width:1120px){
+  #es-pick,#es-answer,#es-jobs,#es-trust,#es-money{grid-column:1/-1;grid-row:auto}
+}
+@media(max-width:760px),(max-height:500px) and (max-width:1000px){
+  .es>.p{padding:16px 16px 14px}
+}
+/* the answer stays in sight while one picks on an upright phone */
+@media(max-width:760px) and (min-height:560px){
+  .es-sum{position:sticky;bottom:calc(var(--foot,0px) + 8px);display:flex;flex-wrap:wrap;gap:0 12px;margin:12px -8px 0;padding:10px 14px;border-radius:11px;background:var(--ink);color:#fff;font-size:15px;line-height:1.35;pointer-events:none}
+  .es-sum b{font-weight:500}
+}
+@media(max-width:600px){
+  .es-range{grid-template-columns:minmax(0,1fr);gap:4px}
+  .es-track{padding:6px 14px 0 0}
+  .es-range .big{font-size:30px}
+  .es-list li{grid-template-columns:minmax(0,1fr) auto}
+  .es-list .es-bar{grid-column:1/-1;grid-row:2}
+  .es-list .es-model{grid-column:1/-1;width:100%}
+  .es-every{width:100%;justify-content:space-between}
+}

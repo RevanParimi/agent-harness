@@ -360,6 +360,13 @@ async () => {
       { name: 'those that took far less', open: () => press('[data-k="List:under"]'), shut: () => press('[data-k="List:over"]') },
       { name: 'more stories', open: () => press('[data-k="more:broke"]'), shut: () => {} },
     ] },
+    estimate: { full: () => shown($('#es-answer .big')), must: ['a story taken off', 'a model that was never compared', 'a requirement to type'], open: [
+      { name: 'a story taken off', open: async () => { if (!press('.es-row')) return false; await wait(700); return true; }, shut: async () => { press('.es-row'); await wait(700); } },
+      { name: 'every story of a list', open: () => press('[data-k^="more:"]'), shut: () => {} },
+      { name: 'a model that was never compared', open: async () => { const b = $('[data-k="model:build"]'); if (!shown(b)) return false; b.value = b.options[b.options.length - 1].value; b.onchange(); await wait(700); return true; },
+        shut: async () => { const b = $('[data-k="model:build"]'); b.value = ''; b.onchange(); await wait(700); } },
+      { name: 'a requirement to type', open: async () => { if (!press('[data-k="Of:typed"]')) return false; await wait(400); return true; }, shut: async () => { press('[data-k="Of:waits"]'); await wait(700); } },
+    ] },
     rules: { full: () => shown($('#may .tk')), must: ['one rule', 'every decision'], open: [
       { name: 'one rule', within: '#detail', sheet: true, open: async () => { const b = $('#may .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'one that is only written', within: '#detail', sheet: true, open: async () => { if (!press('[data-k="rule:account"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },

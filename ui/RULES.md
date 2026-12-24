@@ -529,6 +529,31 @@ neither is written again. The server takes `--estimator`; without that file this
 - **One story** has an address (`points?story=WEB-41`). A dot is too small for a thumb: a tap on the row takes the nearest, names it and offers it right under that row, clear of the bar at the foot.
 - **Left:** the last 24 hours are not offered as a time; which stories share a cause beyond the job is not looked into. Points of this track's own tasks do not exist, so none of them is here.
 
+# The Estimate page's data (`estimates.py`; tests `tests/test_ui_estimate.py`)
+    python3 ui/estimates.py --estimator /path/to/estimator.db [--stories WEB-41,WEB-42 | --stories all | --planned 6] [--model build=<model>]
+
+What will this take. Nothing is worked out twice: the figures are `estimate.py`'s, which stories wait is `est_record.queued()`'s, a split is `est_split.py`'s (`docs/ESTIMATOR.md`).
+Read beside the database: `config.json` (lists, models, repositories), `prices.json`, and `factors.json` once EST7 has measured any. Without a config nothing can be picked; without factors a changed model is "not measured".
+- **What waits** is `todo`, `blocked` or `waits` in the planning file and in the lanes' lists, with no work in the log yet: the same stories the record of estimates holds. A row's name is what stands before its first colon, bracket or full stop.
+- **`queue.json`** is what can be picked, **`estimate.json?stories=…&model=build:…`** the estimate (no `stories`: all that wait), **`estimate.json?planned=6`** that of planned stories. A story that no longer waits is left out and named (`gone`).
+- **A planned story is only counted.** How many real stories a planned one becomes was measured (EST5); how good the sizes in a split are was not, so they are neither used nor shown.
+- **What the estimator refuses** (too few stories, a factors file that cannot be right) is its own sentence, in `cannot`.
+- **How it did on past runs** is that of the same way of estimating: with sizes, or as a plain count.
+
+**The one thing a page can start: `POST /split`.** The typed words go to the model the split was tested with, through the `claude` program and the account this server was started with, with no tools (`est_split.call`),
+beside the names of the folders and code files of the chosen repository. One at a time. Words and stories stay in the server's memory (the last 20), are written nowhere, and are gone when it starts again. The same words are not asked twice.
+Another site cannot start one: it needs a header that a foreign page cannot send, and a browser that says "cross-site" is refused. Everything else the server does is still reading.
+
+## What the page says (`web/estimatelogic.js`, `web/estimate.js`; tests `tests/test_ui_estimate_page.py`, `tests/test_ui_estimate_browser.py`)
+- **It opens on all that waits**, so it answers before anything is picked. What is chosen is in the address (`estimate?stories=…&model=build:…`, `estimate?new=1&split=…&without=2`); a tick takes the place of the address before, so Back leaves the page.
+- **Units first, working time second, dollars last.** The bar runs from the lower to the upper end, the line is the middle; both scales begin at nothing. One unit is explained under them, with what the middle finished story took.
+- **It always says "an estimate, not proven"**, as its test on past runs failed (24 Dec: the range is too wide). The panel "How far can I trust it?" says which half of the test failed. Change these words only when `est6_figures` says "passed".
+- **"8 in 10"** is what the range is made of: the 10% and the 90% point of how far past runs of as many stories were off. With fewer than ten runs that share no story it says "too few to lean on".
+- **Not measured** is said for a job whose model was never compared, in the headline too. The figures shown then are those of the models of the past, and every one of them says so. Never take an unknown factor as 1.
+- **The jobs and the shared work add up to the middle.** A grey bar is a job that is not measured.
+- **On a phone** the answer comes first; while one picks, it stands in a dark line above the bar at the foot (upright only).
+- **Left:** a price of the split itself is not shown in the estimate; a requirement cannot be added to stories that wait; how past estimates turned out is SCR-14, how models compare SCR-13.
+
 # The customer's screens (`web/customer.html`, `customer.css`, `customer.js`, `journey.js`; tests `tests/test_ui_journey.py`, `tests/test_ui_journey_browser.py`)
 A product of its own at the address `customer`: an invented bakery with an ordering app. It is not in `pages.js`: the menu names it apart ("Customer screens, an invented example").
 It asks for nothing but its own files, reads nothing of the log and sends nothing; a test holds that. Never put a name, a number or a sentence of a real product in it.

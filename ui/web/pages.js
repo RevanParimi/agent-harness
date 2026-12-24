@@ -16,6 +16,7 @@
       icon: 'M4 5h16v11h-8l-4 4v-4H4z' },
     { id: 'trends', name: 'Trends', ready: true, question: 'Is it getting better?', icon: 'M3 17l6-6 4 4 8-9' },
     { id: 'points', name: 'Points', ready: true, question: 'Do our points mean anything?', icon: 'M5 19h.01M10 19v-3M15 19v-6M20 19V6' },
+    { id: 'estimate', name: 'Estimate', ready: true, question: 'What will this take?', icon: 'M4 12h16M4 8v8M20 8v8M12 9v6' },
     { id: 'tasks', name: 'Tasks', ready: true, question: 'What comes next?', icon: 'M4 7l2 2 3-4M4 17l2 2 3-4M13 7h7M13 17h7' },
     { id: 'proof', name: 'Proof', ready: true, question: 'Can I trust this change?',
       icon: 'M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5' },

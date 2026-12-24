@@ -207,12 +207,13 @@ const PATIENCE_MS = 20000;
 const failure = (message, away) => Object.assign(new Error(message), { away });
 const reload = () => location.reload();
 
-/* Every page reads through this. It gives the answer, or fails with words for the owner. `away`: nothing is wrong
+/* Every page reads through this. With `send` it asks for something to be done (the server takes that from this page only). It gives the answer, or fails with words for the owner. `away`: nothing is wrong
    with the log, the phone just does not reach it. */
-async function read(address) {
+async function read(address, send) {
   let reply;
   try {
-    reply = await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE_MS) });
+    reply = await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE_MS),
+      ...(send && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harness-Page': current.id }, body: JSON.stringify(send) }) });
   } catch (error) {
     throw failure(!navigator.onLine ? 'You are offline.' : error.name === 'TimeoutError' ? 'The harness does not answer.' : 'The harness cannot be reached.', 'reach');
   }

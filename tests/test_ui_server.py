@@ -109,8 +109,10 @@ class Served(Base):
             self.assertEqual(self.get(path)[0], 404, path)
 
     def test_it_only_reads(self):
-        for method in ("POST", "PUT", "DELETE"):
+        for method in ("PUT", "DELETE"):
             self.assertEqual(self.get("/night.json", method=method)[0], 501, method)
+        for page in ("/", "/night.json", "/estimate.json", "/split.json"):          # the one thing that can be asked for is /split (test_ui_estimate)
+            self.assertEqual(self.get(page, method="POST")[0], 404, page)
 
     def test_without_the_font_the_page_still_comes(self):
         bare = self.start(self.path, Path(self.tmp.name) / "no-font.woff2")

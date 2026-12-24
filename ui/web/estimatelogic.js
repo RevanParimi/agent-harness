@@ -1,0 +1,219 @@
+/* The Estimate page's words and choices: what waits and what it would take (estimates.py) in, what the page says out. No DOM here, so the
+   tests run it in node. No figure is worked out here but shares and places on a scale. The rules are in ../RULES.md; change both together. */
+(function (root) {
+  'use strict';
+  const node = typeof module !== 'undefined' && module.exports;
+  const S = node ? require('./sessionlogic.js') : root.SessionLogic, C = node ? require('./costlogic.js') : root.CostLogic;
+  const P = node ? require('./pointlogic.js') : root.PointLogic, R = node ? require('./rulelogic.js') : root.RuleLogic;
+  const { some, and, sized } = P, { percent } = C, { modelName } = R;
+  const JOBS = ['start', 'plan', 'build', 'check', 'fix', 'review'], JOB = P.JOB;
+  const DOING = { start: 'starting the sessions', plan: 'planning', build: 'building', check: 'checking', fix: 'fixing', review: 'reviewing' };
+  const FEW = 10;                          // cases, or runs that share no story: the estimator's own line
+  const UNDER = .9, WIDE = 1.5;            // its pass line (docs/ESTIMATOR.md)
+  const AIR = 1.08;                        // of the scale, past the upper end
+  const START = { mode: 'waits', stories: null, models: {}, split: null, without: [] };       // stories null: all that wait
+
+  /* ---------- the address holds what is chosen ---------- */
+
+  function parse(search) {
+    const p = new URLSearchParams(search), s = { ...START, models: {}, without: [] };
+    for (const text of p.getAll('model')) { const [job, model] = text.split(':'); if (JOBS.includes(job) && model) s.models[job] = model; }
+    if (p.get('new')) {
+      s.mode = 'typed';
+      s.split = p.get('split') || null;
+      s.without = (p.get('without') || '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0);
+    } else if (p.get('stories')) s.stories = p.get('stories') === 'none' ? [] : p.get('stories').split(',').filter(Boolean);
+    return s;
+  }
+  function address(s) {
+    const parts = s.mode === 'typed' ? ['new=1', s.split && 'split=' + encodeURIComponent(s.split), s.split && s.without.length && 'without=' + s.without.join(',')]
+      : [s.stories && 'stories=' + (s.stories.map(encodeURIComponent).join(',') || 'none')];
+    for (const job of JOBS) if (s.models[job]) parts.push(`model=${job}:${encodeURIComponent(s.models[job])}`);
+    const said = parts.filter(Boolean).join('&');
+    return 'estimate' + (said ? '?' + said : '');
+  }
+  const left = (s, split) => split && split.state === 'done' ? split.stories.map((x, i) => i + 1).filter(n => !s.without.includes(n)) : [];
+  /* what the server is asked; null: there is nothing to ask yet */
+  function question(q, s, split) {
+    const p = new URLSearchParams();
+    if (s.mode === 'typed') { const n = left(s, split).length; if (!n) return null; p.set('planned', n); }
+    else if (!q.queue || !(s.stories || q.queue).length) return null;
+    else if (s.stories) p.set('stories', s.stories.join(','));
+    for (const job of JOBS) if (s.models[job]) p.append('model', `${job}:${s.models[job]}`);
+    const said = p.toString().replace(/%2C/g, ',');
+    return 'estimate.json' + (said ? '?' + said : '');
+  }
+
+  /* ---------- picking ---------- */
+
+  const picked = (q, s) => s.stories || (q.queue || []).map(x => x.id);
+  /* in the order of the lists; all of them is no choice at all */
+  function pick(q, s, on) {
+    const ids = q.queue.map(x => x.id).filter(id => on.has(id));
+    return { ...s, stories: ids.length === q.queue.length ? null : ids };
+  }
+  function toggle(q, s, id) {
+    const on = new Set(picked(q, s));
+    if (!on.delete(id)) on.add(id);
+    return pick(q, s, on);
+  }
+  function whole(q, s, where) {
+    const on = new Set(picked(q, s)), its = q.queue.filter(x => x.where === where).map(x => x.id), all = its.every(id => on.has(id));
+    for (const id of its) if (all) on.delete(id); else on.add(id);
+    return pick(q, s, on);
+  }
+  const without = (s, n) => ({ ...s, without: s.without.includes(n) ? s.without.filter(x => x !== n) : [...s.without, n].sort((a, b) => a - b) });
+
+  /* "lane2" is Lane 2; the planning file is the plan */
+  const listName = w => w === 'state' ? 'The plan' : (w[0].toUpperCase() + w.slice(1)).replace(/[-_]/g, ' ').replace(/([a-z])(\d)/g, '$1 $2');
+  function groups(q, s) {
+    const on = new Set(picked(q, s)), out = [];
+    for (const x of q.queue || []) {
+      let g = out.find(g => g.where === x.where);
+      if (!g) out.push(g = { where: x.where, name: listName(x.where), picked: 0, stories: [] });
+      g.stories.push({ id: x.id, title: (x.title || x.id).replace(/`/g, ''), on: on.has(x.id),
+        sub: [x.id, x.size == null ? 'no size' : sized(x.size), x.lane && (x.lane === 'decision' ? 'decision path' : x.lane), x.begun && 'partly done already'].filter(Boolean).join(' · ') });
+      g.picked += on.has(x.id);
+    }
+    return out;
+  }
+
+  /* ---------- figures in words ---------- */
+
+  const num = v => v < 9.95 ? v.toFixed(1) : String(Math.round(v));
+  const one = v => num(v) === '1.0';
+  const units = v => `${num(v)} unit${one(v) ? '' : 's'}`;
+  const inMinutes = v => v * 60 < 59.5;
+  const minutes = v => Math.max(1, Math.round(v * 60));
+  const hours = v => inMinutes(v) ? `${minutes(v)} minute${minutes(v) === 1 ? '' : 's'}` : `${num(v)} hour${one(v) ? '' : 's'}`;
+  const brief = v => !v ? 'none' : inMinutes(v) ? `${minutes(v)} min` : `${num(v)} h`;
+  const dollars = v => '$' + (v < 9.95 ? v.toFixed(2) : Math.round(v).toLocaleString('en-US'));
+  const unitRange = r => `${num(r.low)} to ${num(r.up)} units`;
+  const hourRange = r => inMinutes(r.up) ? `${minutes(r.low)} to ${minutes(r.up)} minutes` : `${inMinutes(r.low) ? hours(r.low) : num(r.low)} to ${num(r.up)} hours`;
+  const likely = t => t.units.up == null || t.hours.up == null ? '' : `likely ${unitRange(t.units)} and ${hourRange(t.hours)}`;
+
+  /* with "Sonnet 5.6 building and Opus 5.6 fixing" */
+  function chosen(models) {
+    const jobs = JOBS.filter(j => models[j]), kinds = [...new Set(jobs.map(j => models[j]))];
+    if (!jobs.length) return '';
+    if (kinds.length === 1 && jobs.length === JOBS.length) return `${modelName(kinds[0])} for every job`;
+    return and(kinds.map(m => `${modelName(m)} ${and(jobs.filter(j => models[j] === m).map(j => DOING[j]))}`));
+  }
+
+  /* what the figure is of */
+  function subject(q, s, e) {
+    if (s.mode === 'typed') return 'what you typed';
+    if (e.count === 1) return e.ids[0];
+    return s.stories ? `these ${e.count} stories` : `the ${e.count} stories that wait`;
+  }
+  const upper = text => text[0].toUpperCase() + text.slice(1);
+
+  function nothing(q, s, split, e) {
+    if (s.mode === 'typed') {
+      if (!s.split || !split) return ['Say what you want, and see what it would take.', 'A model splits it into stories. Past stories then say what so many of them take.'];
+      if (split.state === 'running') return ['Splitting it into stories…', 'It goes on when you leave this page.'];
+      if (split.state === 'failed') return ['The model gave no stories that can be used.', 'Try again, or say it in other words.'];
+      if (!left(s, split).length) return ['Pick the planned stories you want an estimate of.', ''];
+    } else {
+      if (!q.queue) return ['The lists of what waits cannot be read.', q.split ? 'A new requirement can still be typed.' : ''];
+      if (!q.queue.length) return ['No story waits, so there is nothing to estimate.', q.split ? 'A new requirement can be typed.' : ''];
+      if (s.stories && !s.stories.length) return ['Pick the stories you want an estimate of.', ''];
+    }
+    if (e && e.cannot) return ['No estimate can be made.', e.cannot.replace(/\.?$/, '.')];
+    if (e && !e.count) return [`${and(e.gone)} no longer wait${e.gone.length === 1 ? 's' : ''}.`, `${e.gone.length === 1 ? 'It has begun, is' : 'They have begun, are'} done, or ${e.gone.length === 1 ? 'was' : 'were'} taken off ${e.gone.length === 1 ? 'its list' : 'their lists'}.`];
+    return ['Working it out…', ''];
+  }
+
+  /* ---------- how far to trust it ---------- */
+
+  function trust(q, s, e) {
+    const out = [], t = e.tested.find(t => t.measure === 'units');
+    if (!t) out.push({ head: 'This way of estimating was never tested here.', text: 'Nothing says how far off it is.' });
+    else {
+      const on = `On ${t.runs} past runs of ${t.of} stories the real use `, over = 1 - t.under, wide = t.widest > WIDE + 1e-9, high = t.under < UNDER - 1e-9;
+      const passed = over > 0 ? `passed the upper end in ${percent(over)}.` : 'never passed the upper end.', times = `that end was up to ${t.widest.toFixed(1)} times the middle`;
+      if (t.verdict === 'passed') out.push({ head: 'It passed its test on past stories.', text: `${on}${passed} And ${times}, within the line we set.` });
+      else if (t.verdict !== 'failed') out.push({ head: 'Too few past runs to say.', text: `${on}${passed} But only ${t.separate} of those runs share no story with another.` });
+      else if (high) out.push({ head: 'Its test failed: the real use was too often higher.', text: `${on}${passed} The line we set is ${percent(1 - UNDER)}.${wide ? ` And ${times}; the line there is ${WIDE}.` : ''}` });
+      else out.push({ head: 'Its test failed: the range is too wide.', text: `${on}${passed} But ${times}, and the line we set is ${WIDE}.` });
+    }
+    if (e.planned) out.push({ head: 'How many stories it becomes is the largest unknown.', text: `One planned story became ${num(e.planned.middle)} real ones in ${e.planned.cases} past requirements, from ${num(e.planned.low)} to ${num(e.planned.high)}. The range holds both bad cases together, so it is wide. Each planned story counts the same.` });
+    else {
+      const has = new Set(e.ids), unsized = (q.queue || []).some(x => has.has(x.id) && x.size == null);
+      const text = e.use === 'size' ? 'A story’s points count, its lane does not.' : e.use === 'lane' ? 'A story’s lane counts, its points do not.'
+        : unsized ? 'The points do not count here: with a story picked that has none, all count the same.' : 'Every story counts the same: on past stories neither points nor lane made the estimate better.';
+      out.push({ head: 'What of a story counts', text: text + (e.thin.length ? ` There are too few past stories of ${and(e.thin.map(sized))}, so those count as any story.` : '') });
+    }
+    if (e.gone.length) out.push({ head: 'Left out', text: `${and(e.gone)} no longer wait${e.gone.length === 1 ? 's, so it is' : ', so they are'} not in it.` });
+    if (e.shared.chats || e.shared.bench) out.push({ head: 'Not in it', text: `Chats that belong to no story took another ${percent(e.shared.chats)} lately, and test runs of models ${percent(e.shared.bench)}.` });
+    return out;
+  }
+
+  function held(e, r) {
+    const n = e.count, runs = n === 1 ? 'Of the single past stories' : `Of the past runs of ${n} stories`;
+    if (r.up == null) return `No range: there were only ${e.range.units.runs} past runs of ${n} stories.`;
+    if (e.planned) return `The range takes both together: how far past runs of ${n} stories were off, and how many stories a requirement became.`;
+    const few = Math.min(e.range.units.separate, e.range.hours.separate);
+    return `${runs}, 8 in 10 ended inside this range.` + (few < FEW ? ` But only ${few} of those runs share no story with another: too few to lean on.` : '');
+  }
+
+  /* ---------- the page ---------- */
+
+  function rangeOf(title, r, say) {
+    const top = (r.up == null ? r.mid : r.up) * AIR, short = say === hours && r.up != null && inMinutes(r.up), bare = v => short ? String(minutes(v)) : say === hours && inMinutes(v) ? brief(v) : num(v);
+    return { title, big: say(r.mid), top, mid: r.mid / top, low: r.low == null ? null : r.low / top, up: r.up == null ? null : r.up / top, from: r.low == null ? '' : bare(r.low), to: r.up == null ? '' : bare(r.up) };
+  }
+
+  function mixed(past) {
+    const by = {};
+    for (const [id, share] of Object.entries(past)) { const f = modelName(id).split(' ')[0]; by[f] = (by[f] || 0) + share; }
+    const list = Object.entries(by).sort((a, b) => b[1] - a[1]), all = list.reduce((n, x) => n + x[1], 0);
+    return list.length === 1 ? `only ${list[0][0]}` : list.map(([f, share]) => `${f} ${percent(share / all)}`).join(', ');
+  }
+  function jobsOf(e, s) {
+    const total = e.past_total.units.mid, rows = e.jobs.map(j => {
+      const measured = j.units != null, few = [];
+      if (measured && j.cases != null && j.cases < FEW) few.push(j.cases ? `Measured on ${some(j.cases, 'task')}: too few to lean on` : 'Measured on too few tasks to lean on');
+      if (j.past_stories < FEW) few.push(`Only ${j.past_stories} past ${j.past_stories === 1 ? 'story' : 'stories'} had it`);
+      return { key: j.job, name: JOB[j.job], measured, value: j.past_units, units: measured ? num(j.units) : 'Not measured', hours: measured ? brief(j.hours) : '', choice: s.models[j.job] || '',
+        sub: measured ? [`In the past: ${mixed(j.past_models)}`, ...few].join('. ') : `${units(j.past_units)} and ${hours(j.past_hours)} with the models of the past` };
+    });
+    if (e.shared.units) rows.push({ key: null, name: 'Shared work', measured: true, value: e.shared.units, units: num(e.shared.units), hours: brief(e.shared.hours), choice: null, sub: 'Reading errors, watching, stories never finished' });
+    return rows.map(({ value, ...r }) => ({ ...r, share: value / total }));
+  }
+
+  function moneyOf(e, past) {
+    const d = past ? e.past_dollars : e.dollars, by = past ? ' with the models of the past' : '';
+    if (!e.priced) return { head: 'Not priced', text: 'There is no price list.' };
+    if (!d) return { head: 'Not priced', text: e.no_price.length ? `There is no price for ${and(e.no_price.map(modelName))}.` : 'The price of this choice cannot be told.' };
+    return { head: `About ${dollars(d.mid)}${by}`, text: `${d.up == null ? '' : `Likely ${dollars(d.low)} to ${dollars(d.up)}. `}At API prices: it measures use and is no bill.` };
+  }
+
+  /* q: what can be picked; s: what is chosen; e: the estimate of it, or null; split: the typed requirement */
+  function view(q, s, e, split) {
+    const base = { groups: groups(q, s), ranges: [], jobs: [], trust: [], money: null, held: '', note: '', options: [['', 'As in the past'], ...q.models.map(m => [m, modelName(m)])] };
+    const kinds = new Set(JOBS.map(j => s.models[j] || ''));
+    base.every = kinds.size === 1 ? [...kinds][0] : null;
+    base.left = left(s, split);
+    if (!e || !e.count || e.cannot || (s.mode === 'waits' && s.stories && !s.stories.length)) {
+      const [headline, subLine] = nothing(q, s, split, e);
+      return { ...base, headline, subLine };
+    }
+    const past = !e.total, t = e.total || e.past_total, by = chosen(s.models), who = subject(q, s, e), clock = q.collected_at && new Date(q.collected_at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+    const about = `about ${units(t.units.mid)} and ${hours(t.hours.mid)} of work`, wide = likely(t);
+    const planned = s.mode === 'typed' ? `, as ${some(e.count, 'planned story')}` : '';
+    const from = `From ${some(e.known, 'finished story')}${clock ? `, in the log as of ${S.date(S.dayOf(q.collected_at))}, ${clock}` : ''}.`;
+    return {
+      ...base,
+      headline: past ? `What ${who.replace('what you typed', 'you typed')} would take with ${by} is not measured.` : upper(`${by ? `with ${by}, ` : ''}${who} would take ${about}${planned}.`),
+      subLine: past ? `With the models of the past: ${about}${wide ? ', ' + wide : ''}. An estimate, not proven. ${from}` : `An estimate, not proven${wide ? ': ' + wide : ''}. ${from}`,
+      ranges: [['Units', t.units, units], ['Working time', t.hours, hours]].map(([title, r, say]) => rangeOf(title + (past ? ', with the models of the past' : ''), r, say)),
+      held: held(e, t.units), jobs: jobsOf(e, s), trust: trust(q, s, e), money: moneyOf(e, past),
+      note: [!e.compared && 'No two models have been compared on the same job yet. Choose another model and its job reads “Not measured”.', ...e.same_as.map(([a, b]) => `${modelName(a)} counts as ${modelName(b)}.`)].filter(Boolean).join(' '),
+    };
+  }
+
+  const api = { START, JOBS, parse, address, question, toggle, whole, without, view, units, hours, num };
+  if (node) module.exports = api;
+  else root.EstimateLogic = api;
+})(this);
