@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; from the files that hold the rules: Rules; from the estimator's database: Story points. The customer's screens (web/customer.html) are an invented example.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; from the files that hold the rules: Rules; from the estimator's database: Story points and Estimate. The customer's screens (web/customer.html) are an invented example.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py) and the estimator's database (points.py), and writes nothing. The
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py) and the estimator's database (points.py, estimates.py), and writes nothing. One
+thing it starts: a requirement typed on the Estimate page is split into stories by a model (estimates.Splits), one at a time. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
@@ -28,6 +29,7 @@ sys.path.insert(0, str(HERE))
 import alerts  # noqa: E402
 import cost  # noqa: E402
 import decisions  # noqa: E402
+import estimates  # noqa: E402
 import health  # noqa: E402
 import night  # noqa: E402
 import plan  # noqa: E402
@@ -37,6 +39,7 @@ import rules  # noqa: E402
 import sessions  # noqa: E402
 
 PORT = 8768
+LONGEST = 100_000        # bytes of what a page may send
 CLIENT_LIMIT_S = 10      # a client that sends nothing cannot hold the page
 FONT = HERE.parents[1] / "harness-ui" / "fonts" / "outfit.woff2"
 FILES = {
@@ -69,6 +72,8 @@ FILES = {
     "/rules.js": ("rules.js", "text/javascript; charset=utf-8"),
     "/pointlogic.js": ("pointlogic.js", "text/javascript; charset=utf-8"),
     "/points.js": ("points.js", "text/javascript; charset=utf-8"),
+    "/estimatelogic.js": ("estimatelogic.js", "text/javascript; charset=utf-8"),
+    "/estimate.js": ("estimate.js", "text/javascript; charset=utf-8"),
     # the customer's screens, on an invented example: a page of their own, which reads nothing
     "/customer": ("customer.html", "text/html; charset=utf-8"),
     "/customer.css": ("customer.css", "text/css; charset=utf-8"),
@@ -83,7 +88,7 @@ FILES = {
     "/icon-512-full.png": ("icon-512-full.png", "image/png"),
 }
 # every page's address brings the same shell, which then shows the page (web/pages.js holds the list)
-PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules", "points")
+PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules", "points", "estimate")
 FILES.update({"/" + page: FILES["/"] for page in PAGES})
 NO_PLAN = "The planning file cannot be read."
 HEADERS = {
@@ -103,8 +108,9 @@ def version() -> str:
     return found.hexdigest()[:12]
 
 
-def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None, estimator: Path = points.DB) -> HTTPServer:
+def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None, estimator: Path = points.DB, split_call=estimates.est_split.call) -> HTTPServer:
     places = places or health.Places(db.parent.parent, product=receipts.root_of(plan_file))      # the harness's own logs lie beside its database
+    splits = estimates.Splits(estimator, split_call)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = CLIENT_LIMIT_S
@@ -164,6 +170,14 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
             elif url.path == "/points.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
                 self.answer(lambda: points.points_data(estimator, seen), "The estimator’s data cannot be read.")
+            elif url.path == "/queue.json":
+                seen = parse_qs(url.query).get("seen", [None])[0]
+                self.answer(lambda: estimates.queue_data(estimator, seen), "The estimator’s data cannot be read.")
+            elif url.path == "/estimate.json":
+                self.answer(lambda: estimates.estimate_data(estimator, **estimates.question(estimator, parse_qs(url.query))), "The estimate cannot be worked out.")
+            elif url.path == "/split.json":
+                ident = parse_qs(url.query).get("id", [""])[0]
+                self.answer(lambda: splits.one(ident), "The split cannot be read.")
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")
@@ -177,6 +191,25 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.send(200, "font/woff2", font.read_bytes())
             else:
                 self.send(404, "text/plain; charset=utf-8", b"Not here.\n")
+
+        def do_POST(self) -> None:
+            """The one thing a page can start. Another site can make a browser send a form here, but not these headers, so it can start nothing."""
+            size = self.headers.get("Content-Length", "")
+            if urlsplit(self.path).path != "/split":
+                self.send_json(404, {"error": "Not here."})
+            elif (self.headers.get("Content-Type", "").split(";")[0] != "application/json" or not self.headers.get("X-Harness-Page")
+                    or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
+                self.send_json(403, {"error": "Only the harness’s own page can ask for this."})
+            elif not size.isdigit() or int(size) > LONGEST:
+                self.send_json(413, {"error": "That is too long."})
+            else:
+                try:
+                    asked = json.loads(self.rfile.read(int(size)))
+                    words, repo = asked.get("words"), asked.get("repo")
+                except (ValueError, AttributeError):
+                    self.send_json(400, {"error": "This question cannot be read."})
+                    return
+                self.answer(lambda: splits.ask(words, repo), "The requirement cannot be split.")
 
         def night_json(self, day: str | None) -> None:
             if day is not None:
@@ -202,6 +235,12 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 return
             except receipts.NotFound:
                 self.send_json(404, {"error": "This task has no receipt: it is not in the planning file, or not begun."})
+                return
+            except estimates.NotFound:
+                self.send_json(404, {"error": "This split is no longer held. Split the requirement again."})
+                return
+            except estimates.Refused as exc:
+                self.send_json(400, {"error": str(exc)})
                 return
             except Exception as exc:  # the page must say it could not read, never look like a quiet night
                 print(f"{urlsplit(self.path).path}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
