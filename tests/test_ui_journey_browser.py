@@ -19,12 +19,12 @@ import server  # noqa: E402
 from test_ui_browser import MODULES, playwright_here  # noqa: E402
 
 STEPS = ["signin", "connect", "reading", "scan", "goal", "budget", "working", "approve", "watching", "receipt"]
-SUBS = ["github-in", "email", "mailed", "github-code", "railway", "account", "limit"]          # screens between, with an address of their own
+SUBS = ["github-in", "email", "mailed", "github-code", "railway", "account", "limit", "sendback", "github-live", "undo", "github-undo"]          # screens between, with an address of their own
 ALLOW, PICK, RAILWAY = "Example: you allow it", "Example: you pick crumb-orders", "Connect Railway"
 WAY = ["Continue with GitHub", ALLOW, "Choose a repository", PICK, RAILWAY, PICK, "Read my app", "6 min later", "Start with this one", "See what it takes", "Start",
-       "2 h 11 min later", "Put it live", "30 min later"]
-SEEN = ["github-in", "connect", "github-code", "connect", "railway", "connect", *STEPS[2:]]
-OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-code": "connect", "railway": "connect", "account": "connect", "limit": "working"}
+       "2 h 11 min later", "Put it live", ALLOW, "30 min later"]
+SEEN = ["github-in", "connect", "github-code", "connect", "railway", "connect", *STEPS[2:8], "github-live", *STEPS[8:]]
+OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-code": "connect", "railway": "connect", "account": "connect", "limit": "working", "sendback": "approve", "github-live": "approve", "undo": "receipt", "github-undo": "receipt"}
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
@@ -84,13 +84,12 @@ const out = { asked: [] }, errors = [];
   out.words = [await text(p, '.asks h2'), await p.locator('.asks b').count()];
   // 4. sent back in the customer's words, and undone
   await tap(p, 'Send it back');
-  out.empty = await p.locator('.foot .main').isDisabled();
   await p.locator('#words').fill('Keep the copies for 60 days');
   await tap(p, 'Send it back');
   out.sent = [await at(p), await text(p, 'blockquote')];
   await tap(p, 'later');
   out.again = [await text(p, '.asks'), await text(p, '.marks'), await text(p, '#note')];
-  await tap(p, 'Put it live'); await tap(p, 'Undo now');
+  await tap(p, 'Put it live'); await tap(p, 'you allow it'); await tap(p, 'Undo now');
   out.undone = await text(p, '#screen .in');
   await tap(p, 'Back to your app');
   out.foundAgain = [(await at(p))[0], await p.locator('.picks .find').count()];
@@ -240,7 +239,7 @@ const out = { asked: [] }, errors = [];
   out.both = await p.locator('.marks li', { hasText: 'after your words' }).count();
   const sides = () => p.evaluate(() => { const r = document.querySelector('#screen .asks').getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; });
   out.sides = await sides();
-  await tap(p, 'Put it live'); await tap(p, 'later'); await wide();
+  await tap(p, 'Put it live'); await tap(p, 'you allow it'); await tap(p, 'later'); await wide();
   out.after = [await p.locator('.else').count()];
   await tap(p, 'Undo this change');
   out.after.push(await p.locator('.else').count());
@@ -305,7 +304,7 @@ class Browser(unittest.TestCase):
 
     def test_back_goes_one_step_back_and_a_choice_stays(self):
         g = self.got
-        self.assertEqual((g["back"][0], g["back2"][0]), ("watching", "approve"))
+        self.assertEqual((g["back"][0], g["back2"][0]), ("watching", "github-live"))
         self.assertIn("probably stop at 10M", g["low"])
         self.assertEqual(g["focusKept"], "10M")
         self.assertEqual(g["kept"], ["10M", "9 to 14M tokens"])
@@ -321,7 +320,6 @@ class Browser(unittest.TestCase):
     def test_the_customers_words_are_text_and_come_back(self):
         g = self.got
         self.assertEqual(g["words"], ["Keep my orders safe <b>please</b>", 0])
-        self.assertTrue(g["empty"])
         self.assertEqual(g["sent"], [["working"] * 3, "Keep the copies for 60 days"])
         self.assertIn("Changed as you asked", g["again"][0])
         self.assertTrue(g["again"][1].startswith("Changed after your words: “Keep the copies for 60 days”"))
@@ -402,7 +400,7 @@ class Browser(unittest.TestCase):
         self.assertEqual([f["step"] for f in g["full"]], ["signin", *SEEN[:7]])
         self.assertEqual([f["beside"] for f in g["full"]], [True if f["step"] in ("signin", "connect") else None for f in g["full"]])
         self.assertEqual((g["fullBack"], g["beside"]), (False, True))
-        self.assertEqual(len(g["fullAll"]), 51)
+        self.assertEqual(len(g["fullAll"]), 63)
         for width, f in g["fullAll"]:
             with self.subTest(width=width, step=f["step"]):
                 self.assertEqual((f["path"], f["foot"], f["inside"]), (False, True, True))
@@ -420,7 +418,7 @@ class Browser(unittest.TestCase):
 
     def test_the_path_opens_any_step(self):
         self.assertEqual((self.got["jump"], self.got["nothing"]), (["approve"] * 3, "signin"))
-        self.assertEqual(self.got["foot"], [True] * 17)
+        self.assertEqual(self.got["foot"], [True] * 21)
 
     def test_a_phone_shows_one_thing_at_a_time(self):
         self.assertEqual(self.got["phone"], [[True, False], [False, True], [True, False], [True, False]])
@@ -441,7 +439,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["both"], 2)
 
     def test_every_screen_passes_the_phone_check_at_every_size(self):
-        self.assertEqual(len(self.got["checks"]), 240)
+        self.assertEqual(len(self.got["checks"]), 280)
         for width, height, step, faults in self.got["checks"]:
             with self.subTest(size=(width, height), step=step or "the path"):
                 self.assertEqual(faults, [])

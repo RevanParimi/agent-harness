@@ -170,6 +170,29 @@ button.pick:hover{background:#FAF8FE}
 .track .may{background:#C9BCEC;border-radius:0 6px 6px 0}
 .track i:has(+.may){border-radius:6px 0 0 6px}
 
+/* ---------- the question ---------- */
+.block>.amap+.marks{margin-top:14px}
+.marks small{display:block;font-size:14px;color:var(--ink2);line-height:1.34}
+/* today above, after the yes below: the half that is new has the colour and the weight */
+/* on a phone all that one decides on stands above the button before the first scroll */
+[data-on=approve] .a{gap:15px}
+[data-on=approve] .facts>div{padding:8px 0}
+.turn{border:1px solid var(--line);border-radius:14px;overflow:hidden;position:relative}
+.turn>div{padding:10px 16px 12px}
+.in .turn h3{margin-bottom:2px}
+.turn .today{background:var(--pale);color:var(--ink2);padding-bottom:16px}
+.turn .after{text-wrap:pretty;padding-top:15px;font-size:18px;font-weight:500;line-height:1.32}
+.turn .ic{position:absolute;right:16px;width:32px;height:32px;margin-top:-16px;padding:6px;border-radius:50%;background:var(--violet);color:#fff}
+.level{display:inline-flex;align-items:center;gap:10px}
+.level i{display:inline-flex;gap:3px}
+.level b{width:16px;height:8px;border-radius:3px;background:#DDD6F0}
+.level .on{background:var(--violet)}
+.pick.tick{min-height:48px;padding:9px 14px}
+.pick.tick b{font-weight:400;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.files{padding:4px 0 10px}
+.files li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;font-size:15px}
+.files small{font-size:14px;color:var(--ink2);white-space:nowrap}
+
 /* ---------- signing in and connecting ---------- */
 .top .me{margin:-10px 0 -10px auto;padding-left:12px;min-width:40px;min-height:40px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#8E86A8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .told-once{padding:11px 14px;border-radius:12px;background:var(--pale);font-size:15px;line-height:1.38}

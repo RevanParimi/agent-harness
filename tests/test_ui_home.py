@@ -89,7 +89,7 @@ class Home(unittest.TestCase):
     def test_what_they_add_is_carried_and_a_new_goal_begins_without_it(self):
         _, state = self.walk(self.home(), "home", ["pick", "backup"], ["more", ["  I get a message each Monday ", "", " "]], ["leave", ["The order page"]])
         self.assertEqual((state["more"], state["leave"]), (["I get a message each Monday"], ["The order page"]))
-        _, state = self.walk(state, "goal", "next", "start", "later", "live", "later", "home", ["pick", "speed"])
+        _, state = self.walk(state, "goal", "next", "start", "later", "live", "yes", "later", "home", ["pick", "speed"])
         self.assertEqual((state["more"], state["leave"], state["words"], state["wrote"]), ([], [], None, None))
 
     # ---- budget and limits ----
@@ -100,7 +100,7 @@ class Home(unittest.TestCase):
         # a goal under way counts with what it has used so far, one undone with all of it
         _, working = self.walk(home, "home", ["pick", "backup"], "next", "start", "home")
         self.assertAlmostEqual(self.call("monthUsed", working), 13.2 + self.call("leg", working)["now"], places=1)
-        _, undone = self.walk(working, "home", "later", "open", "live", "undo", "home")
+        _, undone = self.walk(working, "home", "later", "open", "live", "yes", "undo", "home")
         self.assertEqual(self.call("monthUsed", undone), 24.6)
         self.assertEqual([(e["goal"], e["end"], e["used"]) for e in undone["log"]], [("mail", "live", 13.2), ("backup", "undone", 11.4)])
         self.assertEqual(undone["done"], ["mail"])
@@ -199,7 +199,7 @@ class Home(unittest.TestCase):
         self.assertEqual([k["goal"] for k in both["kept"]], ["pickup"])
         # the first one is as it was, and goes on
         self.assertEqual({**both, "kept": [], "told": None}, {**state, "told": None})
-        step, end = self.walk(both, "home", "later", "open", "live", "home", "later")
+        step, end = self.walk(both, "home", "later", "open", "live", "yes", "home", "later")
         self.assertEqual((step, end["stands"], end["done"], [k["goal"] for k in end["kept"]]), ("home", None, ["mail", "backup"], ["pickup"]))
         # nothing starts by itself
         self.assertEqual(self.call("monthUsed", end), 24.6)
@@ -248,14 +248,14 @@ class Home(unittest.TestCase):
         self.assertEqual((says(state)["title"], says(state)["asks"]), ("May it go on?", "It stopped at your limit, 10M"))
         _, state = self.walk(state, "home", "open", "more", "home", "later")
         self.assertEqual((says(state)["title"], says(state)["asks"]), (self.call("wordsOf", state), "Ready. It waits for you."))
-        _, state = self.walk(state, "home", "open", "live", "home")
+        _, state = self.walk(state, "home", "open", "live", "yes", "home")
         self.assertIsNone(says(state).get("asks"))
         self.assertIn("live", says(state)["title"])
 
     def test_what_is_broken_stays_in_the_headline_while_it_works_on_something_else(self):
         _, state = self.walk(self.read(), "scan", ["pick", "backup"], "choose", "next", "start", "home")
         self.assertEqual(self.call("homeSays", state)["title"], "Order emails still do not go out. It is working on another goal.")
-        _, state = self.walk(state, "home", "later", "open", "live", "home")
+        _, state = self.walk(state, "home", "later", "open", "live", "yes", "home")
         self.assertEqual(self.call("homeSays", state)["title"], "Order emails still do not go out. Another change is being watched.")
         _, own = self.walk(self.read(), "scan", "choose", "next", "start", "home")
         self.assertEqual(self.call("homeSays", own)["title"], "It is working on your goal")
@@ -272,12 +272,12 @@ class Home(unittest.TestCase):
         self.assertIn("stopped at its limit", says(stopped))
         _, state = self.walk(state, "home", "open", "more", "home", "later")
         self.assertIn("waits for you", says(state))
-        _, state = self.walk(state, "home", "open", "live", "home")
+        _, state = self.walk(state, "home", "open", "live", "yes", "home")
         self.assertIn("is live and being watched", says(state))
         self.assertIsNone(says(self.home()))
 
     def test_what_stands_in_the_field_stays_until_it_is_given(self):
-        for acts in ([["pick", "speed"], "home"], [["pick", "speed"], "next", "keep"], [["write", "hm"], "home"], [["pick", "speed"], "next", "start", "later", "live", "later", "home"]):
+        for acts in ([["pick", "speed"], "home"], [["pick", "speed"], "next", "keep"], [["write", "hm"], "home"], [["pick", "speed"], "next", "start", "later", "live", "yes", "later", "home"]):
             _, state = self.walk(self.home(), "home", ["typing", "hm"], *acts)
             self.assertEqual(state["typed"], "hm", acts)
         self.assertEqual(self.walk(self.home(), "home", ["typing", MINE], ["write", MINE], "home")[1]["typed"], "")
@@ -318,14 +318,10 @@ class Home(unittest.TestCase):
         self.assertIn("no email", self.call("liveSays", undone))
 
     def test_the_emails_count_as_mended_while_the_change_is_watched(self):
-        _, state = self.walk(self.read(), "scan", "choose", "next", "start", "later", "live", "home")
+        _, state = self.walk(self.read(), "scan", "choose", "next", "start", "later", "live", "yes", "home")
         self.assertEqual(self.call("liveSays", state), "Since it went live: 2 orders, 2 emails arrived")          # as the screen that watches says
         _, state = self.walk(state, "home", "later")
         self.assertIn("Last hour: 9 orders, 9 emails", self.call("liveSays", state))
-
-    def test_a_past_receipt_undoes_nothing(self):
-        _, state = self.walk(self.home(), "home", ["look", 0])
-        self.assertEqual(self.walk(state, "receipt", "undo"), ("receipt", {**state, "told": None}))
 
     def test_a_past_receipt_opens_and_leads_back_to_the_same_home(self):
         _, busy = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "home")
@@ -347,7 +343,7 @@ class Home(unittest.TestCase):
                     self.assertEqual(len(ids), len(set(ids)), (step, acts, ids))
 
     def test_home_tells_when_a_change_has_proved_itself(self):
-        _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "home", "later")
+        _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "yes", "home", "later")
         self.assertEqual(state["told"], "proved")
         self.assertIn("First copy restored", self.call("toldOf", state))
         self.assertEqual([e["goal"] for e in state["log"]], ["mail", "backup"])
@@ -390,7 +386,7 @@ class Home(unittest.TestCase):
         texts, seen, edge = [MINE, "hm"], 0, [("home", self.home()), ("home", self.read())]
         taps = {"home": ["open", "later", "new", ["write", MINE], ["write", "hm"], ["pick", "speed"], ["wait", 0], ["drop", 0], ["look", 0]], "own": [["write", t] for t in texts] + ["home"],
                 "ask": [["pick", "backup"], "home"], "goal": ["next", "home"], "budget": [["limit", 10], "start", "keep", "home"], "working": ["later", "home"], "limit": ["more", "stop", "home"],
-                "approve": ["live", "home"], "watching": ["later", "undo", "home"], "receipt": ["home", "undo"]}
+                "approve": ["live", "home"], "github-live": ["yes", "no"], "undo": ["yes", "home"], "github-undo": ["yes"], "watching": ["later", "undo", "home"], "receipt": ["home", "undo"]}
         for _ in range(7):
             after = {}
             for step, state in edge:

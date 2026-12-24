@@ -90,7 +90,7 @@ class Journey(unittest.TestCase):
 
     def test_sending_back_costs_time_and_tokens(self):
         state = self.call("start")
-        _, after = self.walk(("back", "Say sorry in the email"), step="approve", state=state)
+        _, after = self.walk(("back",), ("send", "Say sorry in the email"), step="approve", state=state)
         self.assertGreater(self.call("sums", after)["alone"], self.call("sums", state)["alone"])
         self.assertGreater(self.call("sums", after)["you"], self.call("sums", state)["you"])
         self.assertGreater(self.call("used", after), self.call("used", state))
@@ -102,9 +102,9 @@ class Journey(unittest.TestCase):
     # ---- where the choices lead ----
 
     def test_the_straight_way_leads_through_every_step_in_order(self):
-        seen, state = self.walk(("github",), ("yes",), ("code",), ("yes",), ("cloud",), ("yes",), ("read",), ("later",), ("choose",), ("next",), ("start",), ("later",), ("live",), ("later",))
+        seen, state = self.walk(("github",), ("yes",), ("code",), ("yes",), ("cloud",), ("yes",), ("read",), ("later",), ("choose",), ("next",), ("start",), ("later",), ("live",), ("yes",), ("later",))
         way = [s["id"] for s in self.call("steps")]
-        self.assertEqual(["signin", *seen], ["signin", "github-in", "connect", "github-code", "connect", "railway", *way[1:]])
+        self.assertEqual(["signin", *seen], ["signin", "github-in", "connect", "github-code", "connect", "railway", *way[1:-2], "github-live", *way[-2:]])
         self.assertEqual(state["end"], "live")
 
     def test_without_the_cloud_it_finds_only_what_the_code_shows(self):
@@ -119,8 +119,8 @@ class Journey(unittest.TestCase):
     def test_going_live_without_the_cloud_asks_for_it_first(self):
         state = {**self.call("start"), "cloud": False, "goal": "backup"}
         self.assertFalse(state["cloud"])
-        seen, after = self.walk(("live",), ("yes",), ("live",), step="approve", state=state)
-        self.assertEqual((seen, after["cloud"]), (["railway", "approve", "watching"], True))
+        seen, after = self.walk(("live",), ("yes",), ("live",), ("yes",), step="approve", state=state)
+        self.assertEqual((seen, after["cloud"]), (["railway", "approve", "github-live", "watching"], True))
         seen, after = self.walk(("live",), ("no",), step="approve", state=state)
         self.assertEqual((seen, after["cloud"], after["told"]), (["railway", "approve"], False, "no-cloud"))
 
@@ -141,9 +141,9 @@ class Journey(unittest.TestCase):
         self.assertEqual(self.walk(("on",), step="receipt", state={**self.call("start"), "end": "live"})[0], ["receipt"])
 
     def test_sending_back_keeps_the_words_and_comes_to_the_customer_again(self):
-        seen, state = self.walk(("back", "Say sorry in the email"), ("later",), step="approve")
-        self.assertEqual(seen, ["working", "approve"])
-        self.assertEqual((state["sent"], state["said"]), (1, ["Say sorry in the email"]))
+        seen, state = self.walk(("back",), ("send", "Say sorry in the email"), ("later",), step="approve")
+        self.assertEqual(seen, ["sendback", "working", "approve"])
+        self.assertEqual((state["sent"], state["said"]), (1, [{"text": "Say sorry in the email", "about": []}]))
 
     def test_sent_back_often_enough_it_reaches_the_limit_too(self):
         state = {**self.call("start"), "sent": 4}
@@ -162,7 +162,7 @@ class Journey(unittest.TestCase):
         self.assertLessEqual(second["now"], 13.2)
         self.assertAlmostEqual(first["minutes"] + second["minutes"], 131, delta=1)
         # sent back: it goes on from what was used, for the 25 minutes that the words cost
-        _, back = self.walk(("back", "x"), step="approve", state=self.call("start"))
+        _, back = self.walk(("back",), ("send", "x"), step="approve", state=self.call("start"))
         third = self.call("leg", back)
         self.assertEqual((third["from"], third["to"], third["minutes"], third["kind"]), (13.2, 15.3, 25, "sent"))
         # a new start is a new run
@@ -196,13 +196,8 @@ class Journey(unittest.TestCase):
             for word in ("password", "on a list", "sign-in"):
                 self.assertNotIn(word, told, goal["id"])
 
-    def test_undo_is_one_tap_while_it_watches_and_after(self):
-        for step in ("watching", "receipt"):
-            seen, state = self.walk(("undo",), step=step)
-            self.assertEqual((seen, state["end"]), (["receipt"], "undone"), step)
-
     def test_the_next_goal_leaves_out_what_is_done_and_starts_clean(self):
-        _, state = self.walk(("later",), ("home",), step="watching", state={**self.call("start"), "words": "Mine", "sent": 1, "said": ["x"]})
+        _, state = self.walk(("later",), ("home",), step="watching", state={**self.call("start"), "words": "Mine", "sent": 1, "said": [{"text": "x", "about": []}]})
         self.assertEqual(state["done"], ["mail"])
         self.assertEqual([g["id"] for g in self.call("found", state)], ["backup", "speed"])
         self.assertEqual((state["goal"], state["words"], state["sent"], state["said"], state["end"]), ("backup", None, 0, [], None))
@@ -326,7 +321,7 @@ class Journey(unittest.TestCase):
     def test_every_screen_between_belongs_to_a_step(self):
         ids = {s["id"] for s in self.call("steps")}
         subs = self.call("subs")
-        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "account", "own", "ask", "limit"})
+        self.assertEqual(set(subs), {"github-in", "email", "mailed", "github-code", "railway", "account", "own", "ask", "limit", "sendback", "github-live", "undo", "github-undo"})
         for name, sub in subs.items():
             self.assertIn(sub["of"], ids)
             self.assertEqual(self.call("stepOf", name)["id"], sub["of"])

@@ -30,7 +30,7 @@ STATES = {
     "at the limit, writing": ("home", ["There is no backup", "See what it takes", "10M", "Start", "Home", "Example: ", "Write the next"]),
     "stopped": ("home", ["There is no backup", "See what it takes", "10M", "Start", "later", "Stop here", "Back to your app"]),
     "at work, emails broken": ("scan", ["There is no backup", "Start with", "See what it takes", "Start", "Home"]),
-    "the emails watched": ("scan", ["Start with", "See what it takes", "Start", "later", "Put it live", "Home"]),
+    "the emails watched": ("scan", ["Start with", "See what it takes", "Start", "later", "Put it live", "you allow it", "Home"]),
     "all goals taken": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE + ", and " + "show it on every note " * 20, "Give it this goal", "See what it takes", "Keep it"]),
     "no goal left": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE, "Give it this goal", "See what it takes", "Keep it", "=Gift cards", "Give it this goal"]),
     "past receipt": ("home", ["Make the order emails"]),
@@ -99,7 +99,7 @@ const out = { asked: [] }, errors = [];
   out.busy = [await text(p, '#screen h2'), await p.locator('#words').count(), await text(p, '.links .link-to'), await p.locator('.part.change').count()];
   await tap(p, 'Example: ');
   out.asks = [await text(p, '.asks'), await text(p, '.foot')];
-  await tap(p, 'Look at the change', 'Put it live', 'Home', 'Example: ');
+  await tap(p, 'Look at the change', 'Put it live', 'you allow it', 'Home', 'Example: ');
   out.proved = [await text(p, '.told-once'), await p.locator('.did button').count(), await p.locator('.dot.mended').count(), await text(p, '#screen h2')];
   await tap(p, 'Open and start', 'Start', 'later');
   out.approve = await text(p, '#screen .in');
@@ -282,7 +282,7 @@ class Browser(unittest.TestCase):
 
     def test_a_past_receipt_and_back(self):
         step, words, foot = self.got["past"]
-        self.assertEqual((step, foot), ("receipt", "Back"))
+        self.assertEqual((step, foot.split("\n")[0]), ("receipt", "Back"))
         self.assertIn("Live since Thursday", words)
         self.assertNotIn("It may now", words)          # another goal waits: what it may do now is not this receipt's to say
         self.assertEqual(self.got["back"][0], "home")
