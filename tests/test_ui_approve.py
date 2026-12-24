@@ -68,7 +68,7 @@ class Approve(unittest.TestCase):
 
     def test_the_owner_is_told_which_change_to_take_back(self):
         _, state = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "asked")
-        self.assertIn("“Make the order emails arrive again, and tell me if they ever stop.”, live since Wednesday", self.call("toldOf", state))
+        self.assertIn("“Make the order emails arrive again, and tell me if they ever stop”, live since Wednesday", self.call("toldOf", state))
         self.assertNotIn("last change", self.call("toldOf", state))
 
     def test_every_goal_says_what_is_needed_for_a_yes(self):
@@ -171,7 +171,7 @@ class Approve(unittest.TestCase):
         self.assertEqual((step, state["done"], state["log"][0]["end"], state["told"]), ("undo", ["mail"], "live", "stuck"))
         # with something newer live, that is why
         _, state = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "yes", "fails")
-        self.assertIn("“Back up the orders every night, and prove that a backup can be restored.”, live since Thursday, needs this one. Undo that one first", self.call("toldOf", state))
+        self.assertIn("“Back up the orders every night, and prove that a backup can be restored”, live since Thursday, needs this one. Undo that one first", self.call("toldOf", state))
 
     def test_with_something_newer_live_the_test_comes_before_the_undo(self):
         step, state = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "yes")

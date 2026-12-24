@@ -329,9 +329,10 @@ function backSays(state) {
   return `That uses about ${tokens(AGAIN.tokens)} more: ${tokens(needs(state))} so far, ` + (more > state.limit ? `and your limit is ${tokens(state.limit)}. It stops at ${tokens(state.limit)} and asks you.` : `about ${tokens(more)} of your ${tokens(state.limit)} then.`);
 }
 /* undoing a past change: something newer that is live stands on it, also while it is watched; and work under way was tried on it */
+const named = run => wordsOf(run).replace(/\.$/, '');          // inside a sentence
 const newerLive = state => state.log.findLast((e, i) => i > state.look && e.end === 'live');
 const newer = state => state.look != null && (state.stands === 'watching' || !!newerLive(state));
-const newerOf = state => state.stands === 'watching' ? `“${wordsOf(state)}”, live and still watched` : `“${wordsOf(newerLive(state))}”, live since ${newerLive(state).day}`;
+const newerOf = state => state.stands === 'watching' ? `“${named(state)}”, live and still watched` : `“${named(newerLive(state))}”, live since ${newerLive(state).day}`;
 /* nothing else is live beside a change that was taken back */
 const asBefore = state => !state.done.length && !(state.look != null && state.stands === 'watching');
 /* what came of a goal after the receipt that is open: at work again, or live again */
@@ -341,7 +342,7 @@ function sequel(state) {
   if (at > 0) return { live: true, at, since: state.log[at].day };
   return state.stands && state.goal === goal ? { live: state.stands === 'watching', at: null, since: null } : null;
 }
-const sinceOf = state => `“${wordsOf(shown(state))}”, live since ${state.look == null ? at(state, 'watching') : shown(state).day}`;
+const sinceOf = state => `“${named(shown(state))}”, live since ${state.look == null ? at(state, 'watching') : shown(state).day}`;
 function undoSays(state) {
   const others = [newer(state) ? 'Newer changes are live. It first tests your app without this one: if they need it, nothing is undone and it tells you.' : state.done.some(g => g !== shown(state).goal) && 'Everything else it did stays live.',
     { working: 'It is working on another goal. That one goes on, and is checked on the old version before you see it.', limit: 'Your other goal waits at its limit. It is checked on the old version before you see it.',

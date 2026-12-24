@@ -313,7 +313,7 @@ class Browser(unittest.TestCase):
         self.assertIn("Nothing in your live app has changed yet.", self.got["testing"])
         step, told = self.got["stuck"]
         self.assertEqual(step, "undo")
-        self.assertIn("“Back up the orders every night, and prove that a backup can be restored.”, live since Thursday, needs this one", told)
+        self.assertIn("“Back up the orders every night, and prove that a backup can be restored”, live since Thursday, needs this one", told)
         self.assertIn("Your app works without this change", self.got["tested"])
         self.assertIn("Undone. Everything else it did stays live.", self.got["beside"])
         self.assertIn("The shop answers", self.got["beside"])

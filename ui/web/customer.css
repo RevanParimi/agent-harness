@@ -184,7 +184,7 @@ button.pick:hover{background:#FAF8FE}
 .new .all-of-it{margin-bottom:-8px}
 .asks .all-of-it{margin-bottom:-12px}
 .next{text-align:center}
-[data-on=undo] .facts>div{grid-template-columns:96px minmax(0,1fr)}
+[data-on=undo] .facts>div{grid-template-columns:106px minmax(0,1fr)}
 .marks small{display:block;font-size:14px;color:var(--ink2);line-height:1.34}
 /* today above, after the yes below: the half that is new has the colour and the weight */
 /* on a phone all that one decides on stands above the button before the first scroll */
