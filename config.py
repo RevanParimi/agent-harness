@@ -181,7 +181,7 @@ def settings(data: dict, harness: str, checkout: str) -> dict[str, object]:
         "CFG_PUSH_NEVER_DOM": " ".join(str(d) for d in days),
         "CFG_PUSH_BLACKOUT": " ".join(blackout),
         "CFG_DOCS_LATE": minutes("push.docs_alone_from", text("push.docs_alone_from", push["docs_alone_from"])),
-        "CFG_HOLD_STORY": text("push.hold_story", push["hold_story"]),
+        "CFG_HOLD_STORY": text("push.hold_story", push["hold_story"], empty=True),
     }
 
 

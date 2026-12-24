@@ -144,6 +144,7 @@ class Ending(unittest.TestCase):
         events = (self.out / "g" / "events.log").read_text().splitlines()
         self.assertEqual(len(events), 1)                  # once, not on every look
         self.assertIn(" TASK_LIMIT ", events[0])
+        self.assertFalse(box_events.holds(box_events.parse(events[0].encode())[0]), "a warning holds nothing")
 
     def test_a_command_that_grows_past_the_size_after_the_limit_is_ended_at_once(self):
         (self.out / "later.py").write_text(

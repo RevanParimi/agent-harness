@@ -6,7 +6,7 @@ continue none. The evening scheduler read production and left causes to work.
 
 - The box check and the phase brief come first, as above. Take new lines of the owner's inbox as
   every phase does.
-- Work the list as "Production triage" above says: `triage-for-handoff.md`, moved to `.taken`. If a
+- Work the list as `/home/coder/project/autopilot/triage-steps.md` says: `triage-for-handoff.md`, moved to `.taken`. If a
   `.taken` file is already there, an earlier phase was cut off: work that too. Mark every cause
   with `autopilot.sh triage --handled`, put the list in HANDOFF, delete the `.taken` file.
 - Records only: STATE, HANDOFF, BACKLOG, story cards. No product code and no test changes, so no

@@ -31,4 +31,4 @@ blackout = ["Fri 02:00-03:00"]
 # push, pushes once per answer line, and lets documents go alone only for 4 h from docs_alone_from.
 # check = [".venv/bin/python", "scripts/push_window.py"]
 docs_alone_from = "03:30"           # documents-only commits wait for code until then
-hold_story = "OPS-1"                # no push until the tracker says this story is done
+hold_story = "OPS-1"                # no push until the tracker says this story is done; "" for none

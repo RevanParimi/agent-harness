@@ -70,8 +70,8 @@ MAIN_BRANCHES = {"main", "master"}
 PUSH_VALUE_OPTS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 WHY_MAIN = (RAIL + "a phase does not push StockAgent's main (HARNESS-5, owner 14 Dec 2026). Only the "
             "runner pushes it, in a job-free window, after the full suite on that exact commit and "
-            "the proof gate. Leave the commits on main and write \"push pending (next window "
-            "00:10)\"; a story branch is open (`git push origin story/<ID>`), and so is the "
+            "the proof gate. Leave the commits on main and write \"push pending (next window)\"; "
+            "a story branch is open (`git push origin story/<ID>`), and so is the "
             "agent-harness repository. At the owner's word they push from their own session, started "
             "with " + OWNER_PUSH + "=1 in its environment (setting it inside a command does nothing).")
 PUSH_COARSE = re.compile(r"\bgit\b[^\n;|&]*\bpush\b(?![^\n;|&]*\bstory/)")
@@ -1017,6 +1017,10 @@ def _glob_dir(arg: str) -> str:
     return arg[:arg.index("*")] if "*" in arg else arg
 
 
+WHY_SEEN = (RAIL.replace("HARNESS-3, owner 9 Dec 2026", "HARNESS-35") +
+            "a phase does not mark box events seen: that is the owner's word, said in their own session.")
+
+
 def secret_rails(command: str, cwd=None, depth: int = 0):
     """The reason to refuse the command, or None. Only for a phase: the owner's session is not held.
     Refuses writers, not readers: a command is held only if it changes something the scan keeps."""
@@ -1051,6 +1055,12 @@ def secret_rails(command: str, cwd=None, depth: int = 0):
                 why = secret_rails(script, here, depth + 1) if depth < 4 else None
                 if why:
                     return why
+        # the owner's word, by any interpreter: `seen` lifts a box hold at once (HARNESS-35)
+        for i, w in enumerate(words):
+            b, rest = os.path.basename(w), words[i + 1:]
+            # box_events.py takes its options before or after the word
+            if (b == "autopilot.sh" and rest[:1] == ["seen"]) or (b == "box_events.py" and "seen" in rest):
+                return WHY_SEEN
         # the owner's switch, by any interpreter: autopilot.sh secretscan on|off|install; scan_secrets.py --switch
         for i, w in enumerate(words):
             b = os.path.basename(w)

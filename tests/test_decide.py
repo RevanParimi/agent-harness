@@ -92,9 +92,17 @@ class PastCases(unittest.TestCase):
     def test_a_box_event_during_a_phase_interrupts_it_at_a_usage_limit(self):
         action, memory = turn(box_clear=False, limit=True)
         self.assertEqual(action, ("interrupt", "usage limit"))
-        self.assertTrue(memory.held, "once held, held to the phase's end")
+        self.assertTrue(memory.held)
         self.assertEqual(d.between(stop=False, n=1, most=6, kind="", p0_left=False).name, "go_on")
         self.assertEqual(d.gate(False).name, "end_held")
+
+    def test_seen_lifts_a_hold_in_the_middle_of_a_phase_and_the_turn_is_looked_at_again(self):
+        stopped = T0 - 1000
+        action, memory = turn(box_clear=False, stopped_at=stopped)
+        self.assertEqual(action, ("wait", "held, not reminded"))
+        action, memory = turn(memory, now=T0 + 20, stopped_at=stopped, freed=False)
+        self.assertFalse(memory.held)
+        self.assertEqual(action.name, "remind")
 
     def test_a_permission_prompt_alerts_after_five_minutes_and_once(self):
         memory, seen = d.Memory(), []
@@ -128,16 +136,16 @@ class PastCases(unittest.TestCase):
     def test_done_goes_on_to_the_next_phase(self):
         action, memory = turn(status="DONE")
         self.assertEqual(action, ("close", "DONE"))
-        self.assertEqual(d.closed(memory, "DONE", True).name, "done")
+        self.assertEqual(d.closed("DONE", True).name, "done")
         self.assertEqual(d.after_phase("done", True, False, 1, ""), (("next_phase", ""), 0))
 
     def test_blocked_and_nothing_left_stop_the_runner(self):
         for word in ("BLOCKED", "NOTHING_LEFT"):
-            self.assertEqual(d.closed(d.Memory(), word, True).name, "stop")
+            self.assertEqual(d.closed(word, True).name, "stop")
         self.assertEqual(d.after_phase("stop", True, False, 0, "")[0].name, "end")
 
     def test_needs_opus_restarts_the_phase_once_on_the_strong_model(self):
-        self.assertEqual(d.closed(d.Memory(), "NEEDS_OPUS", True).name, "needs_strong")
+        self.assertEqual(d.closed("NEEDS_OPUS", True).name, "needs_strong")
         self.assertEqual(d.after_phase("needs_strong", True, False, 0, "")[0].name, "restart_strong")
         self.assertEqual(d.after_phase("needs_strong", True, True, 0, "")[0].name, "end")
         self.assertEqual(d.after_phase("needs_strong", False, False, 0, "")[0].name, "end_held")
@@ -251,6 +259,7 @@ alert_owner() { case "$1" in
   esac; }
 prompt_on_screen() { [ "$PROMPT" = 1 ]; }
 # the first look of a turn finds BOX, a later one BOXL; LATE: the phase's last word lands just then
+box_check() { box_gate; }
 box_gate() { BN=$((BN + 1)); local v=$BOX; [ "$BN" = 1 ] || v=$BOXL
   [ "$v" = 1 ] && return 0
   [ "$BN" = 1 ] || [ "$LATE" != 1 ] || printf DONE > "$CFG_STATE_DIR/runs/$PHASE_ID.status"
@@ -317,7 +326,7 @@ def decided(turns: list[dict], grace: int) -> list[str]:
             """The runner looks at the box again before it acts; turned: asked afresh."""
             action, after = d.turn(before, facts)
             if not t["box_late"] and action.name not in ("close", "stop_auth") and action.why != "rescued":
-                action, after = d.turn(before, facts._replace(box_clear=False))
+                action, after = d.turn(d.look(before, facts.box_clear), facts._replace(box_clear=False))
             return action, after
 
         action, memory = ask(memory, facts)
@@ -335,8 +344,7 @@ def decided(turns: list[dict], grace: int) -> list[str]:
         elif action.name == "alert_stuck":
             out.append("alert_stuck:" + ("nothing" if action.why == "nothing running" else "waiting"))
         elif action.name == "interrupt":
-            turned = t["box"] and not t["box_late"]
-            late = "DONE" if t["late"] and (limit or turned) else t["status"]
+            late = "DONE" if t["late"] and (limit or not t["box_late"]) else t["status"]   # a held box is looked at again
             if action.why != "Claude exited without a status":
                 limit, retry = (False, retry) if limit else (limit, False)
             if d.confirm_interrupt(late, action.why).name == "interrupt":
@@ -355,7 +363,7 @@ def decided(turns: list[dict], grace: int) -> list[str]:
         elif action.name == "no_status":
             return out + ["ret 2"]
         elif action.name == "close":
-            ended = d.closed(memory, action.why, t["box_close"]).name
+            ended = d.closed(action.why, t["box_close"]).name
             return out + [f"ret { {'done': 0, 'stop': 1, 'needs_strong': 3, 'held': 4}[ended]}"]
         else:
             raise AssertionError(action)
@@ -382,7 +390,7 @@ def random_turns(rng: random.Random) -> list[dict]:
         stopped = None                                  # None: no new turn has ended
         if i == 0 or rng.random() < 0.30:
             stopped = now - rng.choice((0, 600, 899, 900, 901, 1800, 3599, 3600, 5000, 21599, 21600, 30000))
-        box = box and rng.random() > 0.04
+        box = (box and rng.random() > 0.04) or rng.random() < 0.1    # "seen" lifts a hold
         word = rng.choices(("", "NEEDS_OWNER", "DONE", "NOTHING_LEFT", "BLOCKED", "NEEDS_OPUS", "done"),
                            (84, 6, 2, 2, 2, 2, 2))[0]
         limit, retry = rng.random() < 0.06, rng.random() < 0.05
@@ -469,6 +477,9 @@ done
             [quiet(later(1), status="NEEDS_OWNER", retry=True), quiet(later(2), status="NEEDS_OWNER")],
             # 7 h idle and still waiting on work outside: reminded, then alerted as such
             [quiet(later(n), waits=True, stopped=T0 - 7 * 3600) for n in range(1, 4)],
+            # seen in mid-phase: the turn skipped while held is reminded
+            [quiet(later(1), box=False, **idle), quiet(later(2), **idle), quiet(later(3), **idle)],
+            [quiet(later(1), box=False), quiet(later(2), limit=True), quiet(later(3), status="DONE")],
             # an exit and a retry flag in one turn: the wait comes first
             [quiet(later(1), limit=True, exited=True), quiet(later(2))],
             # the box turns between the turn's first look and the act

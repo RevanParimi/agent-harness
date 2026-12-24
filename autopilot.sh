@@ -243,7 +243,8 @@ page_url() {  # $1 port: code-server's own address for a local port, when this s
   if [ -n "$u" ]; then echo "${u//'{{port}}'/$port}"; else echo "<code-server address>/proxy/$port/"; fi
 }
 ahead() { git -C "$REPO" rev-list --count origin/main..main 2>/dev/null || { echo 0; return 1; }; }
-push_clear() {  # $1: a commit. True only if STATE.json in it says $CFG_HOLD_STORY is done; unreadable holds
+push_clear() {  # $1: a commit. True with no hold story, else only if STATE.json in it says it is done; unreadable holds
+  [ -n "$CFG_HOLD_STORY" ] || return 0
   git -C "$REPO" show "$1:$CFG_TRACKER" 2>/dev/null | python3 -I -c '
 import json, sys
 tasks = json.load(sys.stdin)["tasks"]
@@ -548,8 +549,13 @@ meter() {  # $1 run id of a phase that is over
   printf -- '- Tokens (autopilot %s): %s\n' "$1" "$out" >> "$OWNER_LOG"   # under the phase's entry
 }
 
-held_now() {  # uses run_phase's n and held. Once the events hold a phase they hold it to its end
-  [ "$held" = 1 ] && return 0
+held_now() {  # uses run_phase's n, held, held_idle and idle_for. Looked at afresh each time, so `seen` lifts a hold at once
+  if [ "$held" = 1 ]; then
+    box_check || return 0                                # still held: said once, not every turn
+    log "phase $n: the box check is clear again; no longer held"
+    [ "$idle_for" != "$held_idle" ] || idle_for=""       # a turn not reminded while held is looked at again
+    held=0 held_idle=""; return 1
+  fi
   box_gate "phase $n: typing into it, the next phase and any push" && return 1
   held=1; return 0
 }
@@ -619,7 +625,7 @@ EOF
   tmux new-window -d -t "$SES" -n "$w" "$CFG_STATE_DIR/runs/$id.sh"
   log "phase $n started: $id${kind:+ ($kind${P0:+ $P0})} on $model, effort $effort, $([ "$lean" = on ] && echo lean || echo full) start, account $ACCT (Claude app: 'Autopilot $n · $id · $model · $ACCT')"
 
-  local waiting=0 nudges=0 idle_for="" stuck_alerted="" rescued_at=0 idle stop_t freed pane held=0 why pause prompt_since="" prompt_alerted=0
+  local waiting=0 nudges=0 idle_for="" stuck_alerted="" rescued_at=0 idle stop_t freed pane held=0 held_idle="" why pause prompt_since="" prompt_alerted=0
   local holds what waited_at=0 waited_for="" busy_at=0 busy_for=""
   while :; do
     sleep 20
@@ -693,6 +699,7 @@ EOF
       elif [ "$stop_t" != "$idle_for" ]; then    # a turn that ended without a status: act once on it
         idle_for=$stop_t
         if held_now; then   # no time limit ends it: "idle" may be a phase back at work after its own wait
+          held_idle=$stop_t
           log "phase $n idle without a status; not reminded, a box event holds. If it is stuck: autopilot.sh stop now"
         elif [ $nudges -lt $MAX_NUDGES ]; then
           nudges=$((nudges + 1))

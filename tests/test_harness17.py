@@ -29,23 +29,10 @@ class ProtocolResume(unittest.TestCase):
         self.text = (AP / "protocol.md").read_text(encoding="utf-8")
         self.rule = " ".join(bullet(self.text, "The resume file").split())
 
-    def test_a_building_phase_reads_the_file_first_and_opens_what_it_names(self):
-        self.assertIn("evidence/<ID>-resume.md", self.rule)
-        self.assertIn("reads it first", self.rule)
-        self.assertIn("opens the files it names", self.rule)
-
-    def test_a_fresh_review_does_not_use_it_as_its_source(self):
-        self.assertIn("A fresh review does not use it as its source", self.rule)
-
-    def test_the_file_is_written_replaced_within_2_kb_and_goes_with_the_done_story(self):
-        for words in ("at most 2 KB", "replacing it, never adding", "exact next step",
-                      "loses its file in the same commit", "check_resume.py"):
-            self.assertIn(words, self.rule)
-
-    def test_it_keeps_the_resuming_and_finishing_session_rules_and_the_reviewers_exception(self):
-        for words in ("Resuming and finishing-session rules", "the uncommitted diff is read before adding to it",
-                      "self-reviews the whole story diff", "leaves the builder's file alone",
-                      "only when it ends with changes requested"):
+    def test_the_protocol_points_to_the_rule_and_keeps_who_reads_it(self):
+        """HARNESS-35: the rule is said once, in AGENTS.md (tested in StockAgent's test_resume_file_harness17.py)."""
+        for words in ("a phase that builds reads `evidence/<ID>-resume.md` first",
+                      "a fresh review does not use it as its source", 'AGENTS.md "continue" steps 3 and 5'):
             self.assertIn(words, self.rule)
 
     def test_the_placeholders_the_runner_fills_are_unchanged(self):

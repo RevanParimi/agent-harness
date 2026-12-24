@@ -62,7 +62,8 @@ class Turn(NamedTuple):
 
 
 class Memory(NamedTuple):
-    held: bool = False               # once a box event holds a phase, it does to its end
+    held: bool = False               # a box event holds the phase; "seen" lifts it at once
+    held_idle: int | None = None     # the turn end not reminded because of the hold
     waiting: bool = False            # it asked for the owner
     nudges: int = 0
     idle_for: int | None = None      # the turn end already acted on
@@ -87,6 +88,17 @@ def prompt(memory: Memory, on_screen: bool, now: int) -> tuple[Action, Memory]:
     return WAIT, memory
 
 
+def look(memory: Memory, box_clear: bool) -> Memory:
+    """The box as it is now. When a hold lifts, a turn skipped under it is looked at again."""
+    if not box_clear:
+        return memory._replace(held=True)
+    if not memory.held:
+        return memory
+    if memory.idle_for == memory.held_idle:
+        memory = memory._replace(idle_for=None)
+    return memory._replace(held=False, held_idle=None)
+
+
 def turn(memory: Memory, f: Turn) -> tuple[Action, Memory]:
     """close, stop_auth, retry_wait, interrupt, no_status, rescue, remind, alert_stuck or wait.
 
@@ -96,9 +108,9 @@ def turn(memory: Memory, f: Turn) -> tuple[Action, Memory]:
     - interrupt: removes that flag too, reads the status again and asks confirm_interrupt;
     - at the start of a phase removes all three flags.
     The runner looks at the box again before it acts on any answer but close, stop_auth and wait
-    "rescued": if it has turned since, ask again, with the memory first given and box_clear=False.
+    "rescued": if it has turned since, ask again, with look(the memory first given, the first answer) and box_clear=False.
     The turn in which memory.waiting first becomes true is the one the runner logs "waits for you"."""
-    memory = memory._replace(held=memory.held or not f.box_clear)
+    memory = look(memory, f.box_clear)
     if f.status in FINAL:
         return Action("close", f.status), memory
     if f.status == "NEEDS_OWNER":
@@ -140,7 +152,7 @@ def _idle(memory: Memory, f: Turn) -> tuple[Action, Memory]:
     if at != memory.idle_for:
         memory = memory._replace(idle_for=at)
         if memory.held:
-            return Action("wait", "held, not reminded"), memory
+            return Action("wait", "held, not reminded"), memory._replace(held_idle=at)
         if memory.nudges < MAX_NUDGES:
             return Action("remind"), memory._replace(nudges=memory.nudges + 1)
         return Action("wait", "reminders used"), memory
@@ -163,16 +175,16 @@ def after_retry_wait(memory: Memory, why: str, status: str, box_clear: bool) -> 
     """type_continue, interrupt, or wait (held, but the phase finished meanwhile). `status` and
     `box_clear` are read after the wait. On type_continue the caller removes the time of the last turn
     end before it types."""
-    memory = memory._replace(held=memory.held or not box_clear)
+    memory = look(memory, box_clear)
     if not memory.held:
         return Action("type_continue"), memory
     return confirm_interrupt(status, why), memory
 
 
-def closed(memory: Memory, word: str, box_clear: bool) -> Action:
+def closed(word: str, box_clear: bool) -> Action:
     """How a phase that gave its last word ended: done, needs_strong, stop or held. `box_clear` is
     read after its session is closed, which can be minutes after the turn that saw the word."""
-    if memory.held or not box_clear:
+    if not box_clear:
         return Action("held")
     return Action({"DONE": "done", "NEEDS_OPUS": "needs_strong"}.get(word, "stop"))
 
