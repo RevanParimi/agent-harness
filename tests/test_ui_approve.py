@@ -85,6 +85,7 @@ class Approve(unittest.TestCase):
     def test_what_it_is_about_is_ticked_and_unticked(self):
         _, state = self.ready("back", ["about", 2], ["about", 0], ["about", 2])
         self.assertEqual(state["about"], [0])
+        self.assertEqual(self.ready("back", ["about", 2], ["about", 0])[1]["about"], [0, 2])          # in the order of the list
         self.assertEqual(self.walk(state, "sendback", ["about", 9])[1]["about"], [0])          # not on the list
 
     def test_the_second_time_the_customers_own_words_can_be_what_is_wrong(self):
@@ -119,6 +120,23 @@ class Approve(unittest.TestCase):
 
     # ---- undoing ----
 
+    def test_what_is_written_belongs_to_its_goal(self):
+        # another goal is looked at, and the first one comes back with its words
+        _, state = self.ready("back", ["typing", "Say sorry"], ["about", 1], "home", ["pick", "speed"])
+        self.assertEqual((state["note"], state["about"]), ("", []))
+        _, state = self.walk(state, "goal", "home", "open", "back")
+        self.assertEqual((state["goal"], state["note"], state["about"]), ("mail", "Say sorry", [1]))
+        # a goal that was left with words never sent does not hand them to the next
+        _, state = self.ready("live", "yes", "undo", "wrong", ["typing", "Two came"], ["about", 1], "home", ["pick", "speed"], "next", "start", "later")
+        self.assertEqual((state["goal"], state["note"], state["about"]), ("speed", "", []))
+
+    def test_the_receipt_offers_only_what_its_end_allows(self):
+        live = self.ready("live", "yes", "later")[1]
+        for act in ("wrong", "retry"):
+            self.assertEqual(self.walk(live, "receipt", act), ("receipt", live), act)
+        undone = self.ready("live", "yes", "undo", "wrong")[1]
+        self.assertEqual(self.walk(undone, "sendback", "drop"), ("sendback", undone))          # it is not live any more: nothing to refuse
+
     def test_undo_is_one_tap_while_it_watches(self):
         step, state = self.ready("live", "yes", "undo")
         self.assertEqual((step, state["end"]), ("receipt", "undone"))
@@ -131,6 +149,7 @@ class Approve(unittest.TestCase):
         for act, told in (("no", "no-undo"), ("asked", "asked-undo")):
             step, state = self.walk(live, "receipt", "undo", "yes", act)
             self.assertEqual((step, state["end"], state["told"]), ("undo", "live", told))
+        self.assertEqual(self.walk(live, "undo", "home")[1]["done"], ["mail"])
         step, state = self.walk(live, "receipt", "undo", "yes", "yes")
         self.assertEqual((step, state["end"]), ("receipt", "undone"))
         step, state = self.walk(state, "receipt", "home")
@@ -200,6 +219,18 @@ class Approve(unittest.TestCase):
         _, past = self.walk(self.home(), "home", ["look", 0], "undo")
         for step in ("undo", "github-undo"):
             self.assertEqual(self.call("opened", step, past)["state"], past)
+
+    def test_an_address_of_these_screens_never_shows_more_used_than_allowed(self):
+        low = {**self.read(), "limit": 10}
+        for step in ("sendback", "github-live", "undo", "github-undo"):
+            got = self.call("opened", step, low)["state"]
+            self.assertLessEqual(self.call("used", got), got["limit"], step)
+            self.assertEqual(got["end"], "live" if "undo" in step else None)
+
+    def test_a_change_that_is_undone_opens_as_its_receipt(self):
+        _, state = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "yes")
+        for step in ("receipt", "undo", "github-undo"):
+            self.assertEqual(self.call("opened", step, state), {"step": "receipt", "state": state})
 
     def test_words_kept_by_an_older_version_are_no_state(self):
         state = {**self.ready(), "sent": 1, "said": ["Say sorry"]}

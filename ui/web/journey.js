@@ -320,8 +320,8 @@ function backSays(state) {
 }
 /* undoing, now or later: what it does to the rest */
 function undoSays(state) {
-  const { goal } = shown(state), other = state.stands && state.goal !== goal;
-  return { others: other ? 'It is working on another goal. That one goes on, and is checked again on the old version before you see it.' : state.done.some(g => g !== goal) ? 'Everything else it did stays live.' : null, watches: state.cloud !== false };
+  const { goal } = shown(state);
+  return { others: state.stands ? 'It is working on another goal. That one goes on, and is checked again on the old version before you see it.' : state.done.some(g => g !== goal) ? 'Everything else it did stays live.' : null, watches: state.cloud !== false };
 }
 
 /* ---------- one goal after the other, and the month ---------- */
@@ -505,7 +505,7 @@ const ways = {
     about: (s, i) => ['sendback', !changed(s)[i] ? s : { ...s, about: s.about.includes(i) ? s.about.filter(n => n !== i) : [...s.about, i].sort((a, b) => a - b) }],
     send: (s, text) => (text || '').trim() ? again(s, { text: text.trim(), about: s.about.map(i => changed(s)[i]) }) : ['sendback', { ...s, told: 'no-words' }],
     not: s => [s.end ? 'receipt' : 'approve', s],          // one that was undone does not wait for a yes
-    drop: s => ['home', s.end ? s : { ...ended({ ...s, end: 'dropped' }), told: 'left' }],
+    drop: s => s.end ? ['sendback', s] : ['home', { ...ended({ ...s, end: 'dropped' }), told: 'left' }],
     home: s => ['home', s.end ? ended(s) : { ...s, stands: 'approve' }],
   },
   'github-live': { yes: s => ['watching', s], no: s => ['approve', { ...s, told: 'no-write' }], asked: s => ['approve', { ...s, told: 'asked-write' }] },
@@ -519,8 +519,8 @@ const ways = {
   watching: { broke: s => ['receipt', { ...s, end: 'broke' }], later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['receipt', { ...s, end: 'undone' }], home: s => ['home', { ...s, stands: 'watching' }] },
   receipt: {
     undo: s => [shown(s).end === 'live' ? 'undo' : 'receipt', s],
-    wrong: s => [s.end === 'undone' && s.look == null ? 'sendback' : 'receipt', s],
-    retry: s => s.end === 'broke' && s.look == null ? again(s, { text: goalOf(s).fault, about: [], it: true }) : ['receipt', s],
+    wrong: s => [s.end === 'undone' ? 'sendback' : 'receipt', s],
+    retry: s => s.end === 'broke' ? again(s, { text: goalOf(s).fault, about: [], it: true }) : ['receipt', s],
     on: s => s.end === 'stopped' ? ['limit', { ...s, end: null }] : ['receipt', s],           // the work that stopped is still there
     home: s => ['home', s.look == null ? ended(s) : { ...s, look: null }],
   },
@@ -554,7 +554,7 @@ function act(step, state, name, given) {
   const way = (ways[step] || {})[name];
   if (!way) return { step, state };
   const [next, after] = way({ ...state, told: null }, given);
-  return { step: next, state: step === 'home' && name === 'drop' ? after : { ...after, taken: null } };
+  return { step: next, state: name === 'drop' ? after : { ...after, taken: null } };
 }
 
 /* An address opened by itself, or a step chosen on the path: the state it is shown in must be one that can be. */
@@ -569,7 +569,7 @@ function opened(step, kept) {
   if (step === 'home') return { step, state: state.scanned ? { ...state, look: null } : { ...ended({ ...state, end: 'live' }), scanned: true } };
   if (past && step !== 'reading') state.scanned = true;
   const before = state.log[state.look], of = stepOf(step).id;
-  if (before && (step === 'receipt' || (of === 'receipt' && before.end === 'live'))) return { step, state };
+  if (before && of === 'receipt') return { step: before.end === 'live' ? step : 'receipt', state };          // undone once is undone
   if (past) Object.assign(state, { look: null, stands: null });
   if (['working', 'approve', 'watching', 'receipt'].includes(of)) state.under = null;          // never two at work
   // the goal shown is not done yet and waits on no list, so that it can end only once
