@@ -34,11 +34,24 @@ function strip(x, top, dots) {
   const m = el('i', 'mid');
   m.style.left = at(1, top);
   plot.append(m);
-  // many dots lie on five rows, so that neighbours do not cover each other
-  dots.forEach((d, n) => { const i = el('i', 'dot' + (d > top ? ' edge' : '')); i.style.left = at(d, top); if (dots.length > 1) i.style.top = 14 + n * 2 % 5 * 18 + '%'; plot.append(i); });
+  dots.forEach(d => { const i = el('i', 'dot' + (d > top ? ' edge' : '')); i.style.left = at(d, top); plot.append(i); });
   s.append(plot);
   s.setAttribute('aria-hidden', 'true');
   return s;
+}
+/* the past runs, each at its place in its own range: 0 is the lower end, 1 the middle, 2 the upper end */
+function spread(places, from, to) {
+  const at = x => (x - from) / (to - from) * 100 + '%', box = said('tr-strip'), plot = said('tr-plot'), line = said('tr-scale'), names = said('tr-plot'), band = el('i', 'band'), mid = el('i', 'mid');
+  band.style.left = at(0);
+  band.style.width = 2 / (to - from) * 100 + '%';
+  mid.style.left = at(1);
+  plot.append(band, mid);
+  places.forEach((x, n) => { const i = el('i', 'dot'); i.style.left = at(x); i.style.top = 14 + n * 2 % 5 * 18 + '%'; plot.append(i); });
+  ['lower', 'middle', 'upper'].forEach((text, i) => { const t = said('', text); t.style.left = at(i); names.append(t); });
+  box.append(plot);
+  line.append(names);
+  for (const e of [box, line]) e.setAttribute('aria-hidden', 'true');
+  return [box, line];
 }
 function scale(top) {
   const line = said('tr-scale'), plot = said('tr-plot'), step = Math.ceil((top - 1) / 4) || 1;
@@ -64,8 +77,9 @@ function judged() {
   const p = panel('tr-list', 'Estimated, and what it used', measure()), v = view;
   if (!v.tally.all) { p.append(el('p', 'tr-says', v.filtered ? 'None of these is judged yet.' : 'The first ones appear here once a story with an estimate is finished.')); return p; }
   if (v.tallyLine) p.append(el('p', 'tr-says', v.tallyLine));
-  p.append(segmented(Object.fromEntries(Object.entries(LAND).map(([k, name]) => [k, `${name} (${v.tally[k]})`])), chosen.land, k => { chosen.land = k; chosen.shown = FEW; render(); }, 'Landed'));
-  if (!v.list.length) { p.append(el('p', 'mut tr-none', `None landed ${LAND[chosen.land].toLowerCase()} ${chosen.land === 'inside' ? 'its' : 'the'} range.`)); return p; }
+  const lands = segmented(Object.fromEntries(Object.entries(LAND).map(([k, name]) => [k, `${name} (${v.tally[k]})`])), chosen.land, k => { chosen.land = k; chosen.shown = FEW; render(); }, 'Landed');
+  Object.keys(LAND).forEach((k, i) => { lands.children[i].disabled = !v.tally[k]; });
+  p.append(lands);
   p.append(key(['band', 'The range estimated'], ['mid', 'Its middle'], ['dot', 'What the story used']));
   const rows = el('div', 'tr-rows'), left = v.list.length - chosen.shown;
   const head = el('div', 'tr-row tr-top');
@@ -102,10 +116,10 @@ function test() {
 function past(first) {
   const v = view.past, p = panel('tr-past', 'Tried on past stories', ...(first ? [measure()] : [])), runs = el('div', 'tr-runs');
   p.classList.toggle('first', first);
-  p.append(el('p', 'tr-says', v.says), el('p', 'mut', 'Each run of finished stories was estimated from what had been finished before it began. A dot is what one run used.'));
+  p.append(el('p', 'tr-says', v.says), el('p', 'mut', 'Each run of finished stories was estimated from what had been finished before it began. A dot is one run: where what it used lies in its own range.'));
   for (const r of v.rows) {
     const box = el('div', 'tr-run');
-    box.append(el('h3', '', r.name), el('p', 'typical', `Typically ${r.typical}`), strip({ from: r.low, to: r.up }, v.top, r.used), scale(v.top), el('p', 'sub', r.text));
+    box.append(el('h3', '', r.name), el('p', 'typical', `Typically ${r.typical}`), ...spread(r.places, v.from, v.to), el('p', 'sub', r.text));
     runs.append(box);
   }
   p.append(runs);
@@ -119,6 +133,7 @@ const side = (...panels) => { const box = el('div', 'tr-side'); box.append(...pa
 function open_() {
   const p = panel('tr-open', 'Kept, not judged');
   p.append(el('p', 'mut', 'An estimate is made before the work begins and never changed. Once the story is finished, what it used is set beside it.'));
+  if (view.smaller) { const more = el('p', 'mut tr-more', view.smaller + ' '); more.append(way('points', 'See the Points page', 'points')); p.append(more); }
   for (const g of view.open) {
     const box = el('div', 'tr-group'), head = el('div', 'tr-head'), list = el('div', 'tr-cells'), all = chosen.more[g.key], shown = all ? g.stories : g.stories.slice(0, SOME + 1);
     head.append(el('h3', '', g.name), said('sub', String(g.stories.length)));
@@ -192,7 +207,7 @@ function sheet() {
       const li = el('li'), meter = el('span', 'pt-meter'), i = el('i'), u = el('u');
       meter.setAttribute('aria-hidden', 'true');
       i.style.width = (known ? j.used : j.expected) / most * 100 + '%';
-      meter.append(i);
+      if (known ? j.used : j.expected) meter.append(i);              // nothing has no bar
       if (known) { u.style.left = j.expected / most * 100 + '%'; meter.append(u); }
       const amount = v => v ? L.amount(chosen.what, v) : 'none';
       li.append(said('', PointLogic.JOB[j.job]), el('b', '', amount(known ? j.used : j.expected)), meter, ...(known ? [said('sub', `expected ${amount(j.expected)}`)] : []));

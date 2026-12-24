@@ -95,15 +95,21 @@ def stories_of(path: Path, db: sqlite3.Connection, judged: list[dict]) -> list[d
 
 
 def past_of(db: sqlite3.Connection, use: str | None) -> list[dict]:
-    """The runs of past stories the way of estimating was tried on: what each used against its own middle, and the range it had in the middle case."""
+    """The runs of past stories the way of estimating was tried on: what each used against its own middle, and where that lies in its own range."""
     if "est6_runs" not in tables(db):
         return []
     out = []
     for one in estimates.tested(db, use):
         rows = db.execute("SELECT 1.0 * real / mid, 1.0 * low / mid, 1.0 * up / mid FROM est6_runs WHERE plain = ? AND size = ? AND measure = ? ORDER BY 1", (int(not use), one["of"], one["measure"])).fetchall()
         if rows:
-            out.append({**one, "used": [round(r[0], 3) for r in rows], "low": round(st.median(r[1] for r in rows), 3), "up": round(st.median(r[2] for r in rows), 3)})
+            out.append({**one, "used": [round(r[0], 3) for r in rows], "places": [round(within(*r), 3) for r in rows]})
     return out
+
+
+def within(used: float, low: float, up: float) -> float:
+    """Where a run came out in its own range, all of them in times its middle: 0 is the lower end, 1 the middle, 2 the upper end."""
+    side = up - 1 if used >= 1 else 1 - low
+    return 1 + (used - 1) / side if side > 0 else 1.0
 
 
 def worked_out(path: Path, db: sqlite3.Connection) -> dict:

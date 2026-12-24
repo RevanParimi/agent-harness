@@ -570,11 +570,12 @@ Can I trust the estimate. Read-only. Which estimate counts, which stories are ju
 ## What the page says (`web/recordlogic.js`, `web/record.js`; tests `tests/test_ui_track_page.py`, `tests/test_ui_track_browser.py`)
 - **Every row is drawn in times its own middle**, so one line runs through all rows: the bar is the range, the line its middle, the dot what the story used. The scale is that of all judged stories, so a filter moves nothing; it follows a story up to 4 times its middle, and one past the scale stands at the edge with a flat side.
 - **The worst miss first**: farthest from the middle, whether more or less (0.25 is as far as 4). Within 5% of the middle reads "as estimated".
-- **Inside, above, below** its range; the ends belong to it. The range is made to hold 8 in 10 (the 10% and 90% point of past errors).
+- **Inside, above, below** its range; the ends belong to it. The range is made to hold 8 in 10 (the 10% and 90% point of past errors), but the page names one target only, the line to pass: three shares side by side confused.
 - **Why** names the job farthest from what was expected of it, in the direction the story went. It says where, not whose fault.
-- **The headline**: under 10 judged "too few to say", with how they came out so far. From 10 on "yes", "not yet" (the ranges are too wide) or "no" (too many went past the upper end). It follows the measure, and with a filter speaks only of what is chosen.
+- **The headline** says first what waiting cannot mend: while the ranges are wider than the line allows, "not yet: the ranges are too wide to rely on", and how many of the 10 are judged. With narrow ranges and under 10 judged "too few to say", with how they came out so far. From 10 on "yes", "not yet" (the ranges are too wide) or "no" (too many went past the upper end). It follows the measure, and with a filter speaks only of what is chosen.
 - **The line to pass** has two parts, and the width is known before anything is judged: one story's range is 2.4 times its middle (24 Dec), the line is 1.5. So it says "it cannot pass as it is". It and the past follow the measure, not the filter.
-- **With nothing judged** (or nothing under the filter) the past runs take the list's place, with the switch. A dot there is one run; the bar is the range of the middle run.
+- **With nothing judged** (or nothing under the filter) the past runs take the list's place, with the switch. A dot there is one run at its place in **its own** range (lower end, middle, upper end), never against another run's range: that made a true sentence look false. Runs with too few separate ones say so in their own row.
+- **A larger story can be estimated lower**: the page says so with its figures and leads to Points. **A choice with none in it** cannot be tapped, and nothing used has no bar.
 - **An estimate never judged is in no figure of the judged**, though its use is shown when the story is opened.
 - **Left:** a chart over time waits for more judged stories; the record is filled by hand; shared work is in no single story's estimate, so nothing here speaks of it.
 

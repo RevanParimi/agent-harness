@@ -159,7 +159,7 @@ function against(value, usual, top) {
   const m = el('span', 'pt-meter'), i = el('i');
   m.setAttribute('aria-hidden', 'true');
   i.style.width = Math.min(1, value / top) * 100 + '%';
-  m.append(i);
+  if (value) m.append(i);                                  // nothing has no bar
   if (usual != null) { const u = el('u'); u.style.left = Math.min(1, usual / top) * 100 + '%'; m.append(u); }
   return m;
 }

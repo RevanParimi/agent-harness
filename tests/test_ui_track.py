@@ -188,7 +188,10 @@ class Past(Data):
         got = self.data()["past"]
         self.assertEqual([(p["of"], p["measure"], p["runs"], p["separate"], p["under"], p["widest"], p["verdict"]) for p in got], [(10, "units", 135, 14, 1, 1.66, "failed")])
         self.assertEqual(got[0]["used"], [.8, 1.5])                       # sorted, and those of the same way of estimating only
-        self.assertEqual((got[0]["low"], got[0]["up"]), (.55, 1.6))       # the middle range of those runs
+        self.assertEqual(got[0]["places"], [.5, round(1 + .5 / .7, 3)])     # each in its own range: halfway down to its lower end, most of the way up to its upper one
+
+    def test_a_run_at_an_end_of_its_range_or_past_it(self):
+        self.assertEqual([round(track.within(*r), 6) for r in ((.5, .5, 1.5), (1, .5, 1.5), (1.5, .5, 1.5), (3, .5, 1.5), (.25, .5, 1.5), (2, 1, 1))], [0, 1, 2, 5, -.5, 1])
 
     def test_never_tried_is_an_empty_list(self):
         keep(self.box)

@@ -84,18 +84,23 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   out.test = await texts(p, '#tr-test li');
   out.states = await p.locator('#tr-test li').evaluateAll(all => all.map(e => e.className));
   out.past = [await text(p, '#tr-past'), await p.locator('#tr-past .dot').count()];
+  out.places = await p.evaluate(async () => { const r = RecordLogic.view(await (await fetch('record.json')).json(), {}, 'units').past, plot = document.querySelector('#tr-past .tr-strip .tr-plot'), b = plot.getBoundingClientRect(), of = e => { const q = e.getBoundingClientRect(); return [(q.left - b.left) / b.width, (q.right - b.left) / b.width]; };
+    const at = x => (x - r.from) / (r.to - r.from), band = of(plot.querySelector('.band')); return { band: [band[0] - at(0), band[1] - at(2)], dots: Math.max(...[...plot.querySelectorAll('.dot')].map((d, i) => { const [a, z] = of(d); return Math.abs((a + z) / 2 - at(r.rows[0].places[i])); })) }; });
   out.groups = await texts(p, '.tr-head');
+
+  out.stubs = 0;
 
   // 2. where they landed, the hours, and the focus that stays
   await p.locator('[data-k="Landed:under"]').click();
   out.under = [(await texts(p, 'button.tr-row')).length, await text(p, 'button.tr-row .name')];
   await p.locator('[data-k="Measure:hours"]').click();
-  out.hours = [await text(p, 'h1'), (await texts(p, 'button.tr-row')).length, await p.evaluate(() => document.activeElement.dataset.k)];
+  out.hours = [await text(p, '#sub'), (await texts(p, 'button.tr-row')).length, await p.evaluate(() => document.activeElement.dataset.k)];
   await p.locator('[data-k="Measure:units"]').click();
 
   // 3. one story, its ways on and back
   await p.locator('[data-k="story:WEB-100"]').click();
   out.story = [at(p), await text(p, '#detail'), await p.evaluate(() => document.activeElement.className)];
+  out.stubs = await p.locator('#detail .pt-jobs li').evaluateAll(all => all.filter(e => e.querySelector('b').textContent === 'none').map(e => e.querySelectorAll('.pt-meter i').length));
   out.big = await marks(p, '#detail .tr-plot');
   await p.locator('[data-k="d:cost"]').click(); await ready(p);
   out.cost = at(p);
@@ -137,6 +142,19 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
     await p.context().close();
   }
 
+  // the filter's button when it leaves no judged story: to what is drawn
+  p = await open('record', 390, 844);
+  await p.locator('.pf').tap();
+  await p.fill('.find', 'web-106');
+  await p.locator('.fshow').tap(); await p.waitForTimeout(300);
+  out.led = await p.evaluate(() => { const b = document.querySelector('#tr-open').getBoundingClientRect(); return b.top < innerHeight && b.bottom > 0; });
+  await p.context().close();
+  // none landed there: no choice
+  p = await open('record');
+  await p.fill('.find', 'web-101'); await ready(p);
+  out.shutOff = await p.locator('#tr-list .seg >> nth=1 >> button').evaluateAll(all => all.map(b => b.disabled));
+  await p.context().close();
+
   // 6. nothing judged yet: what past stories say stands first
   p = await open(early + 'record');
   out.early = [await text(p, 'h1'), await p.locator('#tr-past.first').count(), await p.locator('#tr-list').count(), await p.locator('#tr-past [data-k="Measure:hours"]').count(), (await texts(p, '.tr-head'))];
@@ -177,7 +195,8 @@ class Driven(unittest.TestCase):
 
     def test_it_answers_the_question_and_nothing_went_wrong_in_the_browser(self):
         head, sub, title, menu = self.got["head"]
-        self.assertEqual(head, "Too few to say: 4 judged, 10 needed. So far 2 used more than estimated, 1 less and 1 the same.")
+        self.assertEqual(head, "Not yet: the ranges are too wide to rely on. 4 of the 10 stories needed are judged.")
+        self.assertTrue(sub.startswith("So far 2 used more than estimated, 1 less and 1 the same. Together they used"), sub)
         self.assertIn("From the log as of 11 March, 08:30. 1 more has finished or left its list since.", sub)
         self.assertEqual((title, menu), ("Harness · Track record", "Record"))
         self.assertEqual(self.got["errors"], [])
@@ -206,8 +225,17 @@ class Driven(unittest.TestCase):
 
     def test_the_hours_are_another_answer_and_an_empty_choice_goes_back_to_all(self):
         head, rows, focus = self.got["hours"]
-        self.assertTrue(head.endswith("So far all 4 took longer than estimated.") or head.endswith("So far all 4 took more than estimated."), head)
+        self.assertTrue(head.startswith("So far all 4 took more than estimated."), head)
         self.assertEqual((rows, focus), (4, "Measure:hours"))
+
+    def test_the_past_runs_stand_in_their_own_range(self):
+        got = self.got["places"]
+        self.assertTrue(max(map(abs, got["band"])) < .006 and got["dots"] < .006, got)
+
+    def test_what_the_review_found(self):
+        self.assertEqual(self.got["stubs"], [0, 0, 0])                     # checking, fixing, reviewing: nothing, so no bar
+        self.assertTrue(self.got["led"])
+        self.assertEqual(self.got["shutOff"], [False, True, False, True])
 
     def test_the_line_and_the_past(self):
         self.assertEqual(len(self.got["test"]), 2)
@@ -244,7 +272,7 @@ class Driven(unittest.TestCase):
         self.assertEqual((self.got["sheet"], self.got["back"]), (["record?story=WEB-101", True, 0], ["record", True]))
 
     def test_with_nothing_judged_the_past_stands_first(self):
-        self.assertEqual(self.got["early"], ["Too early to say: 11 stories have an estimate, and none can be judged yet.", 1, 0, 1, ["Finished or off its list 1", "Under way 1", "Waiting to begin 9"]])
+        self.assertEqual(self.got["early"], ["Not yet: the ranges are too wide to rely on. No estimate can be judged yet.", 1, 0, 1, ["Finished or off its list 1", "Under way 1", "Waiting to begin 9"]])
         self.assertEqual(self.got["stuck"], 1)
 
     def test_data_that_cannot_be_read_or_is_empty_says_so(self):

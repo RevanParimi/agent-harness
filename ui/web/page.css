@@ -1364,7 +1364,8 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .first .tr-runs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 32px}
 
 .tr-says{font-size:18px;font-weight:500;line-height:1.35;margin:8px 0 12px}
-.tr-none{padding:14px 0}
+#tr-list .seg button:disabled{color:#8E86A8;cursor:default}
+.tr-more .go{display:flex;width:max-content;min-height:40px;align-items:center;color:var(--ink)}
 .tr-key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--ink2);margin-top:14px}
 .tr-key span{display:flex;align-items:center;gap:7px}
 .tr-key .band{width:22px;height:12px;border-radius:6px;background:#D5C8F4}
@@ -1393,7 +1394,7 @@ button.tr-row>*{border-top:1px solid #EEEBF5}
 .tr-plot .dot.edge{border-radius:3px 50% 50% 3px}
 .tr-scale .tr-plot{min-height:20px;height:20px;font-size:13px;color:var(--ink2)}
 .tr-scale .tr-plot span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
-.tr-scale .tr-plot span:first-child{transform:none}
+.tr-row .tr-scale .tr-plot span:first-child{transform:none}
 #tr-test ul{list-style:none;padding:0}
 #tr-test li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-top:1px solid #EEEBF5;line-height:1.35}
 #tr-test .name{grid-column:1;grid-row:1;font-size:16px}

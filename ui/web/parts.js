@@ -250,7 +250,8 @@ function filterBar(root, changed, phone) {
     bar.show = button('fshow', '', () => {
       sheet(false);
       // to what it promised, where a page has something above it
-      if (view.to && view.filtered) $(view.to).scrollIntoView({ block: 'start' });
+      const to = view.to && view.filtered && $(view.to);
+      if (to) to.scrollIntoView({ block: 'start' });
     });
     foot.append(bar.show);
     rolls.append(facets, hours);
