@@ -215,6 +215,7 @@ class Home(unittest.TestCase):
         # taken off the list, what it used still counts
         _, gone = self.walk(state, "home", ["drop", 0])
         self.assertEqual((gone["kept"], self.call("monthUsed", gone), gone["log"][-1]["end"]), ([], 23.2, "stopped"))
+        self.assertEqual(self.call("toldOf", gone), "Deleted. The 10M stay used.")
 
     # ---- home ----
 
@@ -258,7 +259,7 @@ class Home(unittest.TestCase):
         _, state = self.walk(self.read(), "scan", "home")
         self.assertEqual(says(state), "Nothing yet. It has only read your app.")
         _, state = self.walk(state, "home", ["pick", "mail"], "next", ["limit", 10], "start", "home")
-        self.assertEqual(says(state), "Nothing finished yet. Its first goal is at work.")
+        self.assertEqual(says(state), "Nothing finished yet. One goal is at work.")
         _, state = self.walk(state, "home", "later")
         self.assertIn("stopped at its limit", says(state))
         _, stopped = self.walk(state, "home", "open", "stop", "home")

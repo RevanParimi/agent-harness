@@ -46,7 +46,7 @@ const facts = rows => {
 function flush() {
   const line = $('#more'), name = adding;
   adding = null;
-  if (name && line && line.value.trim()) now.state = J.act('goal', now.state, name, [...now.state[name], line.value]).state;
+  if (name && line && line.value.trim()) { now.state = J.act('goal', now.state, name, [...now.state[name], line.value]).state; keep(); }          // in this step's own place in the history, so that Back has it
 }
 const go = (name, given) => () => {
   flush();
@@ -226,7 +226,7 @@ function opens(mark, name, text, way, given) {
   return add(b, mark, add(el('span'), el('b', '', name), text && el('small', '', text)), icon(NEXT));
 }
 const number = (g, n) => el('i', g.id === 'mail' ? 'bad' : 'risk', n);
-const END = { live: [TICK, 'Live'], undone: ['M5 9h9a5 5 0 0 1 0 10h-3M5 9l4-4M5 9l4 4', 'Undone'], stopped: [CROSS, 'Stopped at its limit'] };
+const END = { live: [TICK, 'Live'], undone: ['M5 9h9a5 5 0 0 1 0 10h-3M5 9l4-4M5 9l4 4', 'Undone'], stopped: [CROSS, 'Stopped at its limit, work deleted'] };
 
 /* a goal that waits for its start, or that stopped at its limit */
 function waits(s, k, i, numbers) {
@@ -422,7 +422,7 @@ const screens = {
         s.more.length > 0 && block('Done only when also, as you asked', list(s.more.map(t => ['yes', t]))),
         block('It leaves alone', list([g.leaves, ...s.leave].map(t => ['no', t]))),
         block('What it may do once you start', list([['yes', 'Change its own copy of your app'], ['no', 'Touch the live app: that needs your word']]))],
-      foot: [can || s.under ? main(s.under ? 'Put it next' : 'Start', 'start') : off(main('Start', 'start')), quiet('Keep it for later', 'keep')],
+      foot: [can || s.under ? main(s.under ? 'Put it next' : 'Start', 'start') : off(main('Start', 'start')), !s.under && quiet('Keep it for later', 'keep')],
     };
   },
 
@@ -445,7 +445,7 @@ const screens = {
   limit: s => ({
     asks: `It stopped at your limit, ${J.tokens(s.limit)}`,
     title: 'May it go on?',
-    body: [list([['yes', 'The change is written and kept'], ['yes', 'The live app is as it was'], ['todo', 'Left: the last checks, and the second agent’s reading']]), meter(s, s.limit),
+    body: [add(el('blockquote'), p('', J.wordsOf(s))), list([['yes', 'The change is written and kept'], ['yes', 'The live app is as it was'], ['todo', 'Left: the last checks, and the second agent’s reading']]), meter(s, s.limit),
       p('fine', J.raised(s) > s.limit ? 'If it stops here, nothing goes live. You can take it up again later.' : `Your limit for the month is used up: ${J.tokens(J.left(s))} left of ${J.tokens(J.MONTH)}, and this goal has them. Stop here, and take it up again next month.`)],
     foot: J.raised(s) > s.limit ? [main(`Allow up to ${J.tokens(J.raised(s))}`, 'more'), quiet('Stop here', 'stop')] : [main('Stop here', 'stop')],
   }),
@@ -493,7 +493,7 @@ const screens = {
     const may = words => !past && ['It may now', 'Read only', words], back = text => main(past ? 'Back' : text, 'home');
     if (!live) return {
       title: s.end === 'undone' ? 'Undone. Your app is as it was.' : 'Stopped at your limit. Nothing went live.',
-      body: [asked, !past && block('What is left of it', p('', s.end === 'undone' ? 'The change is kept in its own copy, if you want it again.' : 'The change so far is kept in its own copy. It can go on from there.')), facts([use, may('Its right to change your app has ended.')].filter(Boolean))],
+      body: [asked, block('What is left of it', p('', past && s.end === 'stopped' ? 'Nothing: you deleted the change it wrote.' : s.end === 'undone' ? 'The change is kept in its own copy, if you want it again.' : 'The change so far is kept in its own copy. It can go on from there.')), facts([use, may('Its right to change your app has ended.')].filter(Boolean))],
       foot: s.end === 'stopped' && !past ? [main(`Go on from ${J.tokens(s.limit)}`, 'on'), quiet('Back to your app', 'home')] : [back('Back to your app')],
     };
     return {
@@ -507,7 +507,7 @@ const screens = {
 
   home: s => {
     const { asks, title } = J.homeSays(s), all = J.open(s), numbers = Object.fromEntries(all.map((g, i) => [g.id, i + 1])), free = all.filter(g => J.found(s).includes(g)), broken = free.filter(g => g.id === 'mail'), care = free.filter(g => g.id !== 'mail');
-    const more = J.choices(s).length > 0, live = J.liveSays(s), leg = s.stands === 'working' && J.leg(s);
+    const more = J.choices(s).length > 0, live = J.liveSays(s), fault = broken.length > 0 && block('Broken now', add(el('div', 'picks'), ...broken.map(g => opens(number(g, numbers[g.id]), g.title, g.seen, 'pick', g.id)))), leg = s.stands === 'working' && J.leg(s);
     const under = {
       approve: () => [p('lead', 'Nothing goes live until you have looked at it.')],
       limit: () => [add(el('blockquote'), p('', J.wordsOf(s))), p('lead', 'The change so far is kept. The live app is as it was.')],
@@ -516,10 +516,10 @@ const screens = {
     }[s.stands];
     return {
       asks, title,
-      body: [broken.length > 0 && block('Broken now', add(el('div', 'picks'), ...broken.map(g => opens(number(g, numbers[g.id]), g.title, g.seen, 'pick', g.id)))),
-        ...(under ? under() : [field(s, 'What should it do next?'), more ? tries() : again()]),
+      // what is broken stands first; but a question about a goal keeps that goal's own lines beside it
+      body: [...(asks ? [...under(), fault] : under ? [fault, ...under()] : [fault, field(s, 'What should it do next?'), more && tries()]),
         s.kept.length > 0 && block(s.stands ? 'Next, when you start it' : 'Waits for your start', add(el('div', 'links'), ...s.kept.map((k, i) => waits(s, k, i, numbers)))),
-        under && more && add(el('div', 'row'), quiet('Write the next goal', 'new'))],
+        under && more && add(el('div', 'row'), quiet('Write the next goal', 'new')), !under && !more && again()],
       side: [add(el('div', 'app'), theApp(s, all), live && p('live', live)),
         care.length > 0 && block('Could be better', add(el('div', 'picks'), ...care.map(g => opens(number(g, numbers[g.id]), g.title, null, 'pick', g.id)))),
         s.cloud === false && add(el('div', 'hint'), p('', 'It read the code only. What fails while the app runs, it cannot see.'), quiet('Connect Railway', 'cloud')),

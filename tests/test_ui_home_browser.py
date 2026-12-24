@@ -137,9 +137,14 @@ const out = { asked: [] }, errors = [];
   await fresh('home', 'typed'); await tap(p, '=Gift cards', 'There is no backup', 'Add one');
   await p.locator('#more').fill('Every Monday'); await p.locator('[data-add=leave]').click(); await p.locator('#more').fill('The menu');
   await tap(p, 'See what it takes'); out.flushed = await text(p, '#screen .b');
+  await p.goBack(); out.again = await p.locator('.own').allInnerTexts(); await tap(p, 'See what it takes'); out.again.push(await text(p, '#screen .b'));
   await tap(p, 'Keep it'); out.draft = await p.locator('#words').inputValue();
   await tap(p, 'Remove'); out.removed = [await p.locator('.links .link-to').count(), await text(p, '.told-once')];
   await tap(p, 'Put it back'); out.removed.push(await p.locator('.links .link-to').count(), await p.locator('.told-once').count());
+  // a question about a goal keeps that goal's words beside it, also with the emails broken
+  await fresh('scan', 'about'); await tap(p, 'There is no backup', 'Start with', 'See what it takes', '10M', 'Start', 'Home', 'Example: ');
+  out.about = [await p.evaluate(() => { const y = s => document.querySelector(s).getBoundingClientRect().top; return y('.asks') < y('blockquote') && y('blockquote') < y('.find .bad'); })];
+  await tap(p, 'See what is left'); out.about.push(await text(p, 'blockquote'));
   await fresh('home', 'stop'); await tap(p, 'There is no backup', 'See what it takes', '10M', 'Start', 'later', 'Stop here', 'Back to your app');
   out.paid = [await p.locator('.link-to button', { hasText: 'Remove' }).count(), await p.locator('.link-to .delete').isVisible()];
   await p.locator('.link-to summary').click(); out.paid.push(await text(p, '.link-to .gone')); await p.locator('.link-to .delete').click();
@@ -147,6 +152,7 @@ const out = { asked: [] }, errors = [];
   const taken = states['all goals taken'][1];
   await fresh('home', 'taken'); await tap(p, ...taken);
   out.taken = [await strong(), await p.locator('#words').count(), await p.locator('.a .later').innerText(), await p.locator('.links .link-to').count()];
+  out.order = await p.evaluate(() => document.querySelector('.a .later').getBoundingClientRect().top > [...document.querySelectorAll('.links .link-to')].at(-1).getBoundingClientRect().bottom);
   out.lines = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.waiting b')].map(b => Math.round(b.clientHeight / parseFloat(getComputedStyle(b).lineHeight)))));
   await tap(p, '=Gift cards', 'Give it this goal'); out.end = [await step(p), await text(p, '#screen h2')];
   await p.context().close();
@@ -297,12 +303,17 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["broken"], ["Fix the order emails", "Give it this goal", "words", "Fix the order emails", "goal", "Make the order emails arrive again, and tell me if they ever stop."])
         title, above, beside = self.got["still"]
         self.assertEqual((title, above), ("Order emails still do not go out. It is working on another goal.", True))
-        self.assertIn("Nothing finished yet. Its first goal is at work.", beside)
+        self.assertIn("Nothing finished yet. One goal is at work.", beside)
 
     def test_no_word_they_typed_is_lost(self):
         for words in ("Done only when also, as you asked", "Every Monday", "The menu"):
             self.assertIn(words, self.got["flushed"])          # neither was added by its own button
+        self.assertEqual(self.got["again"][:2], ["Every Monday", "The menu"])          # nor by Back
+        self.assertIn("Every Monday", self.got["again"][2])
         self.assertEqual(self.got["draft"], "Gift cards")
+
+    def test_a_question_about_a_goal_names_that_goal(self):
+        self.assertEqual(self.got["about"], [True, "Back up the orders every night, and prove that a backup can be restored."])
 
     def test_a_goal_taken_off_can_be_put_back_and_paid_work_is_deleted_only_after_a_second_tap(self):
         self.assertEqual(self.got["removed"], [0, "Taken off your list.", 1, 0])
@@ -313,6 +324,7 @@ class Browser(unittest.TestCase):
 
     def test_with_every_goal_taken_home_is_still_home(self):
         self.assertEqual(self.got["taken"], ["Open the first one", 1, "Example: start again", 3])
+        self.assertTrue(self.got["order"])          # the example’s button stands under what is the customer’s
         self.assertEqual(self.got["lines"], 3)          # a long goal is cut there
         self.assertEqual(self.got["end"], ["ask", "The example ends here"])
 

@@ -174,7 +174,8 @@ const TOLD = {
   next: 'Kept as the next one. It does one goal at a time; you start this one when you are ready.',
   dropped: 'Taken off your list.',
 };
-const toldOf = state => state.told === 'proved' ? `Done, and it works. ${goals.find(g => g.id === state.log.at(-1).goal).proof}.` : TOLD[state.told];
+const toldOf = state => state.told === 'proved' ? `Done, and it works. ${goals.find(g => g.id === state.log.at(-1).goal).proof}.`
+  : state.told === 'deleted' ? `Deleted. The ${tokens(state.log.at(-1).used)} stay used.` : TOLD[state.told];
 
 const mailOk = mail => /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(mail);
 const ready = state => (state.code === 'one' || state.code === 'all') && !!state.repo;
@@ -353,7 +354,7 @@ function homeSays(state) {
 function didSays(state) {
   if (state.log.length) return null;
   const at = state.stands || (state.kept.some(k => k.stopped) && 'limit');
-  return at ? `Nothing finished yet. Its first goal ${{ working: 'is at work', approve: 'waits for you', limit: 'stopped at its limit', watching: 'is live and being watched' }[at]}.` : 'Nothing yet. It has only read your app.';
+  return at ? `Nothing finished yet. One goal ${{ working: 'is at work', approve: 'waits for you', limit: 'stopped at its limit', watching: 'is live and being watched' }[at]}.` : 'Nothing yet. It has only read your app.';
 }
 const monthSays = state => limits(state).some(([, ok]) => ok) || state.stands ? null : `${tokens(left(state))} left: too little to start a goal this month.`;
 /* the most the month can come to with this goal, and with the one at work up to its own limit */
@@ -468,7 +469,7 @@ const ways = {
     drop: (s, i) => {
       const goal = s.kept[i];
       if (!goal) return ['home', s];
-      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', goal.limit) }] : s.log, told: 'dropped', taken: goal.stopped ? null : { goal, i } }];
+      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', goal.limit) }] : s.log, told: goal.stopped ? 'deleted' : 'dropped', taken: goal.stopped ? null : { goal, i } }];
     },
     back: s => ['home', s.taken && choices(s).some(g => g.id === s.taken.goal.goal) ? { ...s, kept: [...s.kept.slice(0, s.taken.i), s.taken.goal, ...s.kept.slice(s.taken.i)] } : s],
     look: (s, i) => s.log[i] ? ['receipt', { ...s, look: i }] : ['home', s],
