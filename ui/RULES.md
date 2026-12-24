@@ -546,6 +546,7 @@ Another site cannot start one: it needs a header that a foreign page cannot send
 
 ## What the page says (`web/estimatelogic.js`, `web/estimate.js`; tests `tests/test_ui_estimate_page.py`, `tests/test_ui_estimate_browser.py`)
 - **It opens on all that waits**, so it answers before anything is picked. What is chosen is in the address (`estimate?stories=…&model=build:…`, `estimate?new=1&split=…&without=2`); a tick takes the place of the address before, so Back leaves the page.
+- **The page is drawn anew under someone who types**: the field gets its focus, caret and selection back (`draw`). Without the selection, words typed over others landed beside them.
 - **Units first, working time second, dollars last.** The bar runs from the lower to the upper end, the line is the middle; both scales begin at nothing. One unit is explained under them, with what the middle finished story took.
 - **It always says "an estimate, not proven"**, as its test on past runs failed (24 Dec: the range is too wide). The panel "How far can I trust it?" begins with this estimate's own width (upper end / middle, against the line of 1.5), then the tests on past runs, of units and of hours, and that the split's own test failed. Change these words only when `est6_figures` says "passed".
 - **"8 in 10"** is what the range is made of: the 10% and the 90% point of how far past runs of as many stories were off. With fewer than ten runs that share no story it says "too few to lean on".

@@ -231,7 +231,7 @@ const dim = () => { for (const id of ['#es-answer', '#es-jobs', '#es-trust', '#e
 
 function draw(focus) {
   if (!q) return;
-  const held = focus || (document.activeElement && document.activeElement.dataset.k), field = document.activeElement, caret = field && field.tagName === 'TEXTAREA' ? field.selectionStart : null;
+  const held = focus || (document.activeElement && document.activeElement.dataset.k), field = document.activeElement, typing = field && field.tagName === 'TEXTAREA' ? [field.selectionStart, field.selectionEnd, field.selectionDirection] : null;
   const asked = L.question(q, s, split), v = L.view(q, s, asked || (e && !e.count) ? e : null, split);
   Shell.headline(whole(v.headline), whole(v.subLine));
   Shell.title('Estimate');
@@ -243,7 +243,7 @@ function draw(focus) {
   $('#page').replaceChildren(grid);
   dim();
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
-  if (again) { again.focus({ preventScroll: true }); if (caret != null && again.tagName === 'TEXTAREA') again.setSelectionRange(caret, caret); }
+  if (again) { again.focus({ preventScroll: true }); if (typing && again.tagName === 'TEXTAREA') again.setSelectionRange(...typing); }
 }
 
 /* the estimate of what is chosen; only the last question's answer is drawn */

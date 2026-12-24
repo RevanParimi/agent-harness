@@ -135,7 +135,13 @@ const base = process.argv[1], out = {}, errors = [];
   out.partAgain = [await text(p, 'h1'), await p.locator('[data-k="part:2"]').getAttribute('aria-checked')];
   await p.locator('a.pl[data-page=points]').click(); await ready(p); await p.goBack(); await ready(p); await settled(p);
   out.back = await text(p, 'h1');
-  await p.locator('[data-k="again"]').click();
+  out.held = await p.evaluate(async () => {                                 // words selected, then the page is drawn anew under them
+    document.querySelector('[data-k="again"]').click();
+    const old = document.activeElement; old.setSelectionRange(5, 10);
+    for (let i = 0; i < 100 && old.isConnected; i++) await new Promise(done => setTimeout(done, 20));
+    const now = document.activeElement;
+    return [old.isConnected, now.tagName, now.selectionStart, now.selectionEnd];
+  });
   out.again = [at(p), await p.inputValue('.es-field'), await p.evaluate(() => document.activeElement.tagName)];
   await p.fill('.es-field', 'There is nothing usable in this.'); await p.locator('.es-go').click();
   await p.waitForSelector('.es-trouble');
@@ -268,6 +274,7 @@ class Driven(unittest.TestCase):
 
     def test_other_words_no_answer_and_a_split_that_is_gone(self):
         self.assertEqual(self.got["again"], ["estimate?new=1", "Sell bread <i>online</i>, please.", "TEXTAREA"])
+        self.assertEqual(self.got["held"], [False, "TEXTAREA", 5, 10])
         self.assertEqual(self.got["failed"], ["The model gave no stories that can be used.", "The model gave no stories that can be used. Try again, or say it in other words.", "There is nothing usable in this."])
         self.assertEqual(self.got["gone"], ["estimate?new=1", "This split is no longer held. Split the requirement again."])
 
