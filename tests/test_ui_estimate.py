@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -392,6 +393,15 @@ class Served(unittest.TestCase):
         for query in ("planned=0", "planned=x", "planned=1000", "model=cook:" + OPUS, "model=build", "model=build:no-such"):
             with self.subTest(query):
                 self.assertEqual(self.ask("/estimate.json?" + query)[0], 400)
+
+    def test_without_the_estimators_programs_only_this_page_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(ROOT / "ui", Path(tmp) / "ui", ignore=shutil.ignore_patterns("__pycache__"))
+            run = subprocess.run([sys.executable, "-c", "import server, estimates, pathlib\nserver.make_server(0).server_close()\n"
+                                  "for ask in (estimates.queue_data, estimates.estimate_data, lambda path: estimates.question(path, {}), lambda path: estimates.Splits(path).ask('Sell bread online, please.', 'shop')):\n"
+                                  " try: ask(pathlib.Path(" + repr(str(self.box.path)) + "))\n except estimates.Unread: print('unread')"],
+                                 cwd=Path(tmp) / "ui", capture_output=True, text=True, timeout=30)
+        self.assertEqual((run.returncode, run.stdout.split()), (0, ["unread"] * 4), run.stderr)
 
     def test_a_split_is_asked_for_and_read(self):
         status, got = self.ask("/split", "POST", json.dumps({"words": "Sell bread online, please.", "repo": "shop"}), self.OURS)

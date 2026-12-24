@@ -29,11 +29,15 @@ for folder in (HERE, HERE.parent):
     if str(folder) not in sys.path:
         sys.path.append(str(folder))
 
-import est_data  # noqa: E402
-import est_record  # noqa: E402
-import est_split  # noqa: E402
-import estimate as estimator  # noqa: E402
 from points import DB, Unread  # noqa: E402
+
+try:                            # the estimator's programs stand beside this folder; without them this page alone fails
+    import est_data
+    import est_record
+    import est_split
+    import estimate as estimator
+except ImportError:
+    est_data = est_record = est_split = estimator = None
 
 # beside the database: est_data.py's config, the price list, and the measured factors once there are any
 CONFIG, PRICES, FACTORS = "config.json", "prices.json", "factors.json"
@@ -60,6 +64,8 @@ def beside(path: Path, name: str) -> dict | None:
 
 
 def reading(path: Path) -> sqlite3.Connection:
+    if not estimator:
+        raise Unread("the estimator's programs are not here")
     return sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
 
 
@@ -233,6 +239,8 @@ def estimate_data(path: Path = DB, stories: list[str] | None = None, models: dic
 
 def question(path: Path, query: dict[str, list[str]]) -> dict:
     """What an address asks for, as estimate_data() takes it."""
+    if not estimator:
+        raise Unread("the estimator's programs are not here")
     models = {}
     for text in query.get("model", []):
         job, _, model = text.partition(":")
@@ -252,8 +260,8 @@ class Splits:
     """The requirements typed on the page, split by the model the split was tested with. One at a time, in the memory of the app only:
     neither the words nor the stories are written anywhere. The model gets no tools (est_split.call)."""
 
-    def __init__(self, path: Path = DB, call=est_split.call):
-        self.path, self.call = path, call
+    def __init__(self, path: Path = DB, call=None):
+        self.path, self.call = path, call or (est_split and est_split.call)
         self.lock, self.held = threading.Lock(), OrderedDict()
 
     def ask(self, words, repo) -> dict:

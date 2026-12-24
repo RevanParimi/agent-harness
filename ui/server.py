@@ -108,7 +108,7 @@ def version() -> str:
     return found.hexdigest()[:12]
 
 
-def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None, estimator: Path = points.DB, split_call=estimates.est_split.call) -> HTTPServer:
+def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None, estimator: Path = points.DB, split_call=None) -> HTTPServer:
     places = places or health.Places(db.parent.parent, product=receipts.root_of(plan_file))      # the harness's own logs lie beside its database
     splits = estimates.Splits(estimator, split_call)
 
