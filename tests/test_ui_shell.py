@@ -300,7 +300,7 @@ class Browser(unittest.TestCase):
 
     def test_the_menu_links_only_to_pages_that_work_and_names_the_rest(self):
         self.assertEqual(self.got["customer"], [["customer", "Customer screens an invented example"]])       # named as what it is, and no page of the harness
-        self.assertEqual(self.got["links"], ["Tonight", "Sessions", "Cost", "Decisions", "Trends", "Points", "Estimate", "Tasks", "Proof", "Health", "Alerts"])
+        self.assertEqual(self.got["links"], ["Tonight", "Sessions", "Cost", "Decisions", "Trends", "Points", "Estimate", "Track record", "Tasks", "Proof", "Health", "Alerts"])
         self.assertIn("Not built yet", self.got["later"])
         self.assertIn("Rules", self.got["later"])
         self.assertEqual(self.got["laterLinks"], 0)

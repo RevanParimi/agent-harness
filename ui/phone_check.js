@@ -367,6 +367,12 @@ async () => {
         shut: async () => { const b = $('[data-k="model:build"]'); b.value = ''; b.onchange(); await wait(700); } },
       { name: 'a requirement to type', open: async () => { if (!press('[data-k="Of:typed"]')) return false; await wait(400); return true; }, shut: async () => { press('[data-k="Of:waits"]'); await wait(700); } },
     ] },
+    record: { full: () => shown($('#tr-list .tr-row, #tr-past.first')), must: [...(phone() ? ['the filter'] : ['Points menu', 'Lane menu']), 'a filter on', 'the working time', 'one story'], open: [
+      { name: 'the working time', open: () => press('[data-k="Measure:hours"]'), shut: () => press('[data-k="Measure:units"]') },
+      { name: 'one story', within: '#detail', sheet: true, open: async () => { const b = $('[data-k^="story:"]'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'those below their range', open: () => press('[data-k="Landed:under"]'), shut: () => press('[data-k="Landed:all"]') },
+      { name: 'every one that waits', open: () => press('[data-k="more:waits"]'), shut: () => press('[data-k="more:waits"]') },
+    ] },
     rules: { full: () => shown($('#may .tk')), must: ['one rule', 'every decision'], open: [
       { name: 'one rule', within: '#detail', sheet: true, open: async () => { const b = $('#may .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'one that is only written', within: '#detail', sheet: true, open: async () => { if (!press('[data-k="rule:account"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },

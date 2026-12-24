@@ -258,7 +258,7 @@
     };
   }
 
-  const api = { START, JOBS, parse, address, question, toggle, whole, without, shown, view, units, hours, num };
+  const api = { START, JOBS, parse, address, question, toggle, whole, without, shown, view, units, hours, num, brief, unitRange, hourRange };
   if (node) module.exports = api;
   else root.EstimateLogic = api;
 })(this);
