@@ -1249,3 +1249,6 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .pt-st .fig b,.pt-st .fig .sub{display:inline}
   .pt-st .fig .sub{margin-left:8px}
 }
+@media(max-width:380px){
+  .pt-size .sub,.pt-fig .sub{display:block;margin-left:0;white-space:nowrap}
+}

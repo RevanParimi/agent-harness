@@ -136,6 +136,8 @@ const base = process.argv[1], out = {}, errors = [];
   out.sheet = [at(p), await p.locator('#detail').isVisible()];
   await p.goBack(); await p.waitForTimeout(100);
   out.back = [at(p), await p.locator('#detail').isHidden()];
+  await p.setViewportSize({ width: 360, height: 800 });
+  out.lines = await p.locator('.pt-size .sub, .pt-fig .sub').evaluateAll(all => all.map(e => e.getClientRects().length));
   await p.context().close();
 
   // 7. it cannot be read, or holds nothing
@@ -170,7 +172,7 @@ class Driven(unittest.TestCase):
         head, sub, title, menu = self.got["head"]
         self.assertEqual(head, "Above 1 point our points say little: stories of 2 and 3 points cannot be told apart by their tokens.")
         self.assertRegex(sub, r"^Of two stories of different size, the larger took more tokens in \d\d of 100 pairs\. By chance it would be 50\. 72 finished stories, from the log as of 11 March, 08:30\.$")
-        self.assertEqual((title, menu), ("Harness · Story points", "Story points"))
+        self.assertEqual((title, menu), ("Harness · Story points", "Points"))
         self.assertEqual(self.got["errors"], [])
 
     def test_every_mark_stands_where_its_figure_is(self):
@@ -241,6 +243,7 @@ class Driven(unittest.TestCase):
         self.assertRegex(self.got["tap"][1], r"^WEB-\d+: 6\.0M\. The work of WEB-\d+$")
         self.assertRegex(self.got["sheet"][0], r"^points\?story=WEB-\d+$")
         self.assertEqual((self.got["sheet"][1], self.got["back"]), (True, ["points", True]))
+        self.assertEqual(set(self.got["lines"]), {1})                    # "48 stories" does not break in two on the smallest phone
 
     def test_data_that_cannot_be_read_or_is_empty_says_so(self):
         self.assertEqual(self.got["broken"], ["The story points cannot be shown.", "The estimator’s data cannot be read.", False])
