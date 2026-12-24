@@ -12,10 +12,10 @@ body{font-family:'F',system-ui,sans-serif;color:var(--ink);background:#B9B4E6;-w
 #app{position:relative;margin:54px auto 0;width:min(1340px,calc(100vw - 88px));min-height:calc(100vh - 54px);background:#fff;border-radius:20px 20px 0 0;display:grid;grid-template-columns:212px minmax(0,1fr);box-shadow:0 30px 90px rgba(36,18,96,.34),0 0 0 1px rgba(255,255,255,.6)}
 #side{border-radius:20px 0 0 0;background:linear-gradient(170deg,#EFEAFC 0,#F8F6FE 34%,#fff 70%);font-size:16px}
 /* it stays in sight on a long page, with what runs at its foot */
-#rail{position:sticky;top:0;height:calc(100vh - 54px);overflow:auto;padding:30px 16px;display:flex;flex-direction:column;gap:4px}
+#rail{position:sticky;top:0;height:calc(100vh - 54px);overflow:auto;padding:30px 16px 0;display:flex;flex-direction:column;gap:4px}
 #logo{display:flex;align-items:center;gap:11px;font-size:20px;font-weight:600;padding:0 12px 28px;letter-spacing:-.01em}
-#menu,#later-pages ul{display:flex;flex-direction:column;gap:4px;list-style:none;padding:0}
-.pl,.soon{display:flex;align-items:center;gap:13px;min-height:46px;padding:0 12px;border-radius:10px;color:inherit;text-decoration:none}
+#menu,#later-pages ul{display:flex;flex-direction:column;gap:2px;list-style:none;padding:0}
+.pl,.soon{display:flex;align-items:center;gap:13px;min-height:44px;padding:0 12px;border-radius:10px;color:inherit;text-decoration:none}
 .pl:hover{background:#F3F0FB}
 .pl.on{background:#E7E0F8;font-weight:500}
 .pl svg,#more svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -33,7 +33,8 @@ body{font-family:'F',system-ui,sans-serif;color:var(--ink);background:#B9B4E6;-w
 .soon-page .all{margin-top:18px;padding:0 20px}
 #tabs,#dock,#scrim,#home{display:none}
 #more svg{stroke-width:3.4}
-#run{margin-top:auto;padding:14px 12px 0;font-size:14px;color:var(--ink2);line-height:1.45}
+/* on a low window the menu scrolls behind it */
+#run{position:sticky;bottom:0;margin-top:auto;padding:14px 12px 24px;background:#fff;font-size:14px;color:var(--ink2);line-height:1.45}
 #run strong{display:block;color:var(--ink);font-weight:500;font-size:15px}
 
 #main{padding:30px 36px 40px;min-width:0}
@@ -926,14 +927,14 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
-  #rail{padding:24px 8px;height:calc(100vh - 24px)}
+  #rail{padding:24px 8px 0;height:calc(100vh - 24px)}
   #logo{justify-content:center;padding:0 0 20px}
   #logo span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap}
   #menu .pl{position:relative;flex-direction:column;justify-content:center;gap:5px;min-height:60px;padding:0 4px;font-size:14px}
   #menu .pl b{position:absolute;top:4px;left:calc(50% + 6px);margin:0}
   #later-pages{display:none}
   .aside-link{padding:12px 2px;text-align:center;font-size:14px;overflow-wrap:break-word}
-  #run{padding:14px 4px 0;text-align:center}
+  #run{padding:14px 4px 20px;text-align:center}
   #run strong{font-size:14px}
   #main{padding:26px 28px 40px}
 }
@@ -967,6 +968,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #side{display:none}
   #side.open{display:block;position:fixed;z-index:37;left:0;right:0;bottom:calc(63px + var(--under));max-height:calc(100vh - 130px);max-height:calc(100dvh - 90px - var(--under));padding:0 var(--beside);overflow:auto;overscroll-behavior:contain;border-radius:22px 22px 0 0;background:#fff;border-bottom:1px solid var(--line)}
   #rail{position:static;height:auto;padding:18px 16px 14px}
+  #run{position:static;background:none;padding:14px 12px 0}
   #logo{display:none}
   #side.open #later-pages ul{display:grid;grid-template-columns:1fr 1fr}
   .pl{min-height:44px}

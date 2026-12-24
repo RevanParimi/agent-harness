@@ -243,6 +243,14 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open(1440, '?night=2025-03-09');
   const inSight = s => p.evaluate(s => { const r = document.querySelector(s).getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; }, s);
   out.sight = [await inSight('#run')];
+  // a low window: what runs stays, and the last page can still be scrolled clear of it
+  await p.setViewportSize({ width: 1440, height: 620 }); await settle(p);
+  out.low = [await inSight('#run'), await p.evaluate(() => {
+    const rail = document.querySelector('#rail'); rail.scrollTop = 9999;
+    const last = [...rail.querySelectorAll('a')].pop().getBoundingClientRect(), run = document.querySelector('#run').getBoundingClientRect();
+    rail.scrollTop = 0;
+    return last.bottom <= run.top + 1; })];
+  await p.setViewportSize({ width: 1440, height: 844 }); await settle(p);
   await p.evaluate(() => scrollTo(0, 260)); await settle(p);
   const y = await p.evaluate(() => scrollY);
   out.sight.push(y > 100, await inSight('#side a'), await inSight('#run'));
@@ -292,7 +300,7 @@ class Browser(unittest.TestCase):
 
     def test_the_menu_links_only_to_pages_that_work_and_names_the_rest(self):
         self.assertEqual(self.got["customer"], [["customer", "Customer screens an invented example"]])       # named as what it is, and no page of the harness
-        self.assertEqual(self.got["links"], ["Tonight", "Sessions", "Cost", "Decisions", "Trends", "Tasks", "Proof", "Health", "Alerts"])
+        self.assertEqual(self.got["links"], ["Tonight", "Sessions", "Cost", "Decisions", "Trends", "Points", "Tasks", "Proof", "Health", "Alerts"])
         self.assertIn("Not built yet", self.got["later"])
         self.assertIn("Rules", self.got["later"])
         self.assertEqual(self.got["laterLinks"], 0)
@@ -355,6 +363,7 @@ class Browser(unittest.TestCase):
 
     def test_the_menu_and_what_runs_stay_in_sight_on_a_long_page(self):
         self.assertEqual(self.got["sight"], [True, True, True, True])
+        self.assertEqual(self.got["low"], [True, True])
 
     def test_back_returns_to_the_same_place_on_the_page(self):
         self.assertEqual(self.got["top"], 0)
