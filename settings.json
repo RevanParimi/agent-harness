@@ -40,6 +40,16 @@
             "command": "python3 -I /home/coder/project/autopilot/three_tries.py"
           }
         ]
+      },
+      {
+        "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 45,
+            "command": "python3 -I /home/coder/project/autopilot/effect_check.py"
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -62,6 +72,16 @@
             "command": "python3 -I /home/coder/project/autopilot/pretool_bash.py"
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 45,
+            "command": "python3 -I /home/coder/project/autopilot/effect_check.py"
+          }
+        ]
       }
     ],
     "PostToolUseFailure": [
@@ -72,6 +92,16 @@
             "type": "command",
             "timeout": 15,
             "command": "python3 -I /home/coder/project/autopilot/three_tries.py"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 45,
+            "command": "python3 -I /home/coder/project/autopilot/effect_check.py"
           }
         ]
       }

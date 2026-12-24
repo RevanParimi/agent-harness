@@ -538,6 +538,15 @@ class NeverInTheWay(Box):
         self.commit()
         self.assertEqual(self.after("git push origin main | cat", REJECTED, env=env), "")
 
+    def test_a_bench_or_review_run_is_left_alone(self):
+        """Their run id is `work`: they keep the rails, and this hook neither speaks nor writes there, also in a
+        process that built its settings before the hook was filtered out of them."""
+        env = self.env(AUTOPILOT_RUN_ID="work")
+        self.commit()
+        self.assertEqual(self.hook(self.data("PreToolUse", "python3 scripts/ci/guarded_suite.py"), env=env), "")
+        self.assertEqual(self.after("git push origin main | cat", REJECTED, env=env), "")
+        self.assertEqual(list((self.ap / "runs").iterdir()), [])
+
     def test_a_subagents_calls_are_left_alone(self):
         self.commit()
         self.assertEqual(self.after("git push origin main | cat", REJECTED, agent_id="a1"), "")

@@ -832,7 +832,7 @@ def leave(held: dict, start: dict) -> None:
 
 def hook(data: dict, env: dict) -> str | None:
     phase, event = env.get("AUTOPILOT_RUN_ID", ""), data.get("hook_event_name")
-    if not phase or "/" in phase or data.get("agent_id"):
+    if not phase or "/" in phase or phase == "work" or data.get("agent_id"):     # work: a bench or review run
         return None
     args = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
     command = str(args.get("command") or "") if data.get("tool_name") == "Bash" else ""
