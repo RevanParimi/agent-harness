@@ -1,0 +1,30 @@
+# The product's settings for the harness. Commit it as harness.toml at the root of the product's repository:
+# the runner reads the file as committed on main, so an unfinished edit or another branch changes nothing.
+# Every setting is required and no other is accepted. The values here are invented.
+
+[product]
+name = "acme"
+timezone = "Europe/London"          # an IANA name; the window and the log's times are in it
+
+[paths]
+workspace = "/srv/acme"             # a phase may read and write here (claude --add-dir)
+state = "/srv/acme/harness"         # runs/, flags/ and the runner's log; for now it must be the harness's own folder
+owner_log = "/srv/acme/SESSION_LOG.md"
+push_copy = "~/harness-push/acme"   # the runner's own clean copy of main, made new for each push
+push_links = [".venv"]              # folders git ignores that the suite needs; node_modules is linked anyway
+python = ".venv/bin/python"         # the product's Python, for the expiry line in `status`
+
+[tracker]
+file = "docs/planning/STATE.json"   # in the product's repository
+
+[suite]
+command = [".venv/bin/python", "scripts/guarded_tests.py"]   # run before a push; never bare pytest
+log = "build/guard.log"             # passed as --log <checkout>/<log>; "" passes nothing
+timeout_s = 3600
+
+[push]
+window = "01:00-05:00"              # inside one day; the start counts, the end does not
+never_day_of_month = [1]
+blackout = ["Fri 02:00-03:00"]
+docs_alone_from = "03:30"           # documents-only commits wait for code until then
+hold_story = "OPS-1"                # no push until the tracker says this story is done

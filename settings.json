@@ -30,6 +30,16 @@
             "command": "python3 -I /home/coder/project/autopilot/context_budget.py"
           }
         ]
+      },
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "python3 -I /home/coder/project/autopilot/three_tries.py"
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -50,6 +60,18 @@
             "type": "command",
             "timeout": 10,
             "command": "python3 -I /home/coder/project/autopilot/pretool_bash.py"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "python3 -I /home/coder/project/autopilot/three_tries.py"
           }
         ]
       }

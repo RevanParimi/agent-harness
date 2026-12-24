@@ -198,6 +198,29 @@ class OutsideWork(unittest.TestCase):
                     p.wait()
 
 
+class OwnRuns(unittest.TestCase):
+    """HARNESS-31: a phase that waits, as told, for the runner's push or a story's suite waits on live work."""
+
+    def waits(self, command: str, job: str | None) -> bool:
+        procs = {1: proc(0, 500, "/sbin/init"), 10: proc(1, 300, "claude --remote-control x"),
+                 11: proc(10, 20, f"bash -c source /h/.claude/shell-snapshots/s.sh && eval '{command}'")}
+        if job:
+            procs[90] = proc(1, 40, job)
+        return r.waits_outside(procs, 10, [11])
+
+    def test_waiting_for_the_push_or_the_storys_suite(self):
+        push = "bash /h/autopilot/prepush-suite.sh"
+        suite = "bash /h/autopilot/story-suite.sh _run 0abc /h/copy"
+        for command in ("/h/autopilot/autopilot.sh pushing wait",
+                        "until [ -e /h/autopilot/runs/suite/0abc.done ]; do sleep 30; done"):
+            for job in (push, suite):
+                with self.subTest(command=command, job=job):
+                    self.assertTrue(self.waits(command, job))
+        self.assertFalse(self.waits("/h/autopilot/autopilot.sh pushing wait", None))       # nothing runs
+        self.assertFalse(self.waits("sleep 3000", push))                                   # it does not name it
+        self.assertFalse(self.waits("/h/autopilot/autopilot.sh pushing wait", "vim prepush-suite.sh"))
+
+
 class Activity(unittest.TestCase):
     """HARNESS-19: a session that has worked since its last turn ended is not idle."""
 

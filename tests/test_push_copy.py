@@ -122,7 +122,8 @@ class UnfinishedWork(Pushes):
                       'git -C "$AUTOPILOT_REPO" commit -q --allow-empty -m later; '
                       'git -C "$AUTOPILOT_ORIGIN" rev-parse main >> "$SCEN/first"; }')
         self.env["AUTOPILOT_ORIGIN"] = str(self.origin)
-        self.scenario("phase1.sh", 'git -C "$AUTOPILOT_ORIGIN" rev-parse main >> "$SCEN/first"; finish NOTHING_LEFT')
+        self.scenario("phase1.sh", '"$SANDBOX_AP/autopilot.sh" pushing wait >/dev/null; '      # it runs beside (HARNESS-31)
+                      'git -C "$AUTOPILOT_ORIGIN" rev-parse main >> "$SCEN/first"; finish NOTHING_LEFT')
         self.run_autopilot(max_phases=1)
         self.assertEqual((self.scen / "first").read_text().split()[-1], finished, self.runner_log())
         self.assertEqual(self.pushed(), self.git("rev-parse", "main"))       # the end of the run carries it
@@ -308,10 +309,16 @@ class Holds(Pushes):
         self.assertEqual(self.pushed(), self.git("rev-parse", "HEAD", cwd=other))
 
     def test_a_main_or_an_origin_that_cannot_be_read(self):
-        self.git("branch", "-q", "-m", "main", "gone")
-        self.run_autopilot(max_phases=1)
-        self.held("push: main could not be read in")
+        # broken during the phase: a start with no readable main reads no harness.toml and starts nothing (HARNESS-10)
+        self.scenario("phase1.sh", '"$SANDBOX_AP/autopilot.sh" pushing wait >/dev/null; '      # it runs beside (HARNESS-31)
+                      'git -C "$AUTOPILOT_REPO" branch -q -m main gone; finish DONE')
+        self.scenario("suite_rc", "1")           # so that the push before the phase leaves the commit waiting
+        self.run_autopilot(max_phases=2)
+        self.held("push: main could not be read in", "; next time")
         self.git("branch", "-q", "-m", "gone", "main")
+        (self.scen / "phase1.sh").unlink()
+        (self.scen / "suite_rc").unlink()
+        (self.scen / "count").unlink()
         (self.ap / "autopilot.log").unlink()
         self.git("remote", "set-url", "origin", str(self.root / "nowhere"))
         self.run_autopilot(max_phases=1)

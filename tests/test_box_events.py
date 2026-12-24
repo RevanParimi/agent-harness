@@ -64,6 +64,37 @@ def utc(epoch: float) -> str:
     return datetime.fromtimestamp(int(epoch), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def harness_toml(root: Path, ap: Path) -> str:
+    """The sandbox product's settings: StockAgent's shape, so the runner behaves as it did without the file."""
+    return f'''[product]
+name = "sandbox"
+timezone = "Asia/Kolkata"
+
+[paths]
+workspace = "/home/coder/project"
+state = "{ap}"
+owner_log = "{root}/SESSION_LOG.md"
+push_copy = "~/autopilot-push/StockAgent"
+push_links = [".stockai"]
+python = ".stockai/bin/python"
+
+[tracker]
+file = "docs/planning/PI-2026-09/STATE.json"
+
+[suite]
+command = [".stockai/bin/python", "scripts/ci/guarded_suite.py"]
+log = "analysis_data/test-guard/guard.log"
+timeout_s = 5700
+
+[push]
+window = "00:10-06:20"
+never_day_of_month = [1]
+blackout = ["Mon 03:00-04:00"]
+docs_alone_from = "04:45"
+hold_story = "OPS-002"
+'''
+
+
 def script(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -76,7 +107,8 @@ class Sandbox(unittest.TestCase):
         self.ap, self.scen, bin_ = self.root / "ap", self.root / "scen", self.root / "bin"
         for folder in (self.ap / "runs", self.ap / "flags", self.scen, bin_, self.root / "home"):
             folder.mkdir(parents=True)
-        for name in ("autopilot.sh", "box_events.py", "box_health.py", "protocol.md", "prepush-suite.sh"):
+        for name in ("autopilot.sh", "box_events.py", "box_health.py", "config.py", "protocol.md",
+                     "prepush-suite.sh"):
             shutil.copy2(SOURCE / name, self.ap / name)
         (self.ap / "settings.json").write_text("{}")
         self.events = self.root / "events.log"
@@ -165,7 +197,8 @@ class Sandbox(unittest.TestCase):
         state.parent.mkdir(parents=True)
         state.write_text(json.dumps({"next_task": "X", "tasks": [{"id": "OPS-002", "status": "done"}]}))
         script(self.repo / ".stockai/bin/python", SUITE_STUB)
-        git("-C", str(self.repo), "add", "docs")
+        (self.repo / "harness.toml").write_text(harness_toml(self.root, self.ap))
+        git("-C", str(self.repo), "add", "docs", "harness.toml")
         git("-C", str(self.repo), "commit", "-q", "-m", "base")
         git("-C", str(self.repo), "remote", "add", "origin", str(self.origin))
         git("-C", str(self.repo), "push", "-q", "-u", "origin", "main")
@@ -798,7 +831,12 @@ class Runner(Sandbox):
         self.run_autopilot()
         self.assertEqual(self.unpushed(), 1)
         self.assertNotIn("the full suite failed", self.notes())
-        self.assert_held_end(phases=0)
+        self.assert_no_phase_after()
+
+    def assert_no_phase_after(self) -> None:
+        """The push runs beside the next phase (HARNESS-31): at most that one had started; none starts after it."""
+        self.assertLessEqual(self.launched(), 1, self.runner_log())
+        self.assert_held_end(phases=self.launched())
 
     def test_the_runner_holds_the_push_even_if_the_suite_script_does_not_ask(self):
         self.commit()
@@ -807,7 +845,7 @@ class Runner(Sandbox):
                       'echo "$(/bin/date -u +%FT%TZ) ANOMALY anon=2600MB" >> "$AUTOPILOT_EVENTS_LOG"')
         self.run_autopilot()
         self.assertEqual(self.unpushed(), 1)
-        self.assert_held_end(phases=0)
+        self.assert_no_phase_after()
 
     def test_a_failed_suite_is_still_called_a_failed_suite(self):
         self.commit()

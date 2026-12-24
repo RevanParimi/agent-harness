@@ -1,0 +1,171 @@
+# The estimator's data (HARNESS-8)
+
+## The hand check, and its pass line (written 24 Dec 2026, before any figure of the table was read)
+
+Five finished tasks, of different kinds, checked against their transcripts. All must hold for each:
+1. The four token counts and the units equal a separate SQL sum over the task's sessions, exactly.
+2. Working time + waiting time = the time its sessions were open (their union), within 1 second.
+3. Working time is within 15% of a second figure worked out another way: the client's own turn durations from the transcript
+   (`system` lines of subtype `turn_duration`), with subagents and background runs added and the waits inside turns taken off by hand.
+4. The sessions listed for the task are the ones the runner's or the lane's records and SESSION_LOG.md name, and no other task's.
+
+**The pass line is failed.** Counts, units and the sessions of a task held in every check; working time did not, and the sum of the
+times once missed by just over a second (the client writes lines after a last reply that the log does not keep). A task run by runner
+phases without waits of its own making agreed closely; a task whose session slept on scripts or waiters could be far off, upwards. Use
+**units** as the sure figure and working time as a rough one. The figures of each check are kept beside the real data, not here.
+
+The second figure is weak in two places too: the client records no turn duration for a turn that a usage limit cut, and a background
+run that first waits and then works has no split.
+
+## The command
+
+    python3 -B est_data.py --config <config.json>        # fills the est_* tables again; other tables are left alone
+
+It reads `harness.db` read only, so what it holds is as fresh as the last `agentlog.py collect` (the runner does one every 30
+minutes; `est_meta.log_collected` says when). About 30 seconds; the first time about 2.5 minutes, because every transcript is read once.
+
+The config (JSON): `log`, `out`, `raw` (compressed transcript copies), `state_repo` and `state_file` (the planning state, read with
+its git history), `state_ref` (the branch whose history gives the first size; without it, whatever is checked out; also read when
+the state file is half written), `sizes` (a tab file of `task size written_at`, sizes given before the work), `runner_log`, `watches_others` (words
+that show a command is watching another session), and `lanes`: one entry for each runner of its own, `{name, dir, list}` with
+optional `task` (every session is this task), `prompt_task` (a pattern that reads the task from the session's prompt) and `cards`.
+**A new lane needs an entry; runner phases and hand sessions are picked up by themselves.**
+
+## Tables
+
+| Table | One row for | Columns beside the key |
+|---|---|---|
+| `est_stories` | a task (a story, or a lane's step), and each kind of shared work (`shared:...`) | track, card, risk lane, finished, points (given before), points_now, points_before_start, model, effort (the ones carrying most units), sessions, calls, the five counts, units, first_at, last_at, the times, between_s, sum_job_working_s |
+| `est_jobs` | a task and a job | the counts, units, calls, sessions, model, effort, first_at, last_at, the times |
+| `est_job_models` | a task, job, model and effort | the counts, units, calls: what a price list is applied to |
+| `est_sessions` | a session or a subagent | task, track, parent, model, effort, the counts, units, the times |
+| `est_points`, `est_points_*`, `est_background`, `*_read`, `est_agents` | caches | first recorded size; when each background run ended; which call started each subagent |
+
+**Counts:** `fresh_input`, `cache_write_5m`, `cache_write_1h` (the two are one cache-write figure at two prices), `cache_read`, `output`.
+**Units:** fresh x 1 + 5-minute write x 1.25 + 1-hour write x 2 + read x 0.05 + output x 5, per million tokens.
+
+## Which task a session belongs to
+
+- A runner phase: the id in its last summary header (`token_report.cost_stories`). A header that only SESSION_LOG stamped on it by
+  time, and that names a lane's task, is not believed.
+- A lane session: the task its prompt names; else the first listed task its answers name, newest first; else the one its commands name most.
+- A hand session: the id in its header, only when no phase and no lane worked that task; else shared work.
+- A subagent: its parent's. Its effort is its own where the log has one, else its parent's.
+- Which `Agent` call started a subagent: the call id in the client's `.meta.json` beside its transcript; without that file, the
+  nearest call before it (two started at once can then be swapped).
+
+## Jobs
+
+Each model call is in exactly one job, so the jobs of a task add up to the task.
+
+| Job | Calls |
+|---|---|
+| start | the first call of every session and subagent |
+| plan | before the task's first edit of a deliverable (code, design, test; not a planning record or a scratch file) |
+| build | from that edit on |
+| check | a subagent that checks (the `checker` agent, or one asked to check, review, verify or audit) |
+| fix | from the first edit after a check reported (a check that reported before the first edit checked a plan and starts nothing), and every later build phase after a review; wrap-up after it included |
+| review | a session whose header says review (or a step named like `X1V`), with its subagents |
+| shared | triage, watch reads, phases naming no task, hand chats, bench runs; and what the owner asked a phase after the runner ended it |
+
+A helper subagent (search, web) belongs to the job of the call that started it.
+A subagent that edits a deliverable was given the work: all of it is build or fix, by when it first edited, and its edits count as the
+task's edits.
+
+## Time
+
+A session's time, from the first to the last thing it did, is cut into pieces; each second has one class.
+
+| Class | What it is | How it is seen |
+|---|---|---|
+| working: model | writing a reply | from the last tool result or prompt to the reply's last block; at most 120 s + output / 20 |
+| working: tool | a tool at work | a tool's own start and end, at most 11 minutes in the foreground; a background command from its start to its notice; sleeping while its own run works |
+| waiting: limit | a usage limit | a gap in which the runner's or a lane's log notes the limit |
+| waiting: lock | another's suite or lock | a command that only waits and names a suite, a lock or a test process |
+| waiting: owner | the owner | a question, a permission prompt (a file tool over 30 s), a reply within an hour of the session's last answer |
+| waiting: idle | nothing named | the rest, and a command that watches another session |
+| left open | not the task's time | after the runner ended the phase, or the owner came back more than an hour later |
+
+- A task's `working_s` is when **any** of its sessions was working, and it is waiting only when none was, so a parent that waits for
+  its working subagent is not waiting. Jobs that run at once overlap: their working times add to more (`sum_job_working_s`).
+- `between_s` is calendar time between a task's sessions. It is not in waiting: the box was doing other tasks.
+
+## What the log cannot tell
+
+- What a sleeping command waits for: its own run or another's. It is read from the command's first 300 characters and its
+  description; a script's inside is not seen. This is the largest miss found in working time. The
+  transcript holds the whole command, so reading it there is the next thing to try, on tasks not used so far.
+- Background commands started with `&` or `nohup`, which send no notice: only the sleeping beside them shows.
+- Whether a gap with no mark was thinking the client did not record, a dead connection or idle time.
+- Edits made by commands that do not show the file in their first 300 characters: the plan/build line can be late.
+- The split between planning, building and fixing inside one call, and which job a session's reading served.
+- Work done before the log began or by a session that left no record: such a task has no row (`est_meta` counts them).
+- Sizes: a task may have none, or one recorded after its first session began (`points_before_start`).
+- Why a check happened: a second check is one job with the first.
+
+# Sizes from a card (EST2)
+
+A size only helps if it is known before the work starts and two people (or two models) give the same one. `est_points.py` tests that
+on the finished stories of the log.
+
+    python3 -B est_points.py cards  --config <config.json>        # each story's card as it stood before its first session
+    python3 -B est_points.py rate   --config <config.json> --rater one=<model> --rater two=<model>
+    python3 -B est_points.py report --config <config.json>        # the figures, printed and kept in est2_figures
+
+The config is `est_data.py`'s with one more entry, `cards`: the path of a card in the planning repository, with `{card}` in it.
+
+**The rule** is `RULE` in the file. Six facts a card shows are graded 0 to 3 and added; the program works out the size, not the rater.
+
+| Fact | What it asks | Sum | Size |
+|---|---|---|---|
+| places | how many separate parts change or are written about | 0 to 3 | 1 |
+| unknowns | what must be found out or decided on the way | 4 to 6 | 2 |
+| risk | what a mistake would do | 7 to 9 | 3 |
+| tests | the proof the card asks for | 10 to 12 | 5 |
+| screens | what a person sees change | 13 or more | 8 |
+| services | systems outside the code | | |
+
+**Which card counts:** the last version committed before the story's first logged session. A story is left out, with its reason, when it
+had no card by then or its state said that work had begun. The size the card was given is cut out of the text.
+
+**The raters** see the rule, the title, the lane and the card: no tools, no settings, an empty folder, one call a card. An answer that
+cannot be read is asked again; a card without an answer keeps no row, and the next run asks for it. When the rule or a card's text
+changes, the card is sized again. `report` stops while a card lacks two sizes, unless `--part` is given. The raters' tokens are in
+`est2_ratings`; the calls leave no transcript, so `harness.db` does not have them.
+
+**The test** estimates each of the newest third of the stories from older ones only (those that had ended before the first of the third
+began), a story's weight halving every 20 stories back. The typical error is the median of |estimate - real| / real.
+Beside each error stand its 90% range (the test stories drawn again 2,000 times) and how often it beats an estimate that ignores the
+size: **a size that does not beat that is no use for estimating**, however well two raters agree on it. Ways of estimating are chosen on
+the older stories only.
+
+# The same tasks on every model (EST3)
+
+Models do not use the same number of tokens for the same work. `est_calib.py` measures it: twelve small tasks from accepted commits of
+this repository (`est_tasks.py`), the same for every model, each in a scratch copy that holds no later commit.
+
+    python3 -B est_calib.py verify                                      # the tasks are sound; no model is called
+    python3 -B est_calib.py run    --config <config.json> --tries N --stop U    # every run not done yet, one at a time
+    python3 -B est_calib.py regrade --config <config.json>              # answers whose grade is missing
+    python3 -B est_calib.py report --config <config.json> [--base opus]
+
+| Job | What the session gets | What decides |
+|---|---|---|
+| build | the parent of the commit and a card | the commit's own tests, which it never sees |
+| review | the finished work with one fault planted | a grader: do its findings (ten at most) name the fault? |
+| plan | the parent and a card; it writes no code | a grader: does the plan hold enough points of a written key? |
+
+**The config** needs one more entry, `calib`: `dir` (answers and the lock), `effort` (one for all), `grader` (a model id) and `models`, a name for each model id.
+A model of another provider is a row there too: `{"model": id, "env": {variable: the name of the variable that holds its value}}`.
+
+**One row a run**, in `est3_runs`: task, job, size, model, effort, try, the counts, units, calls, working time, passed or not, and why a run does not count.
+- `units` are as used; `units_cold` prices what the first call read from the cache as written, because that depends on what ran just before. **Compare models by `units_cold`.**
+- A run that failed counts: its units are part of what a passed result costs. A run lost to a usage limit, a crash or a cleared copy is kept with its reason and done again.
+- `working_s` is `est_data.py`'s: a model or its tools at work. On a busy box tools are slower, for every model alike.
+- The grader is told neither the model nor the run. It is a model too, and may favour text like its own. Its cost is in `grade_usd`, in no other figure.
+
+**A factor** (a model against the base, for one job) is units per passed result against units per passed result. It is stated only for a job with at least 4 tasks and 2
+counted tries of each on both models; else "not measured". Its range comes from drawing the tasks, and the tries in each, again 2,000 times (the middle 90%).
+
+**Units are not dollars for every model.** The weights are those of a price list where a cache read costs 0.05 of fresh input. A model with other ratios, or with a higher
+price above some prompt length, is priced from the counts, call by call (`session_id` leads to them in the harness log), never from the units.

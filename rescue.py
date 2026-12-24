@@ -45,6 +45,8 @@ ORPHAN_MIN = 180   # an orphaned Claude shell that only sleeps this long is a de
 WRAPPER = "/shell-snapshots/"   # Claude Code's background shells source a snapshot from here
 WAITING = {"sleep", "pgrep", "timeout", "tail", "cat", "true"}   # what a waiting loop runs
 DRIVERS = {"bench_run.py", "replay.py"}   # the harness's long runs, started in their own tmux server
+OWN_RUNS = {"prepush-suite.sh", "story-suite.sh"}    # the push's suite and a story's, on their own (HARNESS-31)
+_OWN_NAMED = re.compile(r"autopilot\.sh\s+pushing\s+wait|runs/suite/")     # how a wait names one of them
 # how a wait loop names one of them: its tmux socket or session, its script or its results folder
 _DRIVER_NAMED = re.compile(r"-L\s*replay\b|bench_run\.py|replay\.py|bench-driver|bench-runs/")
 _WAITED_PID = re.compile(r"(?:\bkill\s+-0\s+|--pid[= ])(\d+)\b")   # literal only: a $VAR is not seen
@@ -150,9 +152,11 @@ def waits_outside(procs: dict, root: int, mine: list[int]) -> bool:
     run. A tmux server's command line is its first client's, not work."""
     tree = {root, *descendants(procs, root)}
     driving = any(driver(p) for q, p in procs.items() if q not in tree)
+    own = any(name(p) in ("bash", "sh") and any(os.path.basename(a) in OWN_RUNS for a in p["argv"][1:3])
+              for q, p in procs.items() if q not in tree)
     for s in mine:
         text = procs[s]["text"]
-        if driving and _DRIVER_NAMED.search(text):
+        if driving and _DRIVER_NAMED.search(text) or own and _OWN_NAMED.search(text):
             return True
         if any(int(q) in procs and int(q) not in tree for q in _WAITED_PID.findall(text)):
             return True

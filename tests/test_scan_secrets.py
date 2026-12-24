@@ -19,6 +19,8 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE / "tests"))
+from test_box_events import harness_toml  # noqa: E402
 spec = importlib.util.spec_from_file_location("scan_under_test", HERE / "scan_secrets.py")
 S = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(S)
@@ -520,7 +522,7 @@ class PushGate(unittest.TestCase):
         root = Path(self.tmp.name)
         self.ap, self.repo, self.bare = root / "ap", root / "repo", root / "origin.git"
         self.ap.mkdir()
-        for name in ("scan_secrets.py", "prepush-suite.sh"):
+        for name in ("scan_secrets.py", "prepush-suite.sh", "config.py"):
             shutil.copy2(HERE / name, self.ap / name)
         (self.ap / "autopilot.sh").write_text("#!/bin/sh\nexit 0\n")           # the box check: clear
         (self.ap / "autopilot.sh").chmod(0o755)
@@ -536,6 +538,7 @@ class PushGate(unittest.TestCase):
         (stub / "python").write_text('#!/bin/sh\necho ran >> "$SUITE_LOG"\n')      # stands for the guarded suite
         (stub / "python").chmod(0o755)
         (self.repo / "scripts" / "ci").mkdir(parents=True)
+        self.commit("harness.toml", harness_toml(root, self.ap))
         self.commit("a.py", "x = 1\n")
         self.git("push", "-q", "origin", "main")
         self.suite = root / "suite.log"
