@@ -82,7 +82,7 @@ probably away; they follow along in the Claude app, where this session is "Autop
   install no package, do not edit the scripts the push runs from `/home/coder/project/autopilot`
   (`autopilot.sh`, `prepush-suite.sh`, `proof.py`, `scan_secrets.py`, `config.py`, `githooks/`),
   and do not amend or rebase commits already on main (the tested commit is pushed as it is). When
-  it passes, main is pushed and the app redeploys (about 27 minutes): start no production write until
+  it passes, main is pushed and the app redeploys (the new version takes over 11 to 15 minutes later): start no production write until
   then. A suite you need waits
   for it: `autopilot.sh pushing wait` in the background, then the suite (`suite start` waits by
   itself). `autopilot.sh pushing` says whether one is under way.

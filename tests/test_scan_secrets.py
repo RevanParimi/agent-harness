@@ -555,7 +555,8 @@ class PushGate(unittest.TestCase):
         self.git("commit", "-q", "--no-verify", "-m", "c " + name)
 
     def gate(self):
-        env = {**os.environ, "SUITE_LOG": str(self.suite)}
+        # a home of its own: the gate looks for the box's suite lock there, and a run of the real one holds it
+        env = {**os.environ, "SUITE_LOG": str(self.suite), "HOME": tempfile.mkdtemp(prefix="gate-home-")}
         return subprocess.run(["bash", str(self.ap / "prepush-suite.sh")], cwd=self.repo, env=env,
                               capture_output=True, text=True, timeout=60)
 

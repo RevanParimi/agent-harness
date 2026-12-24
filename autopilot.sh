@@ -105,7 +105,7 @@ caller_acct() { [ "${CLAUDE_CONFIG_DIR:-}" = "$ACCOUNT_B_DIR" ] && echo b || ech
 # until the next start. CFG_ERR: the file is missing or bad. Then nothing starts and nothing is pushed, while
 # stop, status, check and the pages still work on the harness's own folder.
 CFG_ERR="" CFG_ZONE=UTC CFG_STATE_DIR=$AP CFG_WORKSPACE="" CFG_OWNER_LOG=/dev/null CFG_PUSH_COPY="" CFG_PUSH_LINKS=""
-CFG_PYTHON="" CFG_TRACKER="" CFG_PUSH_FROM=0 CFG_PUSH_TO=0 CFG_PUSH_NEVER_DOM="" CFG_PUSH_BLACKOUT="" CFG_DOCS_LATE=0 CFG_HOLD_STORY=""
+CFG_PYTHON="" CFG_TRACKER="" CFG_PUSH_CHECK=() CFG_PUSH_FROM=0 CFG_PUSH_TO=0 CFG_PUSH_NEVER_DOM="" CFG_PUSH_BLACKOUT="" CFG_DOCS_LATE=0 CFG_HOLD_STORY=""
 if cfg=$(python3 -I "$AP/config.py" "$REPO" "$AP"); then eval "$cfg"
 else CFG_ERR=${cfg:-"harness.toml was not read: config.py could not run"}; fi
 # The push copy is the runner's own clean checkout of main's exact commit (HARNESS-16): the proof, the suite
@@ -135,12 +135,21 @@ alert_owner() {  # $1: under 200 characters. A small Haiku session sends one pho
   tmux new-session -d -s apalert -c "$REPO" "${pre}CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 timeout 600 $CLAUDE --remote-control 'Autopilot alert' --model haiku --permission-mode auto 'Call PushNotification once with exactly this message, then reply FINISHED and do nothing else: $1'"
 }
 
-# Push window, in the product's zone and from its harness.toml (StockAgent's: CLAUDE.md section 3, restored
-# 30 Nov 2026, outside it only at the owner's word): every push redeploys the app, so only overnight,
-# 00:10-06:20, never on the 1st of the month, and on Mondays not 03:00-04:00.
+# May main be pushed now? (owner: outside a window only at their word; every push redeploys the app.)
+# With push.check in harness.toml (HARNESS-34) the product says: its command, run in $CHECK_AT (else the
+# repository) with the arguments given here, exit 0 open and anything else closed; PUSH_SAID keeps its line.
+# Without it, the file's fixed window in the product's zone.
+CHECK_LIMIT_S=${AUTOPILOT_CHECK_LIMIT_S:-300}   # StockAgent's --live asks the app up to 3 times, 60 s each
+PUSH_SAID=""
 in_window() {
-  local d dom t x day from to
+  local d dom t x day from to rc=0
+  PUSH_SAID=""
   [ -z "$CFG_ERR" ] || return 1
+  if [ -n "${CFG_PUSH_CHECK:-}" ]; then
+    PUSH_SAID=$(cd "${CHECK_AT:-$REPO}" && timeout "$CHECK_LIMIT_S" "${CFG_PUSH_CHECK[@]}" "$@" </dev/null 2>>"$LOG") || rc=$?
+    PUSH_SAID=$(tail -n 1 <<<"$PUSH_SAID")
+    [ "$rc" = 0 ]; return
+  fi
   d=$(TZ="$CFG_ZONE" date +%u); dom=$((10#$(TZ="$CFG_ZONE" date +%d)))
   t=$((10#$(TZ="$CFG_ZONE" date +%H) * 60 + 10#$(TZ="$CFG_ZONE" date +%M)))
   for x in $CFG_PUSH_NEVER_DOM; do [ "$dom" = "$x" ] && return 1; done
@@ -292,6 +301,9 @@ PUSH_PID=""
 said_once() {  # $1 flag, $2 value: true the first time; in a file, for the push beside runs in a subshell
   [ "$(cat "$FLAGS/$1" 2>/dev/null)" != "$2" ] && echo "$2" > "$FLAGS/$1"
 }
+# Any guarded run of the product's on this box: another session's suite, a long experiment (HARNESS-34).
+BOX_LOCK=${AUTOPILOT_BOX_LOCK:-$HOME/.cache/stockagent-guarded-suite.lock}   # guarded_suite.py DEFAULT_LOCK
+box_busy() { [ -e "$BOX_LOCK" ] && ! flock -n -s "$BOX_LOCK" true 2>/dev/null; }
 push_busy() { [ -e "$FLAGS/push.lock" ] && ! flock -n -s "$FLAGS/push.lock" true 2>/dev/null; }
 push_now() {  # maybe_push under that lock; 6 also when another push holds it
   local fd rc
@@ -332,12 +344,12 @@ push_holders() {  # the push's own processes: each holds its lock open, inherite
 }
 push_note() {  # for a phase that starts beside a push's suite
   [ -e "$FLAGS/push_testing" ] && push_busy || return 0
-  printf '\n# The runner is testing a push\n\nThe full suite on %s runs in the clean copy, beside this phase. The checkout is yours: read, edit, commit. Until it ends: no test, proof, packet, browser, screenshots, bench or second suite, install no package, do not amend or rebase commits already on main, and do not edit the harness scripts the push runs (autopilot.sh, prepush-suite.sh, proof.py, scan_secrets.py, config.py, githooks/ in the live folder). A suite of your own waits for it (autopilot.sh pushing wait). When it passes, main is pushed and the app redeploys (about 27 minutes): start no production write until then.\n' "$(cat "$FLAGS/push_testing")"
+  printf '\n# The runner is testing a push\n\nThe full suite on %s runs in the clean copy, beside this phase. The checkout is yours: read, edit, commit. Until it ends: no test, proof, packet, browser, screenshots, bench or second suite, install no package, do not amend or rebase commits already on main, and do not edit the harness scripts the push runs (autopilot.sh, prepush-suite.sh, proof.py, scan_secrets.py, config.py, githooks/ in the live folder). A suite of your own waits for it (autopilot.sh pushing wait). When it passes, main is pushed and the app redeploys (the new version takes over 11 to 15 minutes later): start no production write until then.\n' "$(cat "$FLAGS/push_testing")"
 }
 # HARNESS-30 (owner, 23 Dec 2026): commits that hold only documents wait and go out with the next code
-# push. They go out alone from CFG_DOCS_LATE (push.docs_alone_from; StockAgent's 04:45, so the suite, about 45 min,
-# ends before the window closes at 06:20), or at any hour of the window once one is DOCS_STALE old: the
-# runner looks only between phases, so a night's 04:45 can fall inside one long phase. Only docs/ and the .md files at the root count:
+# push. They go out alone from CFG_DOCS_LATE (push.docs_alone_from; StockAgent's 04:00; with a check only in
+# the 4 h from then), or in any window once one is DOCS_STALE old: the runner looks only between phases,
+# so that hour can fall inside one long phase. Only docs/ and the .md files at the root count:
 # anything else, a prompt kept as .md too, is code. In doubt it is code, so it is only ever pushed sooner.
 DOCS_STALE=$((20 * 3600))
 docs_only() {  # $1 commit: true when all that it changes over origin/main is documents
@@ -348,39 +360,63 @@ docs_only() {  # $1 commit: true when all that it changes over origin/main is do
 docs_wait() {  # $1 commit: true while its documents wait
   local t oldest
   t=$((10#$(TZ="$CFG_ZONE" date +%H) * 60 + 10#$(TZ="$CFG_ZONE" date +%M)))
-  (( t < CFG_DOCS_LATE )) && docs_only "$1" || return 1
+  # with push.check there are windows all day, so "alone from" also ends, 4 h later (HARNESS-34)
+  { (( t < CFG_DOCS_LATE )) || { [ -n "${CFG_PUSH_CHECK:-}" ] && (( t >= CFG_DOCS_LATE + 240 )); }; } &&
+    docs_only "$1" || return 1
   oldest=$(git -C "$REPO" log --format=%ct "origin/main..$1" 2>/dev/null | sort -n | head -n 1)
   [ -n "$oldest" ] && (( $(date +%s) - oldest < DOCS_STALE ))
 }
 maybe_push() {  # fast-forward pushes of main only, inside a window; never forces. Every hold writes a log line.
-  local a sha at=$REPO why left rc=0
+  local a sha at=$REPO why left rc=0 later=0 CHECK_AT=""
+  [ -z "${CFG_PUSH_CHECK:-}" ] || later=6     # a check's "no" passes: push_wait asks again
   rm -f "$FLAGS/push_held"      # set again below if this attempt, too, waits for a story's suite
-  git -C "$REPO" fetch -q origin main 2>/dev/null || { log "push: fetch failed"; return 0; }
+  git -C "$REPO" fetch -q origin main 2>/dev/null || { log "push: fetch failed"; return "$later"; }
   sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}' 2>/dev/null) && a=$(ahead) ||
     { log "push: main could not be read in $REPO; next time"; return 0; }
   [ "$a" -gt 0 ] || return 0
   box_gate "push of $a commit(s)" || return 0
   push_clear "$sha" || { log "push: $a commit(s) held until $CFG_HOLD_STORY is done (owner, 26 Nov)"; return 0; }
-  in_window || { log "push: $a commit(s) wait for a job-free window"; return 0; }
+  [ -n "${CFG_PUSH_CHECK:-}" ] || in_window || { log "push: $a commit(s) wait for a job-free window"; return 0; }
   git -C "$REPO" merge-base --is-ancestor origin/main "$sha" || { log "push: origin/main moved; left for a session to rebase"; return 0; }
   if docs_wait "$sha"; then        # 6: not now, so push_wait goes on waiting
     ! said_once docs_said "$sha" || log "push: $a commit(s) of documents only wait for the next code push; alone from $(printf '%02d:%02d' $((CFG_DOCS_LATE / 60)) $((CFG_DOCS_LATE % 60))) $(TZ="$CFG_ZONE" date +%Z) or once one is 20 h old"
     return 6
   fi
   if story_busy; then      # 6: not now. It holds the box, and the proof before ours would run beside it (HARNESS-31)
-    touch "$FLAGS/push_held"
+    # it waited for the box only if it could have gone: open for the suite's minutes, its push not yet had
+    ! { in_window --for 45 && { [ -z "${PUSH_SAID:-}" ] || [ "$(cat "$FLAGS/pushed_in" 2>/dev/null)" != "${PUSH_SAID:-}" ]; }; } ||
+      touch "$FLAGS/push_held"
     ! said_once story_said "$sha" || log "push: $a commit(s) wait: a story's suite holds the box"
     return 6
   fi
+  if box_busy; then        # 6: nothing could run beside it, so neither the app is asked nor a copy made
+    ! said_once box_said "$sha" || log "push: $a commit(s) wait: a guarded run holds the box"
+    return 6
+  fi
   if copy_on; then
-    why=$(push_copy "$sha") || { log "push: the clean copy could not be made ($why); not pushed, next time"
-      note "Push held: the runner's clean copy of main could not be made ($why). The old way: autopilot.sh pushcopy off."; return 0; }
+    why=$(push_copy "$sha") || {
+      ! said_once copy_said "$sha $why" || { log "push: the clean copy could not be made ($why); not pushed, next time"
+        note "Push held: the runner's clean copy of main could not be made ($why). The old way: autopilot.sh pushcopy off."; }
+      return "$later"; }
     at=$PUSH_COPY
   else                       # the old way: the suite runs on the checkout, so it must be main and nothing else
     why=$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null)
     [ "$why" = main ] || { log "push: the checkout is on ${why:-an unreadable branch}, not main, and the clean copy is off; next time"; return 0; }
     why=$(git -C "$REPO" status --porcelain 2>/dev/null) || { log "push: git status unreadable; next time"; return 0; }
     [ -z "$why" ] || { log "push: uncommitted or untracked files in the checkout (first: $(head -n 1 <<<"$why" | cut -c4-)) and the clean copy is off; next time"; return 0; }
+  fi
+  if [ -n "${CFG_PUSH_CHECK:-}" ]; then
+    # asked in what goes out, so unfinished work or another branch in the checkout holds no push (HARNESS-16).
+    # 45: the suite's minutes, so the window is still open when it ends. The timetable first: the running app
+    # (--live) is asked only when this window's one push is still to be had.
+    CHECK_AT=$at
+    if in_window --for 45 && [ -n "$PUSH_SAID" ] && [ "$(cat "$FLAGS/pushed_in" 2>/dev/null)" = "$PUSH_SAID" ]; then
+      ! said_once once_said "$sha $PUSH_SAID" || log "push: $a commit(s) wait: this window has had its push"
+      return 6                                    # one push a window
+    fi
+    in_window --for 45 --live || {
+      ! said_once wait_said "$sha $PUSH_SAID" || log "push: $a commit(s) wait for a job-free window${PUSH_SAID:+ ($PUSH_SAID)}"
+      return 6; }
   fi
   log "push: full suite on ${sha:0:7} before pushing $a commit(s)$([ "$at" = "$REPO" ] || echo ", in the clean copy")"
   echo "${sha:0:7}" > "$FLAGS/push_testing"
@@ -400,12 +436,14 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
     log "push: suite failed${why:+ (exit $rc: $why, not a red test)}; not pushed (autopilot/last_suite.log)"
     note "Push held: the full suite failed on ${sha:0:7}${why:+ (exit $rc: $why, not a red test)}. See autopilot/last_suite.log."; return 0
   fi
-  in_window || { log "push: the window closed during the suite; next window"; return 0; }
+  CHECK_AT=$at
+  in_window --live || { log "push: the window closed during the suite; next window${PUSH_SAID:+ ($PUSH_SAID)}"; return "$later"; }
   box_gate "push of $a commit(s)" || return 0     # an event during the suite
   # a phase may have worked beside the suite: what it took off main again is not pushed
   git -C "$REPO" merge-base --is-ancestor "$sha" refs/heads/main ||
     { log "push: main was rewritten during the suite, ${sha:0:7} is not on it any more; not pushed"; return 0; }
   if git -C "$at" push -q origin "$sha:refs/heads/main" 2>>"$LOG"; then
+    [ -z "${PUSH_SAID:-}" ] || echo "$PUSH_SAID" > "$FLAGS/pushed_in"
     left=$(left_behind)
     echo "$(now), $a commit(s) up to ${sha:0:7}; stayed behind: $left" > "$CFG_STATE_DIR/runs/last_push"
     log "pushed $a commit(s) to main (${sha:0:7}); stayed behind: $left"
@@ -418,13 +456,15 @@ push_wait() {  # at the end: wait up to 48 h for a window, then push what is wai
   # never block a new start; a new run pushes between its phases and at its end anyway).
   # The mark is off while it runs the pre-push suite or pushes, so nothing cuts those.
   local i k
-  for i in $(seq 1 576); do          # 48 h: documents can wait past the 1st, which has no window
+  for i in $(seq 1 576); do          # 48 h: documents can wait past the 1st, closed until midday
     git -C "$REPO" fetch -q origin main 2>/dev/null
     k=$(ahead) || { log "push: main could not be read in $REPO; not waiting for a window"; return 0; }
     [ "$k" -gt 0 ] || return 0
     box_gate "push of $k commit(s)" || return 0
     push_clear main || { log "push: $(ahead) commit(s) held until $CFG_HOLD_STORY is done; not waiting for a window"; return 0; }
-    in_window && { push_now; [ $? = 6 ] || return 0; }   # 6: try again after the wait below (box held, or documents wait)
+    # with a check maybe_push asks it itself, in what goes out. 6: try again after the wait below (the window
+    # closed, the box held, documents waiting)
+    { [ -n "${CFG_PUSH_CHECK:-}" ] || in_window; } && { push_now; [ $? = 6 ] || return 0; }
     [ "$i" = 1 ] && log "runner waits for a job-free window to push $(ahead) commit(s); a start takes it over"
     touch "$FLAGS/push_wait"
     for k in $(seq 1 30); do
@@ -851,7 +891,7 @@ case "${1:-}" in
     [ -z "$CFG_ERR" ] || { log "runner not started: $CFG_ERR"; exit 1; }
     max=${2:-$MAX_DEFAULT}; ACCT=${3:-a}; n=0; fails=0; held_end=0; mode=${5:-}; kind=$mode
     CONTEXT_BUDGET=${4:-$CONTEXT_BUDGET}   # as `start` read it: a running tmux server passes no environment on
-    rm -f "$FLAGS/push_wait" "$FLAGS/takeover" "$FLAGS/docs_said" "$FLAGS/story_said"    # a new runner says it again
+    rm -f "$FLAGS/push_wait" "$FLAGS/takeover" "$FLAGS/docs_said" "$FLAGS/story_said" "$FLAGS/box_said" "$FLAGS/wait_said" "$FLAGS/copy_said"    # a new runner says it again
     log "runner started on account $ACCT (at most $max phases${mode:+, $mode})"
     while :; do
       [ -f "$FLAGS/stop" ] && { log "stop requested; runner ends"; rm -f "$FLAGS/stop"; break; }

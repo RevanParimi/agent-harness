@@ -26,8 +26,9 @@ SETTINGS = {
     "paths": ("workspace", "state", "owner_log", "push_copy", "push_links", "python"),
     "tracker": ("file",),
     "suite": ("command", "log", "timeout_s"),
-    "push": ("window", "never_day_of_month", "blackout", "docs_alone_from", "hold_story"),
+    "push": ("window", "never_day_of_month", "blackout", "check", "docs_alone_from", "hold_story"),
 }
+FIXED_WINDOW = ("window", "never_day_of_month", "blackout")   # push.check says the same things, its own way (HARNESS-34)
 
 
 class Bad(Exception):
@@ -116,8 +117,12 @@ def settings(data: dict, harness: str, checkout: str) -> dict[str, object]:
             if key not in SETTINGS[table]:
                 raise Bad(f"{table}.{key} is not a setting ({table} has {', '.join(SETTINGS[table])})")
     for table, keys in SETTINGS.items():
+        own_check = table == "push" and "check" in data.get(table, {})
+        if own_check and any(key in data[table] for key in FIXED_WINDOW):
+            raise Bad(f"push.check replaces push.{', push.'.join(FIXED_WINDOW)}: keep one of the two")
+        unused = FIXED_WINDOW if own_check else ("check",) if table == "push" else ()
         for key in keys:
-            if key not in data.get(table, {}):
+            if key not in unused and key not in data.get(table, {}):
                 raise Bad(f"{table}.{key} is missing")
     product, paths, suite, push = data["product"], data["paths"], data["suite"], data["push"]
     text("product.name", product["name"])
@@ -138,17 +143,20 @@ def settings(data: dict, harness: str, checkout: str) -> dict[str, object]:
     timeout = suite["timeout_s"]
     if type(timeout) is not int or timeout <= 0:
         raise Bad("suite.timeout_s must be a whole number of seconds above 0")
-    days = push["never_day_of_month"]
+    check = texts("push.check", push["check"]) if "check" in push else []
+    if "check" in push and not check:
+        raise Bad("push.check must name the program that says whether main may be pushed")
+    days = push.get("never_day_of_month", [])
     if not isinstance(days, list) or any(type(d) is not int or not 1 <= d <= 31 for d in days):
         raise Bad("push.never_day_of_month must be a list of days, 1 to 31")
     blackout = []
-    for entry in texts("push.blackout", push["blackout"]):
+    for entry in texts("push.blackout", push.get("blackout", [])):
         day, _, hours = entry.partition(" ")
         if day not in DAYS:
             raise Bad(f"push.blackout needs 'Mon HH:MM-HH:MM' (Mon to Sun), not {entry!r}")
         first, last = span("push.blackout", hours)
         blackout.append(f"{DAYS[day]}:{first}:{last}")
-    first, last = span("push.window", text("push.window", push["window"]))
+    first, last = (0, 0) if check else span("push.window", text("push.window", push["window"]))
     workspace, owner_log = folder("paths.workspace", paths["workspace"]), folder("paths.owner_log", paths["owner_log"])
     # The runner removes and remakes push_copy before each push, so it may not be, or hold, anything that matters.
     copy = folder("paths.push_copy", paths["push_copy"])
@@ -167,6 +175,7 @@ def settings(data: dict, harness: str, checkout: str) -> dict[str, object]:
         "CFG_SUITE": command,
         "CFG_SUITE_LOG": inside("suite.log", suite["log"], empty=True),
         "CFG_SUITE_TIMEOUT": timeout,
+        "CFG_PUSH_CHECK": check,
         "CFG_PUSH_FROM": first,
         "CFG_PUSH_TO": last,
         "CFG_PUSH_NEVER_DOM": " ".join(str(d) for d in days),
