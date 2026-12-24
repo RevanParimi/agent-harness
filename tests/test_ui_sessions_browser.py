@@ -329,13 +329,13 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["afterArrows"], ["sessions", 11])
 
     def test_the_chosen_night_is_carried_between_the_pages(self):
-        self.assertEqual(self.got["carried"], ["./", "sessions?night=2025-03-09", "cost", "decisions?night=2025-03-09", "trends", "tasks", "proof", "health", "alerts", "rules"])
+        self.assertEqual(self.got["carried"], ["./", "sessions?night=2025-03-09", "cost", "decisions?night=2025-03-09", "trends", "points", "tasks", "proof", "health", "alerts", "rules"])
         at, head, night, links = self.got["night"]
         self.assertEqual((at, night), ("sessions?night=2025-03-09", "‹ Night of 9 March ›"))
         self.assertIn("4 sessions on the night of 9 March.", head)
-        self.assertEqual(links, ["./?night=2025-03-09", "sessions", "cost", "decisions?night=2025-03-09", "trends", "tasks", "proof", "health", "alerts", "rules"])
+        self.assertEqual(links, ["./?night=2025-03-09", "sessions", "cost", "decisions?night=2025-03-09", "trends", "points", "tasks", "proof", "health", "alerts", "rules"])
         self.assertEqual(self.got["earlier"], "sessions?night=2025-03-08")
-        self.assertEqual(self.got["every"], ["sessions", "‹ Every night ›", ["./", "sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules"]])
+        self.assertEqual(self.got["every"], ["sessions", "‹ Every night ›", ["./", "sessions", "cost", "decisions", "trends", "points", "tasks", "proof", "health", "alerts", "rules"]])
 
     def test_tonights_panel_leads_to_the_whole_session_and_back(self):
         self.assertEqual(self.got["whole"], ["sessions?session=big", "Back to the night"])
