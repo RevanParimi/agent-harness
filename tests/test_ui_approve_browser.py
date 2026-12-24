@@ -72,6 +72,7 @@ const out = { asked: [] }, errors = [];
     const c = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', ...more });
     const p = await c.newPage();
     p.setDefaultTimeout(10000);
+    p.setDefaultNavigationTimeout(30000);          // several pages load beside each other here, also on a busy box
     p.on('pageerror', e => errors.push(String(e)));
     p.on('console', m => m.type() === 'error' && !m.location().url.endsWith('outfit.woff2') && errors.push(m.text()));
     p.on('request', r => out.asked.push(r.url().replace(base, '').replace(/\?.*/, '')));
