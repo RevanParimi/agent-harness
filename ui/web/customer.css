@@ -258,6 +258,45 @@ details[open] .more{transform:rotate(180deg)}
 .rights dt{font-size:14px;color:var(--ink2)}
 .because{color:var(--ink2)}
 
+/* ---------- the settings ---------- */
+/* four steps of what one may do: the band is as wide as the right, like the one beside the path */
+.ladder li{min-width:0}
+.ladder>li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 14px;min-height:62px}
+.ladder>li>i{background:var(--violet)}
+.ladder>li:first-child>i{border-radius:8px 8px 0 0}
+.ladder>li:last-child>i{border-radius:0 0 3px 3px}
+.r-own>i{width:44px}
+.r-decide>i{width:30px}
+.r-suggest>i{width:17px}
+.r-look>i{width:6px}
+.ladder>li>div{padding:11px 0 13px;border-bottom:1px solid var(--line)}
+.ladder>li:first-child>div{padding-top:0}
+.ladder>li:last-child>div{border:0}
+.in .ladder h3{font-size:16px;font-weight:500;color:var(--ink);margin-bottom:1px}
+.ladder ul{margin-top:6px}
+.someone{display:flex;align-items:center;gap:11px;width:100%;min-height:52px;padding:5px 0;border-radius:10px}
+.someone:hover b{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.someone>span{flex:1;min-width:0}
+.someone b{display:block;font-weight:500;line-height:1.25}
+.someone small{font-size:14px;color:var(--ink2)}
+.someone>.ic{color:var(--ink2)}
+.face{flex:none;width:34px;height:34px;border-radius:50%;border:2px solid var(--ink);display:grid;place-items:center;font-style:normal;font-weight:500;font-size:15px}
+.face.you{background:var(--ink);color:#fff}
+.face.wait{border:0;background:var(--pale);color:var(--ink2)}
+.who-is{display:flex;align-items:center;gap:12px}
+.role{position:relative;overflow:hidden;padding-left:32px}
+.role>i{position:absolute;left:0;top:0;bottom:0;background:var(--violet)}
+.role.r-own>i{width:20px}
+.role.r-decide>i{width:14px}
+.role.r-suggest>i{width:8px}
+.role.r-look>i{width:3px}
+.marks .done .ic{color:var(--ink2)}
+.seg+.told{margin-top:10px}
+.went{display:grid;gap:14px}
+.went li>div:first-child{display:flex;justify-content:space-between;gap:14px;line-height:1.32}
+.went span{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.went b{font-weight:500;flex:none}
+
 /* a page that is not ours: no logo, a dashed edge, their words large and ours under them */
 .top.theirs{background:var(--pale);color:var(--ink);font-weight:500;padding-top:12px;padding-bottom:11px;margin-bottom:8px;border-bottom:1.5px dashed var(--ink2)}
 .taste{display:grid;gap:12px;padding:14px 0 11px;border-radius:14px;background:var(--pale);text-align:center;text-wrap:balance}

@@ -505,7 +505,7 @@ function didSays(state) {
 const monthSays = state => limits(state).some(([, ok]) => ok) || state.stands ? null : `${tokens(left(state))} left: too little to start a goal this month.`;
 /* the most the month can come to with this goal, and with the one at work up to its own limit */
 function ahead(state) {
-  const all = floor(state) + state.limit - state.paid;
+  const all = floor(state) + state.limit;
   return { most: +Math.min(state.month, all).toFixed(1), both: !!state.under, past: all > state.month };
 }
 /* counts of the live app; without the cloud account there are none */

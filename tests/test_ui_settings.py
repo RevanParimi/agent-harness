@@ -84,8 +84,8 @@ class Settings(unittest.TestCase):
         self.assertIn(INES, self.call("toldOf", state))
         self.assertIn("7 days", self.call("toldOf", state))
         self.assertEqual(state["guest"], {"mail": "", "role": "look"})          # the next one begins with the least again
-        state = self.walk(self.home(), "invite", ["role", "decide"], ["send", INES])[1]
-        self.assertEqual(self.role(state, INES), "decide")
+        state = self.walk(self.home(), "invite", ["typing", INES], ["role", "decide"], ["send", INES])[1]
+        self.assertEqual((self.role(state, INES), state["guest"]), ("decide", {"mail": "", "role": "look"}))
         self.assertEqual(self.call("peopleSays", state), "Only you decide what goes live")
         state = self.walk(state, "people", ["open", INES], "accept")[1]
         self.assertEqual(self.call("peopleSays", state), "Both of you decide what goes live")
@@ -169,6 +169,9 @@ class Settings(unittest.TestCase):
         _, busy = self.walk(self.team((INES, "suggest")), "home", *BACKUP, "home")
         step, state = self.walk(busy, "people", ["open", INES], "suggest")
         self.assertEqual((step, state["stands"], state["goal"], state["under"], len(state["kept"])), ("home", "working", "backup", None, 1))
+        # and its limit is one the month still has room for, with what is at work: 60 less 35 less 6.8
+        _, state = self.walk({**busy, "log": [{**busy["log"][0], "used": 35}]}, "people", ["open", INES], "suggest")
+        self.assertEqual(state["kept"][0]["limit"], 10)
 
     # ---- the month ----
 
@@ -235,6 +238,12 @@ class Settings(unittest.TestCase):
         rows = self.call("where", again)
         self.assertEqual(len(rows), 2)
         self.assertAlmostEqual(sum(r["n"] for r in rows), self.call("monthUsed", again), places=1)
+        _, live = self.walk(again, "home", "open", "later", "live", "yes", "later", "home")
+        self.assertEqual([e["paid"] for e in live["log"]], [0, 0, 11.4])
+        self.assertAlmostEqual(sum(r["n"] for r in self.call("where", live)), self.call("monthUsed", live), places=1)
+        # the most first, not the oldest first
+        _, two = self.walk(self.home(), "home", ["pick", "pickup"], "next", "start", "later", "live", "yes", "later", "home")
+        self.assertEqual([r["goal"] for r in self.call("where", two)], ["pickup", "mail"])
         self.assertEqual(self.call("where", self.read()), [])
 
     # ---- connections ----
@@ -309,6 +318,10 @@ class Settings(unittest.TestCase):
         self.assertIsNone(self.call("liveSays", state))
         _, state = self.walk(state, "home", "cloud", "yes", "later", "home")
         self.assertEqual((state["cloud"], state["lost"]), (True, None))
+        # read again without it: that is a choice now, and no longer a loss
+        _, alone = self.walk(self.home(), "links", "lost", "home")
+        _, alone = self.walk(self.call("opened", "connect", alone)["state"], "connect", "read", "later", "home")
+        self.assertEqual((alone["cloud"], alone["lost"]), (False, None))
         # a goal at work keeps the first word
         _, busy = self.walk(self.home(), "home", *BACKUP, "home")
         self.assertEqual(self.call("homeSays", self.walk(busy, "links", "lost")[1])["title"], self.call("homeSays", busy)["title"])
@@ -331,6 +344,7 @@ class Settings(unittest.TestCase):
             step, state = self.walk(there, "connect", tap)
             self.assertEqual((step, state["code"], state["cloud"]), ("links", "one", True))
         self.assertEqual(self.walk(there, "connect", "app")[0], "home")
+        self.assertEqual(self.walk(self.call("opened", "connect", None)["state"], "connect", "app")[0], "connect")          # there is no home before the first reading
 
     # ---- the account ----
 
