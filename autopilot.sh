@@ -8,7 +8,8 @@
 #                            (the evening scheduler passes N=1: it files, the owner starts the fixes)
 #   autopilot.sh stop        let the current phase finish, then stop
 #   autopilot.sh stop now    stop at once (the running conversation is kept and can be resumed)
-#   autopilot.sh status      what is running, waiting or finished; the box's events and memory;
+#   autopilot.sh status      what is running, waiting or finished; every Claude session at work on the box,
+#                            however it was started (sessions.py); the box's events and memory;
 #                            each last phase's model calls and tokens
 #   autopilot.sh test [a|b]  one cheap session that sends a test push to the phone
 #   autopilot.sh check       has the box restarted or run short of memory? (exit 0: nothing new)
@@ -16,6 +17,8 @@
 #   autopilot.sh health      yesterday's box health line into SESSION_LOG.md, once a day
 #   autopilot.sh triage      what the production triage found; reads only if the evening run was missed
 #   autopilot.sh evening [on|off]  the daily scheduler (18:30 IST): start it if missing, and say its state
+#   autopilot.sh tidy [--look]  what is new since the clean-up review (CLEAN-008): moves and deletes nothing;
+#                            --look writes nothing. The evening scheduler runs it on the month's first Sunday
 #   autopilot.sh proof [RANGE]  does each fix have a test that fails without it? (exit 7: no)
 #   autopilot.sh secretscan install|on|off|status|history  the secret scan (HARNESS-15): hooks in both repositories;
 #                            on, off and install are the owner's, a phase cannot run them
@@ -105,7 +108,7 @@ caller_acct() { [ "${CLAUDE_CONFIG_DIR:-}" = "$ACCOUNT_B_DIR" ] && echo b || ech
 # until the next start. CFG_ERR: the file is missing or bad. Then nothing starts and nothing is pushed, while
 # stop, status, check and the pages still work on the harness's own folder.
 CFG_ERR="" CFG_ZONE=UTC CFG_STATE_DIR=$AP CFG_WORKSPACE="" CFG_OWNER_LOG=/dev/null CFG_PUSH_COPY="" CFG_PUSH_LINKS=""
-CFG_PYTHON="" CFG_TRACKER="" CFG_PUSH_FROM=0 CFG_PUSH_TO=0 CFG_PUSH_NEVER_DOM="" CFG_PUSH_BLACKOUT="" CFG_DOCS_LATE=0 CFG_HOLD_STORY=""
+CFG_PYTHON="" CFG_TRACKER="" CFG_PUSH_CHECK=() CFG_PUSH_FROM=0 CFG_PUSH_TO=0 CFG_PUSH_NEVER_DOM="" CFG_PUSH_BLACKOUT="" CFG_DOCS_LATE=0 CFG_HOLD_STORY=""
 if cfg=$(python3 -I "$AP/config.py" "$REPO" "$AP"); then eval "$cfg"
 else CFG_ERR=${cfg:-"harness.toml was not read: config.py could not run"}; fi
 # The push copy is the runner's own clean checkout of main's exact commit (HARNESS-16): the proof, the suite
@@ -122,6 +125,34 @@ now()  { TZ="$CFG_ZONE" date '+%F %H:%M %Z'; }      # date, time and the zone's 
 log()  { echo "$(now)  $*" | tee -a "$LOG"; }
 note() { printf '\n### %s · autopilot\n- %s\n' "$(now)" "$*" >> "$OWNER_LOG"; }
 age_min() { [ -e "$1" ] && echo $(( ($(date +%s) - $(stat -c %Y "$1")) / 60 )) || echo -1; }
+# HARNESS-12: decide.py runs beside the runner and only logs. shadow() records what was seen and done,
+# shadow.py replays it; nothing here reads an answer. shadow/runner-<start>.trace, and a file of its own per phase.
+SHADOW_FILE=""          # set by a runner (shadow_start): any other command records nothing
+shadow() {  # one line of the record: builtins only, says nothing and never fails
+  printf '%s\n' "$*" 2>/dev/null >>"${SHADOW_FILE:-/dev/null}"; return 0
+}
+shadow_now() { printf -v SHADOW_NOW '%(%s)T' -1; }      # the time, with no new process
+shadow_marks() {  # $1 run id: what a turn's look finds beside the status, as words of the record in SHADOW_MARKS
+  local f
+  SHADOW_MARKS=""
+  for f in auth limit retry; do [ ! -f "$FLAGS/$f" ] || SHADOW_MARKS+="$f=1 "; done
+  [ ! -f "$CFG_STATE_DIR/runs/$1.exited" ] || SHADOW_MARKS+="exited=1 "
+}
+shadow_start() {  # this runner's own record, and the replay as it was when the runner started: a later
+                  # edit of either file is not held against a runner that still runs the functions of before
+  local code=$CFG_STATE_DIR/shadow/code
+  mkdir -p "$code" 2>/dev/null
+  rm -f "$code/shadow.py" "$code/decide.py" 2>/dev/null
+  cp "$AP/shadow.py" "$AP/decide.py" "$code/" 2>/dev/null
+  SHADOW_FILE=$CFG_STATE_DIR/shadow/runner-$(TZ="$CFG_ZONE" date +%m%d-%H%M%S).trace
+  return 0
+}
+shadow_report() {  # the replay, in a session of its own: nothing it does or says reaches the runner
+  local dir=$CFG_STATE_DIR/shadow
+  [ -f "$dir/code/shadow.py" ] || return 0
+  TZ="$CFG_ZONE" setsid timeout 120 python3 -I -B "$dir/code/shadow.py" "$dir" </dev/null >/dev/null 2>>"$dir/replay.err" &
+  return 0
+}
 word() { cat "$CFG_STATE_DIR/runs/$1.status" 2>/dev/null | tr -d '[:space:]'; }   # $1 run id
 finished() { case "$(word "$1")" in DONE|NOTHING_LEFT|BLOCKED|NEEDS_OPUS) return 0 ;; esac; return 1; }
 mark_stopped() {  # $1 run id: ended on purpose, so no later box event calls it interrupted
@@ -135,12 +166,21 @@ alert_owner() {  # $1: under 200 characters. A small Haiku session sends one pho
   tmux new-session -d -s apalert -c "$REPO" "${pre}CLAUDE_CODE_DISABLE_NOTIFICATION_PRESENCE_CHECK=1 timeout 600 $CLAUDE --remote-control 'Autopilot alert' --model haiku --permission-mode auto 'Call PushNotification once with exactly this message, then reply FINISHED and do nothing else: $1'"
 }
 
-# Push window, in the product's zone and from its harness.toml (StockAgent's: CLAUDE.md section 3, restored
-# 30 Nov 2026, outside it only at the owner's word): every push redeploys the app, so only overnight,
-# 00:10-06:20, never on the 1st of the month, and on Mondays not 03:00-04:00.
+# May main be pushed now? (owner: outside a window only at their word; every push redeploys the app.)
+# With push.check in harness.toml (HARNESS-34) the product says: its command, run in $CHECK_AT (else the
+# repository) with the arguments given here, exit 0 open and anything else closed; PUSH_SAID keeps its line.
+# Without it, the file's fixed window in the product's zone.
+CHECK_LIMIT_S=${AUTOPILOT_CHECK_LIMIT_S:-300}   # StockAgent's --live asks the app up to 3 times, 60 s each
+PUSH_SAID=""
 in_window() {
-  local d dom t x day from to
+  local d dom t x day from to rc=0
+  PUSH_SAID=""
   [ -z "$CFG_ERR" ] || return 1
+  if [ -n "${CFG_PUSH_CHECK:-}" ]; then
+    PUSH_SAID=$(cd "${CHECK_AT:-$REPO}" && timeout "$CHECK_LIMIT_S" "${CFG_PUSH_CHECK[@]}" "$@" </dev/null 2>>"$LOG") || rc=$?
+    PUSH_SAID=$(tail -n 1 <<<"$PUSH_SAID")
+    [ "$rc" = 0 ]; return
+  fi
   d=$(TZ="$CFG_ZONE" date +%u); dom=$((10#$(TZ="$CFG_ZONE" date +%d)))
   t=$((10#$(TZ="$CFG_ZONE" date +%H) * 60 + 10#$(TZ="$CFG_ZONE" date +%M)))
   for x in $CFG_PUSH_NEVER_DOM; do [ "$dom" = "$x" ] && return 1; done
@@ -234,7 +274,8 @@ page_url() {  # $1 port: code-server's own address for a local port, when this s
   if [ -n "$u" ]; then echo "${u//'{{port}}'/$port}"; else echo "<code-server address>/proxy/$port/"; fi
 }
 ahead() { git -C "$REPO" rev-list --count origin/main..main 2>/dev/null || { echo 0; return 1; }; }
-push_clear() {  # $1: a commit. True only if STATE.json in it says $CFG_HOLD_STORY is done; unreadable holds
+push_clear() {  # $1: a commit. True with no hold story, else only if STATE.json in it says it is done; unreadable holds
+  [ -n "$CFG_HOLD_STORY" ] || return 0
   git -C "$REPO" show "$1:$CFG_TRACKER" 2>/dev/null | python3 -I -c '
 import json, sys
 tasks = json.load(sys.stdin)["tasks"]
@@ -292,6 +333,9 @@ PUSH_PID=""
 said_once() {  # $1 flag, $2 value: true the first time; in a file, for the push beside runs in a subshell
   [ "$(cat "$FLAGS/$1" 2>/dev/null)" != "$2" ] && echo "$2" > "$FLAGS/$1"
 }
+# Any guarded run of the product's on this box: another session's suite, a long experiment (HARNESS-34).
+BOX_LOCK=${AUTOPILOT_BOX_LOCK:-$HOME/.cache/stockagent-guarded-suite.lock}   # guarded_suite.py DEFAULT_LOCK
+box_busy() { [ -e "$BOX_LOCK" ] && ! flock -n -s "$BOX_LOCK" true 2>/dev/null; }
 push_busy() { [ -e "$FLAGS/push.lock" ] && ! flock -n -s "$FLAGS/push.lock" true 2>/dev/null; }
 push_now() {  # maybe_push under that lock; 6 also when another push holds it
   local fd rc
@@ -332,12 +376,12 @@ push_holders() {  # the push's own processes: each holds its lock open, inherite
 }
 push_note() {  # for a phase that starts beside a push's suite
   [ -e "$FLAGS/push_testing" ] && push_busy || return 0
-  printf '\n# The runner is testing a push\n\nThe full suite on %s runs in the clean copy, beside this phase. The checkout is yours: read, edit, commit. Until it ends: no test, proof, packet, browser, screenshots, bench or second suite, install no package, do not amend or rebase commits already on main, and do not edit the harness scripts the push runs (autopilot.sh, prepush-suite.sh, proof.py, scan_secrets.py, config.py, githooks/ in the live folder). A suite of your own waits for it (autopilot.sh pushing wait). When it passes, main is pushed and the app redeploys (about 27 minutes): start no production write until then.\n' "$(cat "$FLAGS/push_testing")"
+  printf '\n# The runner is testing a push\n\nThe full suite on %s runs in the clean copy, beside this phase. The checkout is yours: read, edit, commit. Until it ends: no test, proof, packet, browser, screenshots, bench or second suite, install no package, do not amend or rebase commits already on main, and do not edit the harness scripts the push runs (autopilot.sh, prepush-suite.sh, proof.py, scan_secrets.py, config.py, githooks/ in the live folder). A suite of your own waits for it (autopilot.sh pushing wait). When it passes, main is pushed and the app redeploys (the new version takes over 11 to 15 minutes later): start no production write until then.\n' "$(cat "$FLAGS/push_testing")"
 }
 # HARNESS-30 (owner, 23 Dec 2026): commits that hold only documents wait and go out with the next code
-# push. They go out alone from CFG_DOCS_LATE (push.docs_alone_from; StockAgent's 04:45, so the suite, about 45 min,
-# ends before the window closes at 06:20), or at any hour of the window once one is DOCS_STALE old: the
-# runner looks only between phases, so a night's 04:45 can fall inside one long phase. Only docs/ and the .md files at the root count:
+# push. They go out alone from CFG_DOCS_LATE (push.docs_alone_from; StockAgent's 04:00; with a check only in
+# the 4 h from then), or in any window once one is DOCS_STALE old: the runner looks only between phases,
+# so that hour can fall inside one long phase. Only docs/ and the .md files at the root count:
 # anything else, a prompt kept as .md too, is code. In doubt it is code, so it is only ever pushed sooner.
 DOCS_STALE=$((20 * 3600))
 docs_only() {  # $1 commit: true when all that it changes over origin/main is documents
@@ -348,64 +392,99 @@ docs_only() {  # $1 commit: true when all that it changes over origin/main is do
 docs_wait() {  # $1 commit: true while its documents wait
   local t oldest
   t=$((10#$(TZ="$CFG_ZONE" date +%H) * 60 + 10#$(TZ="$CFG_ZONE" date +%M)))
-  (( t < CFG_DOCS_LATE )) && docs_only "$1" || return 1
+  # with push.check there are windows all day, so "alone from" also ends, 4 h later (HARNESS-34)
+  { (( t < CFG_DOCS_LATE )) || { [ -n "${CFG_PUSH_CHECK:-}" ] && (( t >= CFG_DOCS_LATE + 240 )); }; } &&
+    docs_only "$1" || return 1
   oldest=$(git -C "$REPO" log --format=%ct "origin/main..$1" 2>/dev/null | sort -n | head -n 1)
   [ -n "$oldest" ] && (( $(date +%s) - oldest < DOCS_STALE ))
 }
 maybe_push() {  # fast-forward pushes of main only, inside a window; never forces. Every hold writes a log line.
-  local a sha at=$REPO why left rc=0
+  local a sha at=$REPO why left rc=0 later=0 CHECK_AT="" fx="" passing=hold      # fx: the record's facts
+  [ -z "${CFG_PUSH_CHECK:-}" ] || { later=6 passing=later fx=" check=1"; }     # a check's "no" passes: push_wait asks again
   rm -f "$FLAGS/push_held"      # set again below if this attempt, too, waits for a story's suite
-  git -C "$REPO" fetch -q origin main 2>/dev/null || { log "push: fetch failed"; return 0; }
+  git -C "$REPO" fetch -q origin main 2>/dev/null || { shadow "push$fx fetched=0 did=$passing:fetch_failed"; log "push: fetch failed"; return "$later"; }
   sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}' 2>/dev/null) && a=$(ahead) ||
-    { log "push: main could not be read in $REPO; next time"; return 0; }
+    { shadow "push$fx main=0 did=hold:main_unreadable"; log "push: main could not be read in $REPO; next time"; return 0; }
   [ "$a" -gt 0 ] || return 0
-  box_gate "push of $a commit(s)" || return 0
-  push_clear "$sha" || { log "push: $a commit(s) held until $CFG_HOLD_STORY is done (owner, 26 Nov)"; return 0; }
-  in_window || { log "push: $a commit(s) wait for a job-free window"; return 0; }
-  git -C "$REPO" merge-base --is-ancestor origin/main "$sha" || { log "push: origin/main moved; left for a session to rebase"; return 0; }
+  box_gate "push of $a commit(s)" || { shadow "push$fx box=0 did=hold:box"; return 0; }
+  push_clear "$sha" || { shadow "push$fx story=0 did=hold:held_story"; log "push: $a commit(s) held until $CFG_HOLD_STORY is done (owner, 26 Nov)"; return 0; }
+  [ -n "${CFG_PUSH_CHECK:-}" ] || in_window || { shadow "push$fx window=0 did=hold:window"; log "push: $a commit(s) wait for a job-free window"; return 0; }
+  git -C "$REPO" merge-base --is-ancestor origin/main "$sha" || { shadow "push$fx origin=0 did=hold:origin_moved"; log "push: origin/main moved; left for a session to rebase"; return 0; }
   if docs_wait "$sha"; then        # 6: not now, so push_wait goes on waiting
+    shadow "push$fx docs=1 did=later:documents_only"
     ! said_once docs_said "$sha" || log "push: $a commit(s) of documents only wait for the next code push; alone from $(printf '%02d:%02d' $((CFG_DOCS_LATE / 60)) $((CFG_DOCS_LATE % 60))) $(TZ="$CFG_ZONE" date +%Z) or once one is 20 h old"
     return 6
   fi
   if story_busy; then      # 6: not now. It holds the box, and the proof before ours would run beside it (HARNESS-31)
-    touch "$FLAGS/push_held"
+    shadow "push$fx suite=1 did=later:story_suite"
+    # it waited for the box only if it could have gone: open for the suite's minutes, its push not yet had
+    ! { in_window --for 45 && { [ -z "${PUSH_SAID:-}" ] || [ "$(cat "$FLAGS/pushed_in" 2>/dev/null)" != "${PUSH_SAID:-}" ]; }; } ||
+      touch "$FLAGS/push_held"
     ! said_once story_said "$sha" || log "push: $a commit(s) wait: a story's suite holds the box"
     return 6
   fi
+  if box_busy; then        # 6: nothing could run beside it, so neither the app is asked nor a copy made
+    shadow "push$fx busy=1 did=later:box_busy"
+    ! said_once box_said "$sha" || log "push: $a commit(s) wait: a guarded run holds the box"
+    return 6
+  fi
   if copy_on; then
-    why=$(push_copy "$sha") || { log "push: the clean copy could not be made ($why); not pushed, next time"
-      note "Push held: the runner's clean copy of main could not be made ($why). The old way: autopilot.sh pushcopy off."; return 0; }
+    why=$(push_copy "$sha") || {
+      shadow "push$fx copied=0 did=$passing:copy"
+      ! said_once copy_said "$sha $why" || { log "push: the clean copy could not be made ($why); not pushed, next time"
+        note "Push held: the runner's clean copy of main could not be made ($why). The old way: autopilot.sh pushcopy off."; }
+      return "$later"; }
     at=$PUSH_COPY
   else                       # the old way: the suite runs on the checkout, so it must be main and nothing else
+    fx+=" copy=0"
     why=$(git -C "$REPO" rev-parse --abbrev-ref HEAD 2>/dev/null)
-    [ "$why" = main ] || { log "push: the checkout is on ${why:-an unreadable branch}, not main, and the clean copy is off; next time"; return 0; }
-    why=$(git -C "$REPO" status --porcelain 2>/dev/null) || { log "push: git status unreadable; next time"; return 0; }
-    [ -z "$why" ] || { log "push: uncommitted or untracked files in the checkout (first: $(head -n 1 <<<"$why" | cut -c4-)) and the clean copy is off; next time"; return 0; }
+    [ "$why" = main ] || { shadow "push$fx branch=${why:--} did=hold:not_on_main"; log "push: the checkout is on ${why:-an unreadable branch}, not main, and the clean copy is off; next time"; return 0; }
+    why=$(git -C "$REPO" status --porcelain 2>/dev/null) || { shadow "push$fx status=0 did=hold:status_unreadable"; log "push: git status unreadable; next time"; return 0; }
+    [ -z "$why" ] || { shadow "push$fx dirty=1 did=hold:unfinished_files"; log "push: uncommitted or untracked files in the checkout (first: $(head -n 1 <<<"$why" | cut -c4-)) and the clean copy is off; next time"; return 0; }
+  fi
+  if [ -n "${CFG_PUSH_CHECK:-}" ]; then
+    # asked in what goes out, so unfinished work or another branch in the checkout holds no push (HARNESS-16).
+    # 45: the suite's minutes, so the window is still open when it ends. The timetable first: the running app
+    # (--live) is asked only when this window's one push is still to be had.
+    CHECK_AT=$at
+    if in_window --for 45 && [ -n "$PUSH_SAID" ] && [ "$(cat "$FLAGS/pushed_in" 2>/dev/null)" = "$PUSH_SAID" ]; then
+      shadow "push$fx had=1 did=later:window_had_its_push"
+      ! said_once once_said "$sha $PUSH_SAID" || log "push: $a commit(s) wait: this window has had its push"
+      return 6                                    # one push a window
+    fi
+    in_window --for 45 --live || {
+      shadow "push$fx open=0 did=later:window"
+      ! said_once wait_said "$sha $PUSH_SAID" || log "push: $a commit(s) wait for a job-free window${PUSH_SAID:+ ($PUSH_SAID)}"
+      return 6; }
   fi
   log "push: full suite on ${sha:0:7} before pushing $a commit(s)$([ "$at" = "$REPO" ] || echo ", in the clean copy")"
   echo "${sha:0:7}" > "$FLAGS/push_testing"
   (cd "$at" && "$PREPUSH" >"$CFG_STATE_DIR/last_suite.log" 2>&1) || rc=$?
   if [ "$rc" != 0 ]; then
-    box_gate "push of $a commit(s)" || return 0   # the run before the push met a box event
+    box_gate "push of $a commit(s)" || { shadow "push$fx rc=$rc box_after=0 did=hold:box"; return 0; }   # the run before the push met a box event
     # 6: the guard ran nothing, another guarded run held the box (HARNESS-1); not a failed suite.
     # Handed back to push_wait, which tries again instead of ending the run.
-    [ "$rc" = 6 ] && { log "push: another guarded run held the box; not pushed, next time (autopilot/last_suite.log)"; return 6; }
-    [ "$rc" = 9 ] && { log "push: the commit's harness.toml is missing or bad; not pushed (autopilot/last_suite.log)"
+    [ "$rc" = 6 ] && { shadow "push$fx rc=6 did=later:another_run"; log "push: another guarded run held the box; not pushed, next time (autopilot/last_suite.log)"; return 6; }
+    [ "$rc" = 9 ] && { shadow "push$fx rc=9 did=hold:settings"; log "push: the commit's harness.toml is missing or bad; not pushed (autopilot/last_suite.log)"
       note "Push held: harness.toml in ${sha:0:7} is missing or bad. See autopilot/last_suite.log."; return 0; }
     # 8: the secret scan found a possible secret in the commits to push (HARNESS-15); the inbox has the line.
-    [ "$rc" = 8 ] && { log "push: the secret scan held the push (a hit, hooks or ignore file not as committed, or the scan could not run: autopilot/last_suite.log; a hit also writes INBOX.md)"
+    [ "$rc" = 8 ] && { shadow "push$fx rc=8 did=hold:secret_scan"; log "push: the secret scan held the push (a hit, hooks or ignore file not as committed, or the scan could not run: autopilot/last_suite.log; a hit also writes INBOX.md)"
       note "Push held by the secret scan (autopilot/last_suite.log; INBOX.md for a hit)."; return 0; }
     # 3, 4 and 5 are the guard's: a stop, not a red test (a phase may work beside the suite and add to the memory)
+    shadow "push$fx rc=$rc did=hold:suite_failed"
     why=""; case "$rc" in 3) why="the guard stopped it for memory" ;; 4) why="the guard stopped it for time" ;; 5) why="a signal stopped it" ;; esac
     log "push: suite failed${why:+ (exit $rc: $why, not a red test)}; not pushed (autopilot/last_suite.log)"
     note "Push held: the full suite failed on ${sha:0:7}${why:+ (exit $rc: $why, not a red test)}. See autopilot/last_suite.log."; return 0
   fi
-  in_window || { log "push: the window closed during the suite; next window"; return 0; }
-  box_gate "push of $a commit(s)" || return 0     # an event during the suite
+  CHECK_AT=$at
+  in_window --live || { shadow "push$fx rc=0 window_after=0 did=$passing:window_closed_during_the_suite"; log "push: the window closed during the suite; next window${PUSH_SAID:+ ($PUSH_SAID)}"; return "$later"; }
+  box_gate "push of $a commit(s)" || { shadow "push$fx rc=0 box_after=0 did=hold:box"; return 0; }     # an event during the suite
   # a phase may have worked beside the suite: what it took off main again is not pushed
   git -C "$REPO" merge-base --is-ancestor "$sha" refs/heads/main ||
-    { log "push: main was rewritten during the suite, ${sha:0:7} is not on it any more; not pushed"; return 0; }
+    { shadow "push$fx rc=0 onmain=0 did=hold:main_rewritten"; log "push: main was rewritten during the suite, ${sha:0:7} is not on it any more; not pushed"; return 0; }
+  shadow "push$fx rc=0 did=push"
   if git -C "$at" push -q origin "$sha:refs/heads/main" 2>>"$LOG"; then
+    [ -z "${PUSH_SAID:-}" ] || echo "$PUSH_SAID" > "$FLAGS/pushed_in"
     left=$(left_behind)
     echo "$(now), $a commit(s) up to ${sha:0:7}; stayed behind: $left" > "$CFG_STATE_DIR/runs/last_push"
     log "pushed $a commit(s) to main (${sha:0:7}); stayed behind: $left"
@@ -417,14 +496,21 @@ push_wait() {  # at the end: wait up to 48 h for a window, then push what is wai
   # $FLAGS/takeover and it becomes a new run at once (owner, 5 Dec 2026: waiting to push must
   # never block a new start; a new run pushes between its phases and at its end anyway).
   # The mark is off while it runs the pre-push suite or pushes, so nothing cuts those.
-  local i k
-  for i in $(seq 1 576); do          # 48 h: documents can wait past the 1st, which has no window
+  local i k r
+  for i in $(seq 1 576); do          # 48 h: documents can wait past the 1st, closed until midday
     git -C "$REPO" fetch -q origin main 2>/dev/null
-    k=$(ahead) || { log "push: main could not be read in $REPO; not waiting for a window"; return 0; }
-    [ "$k" -gt 0 ] || return 0
-    box_gate "push of $k commit(s)" || return 0
-    push_clear main || { log "push: $(ahead) commit(s) held until $CFG_HOLD_STORY is done; not waiting for a window"; return 0; }
-    in_window && { push_now; [ $? = 6 ] || return 0; }   # 6: try again after the wait below (box held, or documents wait)
+    k=$(ahead) || { shadow "waiter ahead= round=$i did=end"; log "push: main could not be read in $REPO; not waiting for a window"; return 0; }
+    [ "$k" -gt 0 ] || { shadow "waiter ahead=0 round=$i did=end"; return 0; }
+    box_gate "push of $k commit(s)" || { shadow "waiter ahead=$k box=0 round=$i did=end"; return 0; }
+    push_clear main || { shadow "waiter ahead=$k story=0 round=$i did=end"; log "push: $(ahead) commit(s) held until $CFG_HOLD_STORY is done; not waiting for a window"; return 0; }
+    # with a check maybe_push asks it itself, in what goes out. 6: try again after the wait below (the window
+    # closed, the box held, documents waiting)
+    if [ -n "${CFG_PUSH_CHECK:-}" ] || in_window; then
+      shadow "waiter ahead=$k round=$i check=${CFG_PUSH_CHECK:+1} did=push_now"
+      push_now; r=$?
+      [ $r = 6 ] || { shadow "waiter result=$r did=end"; return 0; }
+      shadow "waiter result=6 did=sleep"
+    else shadow "waiter ahead=$k window=0 round=$i did=sleep"; fi
     [ "$i" = 1 ] && log "runner waits for a job-free window to push $(ahead) commit(s); a start takes it over"
     touch "$FLAGS/push_wait"
     for k in $(seq 1 30); do
@@ -508,10 +594,15 @@ meter() {  # $1 run id of a phase that is over
   printf -- '- Tokens (autopilot %s): %s\n' "$1" "$out" >> "$OWNER_LOG"   # under the phase's entry
 }
 
-held_now() {  # uses run_phase's n and held. Once the events hold a phase they hold it to its end
-  [ "$held" = 1 ] && return 0
+held_now() {  # uses run_phase's n, held, held_idle and idle_for. Looked at afresh each time, so `seen` lifts a hold at once
+  if [ "$held" = 1 ]; then
+    box_check || return 0                                # still held: said once, not every turn
+    log "phase $n: the box check is clear again; no longer held"
+    [ "$idle_for" != "$held_idle" ] || idle_for=""       # a turn not reminded while held is looked at again
+    held=0 held_idle=""; return 1
+  fi
   box_gate "phase $n: typing into it, the next phase and any push" && return 1
-  held=1; return 0
+  held=1; shadow turned; return 0
 }
 interrupt() {  # $1 run id, $2 why. Uses run_phase's n. Marks the phase and leaves it unresumed
   echo INTERRUPTED > "$CFG_STATE_DIR/runs/$1.status"
@@ -527,12 +618,38 @@ rescue_says() {  # $1 pane pid, $2 --busy or --waits
   [ -n "$1" ] && python3 -I "$RESCUE" --root "$1" "$2" >/dev/null 2>&1
 }
 
+# HARNESS-8: before a phase the estimator keeps an estimate for each story that waits (est_record.py reads the
+# harness log and the state file and calls no model), and the phase's story is shown with its own, in the log and
+# in `status`. It holds nothing: a run that fails or takes too long is said, and the phase starts.
+EST_CONFIG=${AUTOPILOT_EST_CONFIG:-$AP/../devops-product/estimator/data/config.json}
+EST_LIMIT_S=${AUTOPILOT_EST_LIMIT_S:-300}   # the longest each of its two steps may take (override: tests)
+estimate_story() {  # $1 run id, $2 the phase's kind. Uses run_phase's n
+  [ -f "$AP/est_record.py" ] && [ -f "$EST_CONFIG" ] || return 0     # absent in test copies
+  local out=$CFG_STATE_DIR/logs/estimates.log line story=""
+  mkdir -p "$CFG_STATE_DIR/logs"
+  : > "$out"   # only this phase's report is kept
+  [ ! -f "$AP/agentlog.py" ] || timeout "$EST_LIMIT_S" nice python3 -I "$AP/agentlog.py" collect >>"$out" 2>&1 ||
+    log "phase $n: the harness log was not collected whole (exit $?; logs/estimates.log)"
+  timeout "$EST_LIMIT_S" nice python3 -B "$AP/est_record.py" --config "$EST_CONFIG" >>"$out" 2>&1 ||
+    log "phase $n: the estimates were not updated (exit $?; logs/estimates.log)"
+  case "$2" in triage) ;; p0) story=$P0 ;; *) story=$(next_story id | tr 'a-z' 'A-Z') ;; esac
+  [ -n "$story" ] || return 0
+  line=$(timeout 30 python3 -B "$AP/est_record.py" --config "$EST_CONFIG" --show "$story" 2>>"$out") ||
+    { log "phase $n: no estimate could be read for $story (exit $?; logs/estimates.log)"; return 0; }
+  [ -n "$line" ] || return 0
+  printf '%s\n' "$line" > "$CFG_STATE_DIR/runs/$1.estimate"
+  log "phase $n: $line"
+}
+
 run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty). 0 go on, 1 stop the runner, 2 no status, 3 needs Opus,
                # 4 a box event: stop the runner, push nothing.
   local n=$1 max=$2 model=${3:-$LIGHT_MODEL} kind=${4:-} id w st s effort ask=continue
   case "$kind" in triage) effort=$LIGHT_EFFORT ;; p0) effort=$(effort_for "$model" "$P0") ;; *) effort=$(effort_for "$model") ;; esac
   id=$(TZ="$CFG_ZONE" date +%m%d-%H%M)-p$n; [ -e "$CFG_STATE_DIR/runs/$id.sh" ] && id=${id}b
   w=p$n; st=$CFG_STATE_DIR/runs/$id.status; PHASE_ID=$id
+  local SHADOW_FILE=$CFG_STATE_DIR/shadow/$id.trace
+  [ -d "$CFG_STATE_DIR/shadow" ] || mkdir -p "$CFG_STATE_DIR/shadow" 2>/dev/null
+  shadow "phase n=$n grace=$WAIT_GRACE_S"
   rm -f "$FLAGS"/limit "$FLAGS"/retry "$FLAGS"/auth
   sed -e "s#{RUN_ID}#$id#g; s#{N}#$n#g; s#{MAX}#$max#g; s#{STATUS_FILE}#$st#g; s#{MODEL}#$model#g; s#{EFFORT}#$effort#g" \
       "$AP/protocol.md" > "$CFG_STATE_DIR/runs/$id.prompt"
@@ -543,6 +660,7 @@ run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty
   esac
   { story_note; push_note; } >> "$CFG_STATE_DIR/runs/$id.prompt"
   secret_hooks
+  estimate_story "$id" "$kind"
   local lean settings=$AP/settings.json lean_args=""
   lean=$(lean_side)
   if [ "$lean" = on ]; then
@@ -579,20 +697,24 @@ EOF
   tmux new-window -d -t "$SES" -n "$w" "$CFG_STATE_DIR/runs/$id.sh"
   log "phase $n started: $id${kind:+ ($kind${P0:+ $P0})} on $model, effort $effort, $([ "$lean" = on ] && echo lean || echo full) start, account $ACCT (Claude app: 'Autopilot $n · $id · $model · $ACCT')"
 
-  local waiting=0 nudges=0 idle_for="" stuck_alerted="" rescued_at=0 idle stop_t freed pane held=0 why pause prompt_since="" prompt_alerted=0
-  local holds what waited_at=0 waited_for="" busy_at=0 busy_for=""
+  local waiting=0 nudges=0 idle_for="" stuck_alerted="" rescued_at=0 idle stop_t freed pane held=0 held_idle="" why pause prompt_since="" prompt_alerted=0
+  local holds what waited_at=0 waited_for="" busy_at=0 busy_for="" stuck
   while :; do
     sleep 20
+    shadow_now; shadow "turn now=$SHADOW_NOW"
     if prompt_on_screen "$w"; then   # a permission question ends no turn, so the idle check cannot see it
+      shadow "fact prompt=1"
       [ -n "$prompt_since" ] || prompt_since=$(date +%s)
       if [ $prompt_alerted = 0 ] && [ $(( $(date +%s) - prompt_since )) -ge $((PROMPT_ALERT_MIN * 60)) ]; then
         log "phase $n has waited $PROMPT_ALERT_MIN min on a permission prompt; alerting the owner"
         alert_owner "Needs you: Autopilot phase $n waits on a permission prompt. Answer it in the Claude app (Autopilot $n · $id) or tmux attach -t autopilot."
+        shadow "act did=alert_prompt"
         prompt_alerted=1
       fi
     else prompt_since=""; prompt_alerted=0; fi
     held_now    # looked at on every turn, so an event is written down soon after it appears
     s=$( { tr -d '[:space:]' < "$st"; } 2>/dev/null )   # braces: no "No such file" line per loop before the status exists
+    shadow_marks "$id"; shadow "look box=$((1 - held)) status=$s $SHADOW_MARKS"
     case "$s" in
       DONE|NOTHING_LEFT|BLOCKED|NEEDS_OPUS)
         local k                                    # let it finish its summary message
@@ -600,76 +722,104 @@ EOF
         send "$w" "/exit"; sleep 10; tmux kill-window -t "$SES:$w" 2>/dev/null
         log "phase $n ended: $s"
         meter "$id"                                # before any note of the runner's own
-        held_now && return 4
-        [ "$s" = DONE ] && return 0
-        [ "$s" = NEEDS_OPUS ] && return 3
+        held_now && { shadow "closed box=0"; shadow "act did=ret_4"; return 4; }
+        [ "$s" = DONE ] && { shadow "act did=ret_0"; return 0; }
+        [ "$s" = NEEDS_OPUS ] && { shadow "act did=ret_3"; return 3; }
+        shadow "act did=ret_1"
         note "Autopilot stopped: phase $n ended $s. See the entry above."; return 1 ;;
       NEEDS_OWNER)
-        [ $waiting = 0 ] && log "phase $n waits for you: answer in the Claude app ('Autopilot $n · $id')"
+        [ $waiting = 0 ] && { log "phase $n waits for you: answer in the Claude app ('Autopilot $n · $id')"; shadow "act did=wait:owner"; }
         waiting=1 ;;
     esac
     if [ -f "$FLAGS/auth" ]; then
       log "Claude login problem ($(cat "$FLAGS/auth")); runner stops"
       mark_stopped "$id"; meter "$id"
+      shadow "act did=ret_1"
       note "Autopilot stopped: Claude login problem on account $ACCT ($(cat "$FLAGS/auth")). Log in with '$([ "$ACCT" = b ] && echo claude-b || echo claude)' (claude auth login), then: autopilot.sh start"
       return 1
     elif [ -f "$FLAGS/limit" ] || [ -f "$FLAGS/retry" ]; then
       if [ -f "$FLAGS/limit" ]; then why="usage limit"; pause=$((LIMIT_RETRY_MIN * 60)); rm -f "$FLAGS/limit"
       else why="API error"; pause=300; rm -f "$FLAGS/retry"; fi
-      held_now && { finished "$id" && continue; interrupt "$id" "$why"; return 4; }
+      if held_now; then
+        finished "$id" && { shadow "late status=$(word "$id")"; continue; }
+        shadow "act did=interrupt:${why// /_}"; interrupt "$id" "$why"; shadow "act did=ret_4"; return 4
+      fi
       log "$why; trying again in $((pause / 60)) min"
+      shadow "act did=retry_wait:$pause"
       sleep "$pause"
-      held_now && { finished "$id" && continue; interrupt "$id" "$why"; return 4; }   # an event during the wait
+      if held_now; then                                            # an event during the wait
+        shadow "after box=0 status=$(word "$id")"
+        finished "$id" && continue
+        shadow "act did=interrupt:${why// /_}"; interrupt "$id" "$why"; shadow "act did=ret_4"; return 4
+      fi
+      shadow "act did=type_continue"
       rm -f "$CFG_STATE_DIR/runs/$id.stopped"; send "$w" "continue"; continue
     fi
     if [ -f "$CFG_STATE_DIR/runs/$id.exited" ]; then
-      held_now && { finished "$id" && continue; interrupt "$id" "Claude exited without a status"; return 4; }
+      if held_now; then
+        finished "$id" && { shadow "late status=$(word "$id")"; continue; }
+        shadow "act did=interrupt:Claude_exited_without_a_status"
+        interrupt "$id" "Claude exited without a status"; shadow "act did=ret_4"; return 4
+      fi
+      shadow "act did=ret_2"
       log "phase $n: Claude exited without a status"; tmux kill-window -t "$SES:$w" 2>/dev/null
       meter "$id"
       return 2
     fi
+    shadow_now; shadow "fact idleat=$SHADOW_NOW"
     idle=$(age_min "$CFG_STATE_DIR/runs/$id.stopped")
+    shadow "fact idle=$idle"           # also when bash then does nothing: decide.py must say the same
     # .stopped is the last turn's end: a session that worked since (it woke by itself) is not idle
-    if [ $waiting = 0 ] && [ "$idle" -ge $IDLE_NUDGE_MIN ] && ! worked_lately "$id"; then
+    if [ $waiting = 0 ] && [ "$idle" -ge $IDLE_NUDGE_MIN ] && ! { worked_lately "$id" && shadow "fact worked=1"; }; then
       stop_t=$(stat -c %Y "$CFG_STATE_DIR/runs/$id.stopped" 2>/dev/null)
+      shadow "fact stopped=$stop_t"
       pane=$(tmux display-message -p -t "$SES:$w" '#{pane_pid}' 2>/dev/null)
+      [ -n "$pane" ] || shadow "fact pane=0"
       # Rescue first, and again every 5 min while idle: a wait loop turns stale when its job ends
       # (9 Dec: the suite passed at 14:59, the loops waited on). /proc reads only; never with a box event.
       if [ -n "$pane" ] && { [ "$stop_t" != "$idle_for" ] || [ $(( $(date +%s) - rescued_at )) -ge 300 ]; } && ! held_now; then
         rescued_at=$(date +%s)
+        shadow "act did=rescue"
         if freed=$(python3 -I "$RESCUE" --root "$pane" --kill 2>/dev/null) && [ -n "$freed" ]; then
           log "phase $n idle $idle min: rescue ended what it waited on in vain (Claude sees it end and goes on): $(tr '\n' ';' <<<"$freed")"
           idle_for=$stop_t
+          shadow "fact freed=1"; shadow "act did=wait:rescued"
           continue
         fi
       fi
       holds=0
       if [ "$idle" -lt $WAIT_MAX_MIN ]; then
-        if rescue_says "$pane" --waits; then waited_at=$(date +%s); holds=1
+        if rescue_says "$pane" --waits; then waited_at=$(date +%s); holds=1; shadow "fact waits=1"
         elif [ $(( $(date +%s) - waited_at )) -lt "$WAIT_GRACE_S" ]; then holds=1; fi
       fi
       if [ $holds = 1 ]; then                    # not acted on: looked at again, until that work is gone
-        [ "$waited_for" = "$stop_t" ] || { waited_for=$stop_t; log "phase $n idle $idle min, but it waits on live work outside its pane: not reminded, no alert"; }
+        [ "$waited_for" = "$stop_t" ] || { waited_for=$stop_t; log "phase $n idle $idle min, but it waits on live work outside its pane: not reminded, no alert"; shadow "act did=wait:waits-outside"; }
       elif [ "$stop_t" != "$idle_for" ]; then    # a turn that ended without a status: act once on it
         idle_for=$stop_t
         if held_now; then   # no time limit ends it: "idle" may be a phase back at work after its own wait
+          held_idle=$stop_t
           log "phase $n idle without a status; not reminded, a box event holds. If it is stuck: autopilot.sh stop now"
+          shadow "act did=wait:held"
         elif [ $nudges -lt $MAX_NUDGES ]; then
           nudges=$((nudges + 1))
           send "$w" "Autopilot check: if this phase is finished, write the status file as the autopilot protocol says. If you need me, send the 'Needs you' push and write NEEDS_OWNER. If you wait on a background shell, make sure what it waits for still runs; stop it if not. Your background shells: $( [ -n "$pane" ] && python3 -I "$RESCUE" --root "$pane" --list 2>/dev/null | tr '\n' ';' ) (blank: none)."
           log "phase $n idle without a status; reminded ($nudges of $MAX_NUDGES)"
+          shadow "act did=remind"
         else
           log "phase $n idle without a status; $MAX_NUDGES reminders used, not reminded again"
+          shadow "act did=wait:reminders-used"
         fi
       elif [ "$idle" -ge $STUCK_ALERT_MIN ] && [ "$stuck_alerted" != "$stop_t" ] && ! held_now; then
         if rescue_says "$pane" --busy; then      # looked at again: that work may end and nothing wake it
-          busy_at=$(date +%s)
-          [ "$busy_for" = "$stop_t" ] || { busy_for=$stop_t; log "phase $n idle $idle min, but its background shells run real work: no alert"; }
+          busy_at=$(date +%s); shadow "fact busy=1"
+          [ "$busy_for" = "$stop_t" ] || { busy_for=$stop_t; log "phase $n idle $idle min, but its background shells run real work: no alert"; shadow "act did=wait:busy"; }
         elif [ $(( $(date +%s) - busy_at )) -ge "$WAIT_GRACE_S" ]; then
           stuck_alerted=$stop_t                  # with a box event the hold speaks for itself: no time limit
-          what="nothing running"; rescue_says "$pane" --waits && what="still waiting on work outside it"
+          what="nothing running" stuck=nothing
+          rescue_says "$pane" --waits && { what="still waiting on work outside it" stuck=waiting; shadow "fact alertwaits=1"; }
           log "phase $n idle $idle min without a status and $what; alerting the owner"
           alert_owner "Needs you: Autopilot phase $n idle $idle min, no status, $what. Look: Claude app (Autopilot $n · $id) or tmux attach -t autopilot."
+          shadow "act did=alert_stuck:$stuck"
         fi
       fi
     fi
@@ -746,6 +896,9 @@ case "${1:-}" in
     echo "    now: $(ahead) commit(s) on main wait · only in the checkout: $(left_behind)"
     ! push_busy || echo "    a push is under way: $(cat "$FLAGS/push_testing" 2>/dev/null || echo 'its copy is being made')"
     [ ! -d "$CFG_STATE_DIR/runs/suite" ] || echo "--- $("$AP/story-suite.sh" status)"
+    # HARNESS-33: every Claude session at work, however it was started (titles and tasks only)
+    [ ! -f "$AP/sessions.py" ] || timeout 10 python3 -I "$AP/sessions.py" --state-dir "$CFG_STATE_DIR" --workspace "${CFG_WORKSPACE:-$AP/..}" 2>&1 ||
+      echo "--- Claude sessions on this box: UNREADABLE (sessions.py failed or gave no answer in 10 s)"
     echo "--- box"; python3 -I "$AP/box_events.py" status 2>&1
     if [ -f "$GUARD" ]; then
       guard_running && g=running || g='NOT RUNNING (autopilot.sh guard starts it)'
@@ -768,7 +921,9 @@ case "${1:-}" in
       if [ -z "$m" ] && [ -e "$CFG_STATE_DIR/runs/$i.transcript" ]; then    # running, or ended without the runner's meter
         m=$(tokens_of "$i") && m="$m$(started_as "$i")$(handed "$i") (read now)" || m=""
       fi
-      echo "  $i: $s${m:+ · $m}"; newest=0; done; }
+      echo "  $i: $s${m:+ · $m}"
+      [ ! -f "$CFG_STATE_DIR/runs/$i.estimate" ] || sed 's/^/      /' "$CFG_STATE_DIR/runs/$i.estimate"
+      newest=0; done; }
     echo "--- log"; tail -n 8 "$LOG" 2>/dev/null ;;
   check)
     box_check; rc=$?; echo "$BOX_MSG"; exit $rc ;;
@@ -780,6 +935,8 @@ case "${1:-}" in
     exit $rc ;;
   triage)
     python3 -I "$AP/prod_triage.py" "${@:2}" ;;
+  tidy)
+    python3 -I "$AP/tidy.py" "${@:2}" ;;
   proof)                       # it runs tests: not beside a suite (HARNESS-31). The push calls proof.py itself
     if story_busy || push_busy; then echo "proof not run: a suite is running on the box (autopilot.sh suite status, pushing). Wait for it."; exit 6; fi
     python3 -I "$AP/proof.py" "${@:2}" ;;
@@ -851,15 +1008,18 @@ case "${1:-}" in
     [ -z "$CFG_ERR" ] || { log "runner not started: $CFG_ERR"; exit 1; }
     max=${2:-$MAX_DEFAULT}; ACCT=${3:-a}; n=0; fails=0; held_end=0; mode=${5:-}; kind=$mode
     CONTEXT_BUDGET=${4:-$CONTEXT_BUDGET}   # as `start` read it: a running tmux server passes no environment on
-    rm -f "$FLAGS/push_wait" "$FLAGS/takeover" "$FLAGS/docs_said" "$FLAGS/story_said"    # a new runner says it again
+    rm -f "$FLAGS/push_wait" "$FLAGS/takeover" "$FLAGS/docs_said" "$FLAGS/story_said" "$FLAGS/box_said" "$FLAGS/wait_said" "$FLAGS/copy_said"    # a new runner says it again
     log "runner started on account $ACCT (at most $max phases${mode:+, $mode})"
+    shadow_start
     while :; do
-      [ -f "$FLAGS/stop" ] && { log "stop requested; runner ends"; rm -f "$FLAGS/stop"; break; }
+      [ -f "$FLAGS/stop" ] && { shadow "between stop=1 n=$n max=$max kind=$kind p0left=1 did=end:stop_requested"; log "stop requested; runner ends"; rm -f "$FLAGS/stop"; break; }
       if [ $n -ge "$max" ]; then
+        shadow "between stop=0 n=$n max=$max kind=$kind p0left=1 did=end:max_phases"
         [ "$kind" = p0 ] && [ -n "$P0_LIST" ] && log "triage run: P0 filed, waits for the owner's start: $P0_LIST"
         log "ran $max phases; runner ends"; note "Autopilot paused after $max phases. Start again: autopilot.sh start"; break
       fi
-      if [ "$kind" = p0 ]; then p0_next || { log "triage run: no P0 left to work; runner ends"; break; }; fi
+      if [ "$kind" = p0 ]; then p0_next || { shadow "between stop=0 n=$n max=$max kind=p0 p0left=0 did=end:no_P0_left"; log "triage run: no P0 left to work; runner ends"; break; }; fi
+      shadow "between stop=0 n=$n max=$max kind=$kind p0left=1 did=go_on"
       health_line                  # a run that goes past midnight writes the new day's line
       ensure_guard
       ensure_page
@@ -869,26 +1029,30 @@ case "${1:-}" in
       push_beside
       box_gate "next phase" || { held_end=1; break; }   # an event during a push's quick steps or its suite
       case "$kind" in triage) model=$LIGHT_MODEL ;; p0) model=$(pick_model "$P0") ;; *) model=$(pick_model) ;; esac
-      n=$((n + 1)); run_phase "$n" "$max" "$model" "$kind"; rc=$?
+      n=$((n + 1)); run_phase "$n" "$max" "$model" "$kind"; rc=$?; strong=0
       flush_notes
       if [ $rc = 3 ]; then
-        box_gate "phase $n on $MONEY_MODEL" || { held_end=1; break; }
+        box_gate "phase $n on $MONEY_MODEL" || { shadow "after rc=3 box=0 strong=0 fails=$fails kind=$kind did=end_held/$fails"; held_end=1; break; }
+        shadow "after rc=3 box=1 strong=0 fails=$fails kind=$kind did=restart_strong/$fails"
         log "phase $n is decision-path work; restarting it on $MONEY_MODEL"
-        run_phase "$n" "$max" "$MONEY_MODEL" "$kind"; rc=$?
-        [ $rc = 3 ] && { note "Autopilot stopped: phase $n asked for Opus while running on Opus. See autopilot/autopilot.log."; break; }
+        run_phase "$n" "$max" "$MONEY_MODEL" "$kind"; rc=$?; strong=1
       fi
-      [ $rc = 4 ] && { held_end=1; break; }
-      [ $rc = 1 ] && break
+      shadow_report                # HARNESS-12: what the phase recorded, replayed beside the runner
+      [ $rc = 3 ] && { shadow "after rc=3 box=1 strong=1 fails=$fails kind=$kind did=end/$fails"; note "Autopilot stopped: phase $n asked for Opus while running on Opus. See autopilot/autopilot.log."; break; }
+      [ $rc = 4 ] && { shadow "after rc=4 box=1 strong=$strong fails=$fails kind=$kind did=end_held/$fails"; held_end=1; break; }
+      [ $rc = 1 ] && { shadow "after rc=1 box=1 strong=$strong fails=$fails kind=$kind did=end/$fails"; break; }
+      was=$fails did=next_phase
+      if [ $rc = 2 ]; then fails=$((fails + 1)); else fails=0; fi
+      [ $fails -lt 2 ] || did=end
+      shadow "after rc=$rc box=1 strong=$strong fails=$was kind=$kind did=$did/$fails"
       [ $rc = 0 ] && [ "$kind" = triage ] && { p0_read "$PHASE_ID"; kind=p0; }
-      if [ $rc = 2 ]; then
-        fails=$((fails + 1))
-        [ $fails -ge 2 ] && { log "two phases in a row ended without a status; runner ends"; note "Autopilot stopped: two sessions in a row ended without a status. Look at: tmux attach -t $SES, or autopilot/autopilot.log"; break; }
-      else fails=0; fi
+      [ $fails -ge 2 ] && { log "two phases in a row ended without a status; runner ends"; note "Autopilot stopped: two sessions in a row ended without a status. Look at: tmux attach -t $SES, or autopilot/autopilot.log"; break; }
     done
     push_finish; flush_notes
     if [ $held_end = 0 ] && box_gate "any push at the end"; then
       push_wait
       if [ -f "$FLAGS/takeover" ]; then   # a start while it only waited to push: become that run
+        shadow_report              # HARNESS-12: this run's record, before the runner becomes that run
         read -r t_max t_acct t_budget t_mode < "$FLAGS/takeover"; rm -f "$FLAGS/takeover" "$FLAGS/push_wait"
         log "a start took over the runner that waited to push; it pushes in the window between phases"
         exec "$AP/autopilot.sh" _run "$t_max" "$t_acct" "$t_budget" "$t_mode"
@@ -897,6 +1061,10 @@ case "${1:-}" in
       log "runner ends on a box event or an unreadable events log"
       note "Autopilot stopped: a box event holds it, or the events log cannot be read. Nothing more starts or is pushed. Look: autopilot.sh status. When seen: autopilot.sh seen, then autopilot.sh start."
     fi
+    # HARNESS-12: the last replay, by this runner's copy (a later runner may have other code). The session
+    # ends next, and its hang-up would take a replay that has not left this process group yet. Ignored for
+    # the replay alone: the runner must still die with its session, or it reads on in this file.
+    ( trap '' HUP; shadow_report )
     tmux kill-session -t "$SES" 2>/dev/null ;;
   *) sed -n '2,/^set -u/{/^#/p}' "$0" ;;
 esac

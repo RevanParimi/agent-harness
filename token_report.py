@@ -40,7 +40,8 @@ SESSIONS = ('~/.claude/projects/-home-coder-project-StockAgent/',
 REPO = '/home/coder/project/StockAgent'
 # "### 2026-12-05 19:16 IST · FIX-045 · fresh review · ..." (the time is sometimes left out)
 HEADER = re.compile(r'^\s*### \d{4}-\d\d-\d\d[^\n·]*·([^\n·]+)·', re.M)
-STORY = re.compile(r'\b[A-Z]{2,}\d*-\d+')
+# The whole id: HARNESS-UI-1, PORT-UI-1 and UI-1 are three stories.
+STORY = re.compile(r'(?<![\w-])[A-Z]{2,}\d*(?:-[A-Z]{2,})*-\d+')
 NOT_SIZE = ('docs/planning/', 'docs/architecture-map/')          # records, and what a tool writes
 PY_TEST = re.compile(r'^([+-])\s*(?:async\s+)?def\s+(test_\w+)')
 JS_TEST = re.compile(r'^([+-])\s*(?:test|it)\(\s*([\'"`])(.+?)\2')
@@ -327,8 +328,6 @@ def ab_report(sessions, repo, lean):
 
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs', 'harness.db')
 TITLE = re.compile(r'^\s*### \d{4}-\d\d-\d\d[^\n·]*·([^\n]+)', re.M)
-# The whole id: HARNESS-UI-1, PORT-UI-1 and UI-1 are three stories (STORY above reads all as UI-1).
-WHOLE_ID = re.compile(r'(?<![\w-])[A-Z]{2,}\d*(?:-[A-Z]{2,})*-\d+')
 TYPES = ('fresh input', 'cache write', 'cache read', 'output')
 CHARS_PER_TOKEN = 3.5            # used only when no call is large enough to measure it from
 
@@ -404,7 +403,7 @@ def phase_title(log, run, sid):
                   log['titles'].get(run, [])):
         for text in reversed(texts):
             fields = [f.strip() for f in text.split(' · ')]
-            found = list(WHOLE_ID.finditer(fields[0]))
+            found = list(STORY.finditer(fields[0]))
             if found:
                 one = {m.group(0) for m in found}
                 watch = any(re.match(r'-[A-Z]\d', fields[0][m.end():]) for m in found)

@@ -8,6 +8,7 @@ keeps what led up to trouble, and ends a runaway command before the box reaches 
 Writes only in taskguard/ beside this file (never in ~/devbox):
   guard.log    a sample a minute, every 2 s while the count is high, link and monitor events
   events.log   TASK_KILL and TASK_LIMIT lines; they hold the autopilot until "seen"
+              (not the TASK_LIMIT of 700 tasks with nothing refused: a warning)
   incidents/   one report each: the processes, thread names, working folder, the script that
                ran, who started it, and the two minutes before
 

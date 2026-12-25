@@ -259,6 +259,16 @@ class TheValuesAreUsed(Product):
         self.assertIn("held until GATE-7 is done", self.runner_log())
         self.assertEqual(self.unpushed(), 1)
 
+    def test_an_empty_hold_story_holds_nothing_whatever_the_tracker_says(self):
+        """HARNESS-35: StockAgent holds no push for a story."""
+        self.commit_toml(self.toml('hold_story = "OPS-002"', 'hold_story = ""'), push=False)
+        (self.repo / "docs/planning/PI-2026-09/STATE.json").write_text("not json")
+        self.git("commit", "-q", "-am", "an unreadable tracker")
+        self.scenario("phase1.sh", "finish NOTHING_LEFT")
+        self.run_autopilot(max_phases=1)
+        self.assertEqual(self.unpushed(), 0, self.runner_log())
+        self.assertNotIn("held until", self.runner_log())
+
     def test_a_window_that_is_shut_holds_the_push(self):
         self.commit_toml(self.toml('window = "00:10-06:20"', 'window = "03:00-04:00"'), push=False)
         self.scenario("phase1.sh", "finish NOTHING_LEFT")

@@ -1,6 +1,7 @@
 """HARNESS-11: what the runner does next. Facts in, one action out.
 
-Not wired in: autopilot.sh still decides, and nothing imports this file but its tests. No tmux, git,
+autopilot.sh still decides. This is wired in only as a shadow (HARNESS-12): shadow.py gives it what the
+runner recorded and writes both answers side by side; nothing acts on an answer from here. No tmux, git,
 clock or files here: the caller reads the facts, and carries the action out. Each function stands for
 one place in autopilot.sh, which it copies, also where that is judged wrong (the story's receipt
 lists those); tests/test_decide.py runs both side by side.
@@ -59,10 +60,12 @@ class Turn(NamedTuple):
     waits: bool = False              # a background shell waits on live work outside the terminal
     busy: bool = False               # a background shell still runs real work
     wait_grace_s: int = 300
+    waits_at_alert: bool | None = None   # `waits`, looked at again as the alert is worded; None: as `waits`
 
 
 class Memory(NamedTuple):
-    held: bool = False               # once a box event holds a phase, it does to its end
+    held: bool = False               # a box event holds the phase; "seen" lifts it at once
+    held_idle: int | None = None     # the turn end not reminded because of the hold
     waiting: bool = False            # it asked for the owner
     nudges: int = 0
     idle_for: int | None = None      # the turn end already acted on
@@ -87,6 +90,17 @@ def prompt(memory: Memory, on_screen: bool, now: int) -> tuple[Action, Memory]:
     return WAIT, memory
 
 
+def look(memory: Memory, box_clear: bool) -> Memory:
+    """The box as it is now. When a hold lifts, a turn skipped under it is looked at again."""
+    if not box_clear:
+        return memory._replace(held=True)
+    if not memory.held:
+        return memory
+    if memory.idle_for == memory.held_idle:
+        memory = memory._replace(idle_for=None)
+    return memory._replace(held=False, held_idle=None)
+
+
 def turn(memory: Memory, f: Turn) -> tuple[Action, Memory]:
     """close, stop_auth, retry_wait, interrupt, no_status, rescue, remind, alert_stuck or wait.
 
@@ -96,9 +110,9 @@ def turn(memory: Memory, f: Turn) -> tuple[Action, Memory]:
     - interrupt: removes that flag too, reads the status again and asks confirm_interrupt;
     - at the start of a phase removes all three flags.
     The runner looks at the box again before it acts on any answer but close, stop_auth and wait
-    "rescued": if it has turned since, ask again, with the memory first given and box_clear=False.
+    "rescued": if it has turned since, ask again, with look(the memory first given, the first answer) and box_clear=False.
     The turn in which memory.waiting first becomes true is the one the runner logs "waits for you"."""
-    memory = memory._replace(held=memory.held or not f.box_clear)
+    memory = look(memory, f.box_clear)
     if f.status in FINAL:
         return Action("close", f.status), memory
     if f.status == "NEEDS_OWNER":
@@ -140,7 +154,7 @@ def _idle(memory: Memory, f: Turn) -> tuple[Action, Memory]:
     if at != memory.idle_for:
         memory = memory._replace(idle_for=at)
         if memory.held:
-            return Action("wait", "held, not reminded"), memory
+            return Action("wait", "held, not reminded"), memory._replace(held_idle=at)
         if memory.nudges < MAX_NUDGES:
             return Action("remind"), memory._replace(nudges=memory.nudges + 1)
         return Action("wait", "reminders used"), memory
@@ -149,7 +163,8 @@ def _idle(memory: Memory, f: Turn) -> tuple[Action, Memory]:
             first = memory.busy_for != at
             return Action("wait", "busy" if first else ""), memory._replace(busy_at=f.now, busy_for=at)
         if f.now - memory.busy_at >= f.wait_grace_s:
-            what = "still waiting on work outside it" if f.pane and f.waits else "nothing running"
+            waits = f.waits if f.waits_at_alert is None else f.waits_at_alert
+            what = "still waiting on work outside it" if f.pane and waits else "nothing running"
             return Action("alert_stuck", what), memory._replace(stuck_for=at)
     return WAIT, memory
 
@@ -163,16 +178,16 @@ def after_retry_wait(memory: Memory, why: str, status: str, box_clear: bool) -> 
     """type_continue, interrupt, or wait (held, but the phase finished meanwhile). `status` and
     `box_clear` are read after the wait. On type_continue the caller removes the time of the last turn
     end before it types."""
-    memory = memory._replace(held=memory.held or not box_clear)
+    memory = look(memory, box_clear)
     if not memory.held:
         return Action("type_continue"), memory
     return confirm_interrupt(status, why), memory
 
 
-def closed(memory: Memory, word: str, box_clear: bool) -> Action:
+def closed(word: str, box_clear: bool) -> Action:
     """How a phase that gave its last word ended: done, needs_strong, stop or held. `box_clear` is
     read after its session is closed, which can be minutes after the turn that saw the word."""
-    if memory.held or not box_clear:
+    if not box_clear:
         return Action("held")
     return Action({"DONE": "done", "NEEDS_OPUS": "needs_strong"}.get(word, "stop"))
 
@@ -260,9 +275,12 @@ def window(weekday: int, day: int, minute: int, never_days: tuple[int, ...], ope
     return not any(weekday == d and a <= minute < b for d, a, b in blackout)
 
 
-def docs_wait(minute: int, alone_from: int, only_docs: bool, oldest_age_s: int | None) -> bool:
-    """Do commits that hold only documents still wait for the next code push (HARNESS-30)?"""
-    return minute < alone_from and only_docs and oldest_age_s is not None and oldest_age_s < DOCS_STALE_S
+def docs_wait(minute: int, alone_from: int, only_docs: bool, oldest_age_s: int | None,
+              check: bool = False) -> bool:
+    """Do commits that hold only documents still wait for the next code push (HARNESS-30)? With the
+    product's own push check there are windows all day, so "alone from" ends again 4 h later (HARNESS-34)."""
+    early = minute < alone_from or (check and minute >= alone_from + 240)
+    return early and only_docs and oldest_age_s is not None and oldest_age_s < DOCS_STALE_S
 
 
 class Push(NamedTuple):
@@ -280,17 +298,23 @@ class Push(NamedTuple):
     branch: str = "main"             # these three: the checkout, when the copy is off
     status_read: bool = True
     dirty: bool = False
+    box_busy: bool = False           # a guarded run holds the box (HARNESS-34)
+    check: bool = False              # the product has its own push check (push.check, HARNESS-34), and then:
+    window_had: bool = False         # this window has had its one push
+    open_for_suite: bool = True      # open for the suite's minutes, asked in what goes out
 
 
 def push(f: Push) -> Action:
-    """none, hold, retry_later, make_copy or run_suite."""
+    """none, hold, retry_later, make_copy or run_suite. With a check `window_open` is not looked at, and
+    what may pass by itself (the fetch, the copy, the window) is retry_later, so the waiter asks again."""
+    passing = "retry_later" if f.check else "hold"
     if not f.fetched:
-        return Action("hold", "fetch failed")
+        return Action(passing, "fetch failed")
     if f.ahead is None:
         return Action("hold", "main unreadable")
     if f.ahead <= 0:
         return Action("none")
-    for ok, why in ((f.box_clear, "box"), (f.story_done, "held story"), (f.window_open, "window"),
+    for ok, why in ((f.box_clear, "box"), (f.story_done, "held story"), (f.check or f.window_open, "window"),
                     (f.origin_behind, "origin moved")):
         if not ok:
             return Action("hold", why)
@@ -298,18 +322,29 @@ def push(f: Push) -> Action:
         return Action("retry_later", "documents only")
     if f.story_suite:                # it holds the box, and the proof before the push's suite is heavy too
         return Action("retry_later", "story suite")
+    if f.box_busy:
+        return Action("retry_later", "box busy")
     if f.copy_on:
         if f.copy_ok is None:
             return Action("make_copy")
-        return Action("run_suite") if f.copy_ok else Action("hold", "copy")
-    if f.branch != "main":
+        if not f.copy_ok:
+            return Action(passing, "copy")
+    elif f.branch != "main":
         return Action("hold", "not on main")
-    if not f.status_read:
+    elif not f.status_read:
         return Action("hold", "status unreadable")
-    return Action("hold", "unfinished files") if f.dirty else Action("run_suite")
+    elif f.dirty:
+        return Action("hold", "unfinished files")
+    if f.check:
+        if f.window_had:
+            return Action("retry_later", "window had its push")
+        if not f.open_for_suite:
+            return Action("retry_later", "window")
+    return Action("run_suite")
 
 
-def after_suite(rc: int, box_clear: bool, window_open: bool, on_main: bool = True) -> Action:
+def after_suite(rc: int, box_clear: bool, window_open: bool, on_main: bool = True,
+                check: bool = False) -> Action:
     """push, hold or retry_later."""
     if rc != 0:
         if not box_clear:
@@ -318,20 +353,21 @@ def after_suite(rc: int, box_clear: bool, window_open: bool, on_main: bool = Tru
             return Action("retry_later", "another run")
         return Action("hold", {9: "settings", 8: "secret scan"}.get(rc, "suite failed"))
     if not window_open:
-        return Action("hold", "window closed during the suite")
+        return Action("retry_later" if check else "hold", "window closed during the suite")
     if not box_clear:
         return Action("hold", "box")
     return Action("push") if on_main else Action("hold", "main rewritten")
 
 
 def waiter(ahead: int | None, box_clear: bool, story_done: bool, window_open: bool,
-           round_no: int) -> Action:
+           round_no: int, check: bool = False) -> Action:
     """One round of push_wait, at the end of a run: end, push_now or sleep. On push_now the caller
     pushes and asks waiter_after_push; after each sleep, asleep, and then the next round (from 1).
-    While it sleeps, and only then, the caller keeps the waiting mark that `start` reads."""
+    While it sleeps, and only then, the caller keeps the waiting mark that `start` reads. With a push
+    check the push asks it itself, in what goes out, so every round tries (HARNESS-34)."""
     if round_no > WAITER_ROUNDS or ahead is None or ahead <= 0 or not box_clear or not story_done:
         return Action("end")
-    return Action("push_now" if window_open else "sleep")
+    return Action("push_now" if window_open or check else "sleep")
 
 
 def waiter_after_push(result: str) -> Action:

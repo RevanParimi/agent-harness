@@ -11,6 +11,10 @@
 # One guarded run at a time on the box (HARNESS-1): exit 6 means another held it and nothing ran.
 AP=$(dirname "$(readlink -f "$0")")
 "$AP/autopilot.sh" check || exit 90
+# The proof below runs tests, so nothing starts beside a guarded run of the product's (HARNESS-34: a daytime
+# window can fall inside another session's suite). The lock is the guard's (guarded_suite.py DEFAULT_LOCK).
+LOCK=$HOME/.cache/stockagent-guarded-suite.lock
+[ ! -e "$LOCK" ] || flock -n -s "$LOCK" true || { echo "another guarded run holds the box; nothing ran" >&2; exit 6; }
 SHA=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "no commit is checked out in $PWD; push held" >&2; exit 1; }
 # Exit 9: harness.toml of this commit is missing or bad, so there is no suite to run.
 CFG=$(python3 -I "$AP/config.py" "$PWD" "$AP" "$SHA") || { printf '%s\npush held\n' "$CFG" >&2; exit 9; }

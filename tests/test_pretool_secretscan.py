@@ -34,6 +34,16 @@ class Bash(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
+    def test_a_phase_cannot_mark_box_events_seen(self):
+        """HARNESS-35: `seen` now lifts a hold at once, so only the owner's session runs it."""
+        for c in ("/home/coder/project/autopilot/autopilot.sh seen", "bash -c 'autopilot.sh seen'",
+                  "python3 -I /home/coder/project/autopilot/box_events.py seen",
+                  "python3 -I /home/coder/project/autopilot/box_events.py --runner-down seen"):
+            with self.subTest(refused=c):
+                self.assertIn("the owner's word", B.decide(c, REPO) or "", c)
+        self.allowed("/home/coder/project/autopilot/autopilot.sh check", "grep -n seen autopilot.sh",
+                     "python3 -I box_events.py status")
+
     def refused(self, *commands, cwd=REPO):
         for c in commands:
             with self.subTest(refused=c):

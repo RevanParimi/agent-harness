@@ -3,8 +3,9 @@
 
 Reads ~/devbox/events.log and, beside it, the task guard's taskguard/events.log (30 Nov
 2026), and writes neither. A BOOT (a restart), OOM_KILL, ANOMALY, TASK_KILL (the guard ended a
-runaway command) or TASK_LIMIT (the box refused to start something) line holds the autopilot (no next phase, no retry, no push) until the owner has seen it. Other
-lines, RC_EXIT among them, are only listed.
+runaway command) or TASK_LIMIT (the box refused to start something) line holds the autopilot (no next
+phase, no retry, no push) until the owner has seen it. The guard's TASK_LIMIT when nothing was
+refused is written down once and holds nothing (HARNESS-35). Other lines, RC_EXIT among them, are only listed.
 
   check [--runner-down]  write down new events once and mark a phase they cut off
                          exit 0 clear, 10 an event is not seen, 11 the log cannot be read
@@ -40,6 +41,8 @@ GUARD_LOG = os.environ.get("AUTOPILOT_GUARD_EVENTS") or os.path.join(HERE, "task
 
 IST = timezone(timedelta(hours=5, minutes=30))
 STOP_KINDS = ("BOOT", "OOM_KILL", "ANOMALY", "TASK_KILL", "TASK_LIMIT")
+# The task guard's TASK_LIMIT when nothing was refused (700 tasks, no command to end): a warning, not a stop.
+WARNING_ONLY = "no single runaway command to end"
 FINAL = ("DONE", "NOTHING_LEFT", "BLOCKED", "NEEDS_OPUS", "INTERRUPTED", "STOPPED")
 SAME_RESTART_S = 30   # two BOOT lines whose restart times are this close tell of one restart
 KEPT_RESTARTS = 20
@@ -136,8 +139,12 @@ def known_restart(when: int, restarts: list[int]) -> bool:
     return any(abs(when - other) <= SAME_RESTART_S for other in restarts)
 
 
-def new_stops(events: list[Event], mark: dict) -> list[Event]:
-    """The stop events the mark does not cover, each restart once.
+def holds(ev: Event) -> bool:
+    return ev.kind in STOP_KINDS and not (ev.kind == "TASK_LIMIT" and WARNING_ONLY in ev.text)
+
+
+def new_events(events: list[Event], mark: dict) -> list[Event]:
+    """The lines of a stop kind, warnings too, that the mark does not cover, each restart once.
 
     A line counts by when it was written, so a late line is not missed; a restart counts by
     when it happened, so a second line about the same restart is not counted twice."""
@@ -156,6 +163,11 @@ def new_stops(events: list[Event], mark: dict) -> list[Event]:
             restarts.append(ev.when)
         found.append(ev)
     return found
+
+
+def new_stops(events: list[Event], mark: dict) -> list[Event]:
+    """Those that hold the autopilot."""
+    return [ev for ev in new_events(events, mark) if holds(ev)]
 
 
 def cover(mark: dict, events: list[Event]) -> None:
@@ -260,12 +272,17 @@ def check(runner_down: bool, then_seen: bool = False) -> int:
     state = load_state()
     pending = new_stops(events, state["seen"])
     cut = [run for run in (mark_interrupted(ev, runner_down) for ev in pending) if run]
-    unrecorded = new_stops(events, state["recorded"])
+    new = new_events(events, state["recorded"])
+    unrecorded = [ev for ev in new if holds(ev)]
+    warnings = [ev for ev in new if not holds(ev)]
+    if warnings:
+        add_to_owner_log("box warning, nothing is held", newest(warnings))
     if unrecorded or cut:
         facts = newest(unrecorded) + [f"Phase {r} was interrupted; it is not resumed." for r in cut]
         add_to_handoff(facts)
         add_to_owner_log("box event", facts + [
             "Until it is marked as seen (autopilot.sh seen), the autopilot starts nothing and pushes nothing."])
+    if unrecorded or cut or warnings:
         cover(state["recorded"], events)
         save_state(state)
     if not pending:

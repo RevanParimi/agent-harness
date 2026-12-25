@@ -7,7 +7,9 @@ triage/
 taskguard/
 replay/
 bench-runs/
+shadow/
 behaviour/
+tidy/
 __pycache__/
 *.pyc
 account
@@ -22,5 +24,5 @@ triage-for-handoff.*
 CLAUDE-archive.md
 # The owner's requests, in their words
 INBOX.md
-# One-off scripts
-chain-next-run.sh
+# Working notes and copies of production reads: never publish (CLEAN-008, R11). Tracked files stay tracked.
+analysis/

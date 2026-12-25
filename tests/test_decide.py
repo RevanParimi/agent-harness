@@ -24,6 +24,7 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SOURCE))
 import decide as d  # noqa: E402
+import shadow as sh  # noqa: E402  HARNESS-12: what the runner records is replayed in every comparison here
 
 RUNNER = (SOURCE / "autopilot.sh").read_text()
 T0 = 1_800_000_000                       # an invented "now", in seconds
@@ -58,6 +59,12 @@ def bash(script: str, cwd: Path) -> str:
                           timeout=600, env={"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8"})
     if done.returncode:
         raise AssertionError(f"bash exit {done.returncode}: {done.stderr[-2000:]}")
+    # HARNESS-12: a function with no stand-in (HARNESS-34's box_busy) only printed an error here, and the
+    # comparison passed without the branch ever running.
+    missing = sorted({line for line in done.stderr.splitlines()
+                      if "command not found" in line or "unbound variable" in line})
+    if missing:
+        raise AssertionError("the stand-ins miss something the runner uses: " + "; ".join(missing[:5]))
     return done.stdout
 
 
@@ -92,9 +99,17 @@ class PastCases(unittest.TestCase):
     def test_a_box_event_during_a_phase_interrupts_it_at_a_usage_limit(self):
         action, memory = turn(box_clear=False, limit=True)
         self.assertEqual(action, ("interrupt", "usage limit"))
-        self.assertTrue(memory.held, "once held, held to the phase's end")
+        self.assertTrue(memory.held)
         self.assertEqual(d.between(stop=False, n=1, most=6, kind="", p0_left=False).name, "go_on")
         self.assertEqual(d.gate(False).name, "end_held")
+
+    def test_seen_lifts_a_hold_in_the_middle_of_a_phase_and_the_turn_is_looked_at_again(self):
+        stopped = T0 - 1000
+        action, memory = turn(box_clear=False, stopped_at=stopped)
+        self.assertEqual(action, ("wait", "held, not reminded"))
+        action, memory = turn(memory, now=T0 + 20, stopped_at=stopped, freed=False)
+        self.assertFalse(memory.held)
+        self.assertEqual(action.name, "remind")
 
     def test_a_permission_prompt_alerts_after_five_minutes_and_once(self):
         memory, seen = d.Memory(), []
@@ -128,16 +143,16 @@ class PastCases(unittest.TestCase):
     def test_done_goes_on_to_the_next_phase(self):
         action, memory = turn(status="DONE")
         self.assertEqual(action, ("close", "DONE"))
-        self.assertEqual(d.closed(memory, "DONE", True).name, "done")
+        self.assertEqual(d.closed("DONE", True).name, "done")
         self.assertEqual(d.after_phase("done", True, False, 1, ""), (("next_phase", ""), 0))
 
     def test_blocked_and_nothing_left_stop_the_runner(self):
         for word in ("BLOCKED", "NOTHING_LEFT"):
-            self.assertEqual(d.closed(d.Memory(), word, True).name, "stop")
+            self.assertEqual(d.closed(word, True).name, "stop")
         self.assertEqual(d.after_phase("stop", True, False, 0, "")[0].name, "end")
 
     def test_needs_opus_restarts_the_phase_once_on_the_strong_model(self):
-        self.assertEqual(d.closed(d.Memory(), "NEEDS_OPUS", True).name, "needs_strong")
+        self.assertEqual(d.closed("NEEDS_OPUS", True).name, "needs_strong")
         self.assertEqual(d.after_phase("needs_strong", True, False, 0, "")[0].name, "restart_strong")
         self.assertEqual(d.after_phase("needs_strong", True, True, 0, "")[0].name, "end")
         self.assertEqual(d.after_phase("needs_strong", False, False, 0, "")[0].name, "end_held")
@@ -238,7 +253,9 @@ log() { case "$1" in
     *"reminders used"*) say wait:reminders-used ;;
     *"rescue ended"*) say wait:rescued ;;
   esac; }
-note() { :; }; meter() { :; }; secret_hooks() { :; }; mark_stopped() { :; }
+note() { :; }; meter() { :; }; secret_hooks() { :; }; mark_stopped() { :; }; estimate_story() { :; }
+shadow_now() { SHADOW_NOW=$NOW; }                  # the runner's own asks the shell for the time
+acct_env() { :; }; story_note() { :; }; push_note() { :; }
 lean_side() { echo off; }; effort_for() { echo high; }; tokens_of() { :; }
 tmux() { case "$1" in display-message) echo "$PANE" ;; esac; return 0; }
 send() { case "$2" in "Autopilot check"*) say remind ;; continue) say type_continue ;; /exit) BOX=$BOXC BN=0 ;; esac; }
@@ -251,6 +268,7 @@ alert_owner() { case "$1" in
   esac; }
 prompt_on_screen() { [ "$PROMPT" = 1 ]; }
 # the first look of a turn finds BOX, a later one BOXL; LATE: the phase's last word lands just then
+box_check() { box_gate; }
 box_gate() { BN=$((BN + 1)); local v=$BOX; [ "$BN" = 1 ] || v=$BOXL
   [ "$v" = 1 ] && return 0
   [ "$BN" = 1 ] || [ "$LATE" != 1 ] || printf DONE > "$CFG_STATE_DIR/runs/$PHASE_ID.status"
@@ -317,7 +335,7 @@ def decided(turns: list[dict], grace: int) -> list[str]:
             """The runner looks at the box again before it acts; turned: asked afresh."""
             action, after = d.turn(before, facts)
             if not t["box_late"] and action.name not in ("close", "stop_auth") and action.why != "rescued":
-                action, after = d.turn(before, facts._replace(box_clear=False))
+                action, after = d.turn(d.look(before, facts.box_clear), facts._replace(box_clear=False))
             return action, after
 
         action, memory = ask(memory, facts)
@@ -335,8 +353,7 @@ def decided(turns: list[dict], grace: int) -> list[str]:
         elif action.name == "alert_stuck":
             out.append("alert_stuck:" + ("nothing" if action.why == "nothing running" else "waiting"))
         elif action.name == "interrupt":
-            turned = t["box"] and not t["box_late"]
-            late = "DONE" if t["late"] and (limit or turned) else t["status"]
+            late = "DONE" if t["late"] and (limit or not t["box_late"]) else t["status"]   # a held box is looked at again
             if action.why != "Claude exited without a status":
                 limit, retry = (False, retry) if limit else (limit, False)
             if d.confirm_interrupt(late, action.why).name == "interrupt":
@@ -355,7 +372,7 @@ def decided(turns: list[dict], grace: int) -> list[str]:
         elif action.name == "no_status":
             return out + ["ret 2"]
         elif action.name == "close":
-            ended = d.closed(memory, action.why, t["box_close"]).name
+            ended = d.closed(action.why, t["box_close"]).name
             return out + [f"ret { {'done': 0, 'stop': 1, 'needs_strong': 3, 'held': 4}[ended]}"]
         else:
             raise AssertionError(action)
@@ -382,7 +399,7 @@ def random_turns(rng: random.Random) -> list[dict]:
         stopped = None                                  # None: no new turn has ended
         if i == 0 or rng.random() < 0.30:
             stopped = now - rng.choice((0, 600, 899, 900, 901, 1800, 3599, 3600, 5000, 21599, 21600, 30000))
-        box = box and rng.random() > 0.04
+        box = (box and rng.random() > 0.04) or rng.random() < 0.1    # "seen" lifts a hold
         word = rng.choices(("", "NEEDS_OWNER", "DONE", "NOTHING_LEFT", "BLOCKED", "NEEDS_OPUS", "done"),
                            (84, 6, 2, 2, 2, 2, 2))[0]
         limit, retry = rng.random() < 0.06, rng.random() < 0.05
@@ -414,7 +431,8 @@ class SameAsBash(unittest.TestCase):
                      "PROMPT_ALERT_MIN", "LIMIT_RETRY_MIN"):
             parts.append(f"{name}={value(name)}")
         parts.append(f"WAIT_GRACE_S={grace} AP={self.root}/ap RESCUE={self.root}/ap/rescue.py")
-        parts += [function(n) for n in ("age_min", "word", "finished", "held_now", "run_phase")]
+        parts += [function(n) for n in ("shadow", "shadow_marks", "age_min", "word", "finished", "held_now",
+                                        "run_phase")]
         return "\n".join(parts)
 
     def run_scenarios(self, scenarios: list[list[dict]], grace: int = 300) -> list[list[str]]:
@@ -422,6 +440,7 @@ class SameAsBash(unittest.TestCase):
             folder = self.root / f"s{n}"
             (folder / "runs").mkdir(parents=True)
             (folder / "flags").mkdir()
+            (folder / "shadow").mkdir()
             for name, text in scene(turns).items():
                 (folder / name).write_text(text)
         bash(self.phase_script(grace) + f"""
@@ -437,7 +456,18 @@ done
         theirs = self.run_scenarios(scenarios, grace)
         for n, (turns, trace) in enumerate(zip(scenarios, theirs)):
             self.assertEqual(decided(turns, grace), trace, f"scenario {n}: {turns}")
+            self.assert_shadow_of_phase(self.root / f"s{n}" / "shadow", trace, f"scenario {n}: {turns}")
         return theirs
+
+    def assert_shadow_of_phase(self, folder: Path, trace: list[str], say: str):
+        """The runner's record of the same scenario: what it says bash did is what bash did here, and
+        decide.py, asked with the recorded facts alone, does the same."""
+        files = sorted(folder.glob("*.trace"))
+        self.assertEqual(len(files), 1, say)
+        rows = sh.replay_phase(files[0].read_text().splitlines())
+        acted = [line for line in trace if not line.startswith("turn ") and line != "end-of-scenario"]
+        self.assertEqual([x for r in rows for x in r.bash], acted, say)
+        self.assertEqual([r.mine for r in rows], [r.bash for r in rows], say)
 
     def test_the_past_cases_turn_by_turn(self):
         later = lambda n: T0 + 20 * n                                     # noqa: E731
@@ -469,6 +499,9 @@ done
             [quiet(later(1), status="NEEDS_OWNER", retry=True), quiet(later(2), status="NEEDS_OWNER")],
             # 7 h idle and still waiting on work outside: reminded, then alerted as such
             [quiet(later(n), waits=True, stopped=T0 - 7 * 3600) for n in range(1, 4)],
+            # seen in mid-phase: the turn skipped while held is reminded
+            [quiet(later(1), box=False, **idle), quiet(later(2), **idle), quiet(later(3), **idle)],
+            [quiet(later(1), box=False), quiet(later(2), limit=True), quiet(later(3), status="DONE")],
             # an exit and a retry flag in one turn: the wait comes first
             [quiet(later(1), limit=True, exited=True), quiet(later(2))],
             # the box turns between the turn's first look and the act
@@ -528,11 +561,11 @@ p0_read() { :; }
 p0_next() { [ "$P0LEFT" -gt 0 ] || return 1; P0LEFT=$((P0LEFT - 1)); P0=X; }
 run_phase() { local rc=${RCS[$R]:-1}; R=$((R + 1)); PHASE_ID=id$R
   [ "$STOP_AT" = "$R" ] && touch "$FLAGS/stop"; say "phase $1 $3"; return "$rc"; }
-runner() {
-""" + body + "}\n"]
+""", function("shadow"), 'shadow_start() { say pin; }; shadow_report() { say report; }\nrunner() {\n' + body + "}\n"]
         for n, c in enumerate(cases):
             script.append(f"""
 ( CFG_STATE_DIR={self.root} FLAGS={self.root}/f{n}; mkdir -p "$FLAGS"; B=0 R=0 M=0 P0="" P0_LIST=""
+  SHADOW_FILE={self.root}/f{n}/runner.trace
   P0LEFT={c['p0']} STOP_AT={c['stop_at']} STOP_PUSH={c['stop_push']} TAKEOVER={c['takeover']}
   BOX=({' '.join(map(str, c['box']))}); RCS=({' '.join(map(str, c['rcs']))})
   echo "case {n}"; runner _run {c['most']} a 0 {c['kind']} )
@@ -543,11 +576,15 @@ runner() {
         for n, (c, text) in enumerate(zip(cases, theirs)):
             self.assertEqual(self.loop(c), text.splitlines()[1:], f"case {n}: {c}")
             said |= set(text.splitlines()[1:])
+            rows = sh.replay_runner((self.root / f"f{n}/runner.trace").read_text().splitlines())
+            self.assertEqual([r.mine for r in rows], [r.bash for r in rows], f"case {n}: {c}")
+            self.assertEqual(sum(r.kind == "after" for r in rows),
+                             sum(x.startswith("phase ") for x in text.splitlines()), f"case {n}: {c}")
         self.assertLessEqual({"take_over", "push_wait", "phase 1 strong", "stop_left"}, said)
 
     @staticmethod
     def loop(c: dict) -> list[str]:
-        box, rcs, out = iter(c["box"]), iter(c["rcs"]), []
+        box, rcs, out = iter(c["box"]), iter(c["rcs"]), ["pin"]            # the replay is pinned first
         clear = lambda: bool(next(box, 1))                                # noqa: E731
         kind, n, fails, p0, stop, ran, pushes = c["kind"], 0, 0, c["p0"], False, 0, 0
         outcome_of = {0: "done", 1: "stop", 2: "no_status", 3: "needs_strong", 4: "held"}
@@ -581,15 +618,19 @@ runner() {
                 if action.name != "restart_strong":
                     break
                 model, strong = "strong", True
+            if not (rc == 3 and not strong and not asked):                # a box event before the restart
+                out.append("report")
             if action.name != "next_phase":
                 held = action.name == "end_held"
                 break
             if action.why == "work P0":
                 kind = "p0"
         if d.at_end(held, held or clear()).name == "push_wait":           # asked only when not held
-            out.append("push_wait")
+            out += ["push_wait", "report"]                                # what the last push recorded, too
             if d.after_push_wait(bool(c["takeover"])).name == "take_over":
                 out.append("take_over")
+        else:
+            out.append("report")                                          # a box event: still its own replay
         return out + (["stop_left"] if stop else [])
 
     def test_start(self):
@@ -664,20 +705,32 @@ mkdir -p {self.root}/g{n}; touch {self.root}/g{n}/stop
                   for n in (0, 1) for w in (0, 1) for c in (0, 1)]
         cases += [{**good, "on_main": 0, "rc": rc, "window2": w, "box2": b}
                   for rc in (0, 1) for w in (0, 1) for b in (0, 1)]
+        # HARNESS-34: a guarded run on the box, and the product's own push check with one push a window
+        cases += [{**good, "box_busy": 1, "docs": n, "story": t} for n in (0, 1) for t in (0, 1)]
+        names = ("fetch", "copy", "copy_ok", "docs", "box_busy", "had", "open", "story")
+        cases += [{**good, "check": 1, **dict(zip(names, v))}
+                  for v in itertools.product((1, 0), (1, 0), (1, 0), (0, 1), (0, 1), (0, 1), (1, 0), (0, 1))]
+        cases += [{**good, "check": 1, "window": w, "rc": rc, "window2": w2, "box2": b}
+                  for w in (0, 1) for rc in (0, 1, 6) for w2 in (0, 1) for b in (0, 1)]
+        cases += [{**good, "check": 1, "copy": 0, "branch": br, "dirty": x, "had": h}
+                  for br in ("main", "story/X") for x in (0, 1) for h in (0, 1)]
         script = [r"""
 set -u
 CFG_HOLD_STORY=X CFG_STATE_DIR=$PWD CFG_ZONE=UTC CFG_DOCS_LATE=285 REPO=$PWD PUSH_COPY=$PWD LOG=/dev/null
 say() { echo "$*"; }
+later_or_hold() { if [ -n "${CFG_PUSH_CHECK:-}" ]; then say "later:$1"; else say "hold:$1"; fi; }
 log() { case "$1" in
     *"full suite on"*) say run_suite ;;
-    *"fetch failed"*) say "hold:fetch failed" ;;
+    *"a guarded run holds the box"*) say "later:box busy" ;;
+    *"this window has had its push"*) say "later:window had its push" ;;
+    *"fetch failed"*) later_or_hold "fetch failed" ;;
     *"main could not be read"*) say "hold:main unreadable" ;;
     *"held until"*) say "hold:held story" ;;
-    *"wait for a job-free window"*) say "hold:window" ;;
+    *"wait for a job-free window"*) later_or_hold window ;;
     *"origin/main moved"*) say "hold:origin moved" ;;
     *"documents only"*) say "later:documents only" ;;
     *"a story's suite holds the box"*) say "later:story suite" ;;
-    *"clean copy could not be made"*) say "hold:copy" ;;
+    *"clean copy could not be made"*) later_or_hold copy ;;
     *"not main, and the clean copy is off"*) say "hold:not on main" ;;
     *"git status unreadable"*) say "hold:status unreadable" ;;
     *"uncommitted or untracked"*) say "hold:unfinished files" ;;
@@ -685,7 +738,7 @@ log() { case "$1" in
     *"harness.toml is missing or bad"*) say "hold:settings" ;;
     *"secret scan held"*) say "hold:secret scan" ;;
     *"suite failed"*) say "hold:suite failed" ;;
-    *"window closed during"*) say "hold:window closed during the suite" ;;
+    *"window closed during"*) later_or_hold "window closed during the suite" ;;
     *"main was rewritten"*) say "hold:main rewritten" ;;
     "pushed "*) : ;;
     "push failed"*) say push_failed ;;
@@ -695,7 +748,15 @@ ahead() { echo "$AHEAD"; [ "$MAIN" = 1 ]; }
 box_gate() { BOXN=$((BOXN + 1)); local v=$BOX1; [ "$BOXN" = 1 ] || v=$BOX2
   [ "$v" = 1 ] || { say hold:box; return 1; }; }
 push_clear() { [ "$CLEAR" = 1 ]; }
-in_window() { WN=$((WN + 1)); if [ "$WN" = 1 ]; then [ "$W1" = 1 ]; else [ "$W2" = 1 ]; fi; }
+now() { :; }
+box_busy() { [ "$BOXBUSY" = 1 ]; }
+# without a check: the guard's look, then the one after the suite. With one: its timetable and --live
+# looks before the suite, and --live after it.
+in_window() { case "$*" in
+    "--for 45") PUSH_SAID=open-window ;;
+    "--for 45 --live") [ "$OPEN" = 1 ] ;;
+    *) WN=$((WN + 1)); if [ -z "${CFG_PUSH_CHECK:-}" ] && [ "$WN" = 1 ]; then [ "$W1" = 1 ]; else [ "$W2" = 1 ]; fi ;;
+  esac; }
 docs_wait() { [ "$DOCS" = 1 ]; }
 copy_on() { [ "$COPY" = 1 ]; }
 story_busy() { [ "$STORY" = 1 ]; }
@@ -712,20 +773,27 @@ git() { case " $* " in
     *" status "*) [ "$STATUS" = 1 ] || return 1; [ "$DIRTY" = 0 ] || echo " M a.py" ;;
     *" push "*) say push; [ "$PUSHED" = 1 ] ;;
   esac; }
-""", function("said_once"), function("maybe_push")]
+""", function("shadow"), function("said_once"), function("maybe_push")]
         for n, c in enumerate(cases):
             script.append(f"""
 echo "case {n}"
-rm -f "$FLAGS/docs_said" "$FLAGS/story_said"       # each case is a new runner: it has said nothing yet
-( BOXN=0 WN=0 FETCH={c['fetch']} MAIN={c['main']} AHEAD={c['ahead']} BOX1={c['box']} CLEAR={c['clear']}
+rm -f "$FLAGS"/*_said "$FLAGS/pushed_in"             # each case is a new runner: it has said nothing yet
+[ {c.get('had', 0)} = 0 ] || echo open-window > "$FLAGS/pushed_in"
+( CFG_PUSH_CHECK=({'the-check' if c.get('check') else ''}) PUSH_SAID="" BOXBUSY={c.get('box_busy', 0)} OPEN={c.get('open', 1)}
+  BOXN=0 WN=0 FETCH={c['fetch']} MAIN={c['main']} AHEAD={c['ahead']} BOX1={c['box']} CLEAR={c['clear']}
   W1={c['window']} ANCESTOR={c['ancestor']} DOCS={c['docs']} COPY={c['copy']} COPY_OK={c['copy_ok']}
-  BRANCH={c['branch']} STATUS={c['status']} DIRTY={c['dirty']} RC={c['rc']} W2={c['window2']}
+  SHADOW_FILE={self.root}/push{n}.trace BRANCH={c['branch']} STATUS={c['status']} DIRTY={c['dirty']} RC={c['rc']} W2={c['window2']}
   BOX2={c['box2']} PUSHED={c['pushed']} STORY={c.get('story', 0)} ONMAIN={c.get('on_main', 1)}
   maybe_push; say "rc $?" )""")
         theirs = bash("\n".join(script), self.root).split("case ")[1:]
         self.assertEqual(len(theirs), len(cases))
         for n, (c, text) in enumerate(zip(cases, theirs)):
             self.assertEqual(self.pushing(c), text.splitlines()[1:], f"case {n}: {c}")
+            said = [x for x in text.splitlines()[1:] if x not in ("run_suite", "push_failed") and not x.startswith("rc ")]
+            record = self.root / f"push{n}.trace"
+            rows = sh.replay_runner(record.read_text().splitlines()) if record.exists() else []
+            self.assertEqual([r.bash for r in rows], said, f"case {n}: {c}")
+            self.assertEqual([r.mine for r in rows], said, f"case {n}: {c}")
 
     @staticmethod
     def pushing(c: dict) -> list[str]:
@@ -733,14 +801,17 @@ rm -f "$FLAGS/docs_said" "$FLAGS/story_said"       # each case is a new runner: 
                        box_clear=bool(c["box"]), story_done=bool(c["clear"]), window_open=bool(c["window"]),
                        origin_behind=bool(c["ancestor"]), docs_wait=bool(c["docs"]), copy_on=bool(c["copy"]),
                        branch=c["branch"], status_read=bool(c["status"]), dirty=bool(c["dirty"]),
-                       story_suite=bool(c.get("story", 0)))
+                       story_suite=bool(c.get("story", 0)), box_busy=bool(c.get("box_busy", 0)),
+                       check=bool(c.get("check", 0)), window_had=bool(c.get("had", 0)),
+                       open_for_suite=bool(c.get("open", 1)))
         action, out = d.push(facts), []
         if action.name == "make_copy":
             action = d.push(facts._replace(copy_ok=bool(c["copy_ok"])))
         if action.name == "run_suite":
             out.append("run_suite")
             box2 = bool(c["box2"])
-            action = d.after_suite(c["rc"], box2, bool(c["window2"]), bool(c.get("on_main", 1)))
+            action = d.after_suite(c["rc"], box2, bool(c["window2"]), bool(c.get("on_main", 1)),
+                                   bool(c.get("check", 0)))
             # bash asks the box once after the suite, but not when a green run meets a closed window
         if action.name == "push":
             out.append("push")
@@ -763,6 +834,7 @@ rm -f "$FLAGS/docs_said" "$FLAGS/story_said"       # each case is a new runner: 
             steps.append(dict(ahead=0, main=1, box=1, clear=1, window=0, result=0, takeover=0))
             cases.append(steps)
         cases.append([])                                   # no window for good: it gives up after 48 h
+        checks = [int(rng.random() < 0.3) for _ in cases[:-1]] + [0]
         script = [r"""
 set -u
 CFG_HOLD_STORY=X REPO=.
@@ -778,14 +850,14 @@ sleep() { TICK=$((TICK + 1)); if [ "$TICK" = 1 ]; then say "sleep $(mark)"; [ "$
   [ "$TICK" = 30 ] && { TICK=0; I=$((I + 1)); load; }; return 0; }
 load() { read -r ahead main box clear window result takeover <<<"${STEPS[$I]:-$LAST}"; }
 ahead() { echo "$ahead"; [ "$main" = 1 ]; }
-""", function("push_wait")]
+""", function("shadow"), function("push_wait")]
         for n, steps in enumerate(cases):
             rows = " ".join('"' + " ".join(str(s[k]) for k in
                             ("ahead", "main", "box", "clear", "window", "result", "takeover")) + '"'
                             for s in steps)
             script.append(f"""
 echo "case {n}"
-( FLAGS={self.root}/w{n}; mkdir -p "$FLAGS"; I=0 TICK=0; STEPS=({rows})
+( FLAGS={self.root}/w{n}; mkdir -p "$FLAGS"; I=0 TICK=0; STEPS=({rows}); SHADOW_FILE={self.root}/w{n}/runner.trace; CFG_PUSH_CHECK=({'c' if checks[n] else ''})
   LAST="{0 if steps else 2} 1 1 1 0 0 0"; load; push_wait )""")
         theirs = bash("\n".join(script), self.root).split("case ")[1:]
         self.assertEqual(len(theirs), len(cases))
@@ -793,7 +865,8 @@ echo "case {n}"
             mine, forever = [], dict(ahead=2, main=1, box=1, clear=1, window=0, result=0, takeover=0)
             for turn_no, s in enumerate(steps or [forever] * 600, 1):
                 action = d.waiter(ahead=s["ahead"] if s["main"] else None, box_clear=bool(s["box"]),
-                                  story_done=bool(s["clear"]), window_open=bool(s["window"]), round_no=turn_no)
+                                  story_done=bool(s["clear"]), window_open=bool(s["window"]), round_no=turn_no,
+                                  check=bool(checks[n]))
                 if action.name == "push_now":
                     mine.append("push_now unmarked")
                     action = d.waiter_after_push("retry_later" if s["result"] == 6 else "hold")
@@ -803,6 +876,11 @@ echo "case {n}"
                 if d.asleep(bool(s["takeover"])).name == "end":
                     break
             self.assertEqual(mine, text.splitlines()[1:], f"case {n}: {steps}")
+            record = self.root / f"w{n}/runner.trace"
+            rows = sh.replay_runner(record.read_text().splitlines()) if record.exists() else []
+            self.assertEqual([r.mine for r in rows], [r.bash for r in rows], f"case {n}: {steps}")
+            self.assertEqual(sum(r.kind == "waiter" and r.bash == "push_now" for r in rows),
+                             sum(x.startswith("push_now") for x in text.splitlines()), f"case {n}: {steps}")
         self.assertEqual(len(theirs[-1].splitlines()) - 1, d.WAITER_ROUNDS)
 
     def test_the_window_and_the_documents_that_wait(self):
@@ -831,10 +909,11 @@ date() { case "$*" in +%u) echo "$DU" ;; +%d) printf '%02d\n' "$DD" ;; +%H) prin
                 points.append(("window", (weekday, day, minute, never, opens, closes, blackout)))
                 script.append(f"DU={weekday} DD={day} DM={minute}; in_window && echo 1 || echo 0")
         for _ in range(200):
-            minute, late = rng.choice((0, 284, 285, 286, 600)), rng.choice((0, 285))
+            minute, late = rng.choice((0, 284, 285, 286, 524, 525, 600)), rng.choice((0, 285))
+            check = int(rng.random() < 0.5)
             only, age = rng.random() < 0.7, rng.choice((None, 0, 71999, 72000, 90000))
-            points.append(("docs", (minute, late, only, age)))
-            script.append(f"DM={minute} CFG_DOCS_LATE={late} ONLY={int(only)} NOW={T0} "
+            points.append(("docs", (minute, late, only, age, bool(check))))
+            script.append(f"CFG_PUSH_CHECK=({'c' if check else ''}) DM={minute} CFG_DOCS_LATE={late} ONLY={int(only)} NOW={T0} "
                           f"OLD={'' if age is None else T0 - age}; docs_wait x && echo 1 || echo 0")
         theirs = bash("\n".join(script), self.root).split()
         self.assertEqual(len(theirs), len(points))

@@ -46,6 +46,8 @@ optional `task` (every session is this task), `prompt_task` (a pattern that read
 
 ## Which task a session belongs to
 
+- A session named by hand: the config's `named`, `{session id: task}`, for one the log files under the wrong task (a review that printed another
+  task's summary). It wins over every rule below.
 - A runner phase: the id in its last summary header (`token_report.cost_stories`). A header that only SESSION_LOG stamped on it by
   time, and that names a lane's task, is not believed.
 - A lane session: the task its prompt names; else the first listed task its answers name, newest first; else the one its commands name most.
@@ -217,10 +219,16 @@ words: it stays outside every repository.** Its form (invented):
 **In.** A number of stories, or a list: `[{"lane": "decision", "size": 3}, {}]`. `--model` takes `job=model`, or one model for every job
 (start, plan, build, check, fix, review, shared).
 
-**One story** is the mean of the finished stories known at that time; a story's weight halves every 20 stories back. A lane or a size is
-used only if every asked story gives it (the better one when both pass) and, on the older two thirds of the known stories, it lowers both the typical error of one story
-and of a run of ten. Else the output says it was not used, and the range is that of plain counts. A group with fewer than 10 known
-stories takes the mean of all, and the output says so.
+**One story** is the mean of the finished stories known at that time; a story's weight halves every 20 stories back. **This plain count is
+what is used.** A lane or a size comes back only when the record (EST8) has proved it: at least 10 of its closed stories carry it, as their
+card showed it before the work, and on those, each estimated from what had ended before it began, its typical error of one story in units is
+below the plain count's. A size also never comes back while a larger size would get a lower middle than a smaller one, in units or in
+hours. With a size in use, one that has fewer than 10 known stories takes the mean of all, held between the means of the nearest smaller and
+larger sizes that have 10, so that a rare size is not priced out of its place. Every asked story must give it (the better one when both pass). Else the output
+says why it is not used, and the range is that of plain counts.
+
+Why (24 Dec 2026): the first version took a lane or a size when it helped on the older two thirds of the stories. On stories it had not
+been chosen on, size made the estimate worse, and a 5-point story was priced below a 3-point one.
 
 **The range** comes from past errors, not from the spread of past stories. Every earlier run of as many stories as asked, all ended by
 then and each estimated as of its own start, gives real / estimate. Lower, middle and upper are the 10%, 50% and 90% points of those
@@ -246,14 +254,53 @@ two factors allow. Hours are converted by the models' shares of units, the only 
 
 **Dollars** come last, from the four token counts of each job's past mix and a price list, `{model: {"input", "cache_write_5m",
 "cache_write_1h", "cache_read", "output"}}` in dollars a million tokens. A model asked for is priced at its own prices. One price a model:
-a provider with a second price above some prompt length is priced too low or too high by this.
+a second price above some prompt length (`over`) is not used here, only named: the dollars are then too low.
 
 **`--planned`** says the stories are a split of a requirement: the range is multiplied by the measured ratio of EST5 (low by low, upper by
 high, so both bad cases together).
 
 **The backtest** (`est_backtest.py`) estimates every past run of 10 and of 20 stories from what had ended before its first story began,
-the choice of lane or size included, and once more as a plain count. **Pass line:** real use at or under the upper end in at least 9 of 10 runs, and the upper end at most
+the choice of lane or size included (only what the record had closed by then), and once more as a plain count. **Pass line:** real use at or under the upper end in at least 9 of 10 runs, and the upper end at most
 1.5 times the middle in every run; fewer than 10 runs that do not overlap is "too few to say", whatever the figures.
+
+**It failed this pass line** on the log it was built on: the upper end was wider than the line allows, and the middle ran high. The figures are
+kept beside the real data, not here. The plain count of 25 Dec does not repair this: it gives the figures the plain count already gave on past
+runs. Every estimate is "not proven".
+
+# The model factors (EST7)
+
+`est_factors.py` turns the calibration runs into what `estimate.py` needs: one passed result of each model against the base model, in units and in working time, for each job.
+
+    python3 -B est_factors.py --config <config.json> [--base opus] [--grades regrades.json] [--prices prices.json]      # prints, writes nothing
+    python3 -B est_factors.py ... --out factors.json [--same-as OLD=NEW ...]                                            # and writes the factors file and the est7_* tables
+
+**Three figures stand beside each other**, each with its range (the middle 90% when tasks and tries are drawn again):
+- *as graded*: units of all counted runs over the passed ones. Always shown first.
+- *corrected*: the same after grades corrected by hand, only when `--grades` is given: `{"runs": {folder: {"passed": 1, "why": "the card allows two readings, the hidden test one"}}}`. A correction needs a counted run and a reason, is printed with
+  it, and never changes `est3_runs`. A second entry, `"kept": {folder: why}`, names grades that were looked at and stay. Leave the option out to have every figure as graded. The factors file takes the corrected figures when there are any and names
+  the tasks (`grades_corrected`); every estimate that uses such a factor says so.
+- *every run*: no grade counts. This is what a run uses, not what a result costs. When it is far from the other two, the factor comes from who passed, not from how much was used.
+
+**The true share of passes** is given with its range (5% on each side): 12 of 12 passed still allows a true share of 78%.
+
+**From task to task.** Each task's own factor (every run) is set against the scatter between tries by an F test: p under 0.05 is "differs from task to task". With one task for each size, a difference may be the size or the task: the runs cannot tell.
+
+**To be surer** (a range within 1.25 times either way), two counts: for use alone, from the spread between tasks and between tries; and for a passed result, by drawing more tasks or more tries from the runs there are, passes and fails as they came. The search goes in steps, so its answer is a
+bracket ("9 to 12 tasks"). Both lean on the spread seen in few tasks: a planning figure, not a promise. A job below the pass line of EST3 gets neither.
+
+**The factors file** holds only what is measured, by model id, with `cases` = tasks and `no_pass`, the share of the drawings without a passed result: they are left out of the range, so above 5% the estimate says that the range is too narrow. Every job of
+`estimate.py` without a factor stands under `not_measured`, those outside the calibration (start, check, fix, shared) too: a review's factor is not a check's until it is measured.
+`--same-as` counts a past model as another one; it is a choice by hand, and every estimate prints it.
+
+**Dollars** come last, call by call: a price list entry may hold `"over": {"prompt": tokens, and the five prices}` for a second price above some prompt length. `estimate.py` has only sums to price, so it takes the lower price and says that it is too low.
+
+| Table | One row for |
+|---|---|
+| `est7_factors` | job, model, measure and kind of figure: factor, range, tasks, runs |
+| `est7_sizes` | task, model and measure: size, passes, use of a run, the task's own factor |
+| `est7_spread` | job, model and measure: spread between tasks and between tries, p, what it takes to be surer |
+| `est7_grades` | a corrected grade and its reason |
+| `est7_dollars` | job, model and kind of figure: dollars a passed result |
 
 # The record (EST8)
 
@@ -262,6 +309,14 @@ and the state file, and writes only the estimator's database.
 
     python3 -B est_record.py --config <config.json>             # fill the est_* tables from the log, close, keep
     python3 -B est_record.py --config <config.json> --report    # what is kept and how far off it was; writes nothing
+    python3 -B est_record.py --config <config.json> --show ID    # one story's newest estimate in one line; writes nothing
+
+**The runner runs it before each phase** (25 Dec 2026): `agentlog.py collect`, then the record, then `--show` for the story
+the phase takes (STATE's active story, else its next one; a P0 phase takes the P0 story; a triage phase has none). The line is in the runner's log, in
+`runs/<id>.estimate` and under that phase in `autopilot.sh status`. The config is
+`devops-product/estimator/data/config.json` beside the harness (`AUTOPILOT_EST_CONFIG` names another; without the file nothing
+runs). A step that fails or runs out of time (5 minutes each for the first two, 30 seconds for the look) is said in the
+runner's log and the phase starts all the same; what the last phase's steps printed is in `logs/estimates.log`. A runner keeps the code it started with, so this runs from its next start.
 
 **What waits** and gets an estimate: state-file tasks that are `todo` or `blocked`, their scope not paused, removed or stretch,
 and the `todo` or `waits` rows of each lane's list. A task that stands in both takes its lane and size from the state file.
@@ -289,8 +344,15 @@ log stays open.
 Read the judged rows through `est_record.judged()`, which holds these rules.
 
 **The pass line** (written 24 Dec 2026, before any estimate was closed), for units and for hours apart: used at or under the upper
-end in at least 9 of 10 judged stories, and the upper end at most 1.5 times the middle for each. Under 10 judged is "too few to say".
-The two halves are said apart. The second is the line set for a whole requirement, and one story is much harder: the method of
-24 Dec gives an upper end far above 1.5 times the middle for one story, so it fails that half until the method gets narrower.
+end in at least 9 of 10 cases, and the upper end at most 1.5 times the middle in each. Under 10 cases is "too few to say". The two halves are
+said apart. **A case is ten closed stories, in the order they began** (changed 25 Dec): one story's range is far wider than 1.5 times its
+middle, so the line could never be met story by story, and it is the line set for a whole requirement. Single stories are still counted
+(how many stayed under their own upper end). Each new estimate keeps its part of a run of ten (`detail.ten`: its middle and upper figure
+made with the range of past runs of ten); a ten's middle and upper end are the sums of its parts. A ten with an estimate that kept no part
+(made before 25 Dec, or with too few past runs) has no range.
+
+**This is not the backtest's test.** Each part is made before its own story, not before the first of its ten, so a ten is somewhat easier
+than a past run of ten. The tens are cut again at every report: a story that began early and was closed late moves them, and the verdict
+can change.
 
 **The one table that cannot be filled again** is `est8_record`: do not delete the database to refill the others.

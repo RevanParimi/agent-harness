@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import random
 import sqlite3
 import sys
 import tempfile
@@ -349,6 +350,32 @@ class Close(Queue):
         self.assertIn("AB-1", self.used())
 
 
+class Ten(Queue):
+    def test_a_new_estimate_keeps_its_part_of_a_run_of_ten(self):
+        self.db = past(60)
+        self.run_record()
+        ten = json.loads(self.rows("AB-1")[0]["detail"])["ten"]
+        self.assertEqual({m: [round(v, 6) for v in part] for m, part in ten.items()}, {"units": [4, 4], "hours": [1, 1]})
+
+    def test_the_part_is_moved_by_the_middle_error_of_past_runs_of_ten(self):
+        self.db = Db()
+        for i in range(80):
+            self.db.story(units=10 + i)
+        self.run_record()
+        row = self.rows("AB-1")[0]
+        stories = M.load(self.db.db)
+        ten = M.spread(stories, 10, "units", None)
+        alone = M.base(stories, [{}], None)
+        self.assertGreater(ten["mid"], 1.05)
+        got = json.loads(row["detail"])["ten"]["units"]
+        self.assertAlmostEqual(got[0], alone * ten["mid"])
+        self.assertAlmostEqual(got[1], alone * ten["up"])
+
+    def test_no_past_run_of_ten_keeps_no_part(self):
+        self.run_record()                                       # 20 stories: too few past runs of ten
+        self.assertEqual(json.loads(self.rows("AB-1")[0]["detail"])["ten"], {})
+
+
 class Words(Queue):
     def test_under_ten_closed_estimates_is_too_few_to_say(self):
         self.run_record()
@@ -363,9 +390,9 @@ class Words(Queue):
         text = R.say(self.db.db, self.run_record(day(120)))
         table = text.split("Record:")[1]
         self.assertLess(table.index("AB-19"), table.index("AB-10"))          # used 13 units against used 4
-        self.assertIn("units: pass line failed. Under the upper end 1 of 10 (does not hold)", table)
-        self.assertIn("hours: pass line passed. Under the upper end 10 of 10 (holds)", table)
-        self.assertNotIn("too few", table)
+        self.assertIn("units: 1 of 10 stories under their own upper end.", table)
+        self.assertIn("hours: 10 of 10 stories under their own upper end.", table)
+        self.assertIn("Stories in tens, in the order they began: 0 with a range, too few to say.", table)
 
     def test_ten_closed_without_a_range_are_too_few_to_say(self):
         self.db = past(12)
@@ -374,18 +401,29 @@ class Words(Queue):
         for i in range(10, 20):
             self.db.story(task=f"AB-{i}", at=day(92 + i), ended=day(92 + i))
         text = R.say(self.db.db, self.run_record(day(120)))
-        self.assertIn("units: 0 of them had a range: too few to say.", text)
+        self.assertIn("units: 0 of 0 stories under their own upper end.", text)
+        self.assertIn("0 with a range, too few to say.", text)
 
 
 class PassLine(unittest.TestCase):
-    @staticmethod
-    def rows(under, up=1.5, mid=1.0, count=10):
-        return [{"units_mid": mid, "units_up": up * mid, "used_units": mid * (0.5 if i < under else 9)} for i in range(count)]
+    """Closed stories are judged in tens, in the order they began: one story's range is far too wide for the line."""
 
-    def test_nine_of_ten_under_an_upper_end_one_and_a_half_times_the_middle_passes(self):
-        got = R.summary(self.rows(9, mid=0.7), "units")
-        self.assertEqual((got["cases"], got["under"], got["holds"], got["narrow"], got["passed"]), (10, 9, True, True, True))
+    @staticmethod
+    def rows(under, up=1.5, tens=10, ten=True):
+        out = []
+        for i in range(tens * 10):
+            used = 0.5 if i // 10 < under else 9
+            detail = {"ten": {"units": [1.0, up]}} if ten else {}
+            out.append({"task": f"Z-{999 - i}", "first_at": day(i), "units_mid": 1.0, "units_up": 2.4, "used_units": used,
+                        "detail": json.dumps(detail)})
+        random.Random(1).shuffle(out)                           # whatever order they come in
+        return out
+
+    def test_nine_tens_of_ten_under_an_upper_end_one_and_a_half_times_the_middle_pass(self):
+        got = R.summary(self.rows(9), "units")
+        self.assertEqual((got["tens"], got["tens_under"], got["holds"], got["narrow"], got["passed"]), (10, 9, True, True, True))
         self.assertAlmostEqual(got["real_over_middle"], 0.5)
+        self.assertEqual(got["cases"], 100)                     # each story's own range is counted, not judged
 
     def test_either_half_alone_fails_it(self):
         low = R.summary(self.rows(8), "units")
@@ -393,8 +431,16 @@ class PassLine(unittest.TestCase):
         wide = R.summary(self.rows(10, up=1.51), "units")
         self.assertEqual((wide["holds"], wide["narrow"], wide["passed"]), (True, False, False))
 
-    def test_nine_cases_have_no_verdict(self):
-        self.assertNotIn("passed", R.summary(self.rows(9, count=9), "units"))
+    def test_nine_tens_have_no_verdict(self):
+        got = R.summary(self.rows(9, tens=9), "units")
+        self.assertEqual(got["tens"], 9)
+        self.assertNotIn("passed", got)
+
+    def test_a_ten_with_an_estimate_that_kept_no_part_has_no_range(self):
+        self.assertEqual(R.summary(self.rows(10, ten=False), "units")["tens"], 0)
+        rows = self.rows(10)
+        next(r for r in rows if r["first_at"] == day(0))["detail"] = "{}"
+        self.assertEqual(R.summary(rows, "units")["tens"], 9)
 
 
 class Command(D.Box):

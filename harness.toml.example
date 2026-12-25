@@ -26,5 +26,9 @@ timeout_s = 3600
 window = "01:00-05:00"              # inside one day; the start counts, the end does not
 never_day_of_month = [1]
 blackout = ["Fri 02:00-03:00"]
+# Or, in place of window, never_day_of_month and blackout, the product's own command (HARNESS-34): exit 0 means
+# main may be pushed now. The runner asks it with `--for 45 --live` before the suite and `--live` before the
+# push, pushes once per answer line, and lets documents go alone only for 4 h from docs_alone_from.
+# check = [".venv/bin/python", "scripts/push_window.py"]
 docs_alone_from = "03:30"           # documents-only commits wait for code until then
-hold_story = "OPS-1"                # no push until the tracker says this story is done
+hold_story = "OPS-1"                # no push until the tracker says this story is done; "" for none

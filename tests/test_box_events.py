@@ -338,6 +338,30 @@ class ReadingTheLog(Sandbox):
         self.assertEqual(self.notes(), "")
         self.assertIn("RC_EXIT", self.box("status").stdout)
 
+    def test_a_task_warning_with_nothing_refused_is_written_down_and_holds_nothing(self):
+        """HARNESS-35: the guard also writes TASK_LIMIT when the box refused nothing."""
+        self.quiet_log()
+        self.line("TASK_LIMIT", ago=10, text="tasks=704 no single runaway command to end; incidents/a.txt")
+        done = self.box("check", "--runner-down")
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertIn("tasks=704", self.notes())
+        self.assertNotIn("starts nothing", self.notes())
+        status = self.box("status").stdout
+        self.assertIn("tasks=704", status)
+        self.assertNotIn("NOT SEEN", status)
+        self.assertEqual(self.box("check").returncode, 0)
+        self.assertEqual(self.notes().count("tasks=704"), 1, "written once")
+
+    def test_a_task_limit_that_refused_a_start_still_holds_beside_a_warning(self):
+        self.quiet_log()
+        self.line("TASK_LIMIT", ago=20, text="tasks=704 no single runaway command to end; incidents/a.txt")
+        self.line("TASK_LIMIT", ago=10, text="tasks=990 the box refused 3 start(s); incidents/b.txt")
+        done = self.box("check")
+        self.assertEqual(done.returncode, 10, done.stdout)
+        self.assertIn("1 event(s) not seen, the autopilot holds: TASK_LIMIT", done.stdout)
+        self.assertIn("refused 3", done.stdout)
+        self.assertNotIn("tasks=704", done.stdout)
+
     def test_seen_lifts_the_hold_and_a_second_line_about_one_restart_is_not_counted(self):
         self.quiet_log()
         self.boot(restarted_ago=4_000, logged_ago=3_000)
@@ -577,6 +601,25 @@ class Runner(Sandbox):
                 self.assertFalse((self.scen / "suite.log").exists())
                 self.assertEqual(self.status_of(self.run_ids()[0]), "DONE", "it finished by itself")
                 self.assert_held_end(phases=1)
+
+    def test_a_task_warning_during_a_phase_stops_nothing(self):
+        self.scenario("phase1.sh", 'commit; event "TASK_LIMIT tasks=704 no single runaway command to end; x"; finish DONE')
+        self.run_autopilot()
+        self.assertEqual(self.launched(), 2, self.runner_log())
+        self.assertEqual(self.unpushed(), 0)
+
+    def test_seen_in_the_middle_of_a_phase_lifts_the_hold_at_once(self):
+        """HARNESS-35: a phase seen as held is reminded again once the owner has seen the event."""
+        self.scenario("phase1.sh", 'commit; event "OOM_KILL count=1"; touch -d "20 minutes ago" "$STOPPED"')
+        self.scenario("typed1.sh", 'case "$line" in "Autopilot check"*) finish DONE ;; esac')
+        self.assertEqual(self.ap_sh("start", "2").returncode, 0)
+        self.wait_for(lambda: "a box event holds" in self.runner_log(), "the hold")
+        self.assertEqual(self.typed(), "")
+        self.assertEqual(self.ap_sh("seen").returncode, 0)
+        self.wait_for(lambda: self.launched() == 2, "the next phase")
+        self.wait_for(lambda: not self.running(), "the runner to end")
+        self.assertIn("Autopilot check", self.typed())
+        self.assertEqual(self.unpushed(), 0)
 
     def test_an_unreadable_log_during_a_phase_stops_the_next_phase_and_the_push(self):
         self.scenario("phase1.sh", 'commit; rm "$AUTOPILOT_EVENTS_LOG"; finish DONE')

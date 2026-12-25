@@ -392,6 +392,49 @@ class Fill(Box):
         self.assertEqual(self.story(db, "AB-1")["calls"], 8)
         self.assertEqual(self.story(db, "shared:manual chat")["calls"], 1)
 
+    def test_a_session_named_by_hand_goes_to_that_task_whatever_header_it_showed(self):
+        self.story_phase()
+        log = self.log
+        log.session("rv")                                       # a review that printed another task's header
+        log.phase("r2", "rv", started=at(20))
+        log.ask("rv", 1, at(20), answered_at=at(21), answer=header("AB-1"))
+        log.call("rv", 1, at(20, 30))
+        log.call("rv", 2, at(21))
+        log.db.execute("INSERT INTO summaries VALUES ('y', ?, ?, 'RS-9', 'r2', '')",
+                       (at(21), "RS-9 · fresh review · light"))
+        self.config["named"] = {"rv": "RS-9", "gone": "RS-9"}   # a name for a session the log does not hold is ignored
+        db = self.fill()
+        self.assertEqual(self.story(db, "AB-1")["calls"], 8)
+        self.assertEqual(self.story(db, "RS-9")["calls"], 2)
+        self.assertIn("review", self.jobs(db, "RS-9"))       # its own summary's words say what it was
+
+    def test_a_session_named_by_hand_leaves_the_other_hand_sessions_of_its_task(self):
+        log = self.log
+        for n, sid in enumerate(("h1", "h2", "h3")):
+            log.session(sid, kind="manual", started=at(10 * n))
+            log.ask(sid, 1, at(10 * n), by="owner", answered_at=at(10 * n + 1),
+                    answer=header("AB-5") if sid != "h3" else "no header here")
+            log.call(sid, 1, at(10 * n + 1))
+        log.session("s1", kind="subagent", parent="h3", started=at(21))
+        log.call("s1", 1, at(22))
+        self.config["named"] = {"h3": "AB-5", "s1": "AB-2"}     # a subagent goes with its parent, whatever is named
+        db = self.fill()
+        self.assertEqual(self.story(db, "AB-5")["calls"], 4)
+        self.assertIsNone(self.story(db, "AB-2"))
+
+    def test_a_lane_session_named_by_hand_still_counts_as_work_on_its_task(self):
+        self.log.session("screen", kind="manual")
+        self.log.ask("screen", 1, at(0), by="owner", answered_at=at(1), answer="SCR-1 is done")
+        self.log.call("screen", 1, at(1))
+        self.log.session("chat", kind="manual", started=at(30))
+        self.log.ask("chat", 1, at(30), by="owner", question="status?", answered_at=at(31), answer=header("SCR-1"))
+        self.log.call("chat", 1, at(31))
+        (self.root / "screens" / "state" / "v1.transcript").write_text("/x/screen.jsonl\n")
+        self.config["named"] = {"screen": "SCR-1"}
+        db = self.fill()
+        self.assertEqual(self.story(db, "SCR-1")["calls"], 1)
+        self.assertEqual(self.story(db, "shared:manual chat")["calls"], 1)
+
     def test_every_call_lands_somewhere(self):
         self.story_phase()
         log = self.log
