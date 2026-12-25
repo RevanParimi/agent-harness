@@ -104,3 +104,6 @@ In the SCR-2 run the ten sizes were measured in the installed Chromium by a scri
 computer. It waits first now. A figure that is drawn (a bar's height) is not checked by it: each page tests that itself.
 
 Run the check on an address that opens with nothing over the page. With a sheet open already (`alerts?problem=…`, `proof?task=…`) it measures the page behind the sheet and calls it covered; it opens the sheet itself in its own turn.
+
+"Not opened: one summary" on Decisions is no fault of the page when none of the six newest summaries lacks a session (every one then links to its session, and there is nothing to
+open there). It came up on 25 Dec 2026 as the log moved on between two runs of the same code.
