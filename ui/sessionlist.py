@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Every session of the harness, and one of them in full: what the Sessions page shows. Read-only.
 
-    python3 ui/sessions.py                   # the list
-    python3 ui/sessions.py --id 0310-2100-p1 # one session: a phase by its run, any other by its session id
+    python3 ui/sessionlist.py                   # the list
+    python3 ui/sessionlist.py --id 0310-2100-p1 # one session: a phase by its run, any other by its session id
 
 The rules (what filled a session, what a cut is, who started it) are in RULES.md; change both together.
 """

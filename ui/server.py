@@ -4,7 +4,7 @@
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py) and the estimator's database (points.py, estimates.py, models.py, track.py), and writes nothing. One
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessionlist.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py) and the estimator's database (points.py, estimates.py, models.py, track.py), and writes nothing. One
 thing it starts: a requirement typed on the Estimate page is split into stories by a model (estimates.Splits), one at a time. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
@@ -37,7 +37,7 @@ import plan  # noqa: E402
 import points  # noqa: E402
 import receipts  # noqa: E402
 import rules  # noqa: E402
-import sessions  # noqa: E402
+import sessionlist  # noqa: E402
 import track  # noqa: E402
 
 PORT = 8768
@@ -144,7 +144,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.night_json(parse_qs(url.query).get("night", [None])[0])
             elif url.path == "/sessions.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: sessions.list_data(db, seen), "The sessions cannot be worked out.")
+                self.answer(lambda: sessionlist.list_data(db, seen), "The sessions cannot be worked out.")
             elif url.path == "/cost.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
                 self.answer(lambda: cost.cost_data(db, seen), "The cost cannot be worked out.")
@@ -192,7 +192,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.answer(lambda: splits.one(ident), "The split cannot be read.")
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
-                self.answer(lambda: sessions.one_data(db, ident), "The session cannot be worked out.")
+                self.answer(lambda: sessionlist.one_data(db, ident), "The session cannot be worked out.")
             elif url.path in FILES:
                 name, kind = FILES[url.path]
                 body = (HERE / "web" / name).read_bytes()
@@ -239,7 +239,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
         def answer(self, work, otherwise: str) -> None:
             try:
                 data = work()
-            except sessions.NotFound:
+            except sessionlist.NotFound:
                 self.send_json(404, {"error": f"This {'summary' if self.path.startswith('/summary') else 'session'} is not in the log."})
                 return
             except plan.NotFound:

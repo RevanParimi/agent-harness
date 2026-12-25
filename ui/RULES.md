@@ -188,9 +188,9 @@ sessions in view, round at the ends.
 The mock-up's step strip (Read, Plan, Write, Test) and its A/B choice: the log does not hold them. Task titles in
 plain words are not in the log either; the page has the task id, the step and the note.
 
-# The Sessions page's data (`sessions.py`; tests `tests/test_ui_sessions.py`)
-    python3 ui/sessions.py                    # every session
-    python3 ui/sessions.py --id 0310-2100-p1  # one: a phase by its run, any other by its session id
+# The Sessions page's data (`sessionlist.py`; tests `tests/test_ui_sessions.py`)
+    python3 ui/sessionlist.py                    # every session
+    python3 ui/sessionlist.py --id 0310-2100-p1  # one: a phase by its run, any other by its session id
 
 ## Which sessions
 Every phase (also one with no session record), every chat (`manual`) and every bench trial, newest first. A helper (it has a
@@ -418,7 +418,7 @@ is and which events hold the autopilot is the harness's own rule: `box_events.py
   against 1,616), as the guard reads between the monitor's minutes. The monitor's log reaches back about five days, the guard's to 30 Nov; before that only the daily line is left.
 - **A day is the clock's day in India**, as in the daily line, not a night.
 - **What was largest at the peak**: of the largest processes the sample names, one name counts once and three are shown. Only as long as the monitor's log holds that minute. A name can be cut (the log cuts at 110 characters).
-- **An event** is a line of the two events logs, a restart once however often it is told of. **Not seen** is `box-events.json`, by the runner's own rule.
+- **An event** is a line of the two events logs, a restart once however often it is told of. **Not seen** is `box-events.json`, by the runner's own rule (`box_events.new_stops`). Close to the process limit with nothing refused is a warning that holds nothing (`warning`, HARNESS-35).
 - **The process limit itself** (1,000) leaves no event line: the box counts the starts it refused (`refused=` in the guard's log), from 0 at every restart. A rise is an event; rises within ten minutes
   of each other are one. What was counted when the guard was first switched on (40,737 on 30 Nov) is an event "before" that minute, as long as the log still begins with that start. The guard replaces its log every few weeks,
   so a written incident (`taskguard/incidents/20261130-0703-….md`, "40737 (starts refused)") counts too, at its own minute, once with what the log says of the same starts or the same day.
@@ -538,7 +538,9 @@ Read beside the database: `config.json` (lists, models, repositories), `prices.j
 - **`queue.json`** is what can be picked, **`estimate.json?stories=…&model=build:…`** the estimate (no `stories`: all that wait), **`estimate.json?planned=6`** that of planned stories. A story that no longer waits is left out and named (`gone`).
 - **A planned story is only counted.** How many real stories a planned one becomes was measured (EST5); how good the sizes in a split are was not, so they are neither used nor shown.
 - **What the estimator refuses** (too few stories, a factors file that cannot be right) is its own sentence, in `cannot`.
-- **How it did on past runs** is that of the same way of estimating: with sizes, or as a plain count.
+- **How it did on past runs** is that of the same way of estimating: with sizes, or as a plain count. It says on which day that was tried (`at`).
+- **Whether points or a lane count** is the estimator's decision, from the record's judged stories alone (`proof`: how many, and how far off with and without; `chosen`: the better one that passed; `use`: the one used, `null` when a picked story does not give it).
+- **`notes`** are the estimator's own remarks on the chosen models (grades corrected by hand, a range too narrow, a second price for long calls), word for word. Left out: whom a model counts as, which the page says itself, and what is under 5% of the past's work.
 
 **The one thing a page can start: `POST /split`.** The typed words go to the model the split was tested with, through the `claude` program and the account this server was started with, with no tools (`est_split.call`),
 beside the names of the folders and code files of the chosen repository. One at a time. Words and stories stay in the server's memory (the last 20), are written nowhere, and are gone when it starts again. The same words are not asked twice.
@@ -550,7 +552,8 @@ Another site cannot start one: it needs a header that a foreign page cannot send
 - **Units first, working time second, dollars last.** The bar runs from the lower to the upper end, the line is the middle; both scales begin at nothing. One unit is explained under them, with what the middle finished story took.
 - **It always says "an estimate, not proven"**, as its test on past runs failed (24 Dec: the range is too wide). The panel "How far can I trust it?" begins with this estimate's own width (upper end / middle, against the line of 1.5), then the tests on past runs, of units and of hours, and that the split's own test failed. Change these words only when `est6_figures` says "passed".
 - **"8 in 10"** is what the range is made of: the 10% and the 90% point of how far past runs of as many stories were off. With fewer than ten runs that share no story it says "too few to lean on".
-- **A larger story can lower the estimate**: past stories of 5 points took less than those of 3 (24 Dec). While points count, the page says so with the figures and says what the Points page found on the newest stories (`newer`, its own verdict), with a link.
+- **What of a story counts** gives the record's figures as the reason, also when nothing counts (25 Dec: points were further off than the plain count, so every story counts the same). With points in use it adds what the Points page found on the newest stories (`newer`, its own verdict).
+  A larger story can no longer lower the estimate: the estimator does not use points while they would do so, and holds a rare size between its neighbours. A test holds that.
 - **The yardstick** is this estimate's own average a story. The middle past story stands beside it when the average is far above, as a few long stories pull it up.
 - **A picked story is never out of sight**: a list that is not opened shows its first six and those picked, or its button says how many more are. One taken off stays where it is. Each tab keeps its own choice until the page is left.
 - **Not measured** is said for a job whose model was never compared, in the headline too. A job's past models are named with their version, a line for each family, or "only Opus" would seem to contradict it. The figures shown then are those of the models of the past, and every one of them says so. Never take an unknown factor as 1.
@@ -591,17 +594,25 @@ Can I trust the estimate. Read-only. Which estimate counts, which stories are ju
 - **One entry a story**: the estimate that counts (the last one made before its first work, else the newest), the others made for it beside it (`again`), what it used, and both by job. Without the record's tables the page says that nothing is kept.
 - **`stands`**: `judged`; `late` and `partly` (closed, never judged); `reopened`; `begun`; `waits`; `gone` (finished or off its list, and its use not read yet); `unknown` (the lists cannot be read). What is open comes from `est_record.queued()`, so it is of this minute while the figures are of the record's last filling.
 - **As fresh as `est_record.py`'s last run**, which nothing starts by itself yet. The line under the headline names the time of the log and how many stories have finished or left their lists since.
-- **`past`** holds the runs of the same way of estimating as the kept ones (with sizes, or as a plain count), each as what it used against its own middle.
+- **`past`** holds the runs of the same way of estimating as the newest kept one (with sizes, or as a plain count), each as what it used against its own middle.
+- **`line`** is `est_record.summary()`: `cases` and `under` count single stories, `tens` and `tens_under` the groups of ten that are judged. Added here: `full` (whole tens of judged stories, also those without a range) and `ten` (the range of ten stories together, by the
+  part of a ten that each estimate kept: the narrowest, the widest, and ten stories like the widest; estimates never judged are not in it).
+- **`method`** and `use` are today's, and each estimate has its own: the record also holds the estimates of earlier methods.
 
 ## What the page says (`web/recordlogic.js`, `web/record.js`; tests `tests/test_ui_track_page.py`, `tests/test_ui_track_browser.py`)
 - **Every row is drawn in times its own middle**, so one line runs through all rows: the bar is the range, the line its middle, the dot what the story used. The scale is that of all judged stories, so a filter moves nothing; it follows a story up to 4 times its middle, and one past the scale stands at the edge with a flat side.
 - **The worst miss first**: farthest from the middle, whether more or less (0.25 is as far as 4). Within 5% of the middle reads "as estimated".
 - **Inside, above, below** its range; the ends belong to it. The range is made to hold 8 in 10 (the 10% and 90% point of past errors), but the page names one target only, the line to pass: three shares side by side confused.
 - **Why** names the job farthest from what was expected of it, in the direction the story went. It says where, not whose fault.
-- **The headline** says first what waiting cannot mend: while the ranges are wider than the line allows, "not yet: the ranges are too wide to rely on", and how many of the 10 are judged. With narrow ranges and under 10 judged "too few to say", with how they came out so far. From 10 on "yes", "not yet" (the ranges are too wide) or "no" (too many went past the upper end). It follows the measure, and with a filter speaks only of what is chosen.
-- **The line to pass** has two parts, and the width is known before anything is judged: one story's range is 2.4 times its middle (24 Dec), the line is 1.5. So it says "it cannot pass as it is". It and the past follow the measure, not the filter.
+- **The headline** says first what waiting cannot mend: while every kept estimate's range for ten stories is wider than the line allows, "not yet: even for ten stories together the ranges are too wide to rely on", and how many stories are judged of the 100 it takes at least.
+  With narrow ranges and under ten judged groups "too few to say", with how the stories came out so far. From ten groups on "yes", "not yet" (the ranges are too wide) or "no" (too many went past the upper end). It follows the measure, and with a filter speaks only of what is chosen.
+- **The line to pass** has two parts, and is judged on **groups of ten stories, in the order they began** (`est_record.tens`), since 25 Dec: one story's range is over twice its middle, so the line of 1.5 could never be met story by story. The page says that this was changed after the line was written.
+  The width can be known before anything is judged: it "cannot pass as it is" only when the narrowest kept range for ten is already too wide; when only some are, it is open. Its widths have two decimals, as 1.53 against a line of 1.5 would read "1.5". A full group that holds an estimate kept without a range for ten
+  counts for nothing, and the page says so. The groups are cut again at each filling, so a verdict can change. The line and the past follow the measure, not the filter.
 - **With nothing judged** (or nothing under the filter) the past runs take the list's place, with the switch. A dot there is one run at its place in **its own** range (lower end, middle, upper end), never against another run's range: that made a true sentence look false. Runs with too few separate ones say so in their own row.
-- **A larger story can be estimated lower**: the page says so with its figures and gives the reason that holds. A size with fewer than 10 finished stories when the estimate was made (`alike`) is estimated like any story; else its recent stories, which count most, used less. It leads to Points only in the second case. (The first wording, "past stories of that size did not take more", was false for 8 points: none has finished.) **A choice with none in it** cannot be tapped, and nothing used has no bar.
+- **Estimates of an earlier method** are named above the list, as they say little about today's. The first version let points count and put 5 points below 3; as long as the list shows that, the page says it with the figures, and that it is repaired.
+- **"Every story counts the same for now"** stands above the stories that wait when points do not count, or nobody would see why 8 points have the estimate of 2. It counts those of an earlier method apart.
+- **A choice with none in it** cannot be tapped, and nothing used has no bar.
 - **An estimate never judged is in no figure of the judged**, though its use is shown when the story is opened.
 - **Left:** a chart over time waits for more judged stories; the record is filled by hand; shared work is in no single story's estimate, so nothing here speaks of it.
 

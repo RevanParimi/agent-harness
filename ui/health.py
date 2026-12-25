@@ -243,6 +243,8 @@ def told(ev: box_events.Event, unseen: set[str]) -> dict:
         got |= {"memory": figures.get("anon"), "line": int(line[1]) if line else None}
     elif ev.kind in ("TASK_KILL", "TASK_LIMIT"):
         got |= {"tasks": figures.get("tasks")}
+        if ev.kind == "TASK_LIMIT":
+            got["warning"] = not box_events.holds(ev)          # nothing was refused: it holds nothing
     return got
 
 

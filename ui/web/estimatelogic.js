@@ -137,11 +137,19 @@
 
   /* ---------- how far to trust it ---------- */
 
-  /* a larger size that took less than a smaller one: the pair furthest apart */
-  function upside(sizes) {
-    let most = null;
-    for (const a of sizes) for (const b of sizes) if (b.size > a.size && num(b.units) !== num(a.units) && b.units < a.units && (!most || a.units - b.units > most.a.units - most.b.units)) most = { a, b };
-    return most;
+  /* which of a story's facts count, and why: the record's judged stories decide it, not this page (docs/ESTIMATOR.md) */
+  const FACT = { size: ['Points', 'they were', 'points were'], lane: ['A lane', 'it was', 'the lane was'] };
+  function tried(group, p) {
+    const [name, were] = FACT[group];
+    if (p.with == null) return `${name} can be tried on ${p.cases ? `only ${p.cases}` : 'none'} so far.`;
+    return p.with < p.plain - 1e-9 ? `${name} did, but would put a larger story below a smaller one.` : `${name} did not: ${were} typically ${percent(p.with)} off on ${p.cases}, the plain count ${percent(p.plain)}.`;
+  }
+  function counting(e) {
+    const own = e.use && e.proof[e.use], better = own && `on ${own.cases} finished stories of the track record ${FACT[e.use][2]} typically ${percent(own.with)} off, a plain count ${percent(own.plain)}.`;
+    if (e.use === 'size') return { href: 'points', text: `A story’s points count, its lane does not: ${better} ${newer(e.newer)}` + (e.thin.length ? ` There are too few finished stories of ${and(e.thin.map(sized))}, so those count as any story, held between the sizes around them.` : '') };
+    if (e.use === 'lane') return { href: 'record', text: `A story’s lane counts, its points do not: ${better}` };
+    if (e.chosen) return { href: 'record', text: `${e.chosen === 'size' ? 'Points' : 'The lane'} would count, but a story is picked that has none. So every story counts the same here.` };
+    return { href: 'record', text: `Every story counts the same. Points or a lane count only once they come nearer than this plain count on at least ${FEW} finished stories of the track record. ${tried('size', e.proof.size)} ${tried('lane', e.proof.lane)}` };
   }
 
   function trust(q, s, e) {
@@ -152,17 +160,13 @@
       const wide = both.some(t => t.widest > WIDE + 1e-9), high = both.some(t => t.under < UNDER - 1e-9), failed = both.some(t => t.verdict === 'failed'), passed = both.every(t => t.verdict === 'passed');
       const over = t => 1 - t.under, past = (t, short) => over(t) > 1e-9 ? `passed it in ${percent(over(t))} of the runs${over(t) > 1 - UNDER + 1e-9 ? `, and the line is ${percent(1 - UNDER)}` : ''}` : short ? 'never did' : 'never passed it';
       const real = !h ? `The real units ${past(u)}.` : over(u) <= 1e-9 && over(h) <= 1e-9 ? 'The real units never passed it, nor did the real hours.' : `The real units ${past(u)}. The real hours ${past(h, over(u) > 1e-9)}.`;
-      const text = `${own}On ${u.runs} past runs of ${u.of} stories it was up to ${u.widest.toFixed(1)} times for units${h ? ` and ${h.widest.toFixed(1)} times for hours` : ''}. ${real}`;
+      const text = `${own}On ${u.runs} past runs of ${u.of} stories${u.at ? `, tried on ${S.date(S.dayOf(u.at))},` : ''} it was up to ${u.widest.toFixed(1)} times for units${h ? ` and ${h.widest.toFixed(1)} times for hours` : ''}. ${real}`;
       const head = passed ? 'It passed its test on past stories.' : !failed ? 'Too few past runs to say.' : high ? 'Its test failed: the real use was too often higher.' : wide ? 'Its test failed: the range is too wide.' : 'Its test failed.';
       out.push({ head, text: text + (!passed && !failed ? ` Only ${u.separate} of those runs share no story with another.` : '') });
     }
     if (e.planned) out.push({ head: e.planned.passed ? 'How many stories it becomes is the largest unknown.' : 'The number of stories failed its test' + (out[0].head.startsWith('Its test failed') ? ' too.' : '.'), text: `One planned story became ${num(e.planned.middle)} real ones in ${e.planned.cases} past requirements, from ${num(e.planned.low)} to ${num(e.planned.high)}. The range holds both bad cases together, so it is wide. Each planned story counts the same.` });
-    else {
-      const has = new Set(e.ids), unsized = (q.queue || []).some(x => has.has(x.id) && x.size == null);
-      const less = upside(e.sizes), text = e.use === 'size' ? 'A story’s points count, its lane does not: that made the estimates of the older stories better. ' + newer(e.newer) + (less ? ` Past stories of ${sized(less.b.size)} took less than those of ${sized(less.a.size)} (${num(less.b.units)} against ${num(less.a.units)} units), so a larger story can lower the estimate.` : '') : e.use === 'lane' ? 'A story’s lane counts, its points do not.'
-        : unsized ? 'The points do not count here: with a story picked that has none, all count the same.' : 'Every story counts the same: on past stories neither points nor lane made the estimate better.';
-      out.push({ head: 'What of a story counts', text: text + (e.thin.length ? ` There are too few past stories of ${and(e.thin.map(sized))}, so those count as any story.` : ''), ...(e.use === 'size' && { href: 'points' }) });
-    }
+    else out.push({ head: 'What of a story counts', ...counting(e) });
+    if (e.notes.length) out.push({ head: 'About the models chosen', text: e.notes.map(n => upper(n.replace(/claude-[a-z\d-]+/g, modelName)) + '.').join(' '), href: 'models' });
     if (e.gone.length) out.push({ head: 'Left out', text: `${and(e.gone)} no longer wait${e.gone.length === 1 ? 's, so it is' : ', so they are'} not in it.` });
     if (e.shared.chats || e.shared.bench) out.push({ head: 'Not in it', text: `Chats that belong to no story took another ${percent(e.shared.chats)} lately, and test runs of models ${percent(e.shared.bench)}.` });
     return out;

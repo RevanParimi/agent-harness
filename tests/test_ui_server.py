@@ -17,6 +17,12 @@ import server  # noqa: E402
 from test_ui_night import NIGHT, Base  # noqa: E402
 
 
+class Names(unittest.TestCase):
+    def test_no_module_of_the_app_has_the_name_of_a_program_beside_it(self):
+        """Both folders are searched for modules (the estimator's programs stand beside this one), so the first found would be taken for the other."""
+        self.assertEqual({p.name for p in (AP / "ui").glob("*.py")} & {p.name for p in AP.glob("*.py")}, set())
+
+
 class Served(Base):
     def setUp(self):
         super().setUp()

@@ -12,7 +12,6 @@ import argparse
 import hashlib
 import json
 import sqlite3
-import statistics as st
 import subprocess
 import sys
 from contextlib import closing
@@ -41,7 +40,7 @@ def kept(db: sqlite3.Connection) -> dict[str, list[dict]]:
     for task, n, queue, lane, size, method, made, known, detail, *row in db.execute(
             f"SELECT task, n, queue, lane, size, method, made_at, known, detail, {', '.join(figures)} FROM est8_record ORDER BY task, n"):
         found, held = dict(zip(figures, row)), json.loads(detail or "{}")
-        out.setdefault(task, []).append({"n": n, "where": queue, "lane": lane, "size": size, "method": method, "made_at": made, "known": known, "use": held.get("use"),
+        out.setdefault(task, []).append({"n": n, "where": queue, "lane": lane, "size": size, "method": method, "made_at": made, "known": known, "use": held.get("use"), "ten": held.get("ten") or {},
                                          "jobs": held.get("jobs", {}), **{m: {b: found[f"{m}_{b}"] for b in BOUNDS} for m in MEASURES}})
     return out
 
@@ -73,12 +72,6 @@ def stories_of(path: Path, db: sqlite3.Connection, judged: list[dict]) -> list[d
     for task, job, units, working in db.execute("SELECT task, job, units, working_s FROM est_jobs WHERE task IN (SELECT task FROM est8_record)"):
         jobs.setdefault(task, {})[job] = {"units": units, "hours": (working or 0) / 3600}
     lists, named = places(path, db)
-    method = record.M
-    ended = method.load(db)
-
-    def alike(e: dict) -> int | None:
-        """How many finished stories of its size the estimate knew: under method.MIN of them it was estimated like any story. None: by size it was not."""
-        return sum(s["size"] == e["size"] for s in method.known_at(ended, method.time_of(e["made_at"]))) if e["use"] == "size" and e["size"] is not None else None
 
     def stands(task: str) -> str:
         if task in counted:
@@ -94,7 +87,7 @@ def stories_of(path: Path, db: sqlite3.Connection, judged: list[dict]) -> list[d
         mine = next((e for e in all_of_it if e["n"] == counted.get(task)), all_of_it[-1])
         units, hours, first, last, closed = used.get(task, (None,) * 5)
         out.append({"id": task, "title": named.get(task), "stands": stands(task), "where": mine["where"], "size": mine["size"], "lane": mine["lane"],
-                    "estimate": {**{k: mine[k] for k in ("made_at", "known", "jobs", *MEASURES)}, "alike": alike(mine)},
+                    "estimate": {k: mine[k] for k in ("made_at", "known", "method", "use", "ten", "jobs", *MEASURES)},
                     "again": [{k: e[k] for k in ("made_at", "size", *MEASURES)} for e in all_of_it if e is not mine],
                     "used": {"units": units, "hours": hours, "jobs": jobs.get(task, {})} if task in used else None, "first": first, "last": last, "closed_at": closed})
     return out
@@ -118,18 +111,28 @@ def within(used: float, low: float, up: float) -> float:
     return 1 + (used - 1) / side if side > 0 else 1.0
 
 
+def of_ten(stories: list[dict], measure: str) -> dict | None:
+    """The range of ten stories together, before enough tens are judged: how far its upper end lies from its middle, at the least and at the
+    most, by the part of a ten that each estimate kept; and ten stories like the widest. One that is never judged is not in it."""
+    parts = [s["estimate"]["ten"][measure] for s in stories if s["stands"] not in ("late", "partly") and s["estimate"]["ten"].get(measure)]
+    parts = sorted((up / mid, mid, up) for mid, up in parts if mid > 0)
+    if not parts:
+        return None
+    wide, mid, up = parts[-1]
+    ten = estimates.est_record.TEN
+    return {"narrow": parts[0][0], "wide": wide, "mid": mid * ten, "up": up * ten}
+
+
 def worked_out(path: Path, db: sqlite3.Connection) -> dict:
     record = estimates.est_record
     if not {"est8_record", "est8_used"} <= tables(db):
-        return {"kept": 0, "stories": [], "line": {m: {"cases": 0, "under": 0, "kept_widest": None} for m in MEASURES}, "past": past_of(db, None)}
+        return {"kept": 0, "stories": [], "use": None, "line": {m: {"cases": 0, "under": 0, "tens": 0, "tens_under": 0, "full": 0, "ten": None} for m in MEASURES}, "past": past_of(db, None)}
     judged = record.judged(db)
     stories = stories_of(path, db, judged)
     latest = db.execute("SELECT detail FROM est8_record ORDER BY made_at DESC, task LIMIT 1").fetchone()
-    line = {}
-    for m in MEASURES:
-        wide = [s["estimate"][m]["up"] / s["estimate"][m]["mid"] for s in stories if s["estimate"][m]["up"] is not None and s["estimate"][m]["mid"]]
-        line[m] = {**record.summary(judged, m), "kept_widest": max(wide, default=None)}
-    return {"kept": db.execute("SELECT COUNT(*) FROM est8_record").fetchone()[0], "stories": stories, "line": line, "past": past_of(db, latest and json.loads(latest[0] or "{}").get("use"))}
+    use = json.loads(latest[0] or "{}").get("use") if latest else None
+    line = {m: {**record.summary(judged, m), "full": len(judged) // record.TEN, "ten": of_ten(stories, m)} for m in MEASURES}
+    return {"kept": db.execute("SELECT COUNT(*) FROM est8_record").fetchone()[0], "stories": stories, "use": use, "line": line, "past": past_of(db, use)}
 
 
 def record_data(path: Path = DB, seen: str | None = None, now: datetime | None = None) -> dict:
@@ -138,7 +141,7 @@ def record_data(path: Path = DB, seen: str | None = None, now: datetime | None =
     try:
         with closing(estimates.reading(path)) as db:
             meta = dict(db.execute("SELECT key, value FROM est_meta"))
-            got = {"filled_at": meta.get("filled_at"), "collected_at": meta.get("log_collected"), "cases": record.CASES, "few": record.M.MIN, "under": record.UNDER, "width": record.WIDTH, **worked_out(path, db)}
+            got = {"filled_at": meta.get("filled_at"), "collected_at": meta.get("log_collected"), "cases": record.CASES, "ten": record.TEN, "method": record.M.METHOD, "under": record.UNDER, "width": record.WIDTH, **worked_out(path, db)}
     except sqlite3.Error as exc:
         raise Unread(f"{type(exc).__name__}: {exc}") from exc
     mark = hashlib.sha256(json.dumps(got).encode()).hexdigest()[:16]

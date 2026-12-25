@@ -12,7 +12,7 @@ RUN = ("const L = require(process.argv[1]);"
        "require('readline').createInterface({ input: process.stdin }).on('line', line => { let out; try {"
        "const [name, ...args] = JSON.parse(line), got = L[name](...args); out = { got: got === undefined ? null : got }; } catch (error) { out = { error: String(error.stack) }; }"
        "process.stdout.write(JSON.stringify(out) + '\\n'); })")
-OPUS, SONNET, OLD = "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5"
+OPUS, SONNET, HAIKU, OLD = "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-5"
 
 
 def waits(ident, size=3, where="state", **more):
@@ -34,11 +34,14 @@ def job(name, units, hours, model=None, past=None, stories=100, cases=None, meas
             "past_models": past or {OPUS: 1.0}, "cases": cases}
 
 
+PROOF = {"lane": {"cases": 12, "with": .5, "plain": .43}, "size": {"cases": 14, "with": .3, "plain": .43, "ordered": True}}
+
+
 def estimate(count=5, **more):
     total = {"units": span(8.2, 15.04, 28), "hours": span(4, 9.4, 17)}
-    return {"ids": ["WEB-1", "WEB-2", "WEB-3", "SCR-1", "SCR-2"][:count], "gone": [], "count": count, "known": 185, "use": "size", "thin": [], "sizes": [{"size": 1, "units": 1.4, "hours": .8}, {"size": 2, "units": 2.2, "hours": 1.1}, {"size": 3, "units": 3.8, "hours": 2.2}], "range": {"units": {"runs": 168, "separate": 34}, "hours": {"runs": 168, "separate": 34}},
+    return {"ids": ["WEB-1", "WEB-2", "WEB-3", "SCR-1", "SCR-2"][:count], "gone": [], "count": count, "known": 185, "use": "size", "thin": [], "chosen": "size", "proof": PROOF, "notes": [], "range": {"units": {"runs": 168, "separate": 34}, "hours": {"runs": 168, "separate": 34}},
             "total": total, "past_total": total, "planned": None,
-            "tested": [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.66, "verdict": "failed"},
+            "tested": [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.66, "verdict": "failed", "stories": 180, "at": "2027-03-09T20:00:00Z"},
                        {"of": 20, "measure": "units", "runs": 96, "separate": 5, "under": 1, "widest": 1.82, "verdict": "too few to say"},
                        {"of": 10, "measure": "hours", "runs": 135, "separate": 14, "under": 1, "widest": 2.485, "verdict": "failed"}],
             "jobs": [job("plan", 3, .4), job("build", 7, 5, past={OPUS: .56, OLD: .12, SONNET: .32}), job("fix", 4, 3)], "shared": {"units": 1.04, "hours": 1, "chats": .17, "bench": .17},
@@ -294,7 +297,7 @@ class Trust(Page):
 
     def test_a_failed_test_is_told_with_its_reason_and_this_estimates_own_width(self):
         self.assertEqual(self.view(estimate())["trust"][0], {"head": "Its test failed: the range is too wide.",
-                         "text": "Here the upper end is 1.9 times the middle for units and 1.8 times for hours; the line we set is 1.5. On 135 past runs of 10 stories it was up to 1.7 times for units and 2.5 times for hours. The real units never passed it, nor did the real hours."})
+                         "text": "Here the upper end is 1.9 times the middle for units and 1.8 times for hours; the line we set is 1.5. On 135 past runs of 10 stories, tried on 10 March, it was up to 1.7 times for units and 2.5 times for hours. The real units never passed it, nor did the real hours."})
         t = {"units": span(1.9, 8.5, 40), "hours": span(1, 4, 20)}
         self.assertTrue(self.view(estimate(1, total=t, past_total=t))["trust"][0]["text"].startswith("Here the upper end is 4.7 times the middle for units and 5.0 times for hours; the line we set is 1.5."))
 
@@ -320,23 +323,53 @@ class Trust(Page):
         self.assertEqual(self.view(estimate(tested=[{**ok, "separate": 5, "verdict": "too few to say"}]))["trust"][0]["head"], "Too few past runs to say.")
         self.assertEqual(self.view(estimate(tested=[]))["trust"][0]["head"], "This way of estimating was never tested here.")
 
-    def test_which_facts_of_a_story_count(self):
-        self.assertIn("A story’s points count, its lane does not: that made the estimates of the older stories better. Whether it holds for the newer ones is on the Points page.", " ".join(self.texts(estimate())))
+    def counts(self, *a, **more):
+        return next((t for t in self.view(*a, **more)["trust"] if t["head"] == "What of a story counts"), None)
+
+    def test_when_points_count_the_record_is_the_reason(self):
+        got = self.counts(estimate())
+        self.assertEqual((got["text"], got["href"]), ("A story’s points count, its lane does not: on 14 finished stories of the track record points were typically 30% off, a plain count 43%. Whether it holds for the newer ones is on the Points page.", "points"))
         for units, hours, says in (("unsure", "unsure", "points were no proven help"), ("better", "better", "points helped"), ("worse", "worse", "points made it worse"),
                                    ("worse", "unsure", "points made it worse by tokens and were no proven help by working time")):
             newer = {"tokens": {"newest": 50, "says": units}, "hours": {"newest": 50, "says": hours}}
-            self.assertIn(f"made the estimates of the older stories better. On the newest 50 stories, {says}.", " ".join(self.texts(estimate(newer=newer))))
-        self.assertNotIn("lower the estimate", " ".join(self.texts(estimate())))
-        self.assertIn("The points do not count here: with a story picked that has none, all count the same.", " ".join(self.texts(estimate(use=None))))
-        q = queue(queue=[waits("WEB-1")])
-        self.assertIn("Every story counts the same: on past stories neither points nor lane made the estimate better.", " ".join(self.texts(estimate(1, use=None), q=q)))
-        self.assertIn("There are too few past stories of 8 points, so those count as any story.", " ".join(self.texts(estimate(thin=[8]))))
+            self.assertIn(f"a plain count 43%. On the newest 50 stories, {says}.", self.counts(estimate(newer=newer))["text"])
+        self.assertTrue(self.counts(estimate(thin=[8]))["text"].endswith(" There are too few finished stories of 8 points, so those count as any story, held between the sizes around them."))
+        # both proved better: the better one is used
+        self.assertIn("A story’s points count, its lane does not:", self.counts(estimate(proof={**PROOF, "lane": {"cases": 12, "with": .4, "plain": .43}}))["text"])
 
-    def test_a_larger_size_that_took_less_is_said(self):
-        sizes = [{"size": 2, "units": 2.2, "hours": 1}, {"size": 3, "units": 3.8, "hours": 2}, {"size": 5, "units": 3.0, "hours": 1.7}, {"size": 8, "units": 3.5, "hours": 1.7}]
-        self.assertIn("Past stories of 5 points took less than those of 3 points (3.0 against 3.8 units), so a larger story can lower the estimate.", " ".join(self.texts(estimate(sizes=sizes))))
+    def test_when_the_lane_counts(self):
+        got = self.counts(estimate(use="lane", chosen="lane", proof={"lane": {"cases": 12, "with": .2, "plain": .43}, "size": {"cases": 3}}))
+        self.assertEqual((got["text"], got["href"]), ("A story’s lane counts, its points do not: on 12 finished stories of the track record the lane was typically 20% off, a plain count 43%.", "record"))
 
-    def test_what_counts_leads_to_the_points_page_when_points_count(self):
+    def test_when_every_story_counts_the_same_the_record_says_why(self):
+        why = lambda size, lane: self.counts(estimate(use=None, chosen=None, proof={"size": size, "lane": lane}))["text"]  # noqa: E731
+        rule = "Every story counts the same. Points or a lane count only once they come nearer than this plain count on at least 10 finished stories of the track record. "
+        self.assertEqual(why({"cases": 14, "with": .5309, "plain": .432, "ordered": False}, {"cases": 4}), rule + "Points did not: they were typically 53% off on 14, the plain count 43%. A lane can be tried on only 4 so far.")
+        self.assertIn("Points can be tried on only 9 so far.", why({"cases": 9}, {"cases": 0}))
+        self.assertEqual(why({"cases": 0}, {"cases": 1}), rule + "Points can be tried on none so far. A lane can be tried on only 1 so far.")
+        self.assertEqual(why({"cases": 12, "with": .3, "plain": .43, "ordered": False}, {"cases": 10, "with": .43, "plain": .43}),
+                         rule + "Points did, but would put a larger story below a smaller one. A lane did not: it was typically 43% off on 10, the plain count 43%.")
+        self.assertEqual(self.counts(estimate(use=None, chosen=None))["href"], "record")
+
+    def test_a_story_that_does_not_give_what_would_count(self):
+        self.assertEqual(self.counts(estimate(use=None))["text"], "Points would count, but a story is picked that has none. So every story counts the same here.")
+        self.assertEqual(self.counts(estimate(use=None, chosen="lane"))["text"], "The lane would count, but a story is picked that has none. So every story counts the same here.")
+
+    def test_no_word_is_left_of_a_larger_story_that_lowers_the_estimate(self):
+        for more in ({}, {"use": None, "chosen": None}, {"use": "lane", "chosen": "lane"}):
+            said = " ".join(self.texts(estimate(**more)))
+            self.assertNotIn("lower the estimate", said)
+            self.assertNotIn("older stories", said)
+
+    def test_the_estimators_remarks_on_the_chosen_models(self):
+        got = next(t for t in self.view(estimate(notes=["the factors of build rest on grades corrected by hand (build-3: 5 runs)", HAIKU + " costs more above 100,000 prompt tokens: its dollars here are too low"]))["trust"] if t["head"] == "About the models chosen")
+        self.assertEqual((got["text"], got["href"]), ("The factors of build rest on grades corrected by hand (build-3: 5 runs). Haiku 5.5 costs more above 100,000 prompt tokens: its dollars here are too low.", "models"))
+        self.assertNotIn("About the models chosen", [t["head"] for t in self.view(estimate())["trust"]])
+
+    def test_the_day_of_its_test_is_said(self):
+        self.assertIn("On 135 past runs of 10 stories, tried on 10 March, it was up to 1.7 times", self.view(estimate())["trust"][0]["text"])
+
+    def test_each_reason_leads_to_its_page(self):
         self.assertEqual([t.get("href") for t in self.view(estimate())["trust"]], [None, "points", None])
 
     def test_what_is_not_in_it(self):

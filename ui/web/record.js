@@ -5,7 +5,7 @@
 'use strict';
 const L = RecordLogic, { $, el, button, keyed, tip, segmented, nameOf } = Parts;
 const { filters } = Shell, { filter } = filters;
-const FEW = 8, MORE = 20, SOME = 5;        // of the judged and of a group that waits, shown before "more"
+const FEW = 8, MORE = 20, SOME = 5, NAMES = 6;        // of the judged and of a group that waits, shown before "more"; and how many half ranges a scale may span with all its names
 const WHAT = { units: 'Units', hours: 'Working time' }, LAND = { all: 'All', over: 'Above', inside: 'Inside', under: 'Below' };
 const STATE = { met: 'Met', not: 'Not met', open: 'Open' };
 
@@ -47,7 +47,8 @@ function spread(places, from, to) {
   mid.style.left = at(1);
   plot.append(band, mid);
   places.forEach((x, n) => { const i = el('i', 'dot'); i.style.left = at(x); i.style.top = 14 + n * 2 % 5 * 18 + '%'; plot.append(i); });
-  ['lower', 'middle', 'upper'].forEach((text, i) => { const t = said('', text); t.style.left = at(i); names.append(t); });
+  const wide = to - from <= NAMES;                          // else the three names would run into each other: the line is the middle, as in the list's key
+  ['lower', 'middle', 'upper'].forEach((text, i) => { if (i === 1 && !wide) return; const t = said('', text); t.style.left = at(i); names.append(t); });
   box.append(plot);
   line.append(names);
   for (const e of [box, line]) e.setAttribute('aria-hidden', 'true');
@@ -77,6 +78,7 @@ function judged() {
   const p = panel('tr-list', 'Estimated, and what it used', measure()), v = view;
   if (!v.tally.all) { p.append(el('p', 'tr-says', v.filtered ? 'None of these is judged yet.' : 'The first ones appear here once a story with an estimate is finished.')); return p; }
   if (v.tallyLine) p.append(el('p', 'tr-says', v.tallyLine));
+  if (v.older) p.append(el('p', 'mut tr-more', v.older));
   const lands = segmented(Object.fromEntries(Object.entries(LAND).map(([k, name]) => [k, `${name} (${v.tally[k]})`])), chosen.land, k => { chosen.land = k; chosen.shown = FEW; render(); }, 'Landed');
   Object.keys(LAND).forEach((k, i) => { lands.children[i].disabled = !v.tally[k]; });
   p.append(lands);
@@ -109,14 +111,14 @@ function test() {
     li.append(said('bdg', STATE[x.state]), said('name', x.head), said('sub', x.text));
     ul.append(li);
   }
-  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. The second part was set for a whole requirement; one story alone is harder to foretell.' + (view.filtered ? ' This is always of all stories.' : '')));
+  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. Later it was changed to count stories in tens, in the order they began: one story alone is too hard to foretell.' + (view.filtered ? ' This is always of all stories.' : '')));
   return p;
 }
 /* while nothing is judged this stands in the list's place, with the switch */
 function past(first) {
   const v = view.past, p = panel('tr-past', 'Tried on past stories', ...(first ? [measure()] : [])), runs = el('div', 'tr-runs');
   p.classList.toggle('first', first);
-  p.append(el('p', 'tr-says', v.says), el('p', 'mut', 'Each run of finished stories was estimated from what had been finished before it began. A dot is one run: where what it used lies in its own range.'));
+  p.append(el('p', 'tr-says', v.says), el('p', 'mut', 'Each run of finished stories was estimated from what had been finished before it began. A dot is one run: where what it used lies in its own range. ' + v.tried));
   for (const r of v.rows) {
     const box = el('div', 'tr-run');
     box.append(el('h3', '', r.name), el('p', 'typical', `Typically ${r.typical}`), ...spread(r.places, v.from, v.to), el('p', 'sub', r.text));
@@ -133,7 +135,7 @@ const side = (...panels) => { const box = el('div', 'tr-side'); box.append(...pa
 function open_() {
   const p = panel('tr-open', 'Kept, not judged');
   p.append(el('p', 'mut', 'An estimate is made before the work begins and never changed. Once the story is finished, what it used is set beside it.'));
-  if (view.smaller) { const more = el('p', 'mut tr-more', view.smaller.text + ' '); if (view.smaller.points) more.append(way('points', 'See the Points page', 'points')); p.append(more); }
+  if (view.same) { const more = el('p', 'mut tr-more', view.same + ' '); more.append(way('why', 'See why on the Estimate page', 'estimate')); p.append(more); }
   for (const g of view.open) {
     const box = el('div', 'tr-group'), head = el('div', 'tr-head'), list = el('div', 'tr-cells'), all = chosen.more[g.key], shown = all ? g.stories : g.stories.slice(0, SOME + 1);
     head.append(el('h3', '', g.name), said('sub', String(g.stories.length)));

@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "ui"), str(ROOT / "tests")]
 
+import est_record  # noqa: E402
 import est_split  # noqa: E402
 import estimate as M  # noqa: E402
 import estimates  # noqa: E402
@@ -101,8 +102,8 @@ class Box:
 
     def tested(self, name="3 units", **more):
         with self.est.db() as db:
-            db.execute("CREATE TABLE IF NOT EXISTS est6_figures(name, value)")
-            db.execute("INSERT INTO est6_figures VALUES(?, ?)", (name, json.dumps({"runs": 135, "separate": 14, "share under upper": 1, "worst upper/middle": 1.66, "verdict": "failed", "method": M.METHOD, **more})))
+            db.execute("CREATE TABLE IF NOT EXISTS est6_figures(name TEXT PRIMARY KEY, value TEXT, at TEXT)")
+            db.execute("INSERT INTO est6_figures VALUES(?, ?, '2027-03-09T20:00:00Z')", (name, json.dumps({"runs": 135, "separate": 14, "share under upper": 1, "worst upper/middle": 1.66, "verdict": "failed", "stories": 38, "method": M.METHOD, **more})))
 
 
 class Data(unittest.TestCase):
@@ -234,8 +235,17 @@ class Figures(Data):
         (self.box.folder / "prices.json").unlink()
         self.assertEqual([self.estimate("WEB-90")[k] for k in ("dollars", "priced")], [None, False])
 
-    def sizes_decide(self):
-        """A longer past, in which the size decides what a story took and a plain count cannot follow; four stories had 5 points."""
+    def judged(self, count, lane="light", size=None, off=0):
+        """The record of `count` finished stories, each with an estimate made before its work; its card gave the points it has, or `size`."""
+        with self.box.est.db() as db:
+            db.executescript(est_record.TABLES)
+            rows = db.execute("SELECT task, points, first_at, last_at, units FROM est_stories WHERE finished = 1 ORDER BY first_at DESC LIMIT ? OFFSET ?", (count, off)).fetchall()
+            for task, points, first, last, units in rows:
+                db.execute("INSERT INTO est8_record VALUES(?, 1, 'state', ?, ?, ?, ?, ?, 30, 1, 2, 3, 1, 2, 3, '{}')", (task, lane, size or points, M.METHOD, first, first))
+                db.execute("INSERT INTO est8_used VALUES(?, ?, 1, ?, ?, ?, ?, ?)", (task, units, first, last, last, last, last))
+
+    def sizes_decide(self, judged=12):
+        """A longer past, in which the size decides what a story took and a plain count cannot follow; four stories had 5 points. The record has judged the newest."""
         with self.box.est.db() as db:
             names = [r[1] for r in db.execute("PRAGMA table_info(est_stories)")]
             for i in (1, 2):
@@ -244,19 +254,50 @@ class Figures(Data):
             db.execute("UPDATE est_stories SET points = CASE WHEN CAST(substr(task, 5) AS INT) / 8 * 7 % 5 < 2 THEN 1 ELSE 3 END")
             db.execute("UPDATE est_stories SET units = points * points")
             db.execute("UPDATE est_stories SET points = 5 WHERE task IN ('BLD-36', 'BLD-37', 'BLD-38', 'BLD-39')")
+        self.judged(judged)
 
-    def test_a_size_with_few_past_stories_is_named_when_sizes_are_used(self):
+    def test_sizes_are_used_once_the_record_has_proved_them(self):
         self.sizes_decide()
-        got = self.estimate("WEB-90", "WEB-91")
-        self.assertEqual((got["use"], got["thin"]), ("size", [5]))
-        # what one story of each size took, for the sizes with enough stories, as the estimator weighs them
-        with self.box.est.db() as db:
-            known = M.load(db)
+        got, own = self.estimate("WEB-90", "WEB-91"), self.raw([{"lane": "light", "size": 3}, {"lane": "decision", "size": 5}])
+        self.assertEqual((got["use"], got["chosen"], got["thin"]), ("size", "size", [5]))         # 5 points: only four finished stories have them
+        self.assertEqual((got["proof"], got["total"]), (own["errors"], own["total"]))
+        self.assertEqual(got["proof"]["size"]["cases"], 12)
+        self.assertLess(got["proof"]["size"]["with"], got["proof"]["size"]["plain"])
         self.assertEqual(got["newer"], P.points_data(self.box.est.path)["foretell"])       # the Points page's own verdict
-        self.assertEqual([(x["size"], round(x["units"], 6)) for x in got["sizes"]], [(n, round(M.base(known, [{"size": n}], "size"), 6)) for n in (1, 3)])
+
+    def test_sizes_the_record_has_not_proved_are_not_used(self):
+        self.sizes_decide(judged=9)                                 # the same past, one judged story short
+        got = self.estimate("WEB-90", "WEB-91")
+        self.assertEqual((got["use"], got["chosen"], got["thin"], got["newer"], got["proof"]["size"]), (None, None, [], None, {"cases": 9}))
+
+    def test_a_larger_story_is_never_estimated_lower(self):
+        """The fault of the first version: 5 points, of which few and small ones had finished, came out below 3 points."""
+        self.sizes_decide()
+        with self.box.est.db() as db:
+            db.execute("UPDATE est_stories SET units = 1 WHERE points = 5")
+        one = lambda ident: self.estimate(ident)["total"]["units"]["mid"]  # noqa: E731
+        self.assertEqual(self.estimate("WEB-91")["use"], "size")
+        self.assertGreaterEqual(one("WEB-91"), one("WEB-90") - 1e-9)
+
+    def test_a_story_without_a_size_among_them_makes_it_a_plain_count(self):
+        self.sizes_decide()
+        got = self.estimate("WEB-90", "SCR-90")
+        self.assertEqual((got["use"], got["chosen"]), (None, "size"))
+
+    def test_what_the_estimator_adds_about_the_chosen_models_is_passed_on(self):
+        self.box.write("prices.json", {**PRICES, SONNET: {**PRICES[SONNET], "over": {"prompt": 100000}}})
+        self.box.write("factors.json", {"base": OPUS, "same_as": {"old": OPUS}, "grades_corrected": {"build": {"build-3": 2}}, "jobs": {"build": {SONNET: {"units": 2.0, "hours": 1.0, "cases": 12, "no_pass": .08}}}})
+        got = self.estimate("WEB-90", models={"build": OPUS})["notes"]
+        self.assertEqual(len(got), 3, got)
+        for words in ("grades corrected by hand (build-3: 2 runs)", "8% of the draws behind the factor of build on " + SONNET, SONNET + " costs more above 100,000 prompt tokens"):
+            self.assertTrue(any(words in note for note in got), got)
+        (self.box.folder / "factors.json").unlink()
+        self.box.write("prices.json", PRICES)
+        self.assertEqual(self.estimate("WEB-90")["notes"], [])
 
     def test_a_planned_story_has_no_size_also_when_sizes_count(self):
         self.sizes_decide()
+        self.assertEqual(self.estimate("WEB-90")["use"], "size")
         self.assertIsNone(self.estimate(planned=3)["use"])
 
     def test_how_it_did_on_past_runs_is_the_test_of_the_way_it_was_made(self):
@@ -264,8 +305,8 @@ class Figures(Data):
         self.box.tested("10 units", **{"worst upper/middle": 9})
         self.box.tested("20 units, plain count", method="older")
         got = self.estimate("WEB-90")
-        self.assertEqual((got["use"], got["sizes"], got["newer"]), (None, [], None))
-        self.assertEqual(got["tested"], [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.66, "verdict": "failed"}])
+        self.assertEqual((got["use"], got["newer"]), (None, None))
+        self.assertEqual(got["tested"], [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.66, "verdict": "failed", "stories": 38, "at": "2027-03-09T20:00:00Z"}])
 
     def test_a_planned_split_counts_each_story_alike_and_takes_the_measured_ratio(self):
         got = self.estimate(planned=3)

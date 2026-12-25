@@ -172,16 +172,16 @@ def stamped(path: Path, name: str) -> float | None:
 def tested(db: sqlite3.Connection, use: str | None) -> list[dict]:
     """How this way of estimating did on past runs (est_backtest.py): a plain count is judged as a plain count."""
     try:
-        rows = db.execute("SELECT name, value FROM est6_figures ORDER BY name").fetchall()
+        rows = db.execute("SELECT name, value, at FROM est6_figures ORDER BY name").fetchall()
     except sqlite3.OperationalError:
         return []
     out = []
-    for name, value in rows:
+    for name, value, at in rows:
         what, _, plain = name.partition(", ")
         got, (of, measure) = json.loads(value), what.split(" ")
         if got.get("method") == estimator.METHOD and bool(plain) != bool(use):
             out.append({"of": int(of), "measure": measure, "runs": got.get("runs"), "separate": got.get("separate"), "under": got.get("share under upper"),
-                        "widest": got.get("worst upper/middle"), "verdict": got.get("verdict")})
+                        "widest": got.get("worst upper/middle"), "verdict": got.get("verdict"), "stories": got.get("stories"), "at": at})
     return sorted(out, key=lambda r: (r["measure"] != "units", r["of"]))
 
 
@@ -198,21 +198,22 @@ def worked_out(path: str, mark: str, asked: tuple, models: tuple, planned: bool)
         known = estimator.load(db)
         did = tested(db, got["use"])
     sizes = sorted({size for _, size in asked if size is not None}) if got["use"] == "size" else []
-    # what one past story of each size took, the newest weighing most: a larger size can have taken less, and then a larger story lowers the estimate
-    each = [{"size": n, **{m: estimator.base(known, [{"size": n}], "size", m) for m in estimator.MEASURES}} for n in sorted({k["size"] for k in known if k["size"] is not None})
-            if sum(k["size"] == n for k in known) >= estimator.MIN] if got["use"] == "size" else []
     try:
         newer = points_data(place)["foretell"] if got["use"] == "size" else None       # do points help on the newest stories: the Points page's verdict
     except (Unread, ImportError):
         newer = None
     part = lambda measure: sum(j[f"past_{measure}"] for j in got["jobs"]) * got["shared"][f"{measure}_share"]      # noqa: E731
     return {
-        "count": got["count"], "known": got["known"], "use": got["use"], "thin": [s for s in sizes if sum(k["size"] == s for k in known) < estimator.MIN], "sizes": each, "newer": newer,
+        "count": got["count"], "known": got["known"], "use": got["use"], "thin": [s for s in sizes if sum(k["size"] == s for k in known) < estimator.MIN], "newer": newer,
+        # which of lane and size the record has proved best, and how both did there: the reason why one counts or not
+        "chosen": got["chosen"], "proof": got["errors"],
         "range": got["range"], "total": got["total"], "past_total": got["past_total"], "planned": got["planned"], "tested": did,
         "jobs": [{**{k: j[k] for k in ("job", "model", "units", "hours", "past_units", "past_hours", "past_stories")}, "past_models": got["past_models"].get(j["job"], {}),
                   "cases": min((c or 0 for c in j["factor_cases"]), default=None)} for j in got["jobs"]],
         "shared": {"units": part("units"), "hours": part("hours"), "chats": got["shared"]["chats_share"], "bench": got["shared"]["bench_share"]},
         "not_measured": [text.split(" on ", 1) for text in got["not_measured"]], "compared": bool(factors and factors.get("jobs")),
+        # the estimator's own remarks on the chosen models; what the page says itself (whom a model counts as) and what is of no weight are left out
+        "notes": [note for note in got["notes"] if not re.search(r" counted as |^left out of the past mix", note)],
         "same_as": sorted((factors or {}).get("same_as", {}).items()), "priced": prices is not None, "dollars": got["dollars"], "past_dollars": got["past_dollars"], "no_price": got["no_price"]}
 
 

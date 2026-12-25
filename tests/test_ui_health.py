@@ -171,14 +171,21 @@ class Health(unittest.TestCase):
     # --- events
     def test_every_event_once_newest_first_and_what_is_not_seen(self):
         got = [(e["kind"], e["at"][8:16], e["seen"]) for e in self.read()["events"]]
-        self.assertEqual(got, [("link", "09T20:00", True), ("full", "09T08:13", False), ("killed", "09T06:00", False), ("memory", "08T05:00", True), ("restart", "07T03:59", True)])
+        self.assertEqual(got, [("link", "09T20:00", True), ("full", "09T08:13", True), ("killed", "09T06:00", False), ("memory", "08T05:00", True), ("restart", "07T03:59", True)])
 
     def test_an_event_says_what_was_measured(self):
         full, _, memory, restart = self.read()["events"][1:]
         self.assertEqual((full["tasks"], memory["memory"], memory["line"], restart["gap_s"], restart["memory"]), (700, 4100, 4000, 45, 800))
 
     def test_without_the_mark_nothing_was_seen_as_the_harness_has_it(self):
-        self.assertEqual([e["seen"] for e in self.read(seen="{")["events"]], [True, False, False, False, False])
+        self.assertEqual([e["seen"] for e in self.read(seen="{")["events"]], [True, True, False, False, False])
+
+    def test_close_to_the_limit_holds_only_when_a_start_was_refused(self):
+        """HARNESS-35: with nothing refused it is a warning, by the runner's own rule."""
+        full = self.read()["events"][1]
+        self.assertEqual((full["kind"], full["warning"], full["seen"]), ("full", True, True))
+        full = self.read(guard_events="2027-03-09T08:13:38Z TASK_LIMIT tasks=998 the box refused 3 start(s); incidents/x.txt\n")["events"][1]
+        self.assertEqual((full["kind"], full["warning"], full["seen"], full["tasks"]), ("full", False, False, 998))
 
     # --- the process limit itself: the counter of refused starts
     def refused(self, *counts, first="2027-03-08 09:59:00 IST  START pid 7; logs closely\n"):

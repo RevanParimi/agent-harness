@@ -1,4 +1,4 @@
-/* The Sessions page's sums: the JSON of sessions.py in, what the page says out. No DOM here, so the tests run it
+/* The Sessions page's sums: the JSON of sessionlist.py in, what the page says out. No DOM here, so the tests run it
    in node. The rules are in ../RULES.md; change both together. */
 (function (root) {
   'use strict';

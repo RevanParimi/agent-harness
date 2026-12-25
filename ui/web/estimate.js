@@ -198,11 +198,12 @@ function way(key, text, href) {
   a.addEventListener('click', event => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); Shell.visit(href); });
   return a;
 }
+const SEE = { points: 'See the Points page', record: 'See the track record', models: 'See how the models compare' };
 function trust(v) {
   const p = panel('es-trust', 'How far can I trust it?'), dl = el('dl');
   for (const t of v.trust) {
     const dd = el('dd', '', whole(t.text));
-    if (t.href) dd.append(way('to:' + t.href, 'See the Points page', t.href));
+    if (t.href) dd.append(way('to:' + t.href, SEE[t.href], t.href));
     dl.append(el('dt', '', t.head), dd);
   }
   p.append(dl);

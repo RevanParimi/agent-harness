@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 import decisions  # noqa: E402
 import night  # noqa: E402
 import server  # noqa: E402
-import sessions  # noqa: E402
+import sessionlist  # noqa: E402
 from test_ui_night import when  # noqa: E402
 from test_ui_sessions import NOW, Log  # noqa: E402
 
@@ -227,7 +227,7 @@ class Whole(Decisions):
         self.assertEqual(got["parts"], [{"title": None, "items": ["Found it. It was old."]}, {"title": "What went wrong", "items": ["One thing. A line."]},
                                         {"title": "Commits and pushes", "items": ["none."]}, {"title": "Needs you", "items": ["may I stop it?"]},
                                         {"title": "Next", "items": ["WEB-9."]}])
-        with self.assertRaises(sessions.NotFound):
+        with self.assertRaises(sessionlist.NotFound):
             decisions.summary_data(self.path, "y")
 
 

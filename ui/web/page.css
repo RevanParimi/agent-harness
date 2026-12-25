@@ -1365,6 +1365,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 
 .tr-says{font-size:18px;font-weight:500;line-height:1.35;margin:8px 0 12px}
 #tr-list .seg button:disabled{color:#8E86A8;cursor:default}
+.tr-more{margin-bottom:14px}
 .tr-more .go{display:flex;width:max-content;min-height:40px;align-items:center;color:var(--ink)}
 .tr-key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--ink2);margin-top:14px}
 .tr-key span{display:flex;align-items:center;gap:7px}

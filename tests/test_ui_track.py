@@ -12,6 +12,7 @@ import unittest
 from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "ui"), str(ROOT / "tests")]
@@ -79,17 +80,19 @@ class Stories(Data):
                          {"title": "A new menu: with pictures", "where": "state", "size": 3, "lane": "light", "stands": "waits", "used": None, "first": None, "again": []})
         self.assertEqual({k: one["estimate"][k] for k in ("made_at", "known")}, {"made_at": KEPT, "known": 40})
 
-    def test_how_many_finished_stories_of_its_size_an_estimate_had(self):
-        keep(self.box)
-        count = "SELECT COUNT(*) FROM est_stories WHERE finished = 1 AND units > 0 AND task NOT LIKE 'shared:%' AND points = ? AND last_at < ?"
+    def test_each_estimate_names_its_method_and_whether_points_counted(self):
+        with mock.patch.object(est_record.M, "METHOD", "older"):
+            keep(self.box, "2027-02-27T04:00:00Z")
         with self.box.est.db() as db:
-            uses = {task: json.loads(detail)["use"] for task, detail in db.execute("SELECT task, detail FROM est8_record")}
-            own = {s["id"]: db.execute(count, (s["size"], KEPT)).fetchone()[0] for s in self.data()["stories"] if s["size"] is not None}
-        self.assertEqual({s["id"]: s["estimate"]["alike"] for s in self.data()["stories"]}, {task: own.get(task) if use == "size" else None for task, use in uses.items()})
-        # one that finishes later is not among them: the estimate did not know it
-        was = self.one()["estimate"]["alike"]
-        finish(self.box, "LATER-1", 100, 2.0, points=self.one()["size"])
-        self.assertEqual(self.one()["estimate"]["alike"], was)
+            db.execute("DROP TRIGGER est8_record_no_change")
+            db.execute("UPDATE est8_record SET detail = json_set(detail, '$.use', 'size')")
+        got = self.data()
+        self.assertEqual({(s["estimate"]["method"], s["estimate"]["use"]) for s in got["stories"]}, {("older", "size")})
+        self.assertEqual((got["method"], got["use"]), (est_record.M.METHOD, "size"))
+        keep(self.box)
+        got = self.data()
+        self.assertEqual({(s["estimate"]["method"], s["estimate"]["use"]) for s in got["stories"]}, {(est_record.M.METHOD, None)})
+        self.assertIsNone(got["use"])                                  # that of the newest estimate
 
     def test_the_jobs_of_an_estimate_add_up_to_its_middle(self):
         keep(self.box)
@@ -117,11 +120,50 @@ class Stories(Data):
         self.assertEqual({m: {k: got["line"][m][k] for k in line[m]} for m in line}, line)
         self.assertEqual((got["cases"], got["under"], got["width"]), (est_record.CASES, est_record.UNDER, est_record.WIDTH))
 
-    def test_the_widest_range_kept_is_known_before_anything_is_judged(self):
+    def test_the_range_of_ten_stories_together_is_known_before_anything_is_judged(self):
         keep(self.box)
-        got = self.data()
+        with self.box.est.db() as db:                                   # estimates of other days have other ranges
+            db.execute("DROP TRIGGER est8_record_no_change")
+            for task, up in (("WEB-90", 9), ("SCR-90", 4)):
+                db.execute("UPDATE est8_record SET detail = json_set(detail, '$.ten.units', json(?), '$.ten.hours', json(?)) WHERE task = ?", (f"[3, {up}]", f"[2, {up}]", task))
+        got, parts = self.data(), {}
+        with self.box.est.db() as db:
+            for (detail,) in db.execute("SELECT detail FROM est8_record"):
+                for m, part in json.loads(detail)["ten"].items():
+                    parts.setdefault(m, []).append(part)
         for m in ("units", "hours"):
-            self.assertAlmostEqual(got["line"][m]["kept_widest"], max(s["estimate"][m]["up"] / s["estimate"][m]["mid"] for s in got["stories"]))
+            self.assertEqual(len(parts[m]), 4)
+            widest = max(parts[m], key=lambda p: p[1] / p[0])
+            self.assertEqual({k: round(v, 9) for k, v in got["line"][m]["ten"].items()},
+                             {"narrow": round(min(up / mid for mid, up in parts[m]), 9), "wide": round(widest[1] / widest[0], 9), "mid": round(widest[0] * 10, 9), "up": round(widest[1] * 10, 9)})
+        self.assertEqual((got["ten"], got["line"]["units"]["full"]), (est_record.TEN, 0))
+
+    def test_an_estimate_that_kept_no_part_of_a_ten_says_nothing_of_its_range(self):
+        keep(self.box)
+        with self.box.est.db() as db:
+            db.execute("DROP TRIGGER est8_record_no_change")
+            db.execute("UPDATE est8_record SET detail = json_remove(detail, '$.ten')")
+        self.assertIsNone(self.data()["line"]["units"]["ten"])
+
+    def test_one_that_will_never_be_judged_is_not_in_the_range_of_ten(self):
+        self.closed(first="2027-02-20T04:00:00Z")
+        with self.box.est.db() as db:
+            db.execute("DROP TRIGGER est8_record_no_change")
+            db.execute("UPDATE est8_record SET detail = json_set(detail, '$.ten.units', json('[1, 99]')) WHERE task = 'WEB-90'")
+        self.assertEqual(self.one()["stands"], "late")
+        self.assertLess(self.data()["line"]["units"]["ten"]["wide"], 99)
+
+    def test_the_line_is_judged_on_tens(self):
+        """Twenty-one judged stories are two full tens; the one that holds an estimate with no part of a ten has no range."""
+        with self.box.est.db() as db:
+            db.executescript(est_record.TABLES)
+            for i in range(21):
+                first = f"2027-02-{i + 1:02}T04:00:00Z"
+                db.execute("INSERT INTO est8_record VALUES(?, 1, 'state', 'light', 3, 'x', ?, ?, 30, 1, 2, 3, 1, 2, 3, ?)", (f"T-{i:02}", first, first, json.dumps({} if i == 3 else {"ten": {"units": [2, 3], "hours": [2, 3]}})))
+                db.execute("INSERT INTO est8_used VALUES(?, ?, 1, ?, ?, ?, ?, ?)", (f"T-{i:02}", 2.5, first, first, first, first, first))
+        line = self.data()["line"]["units"]
+        self.assertEqual([line[k] for k in ("cases", "under", "full", "tens", "tens_under")], [21, 21, 2, 1, 1])
+        self.assertNotIn("passed", line)
 
     def test_an_estimate_made_after_the_work_began_is_never_judged(self):
         self.closed(first="2027-02-20T04:00:00Z")
@@ -181,7 +223,6 @@ class Stories(Data):
             db.execute("DROP TRIGGER est8_record_no_change")
             db.execute("UPDATE est8_record SET units_low = NULL, units_up = NULL WHERE task != 'x'")
         got = self.data()
-        self.assertIsNone(got["line"]["units"]["kept_widest"])
         self.assertEqual({k: got["stories"][0]["estimate"]["units"][k] for k in ("low", "up")}, {"low": None, "up": None})
 
 
@@ -199,6 +240,7 @@ class Past(Data):
         self.box.tested("20 units, plain count", method="older")
         got = self.data()["past"]
         self.assertEqual([(p["of"], p["measure"], p["runs"], p["separate"], p["under"], p["widest"], p["verdict"]) for p in got], [(10, "units", 135, 14, 1, 1.66, "failed")])
+        self.assertEqual((got[0]["at"], got[0]["stories"]), ("2027-03-09T20:00:00Z", 38))
         self.assertEqual(got[0]["used"], [.8, 1.5])                       # sorted, and those of the same way of estimating only
         self.assertEqual(got[0]["places"], [.5, round(1 + .5 / .7, 3)])     # each in its own range: halfway down to its lower end, most of the way up to its upper one
 

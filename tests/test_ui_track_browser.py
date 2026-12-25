@@ -87,6 +87,11 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   out.places = await p.evaluate(async () => { const r = RecordLogic.view(await (await fetch('record.json')).json(), {}, 'units').past, plot = document.querySelector('#tr-past .tr-strip .tr-plot'), b = plot.getBoundingClientRect(), of = e => { const q = e.getBoundingClientRect(); return [(q.left - b.left) / b.width, (q.right - b.left) / b.width]; };
     const at = x => (x - r.from) / (r.to - r.from), band = of(plot.querySelector('.band')); return { band: [band[0] - at(0), band[1] - at(2)], dots: Math.max(...[...plot.querySelectorAll('.dot')].map((d, i) => { const [a, z] = of(d); return Math.abs((a + z) / 2 - at(r.rows[0].places[i])); })) }; });
   out.groups = await texts(p, '.tr-head');
+  out.same = await texts(p, '.tr-more');
+  await p.locator('[data-k="d:why"]').click(); await ready(p);
+  out.why = [at(p), await text(p, '#es-trust')];
+  await p.locator('[data-k="to:record"]').click(); await ready(p);
+  out.home = at(p);
 
   out.stubs = 0;
 
@@ -94,7 +99,7 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   await p.locator('[data-k="Landed:under"]').click();
   out.under = [(await texts(p, 'button.tr-row')).length, await text(p, 'button.tr-row .name')];
   await p.locator('[data-k="Measure:hours"]').click();
-  out.hours = [await text(p, '#sub'), (await texts(p, 'button.tr-row')).length, await p.evaluate(() => document.activeElement.dataset.k)];
+  out.hours = [await text(p, 'h1'), (await texts(p, 'button.tr-row')).length, await p.evaluate(() => document.activeElement.dataset.k)];
   await p.locator('[data-k="Measure:units"]').click();
 
   // 3. one story, its ways on and back
@@ -166,8 +171,8 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   p = await open('record', 1440, 900, { status: 503, contentType: 'application/json', body: '{"error":"The estimator’s data cannot be read."}' });
   out.broken = [await text(p, 'h1'), await text(p, '#stale p'), await p.locator('#bar').isVisible()];
   await p.context().close();
-  const line = { cases: 0, under: 0, kept_widest: null };
-  p = await open('record', 1440, 900, { contentType: 'application/json', body: JSON.stringify({ now: '2027-03-11T04:00:00Z', seen: 'x', filled_at: null, collected_at: null, cases: 10, under: .9, width: 1.5, kept: 0, stories: [], line: { units: line, hours: line }, past: [] }) });
+  const line = { cases: 0, under: 0, tens: 0, tens_under: 0, full: 0, ten: null };
+  p = await open('record', 1440, 900, { contentType: 'application/json', body: JSON.stringify({ now: '2027-03-11T04:00:00Z', seen: 'x', filled_at: null, collected_at: null, cases: 10, ten: 10, method: 'x', use: null, under: .9, width: 1.5, kept: 0, stories: [], line: { units: line, hours: line }, past: [] }) });
   out.empty = [await text(p, 'h1'), await text(p, '#page'), await p.locator('#bar').isVisible()];
   await browser.close();
   process.stdout.write(JSON.stringify({ ...out, errors }));
@@ -195,7 +200,7 @@ class Driven(unittest.TestCase):
 
     def test_it_answers_the_question_and_nothing_went_wrong_in_the_browser(self):
         head, sub, title, menu = self.got["head"]
-        self.assertEqual(head, "Not yet: the ranges are too wide to rely on. 4 of the 10 stories needed are judged.")
+        self.assertEqual(head, "Not yet: even for ten stories together the ranges are too wide to rely on. 4 stories are judged; the test takes at least 100.")
         self.assertTrue(sub.startswith("So far 2 used more than estimated, 1 less and 1 the same. Together they used"), sub)
         self.assertIn("From the log as of 11 March, 08:30. 1 more has finished or left its list since.", sub)
         self.assertEqual((title, menu), ("Harness · Track record", "Record"))
@@ -225,7 +230,7 @@ class Driven(unittest.TestCase):
 
     def test_the_hours_are_another_answer_and_an_empty_choice_goes_back_to_all(self):
         head, rows, focus = self.got["hours"]
-        self.assertTrue(head.startswith("So far all 4 took more than estimated."), head)
+        self.assertEqual(head, "Too few to say: 4 stories are judged; the test takes at least 100. So far all 4 took more than estimated.")
         self.assertEqual((rows, focus), (4, "Measure:hours"))
 
     def test_the_past_runs_stand_in_their_own_range(self):
@@ -239,13 +244,20 @@ class Driven(unittest.TestCase):
 
     def test_the_line_and_the_past(self):
         self.assertEqual(len(self.got["test"]), 2)
-        self.assertIn("3 of 4 so far. It takes 10 to say.", self.got["test"][0])
+        self.assertIn("None can be judged yet: 4 stories are judged, and it takes 10 groups.", self.got["test"][0])
         self.assertEqual(self.got["states"][0], "open")
         self.assertIn("Runs of 10 stories Typically", self.got["past"][0])
         self.assertEqual(self.got["past"][1], 90)
 
     def test_what_is_not_judged_is_grouped(self):
         self.assertEqual(self.got["groups"], ["Finished or off its list 1", "Under way 1", "Waiting to begin 5"])
+
+    def test_why_stories_of_every_size_have_one_estimate_and_the_way_there_and_back(self):
+        self.assertEqual(self.got["same"], ["Every story counts the same for now, whatever its points: only the day of the estimate makes a difference. See why on the Estimate page"])
+        address, said = self.got["why"]
+        self.assertEqual((address, self.got["home"]), ("estimate", "record"))
+        self.assertIn("Points can be tried on only 4 so far. A lane can be tried on only 4 so far. See the track record", said)
+        self.assertIn("Tried on 10 March, on 38 finished stories.", self.got["past"][0])
 
     def test_one_story_and_its_ways(self):
         address, text, focus = self.got["story"]
@@ -272,7 +284,7 @@ class Driven(unittest.TestCase):
         self.assertEqual((self.got["sheet"], self.got["back"]), (["record?story=WEB-101", True, 0], ["record", True]))
 
     def test_with_nothing_judged_the_past_stands_first(self):
-        self.assertEqual(self.got["early"], ["Not yet: the ranges are too wide to rely on. No estimate can be judged yet.", 1, 0, 1, ["Finished or off its list 1", "Under way 1", "Waiting to begin 9"]])
+        self.assertEqual(self.got["early"], ["Not yet: even for ten stories together the ranges are too wide to rely on. No estimate can be judged yet.", 1, 0, 1, ["Finished or off its list 1", "Under way 1", "Waiting to begin 9"]])
         self.assertEqual(self.got["stuck"], 1)
 
     def test_data_that_cannot_be_read_or_is_empty_says_so(self):

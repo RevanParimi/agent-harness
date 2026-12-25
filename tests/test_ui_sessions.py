@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "ui"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import server  # noqa: E402
-import sessions  # noqa: E402
+import sessionlist  # noqa: E402
 from test_ui_night import Base, when  # noqa: E402
 
 NOW = "2027-03-11T04:00:00Z"
@@ -46,10 +46,10 @@ class Log(Base):
                  calls=calls)
 
     def all(self):
-        return sessions.list_data(self.path, now=when(NOW))["sessions"]
+        return sessionlist.list_data(self.path, now=when(NOW))["sessions"]
 
     def one(self, ident):
-        return sessions.one_data(self.path, ident, now=when(NOW))
+        return sessionlist.one_data(self.path, ident, now=when(NOW))
 
 
 class List(Log):
@@ -87,7 +87,7 @@ class List(Log):
         self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T14:01:00Z", status="NEEDS_OPUS")
         self.phase("p2", "2027-03-10T14:02:00Z", "2027-03-10T14:30:00Z", status="STOPPED")
         self.session("chat")
-        got = {s["id"]: (s["result"], s["to_opus"]) for s in sessions.list_data(self.path, now=when(NOW))["sessions"]}
+        got = {s["id"]: (s["result"], s["to_opus"]) for s in sessionlist.list_data(self.path, now=when(NOW))["sessions"]}
         self.assertEqual(got, {"p1": ("handed", True), "p2": ("handed", False), "chat": (None, False)})
 
     def test_a_session_started_beside_the_autopilot_for_one_task_belongs_to_it(self):
@@ -96,7 +96,7 @@ class List(Log):
         for n, (ident, question) in enumerate(asked.items()):
             self.session(ident)
             self.add("qa", session_id=ident, n=1, asked_by="owner", question=question)
-        got = {s["id"]: (s["story"], s["shared"], s["work"]) for s in sessions.list_data(self.path, now=when(NOW))["sessions"]}
+        got = {s["id"]: (s["story"], s["shared"], s["work"]) for s in sessionlist.list_data(self.path, now=when(NOW))["sessions"]}
         self.assertEqual(got, {"one": ("WEB-41", None, "outside"), "three": (None, ["WEB-9", "WEB-10", "WEB-11"], None), "none": (None, None, None), "talk": (None, None, None)})
 
     def test_a_phase_with_no_session_record_has_no_figure_and_is_still_listed(self):
@@ -151,9 +151,9 @@ class List(Log):
         self.session("chat", model="claude-haiku-5-5")
         self.assertEqual(self.all()[0]["model"], "haiku")
         self.assertEqual((self.one("chat")["model"], self.one("chat")["version"]), ("haiku", "5.5"))
-        self.assertEqual(sessions.model_of("claude-fable-5"), ("fable", "5"))
-        self.assertEqual(sessions.model_of("gpt-x"), ("gpt-x", None))
-        self.assertEqual(sessions.model_of(None), (None, None))
+        self.assertEqual(sessionlist.model_of("claude-fable-5"), ("fable", "5"))
+        self.assertEqual(sessionlist.model_of("gpt-x"), ("gpt-x", None))
+        self.assertEqual(sessionlist.model_of(None), (None, None))
 
     def test_a_chat_runs_only_with_no_cost_yet_and_a_call_just_before_the_last_reading(self):
         self.session("now", end="2027-03-11T03:40:00Z", cost_usd=None)
@@ -172,10 +172,10 @@ class List(Log):
         self.assertEqual(sum(s["result"] == "running" for s in self.all()), 2)
 
     def test_a_page_that_has_the_last_reading_is_told_only_that(self):
-        got = sessions.list_data(self.path, seen="2027-03-11T03:50:00Z", now=when(NOW))
+        got = sessionlist.list_data(self.path, seen="2027-03-11T03:50:00Z", now=when(NOW))
         self.assertTrue(got["same"])
         self.assertNotIn("sessions", got)
-        self.assertIn("sessions", sessions.list_data(self.path, seen="2027-03-11T03:20:00Z", now=when(NOW)))
+        self.assertIn("sessions", sessionlist.list_data(self.path, seen="2027-03-11T03:20:00Z", now=when(NOW)))
 
     def test_an_empty_log_is_an_answer(self):
         self.assertEqual(self.all(), [])
@@ -231,12 +231,12 @@ class Filled(Log):
     def test_a_tool_belongs_to_a_group_a_reader_knows(self):
         for tool, group in (("Read", "read"), ("mcp__chrome-devtools__click", "browser"), ("mcp__railway__logs", "service"),
                             ("Agent", "helper"), ("SomethingNew", "other")):
-            self.assertEqual(sessions.group_of(tool), group)
-        self.assertEqual(sessions.tool_name("mcp__chrome-devtools__take_screenshot"), "chrome-devtools: take screenshot")
+            self.assertEqual(sessionlist.group_of(tool), group)
+        self.assertEqual(sessionlist.tool_name("mcp__chrome-devtools__take_screenshot"), "chrome-devtools: take screenshot")
 
     def test_a_bar_counts_all_that_came_in_and_its_largest_group(self):
         self.grown((30000, 0), (40000, 6000), (41000, 0), (20000, 0))
-        with mock.patch.object(sessions, "BARS", 1), mock.patch.object(sessions, "CUT", 20000):
+        with mock.patch.object(sessionlist, "BARS", 1), mock.patch.object(sessionlist, "CUT", 20000):
             self.tool("s", 1, "Read", 3000)
             self.tool("s", 1, "Bash", 2000)
             bar = self.one("s")["bars"][0]
@@ -249,7 +249,7 @@ class Filled(Log):
         for n in range(60, 201):
             self.add("calls", session_id="s", call_id=f"c{n}", n=n, ts=f"2027-03-10T{15 + n // 60}:{n % 60:02}:00Z", input=99000 if n == 133 else 31000)
         got = self.one("s")
-        self.assertLessEqual(len(got["bars"]), sessions.BARS)
+        self.assertLessEqual(len(got["bars"]), sessionlist.BARS)
         self.assertEqual(max(b["size"] for b in got["bars"]), 99000)
         self.assertEqual((got["bars"][0]["n"], got["bars"][-1]["last"]), (1, 200))
 
@@ -282,7 +282,7 @@ class Detail(Log):
             self.call("s", n, 30000 + n * n if n < 30 else 90000)
             self.tool("s", n, "Bash", 10, error=n == 2)
         got = self.one("s")["steps"]
-        self.assertEqual(len(got), sessions.STEPS + 1)
+        self.assertEqual(len(got), sessionlist.STEPS + 1)
         self.assertEqual(got[0]["n"], 29)
         self.assertIn(2, [s["n"] for s in got if s["failed"]])
 
@@ -302,10 +302,10 @@ class Detail(Log):
 
     def test_a_long_text_says_how_much_was_left_out(self):
         self.session("s")
-        self.ask("s", 1, "owner", "x" * (sessions.QUESTION + 7), answer="y" * (sessions.ANSWER + 9))
+        self.ask("s", 1, "owner", "x" * (sessionlist.QUESTION + 7), answer="y" * (sessionlist.ANSWER + 9))
         got = self.one("s")["questions"][0]
         self.assertEqual((len(got["question"]), got["question_cut"], len(got["answer"]), got["answer_cut"]),
-                         (sessions.QUESTION, 7, sessions.ANSWER, 9))
+                         (sessionlist.QUESTION, 7, sessionlist.ANSWER, 9))
 
     def test_the_helpers_are_named_by_what_they_were_asked(self):
         self.session("s")
@@ -343,10 +343,10 @@ class Detail(Log):
         self.session("s")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(sessions.main(["--db", str(self.path), "--id", "s"]), 0)
+            self.assertEqual(sessionlist.main(["--db", str(self.path), "--id", "s"]), 0)
         self.assertEqual(json.loads(out.getvalue())["id"], "s")
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(sessions.main(["--db", str(self.path), "--id", "nobody"]), 1)
+            self.assertEqual(sessionlist.main(["--db", str(self.path), "--id", "nobody"]), 1)
 
 
 class Served(Log):
@@ -387,7 +387,7 @@ class Served(Log):
         self.assertNotIn("Content-Encoding", self.get("/sessions.json")[1])
 
     def test_a_log_that_cannot_be_read_never_looks_empty(self):
-        with mock.patch.object(sessions, "list_data", side_effect=RuntimeError), contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch.object(sessionlist, "list_data", side_effect=RuntimeError), contextlib.redirect_stderr(io.StringIO()):
             status, _, body = self.get("/sessions.json")
         self.assertEqual(status, 503)
         self.assertIn("error", json.loads(body))

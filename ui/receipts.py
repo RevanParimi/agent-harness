@@ -24,7 +24,7 @@ from pathlib import Path
 
 import night
 import plan
-import sessions
+import sessionlist
 from night import parse, stamp
 
 GIT_S = 60
@@ -188,13 +188,13 @@ def verdict_of(text: str) -> dict:
     if chosen:
         start = chosen.start()
         end = text.find("\n\n", chosen.end())
-        words = sessions.short(plain(text[start:end if end >= 0 else len(text)]), WORDS)
+        words = sessionlist.short(plain(text[start:end if end >= 0 else len(text)]), WORDS)
     return {"state": "accepted" if yes else "back" if no else None, "before": bool(yes and no), "words": words}
 
 
 def criteria_of(text: str) -> list[str]:
     m = CARD.search(text)
-    return [sessions.short(plain(b), WORDS) for b in night.bullets(m[2])] if m else []
+    return [sessionlist.short(plain(b), WORDS) for b in night.bullets(m[2])] if m else []
 
 
 # ---------- the four checks ----------
@@ -270,8 +270,8 @@ class Book:
         self.state, _ = plan.read(plan_path)
         with contextlib.closing(night.connect(db_path)) as db:
             db.execute("BEGIN")
-            self.collected = sessions.last_reading(db)
-            self.runs = sessions.rows_of(db, now, self.collected)
+            self.collected = sessionlist.last_reading(db)
+            self.runs = sessionlist.rows_of(db, now, self.collected)
             suites = suites_of(db)
             self.summaries = night.summaries_of(db)
         self.proofs = proofs_of(self.harness and self.harness / "runs" / "proofs")
@@ -364,7 +364,7 @@ class Book:
             found, whole = (built or rows)[0], len(built) == 1
         row, work, items = found
         first = next(n for start in starts for n, i in enumerate(items) if start(i, row["title"]))
-        return {"at": row["ts"], "by": work, "whole": whole, "of": len(rows), "session": self.phase(row), "items": [sessions.short(i, WORDS) for i in items[first:] + items[:first]]}
+        return {"at": row["ts"], "by": work, "whole": whole, "of": len(rows), "session": self.phase(row), "items": [sessionlist.short(i, WORDS) for i in items[first:] + items[:first]]}
 
     def phase(self, summary: dict) -> str | None:
         """The session a summary was written in, when it has a page."""
@@ -378,7 +378,7 @@ class Book:
         if not rows:
             return None
         row, items = (built or rows)[0]
-        return {"at": row["ts"], "session": self.phase(row), "items": [sessions.short(i, WORDS) for i in items]}
+        return {"at": row["ts"], "session": self.phase(row), "items": [sessionlist.short(i, WORDS) for i in items]}
 
     def one(self, ident: str) -> dict:
         if ident not in self.tasks:
@@ -390,7 +390,7 @@ class Book:
                 "decided": [plan.said(d) for d in (decided if isinstance(decided, list) else [decided])],
                 "proofs": [{"said": self.passed(p["why"]), "tests": p["tests"]} for p in reversed(self.proofs.get(ident, []))], "told": self.told(ident), "made": self.made(ident),
                 "verdict": self.verdict(task)["words"], "live_said": (task.get("production_verification") or {}).get("evidence"),
-                "deployed": sessions.short(told, WORDS) if isinstance(told := (task.get("production_verification") or {}).get("deployed"), str) and told else None,
+                "deployed": sessionlist.short(told, WORDS) if isinstance(told := (task.get("production_verification") or {}).get("deployed"), str) and told else None,
                 "commits": [{"id": c["sha"][:8], **{k: c[k] for k in ("subject", "where", "at", "files", "repo")}} for c in every[:COMMITS]], "more_commits": max(0, len(every) - COMMITS),
                 "runs": [{k: r[k] for k in ("id", "kind", "start", "end", "model", "step", "work", "result", "tokens")} for r in self.by.get(ident, [])]}
 
@@ -410,7 +410,7 @@ _kept: dict[str, Book] = {}
 def mark_of(db_path: Path, plan_path: Path) -> str:
     """What a reading was made from: the log's last reading, the planning file, where the branches stand, and the kept proofs."""
     with contextlib.closing(night.connect(db_path)) as db:
-        parts = [str(sessions.last_reading(db))]
+        parts = [str(sessionlist.last_reading(db))]
     harness = root_of(db_path)
     kept = harness and harness / "runs" / "proofs"
     parts += [str(p.stat().st_mtime_ns) for p in (plan_path, kept) if p and p.exists()]

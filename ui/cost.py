@@ -19,10 +19,10 @@ from itertools import groupby
 from pathlib import Path
 
 import night
-import sessions
+import sessionlist
 from night import stamp
 
-# what a context is made of, as sessions.py names it
+# what a context is made of, as sessionlist.py names it
 MADE = ("start", "kept", "read", "command", "search", "web", "helper", "edit", "guide", "browser", "service", "other", "own", "message")
 PRICE = "input, cache_write_5m, cache_write_1h, cache_read, output"
 AHEAD = timedelta(hours=5, minutes=30)
@@ -42,7 +42,7 @@ def whole(parts: dict[str, float], total: int) -> list[int]:
 
 def made_of(calls: list[tuple], tools: dict[int, list[sqlite3.Row]]):
     """Before each call, what its context was made of: every part that came in is read again at every later call."""
-    adds, cuts, _, _ = sessions.came_in(calls, tools)
+    adds, cuts, _, _ = sessionlist.came_in(calls, tools)
     cut_at = {c["i"] for c in cuts}
     parts: dict[str, float] = {}
     for i, call in enumerate(calls):
@@ -58,9 +58,9 @@ def made_of(calls: list[tuple], tools: dict[int, list[sqlite3.Row]]):
 
 
 def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> dict:
-    listed = sessions.rows_of(db, now, collected)
+    listed = sessionlist.rows_of(db, now, collected)
     record = dict(db.execute("SELECT run_id, session_id FROM phases"))
-    own = {r["session_id"]: r for r in db.execute(f"SELECT session_id, parent_id, account, {sessions.KIND} AS kind, started FROM sessions")}
+    own = {r["session_id"]: r for r in db.execute(f"SELECT session_id, parent_id, account, {sessionlist.KIND} AS kind, started FROM sessions")}
     out, place = [], {}
 
     def enter(session_id: str | None, s: dict) -> None:
@@ -102,7 +102,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> dic
     at = {hour: i for i, hour in enumerate(hours)}
     return {
         "sessions": out, "hours": hours, "groups": MADE,
-        "models": [{"id": m, **dict(zip(("family", "version"), sessions.model_of(m))), "price": prices.get(m)} for m in models],
+        "models": [{"id": m, **dict(zip(("family", "version"), sessionlist.model_of(m))), "price": prices.get(m)} for m in models],
         # session, hour, model, helper; new, written for 5 minutes, for an hour, read again, output; then the groups
         "rows": [[session, at[hour], model, helper, *figures, *whole(parts, sum(figures[:4]))]
                  for (hour, session, helper, model), (figures, parts) in sorted(sums.items(), key=lambda kv: kv[0])],
@@ -114,7 +114,7 @@ def cost_data(path: Path = night.DB, seen: str | None = None, now: datetime | No
     now = now or datetime.now(timezone.utc)
     with contextlib.closing(night.connect(path)) as db:
         db.execute("BEGIN")
-        collected = sessions.last_reading(db)
+        collected = sessionlist.last_reading(db)
         head = {"now": stamp(now), "collected_at": collected}
         return {**head, "same": True} if seen and seen == collected else {**head, **rows_of(db, now, collected)}
 

@@ -61,8 +61,9 @@ class Head(Page):
     def test_what_holds_the_autopilot_goes_before_everything_but_a_log_that_cannot_be_read(self):
         one = event("restart", "2027-03-09T20:00:00Z", seen=False)
         self.assertEqual(self.quiet(events=[one], memory={"used": 5000})["headline"], "The autopilot holds until you have seen this: the machine restarted, 01:30.")
-        self.assertEqual(self.view()["headline"], "The autopilot holds until you have seen 2 events of the machine.")
-        self.assertEqual([h["kind"] for h in self.view()["holds"]], ["full", "killed"])
+        self.assertEqual([h["kind"] for h in self.view()["holds"]], ["killed"])               # close to the limit with nothing refused is only a warning
+        two = [one, event("full", "2027-03-09T08:13:38Z", seen=False, tasks=998, warning=False)]
+        self.assertEqual(self.quiet(events=two)["headline"], "The autopilot holds until you have seen 2 events of the machine.")
         self.assertEqual(self.quiet(events=[one], unread=[{"what": "events"}])["headline"], "The machine’s log of events cannot be read, so this page cannot say that it is all right.")
         self.assertEqual(self.quiet(unread=[{"what": "memory"}, {"what": "events"}])["headline"], "The machine’s own logs cannot be read, so this page cannot say that it is all right.")
 
@@ -138,7 +139,11 @@ class Now(Page):
 
     def test_events_in_words(self):
         full, killed, memory, restart = [e for e in self.view()["events"] if e["kind"] != "link"]
-        self.assertEqual((full["title"], full["text"], full["when"]), ("Close to the process limit", "700 of 1,000 processes. No single command was large enough to stop, so the autopilot held new work and pushes.", "Tue 9 Mar, 13:43"))
+        self.assertEqual((full["title"], full["text"], full["when"]), ("Close to the process limit", "700 of 1,000 processes. No single command was large enough to stop, and nothing was refused: a warning only.", "Tue 9 Mar, 13:43"))
+        refused = self.quiet(events=[event("full", "2027-03-09T08:13:38Z", seen=False, tasks=998, warning=False)])["events"][0]
+        self.assertEqual(refused["text"], "998 of 1,000 processes. The box refused to start something, so the autopilot holds new work and pushes until this is seen.")
+        refused = self.quiet(events=[event("full", "2027-03-09T08:13:38Z", tasks=998, warning=False)])["events"][0]
+        self.assertTrue(refused["text"].endswith("so the autopilot held new work and pushes until this was seen."))
         self.assertEqual(killed["title"], "A process was ended for want of memory")
         self.assertEqual(memory["text"], "4,100 MB in use; the line was at 4,000 MB.")
         self.assertEqual(restart["text"], "800 MB were in use 45 seconds before. The machine’s log does not say why.")

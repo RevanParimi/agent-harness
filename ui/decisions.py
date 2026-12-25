@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import night
-import sessions
+import sessionlist
 from night import parse, stamp
 
 OPEN_DAYS = 7              # a question this old with no answer on record is "old": it was mostly answered in a chat
@@ -114,7 +114,7 @@ def decisions_data(path: Path = night.DB, seen: str | None = None, now: datetime
     now = now or datetime.now(timezone.utc)
     with contextlib.closing(night.connect(path)) as db:
         db.execute("BEGIN")
-        collected = sessions.last_reading(db)
+        collected = sessionlist.last_reading(db)
         head = {"now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "open_days": OPEN_DAYS}
         if seen and seen == collected:
             return {**head, "same": True}
@@ -144,7 +144,7 @@ def summary_data(path: Path, ident: str) -> dict:
     with contextlib.closing(night.connect(path)) as db:
         row = next((r for r in rows_of(db) if r["id"] == ident), None)
     if not row:
-        raise sessions.NotFound(ident)
+        raise sessionlist.NotFound(ident)
     return {"id": row["id"], "at": row["ts"], **{k: row[k] for k in ("name", "step", "work", "kind", "session")}, "parts": parts_of(row["body"])}
 
 

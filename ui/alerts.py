@@ -24,7 +24,7 @@ from pathlib import Path
 import night
 import plan
 import receipts
-import sessions
+import sessionlist
 from night import parse, stamp
 
 IST = plan.IST
@@ -135,7 +135,7 @@ def entry_of(finding: str, trigger: str, bullet: bool) -> dict:
     if title:
         first = first[title.end():]
     first_trigger, *more = LATER_TOO.split(trigger) if trigger else [""]
-    clean = lambda t: sessions.short(receipts.plain(t), WORDS)  # noqa: E731
+    clean = lambda t: sessionlist.short(receipts.plain(t), WORDS)  # noqa: E731
     return {"title": begun(receipts.plain(title[1]).rstrip(".")) if title else None, "what": clean(first), "notes": newest_first([n for n in map(clean, later + more) if n]),
             "trigger": clean(first_trigger), "closed": closed, "via": handed[1] if handed else None}
 
@@ -176,7 +176,7 @@ def day_of_note(note: str, year: int) -> str | None:
 
 def told(text: str) -> str:
     """For one who reads no code: without the codes of causes and the places in the code."""
-    return sessions.short(begun(BARE.sub("", CODES.sub("", text)).strip(" :,")), TOLD)
+    return sessionlist.short(begun(BARE.sub("", CODES.sub("", text)).strip(" :,")), TOLD)
 
 
 def newest_of(notes: list[str], year: int) -> dict | None:
@@ -186,7 +186,7 @@ def newest_of(notes: list[str], year: int) -> dict | None:
     text = BARE.sub("", CODES.sub("", HEAD.sub("", notes[0]))).lstrip(" :.,")
     if m := INNER.match(text):                             # "(triage): what it says", or all of it inside: "(triage: what it says)."
         text = m[2] or re.sub(r"^[^:,]*[:,]\s*", "", m[1]) + "."
-    return {"day": day_of_note(notes[0], year), "text": sessions.short(begun(text.strip()), TOLD) or "Seen again."}
+    return {"day": day_of_note(notes[0], year), "text": sessionlist.short(begun(text.strip()), TOLD) or "Seen again."}
 
 
 def met_in(notes: list[str], year: int) -> str | None:
