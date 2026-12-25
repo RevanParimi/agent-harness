@@ -17,6 +17,8 @@
 #   autopilot.sh health      yesterday's box health line into SESSION_LOG.md, once a day
 #   autopilot.sh triage      what the production triage found; reads only if the evening run was missed
 #   autopilot.sh evening [on|off]  the daily scheduler (18:30 IST): start it if missing, and say its state
+#   autopilot.sh tidy [--look]  what is new since the clean-up review (CLEAN-008): moves and deletes nothing;
+#                            --look writes nothing. The evening scheduler runs it on the month's first Sunday
 #   autopilot.sh proof [RANGE]  does each fix have a test that fails without it? (exit 7: no)
 #   autopilot.sh secretscan install|on|off|status|history  the secret scan (HARNESS-15): hooks in both repositories;
 #                            on, off and install are the owner's, a phase cannot run them
@@ -907,6 +909,8 @@ case "${1:-}" in
     exit $rc ;;
   triage)
     python3 -I "$AP/prod_triage.py" "${@:2}" ;;
+  tidy)
+    python3 -I "$AP/tidy.py" "${@:2}" ;;
   proof)                       # it runs tests: not beside a suite (HARNESS-31). The push calls proof.py itself
     if story_busy || push_busy; then echo "proof not run: a suite is running on the box (autopilot.sh suite status, pushing). Wait for it."; exit 6; fi
     python3 -I "$AP/proof.py" "${@:2}" ;;

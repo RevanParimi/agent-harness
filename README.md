@@ -13,6 +13,7 @@ Runs StockAgent's "continue" (AGENTS.md) one phase per fresh Claude session, in 
 | `autopilot/autopilot.sh seen` | The owner has seen those events: `start` works again. A session runs it only at the owner's word. |
 | `autopilot/autopilot.sh health` | Append yesterday's box health line to `SESSION_LOG.md`, once a day. `health --day 2026-11-26` prints that day's line and writes nothing. |
 | `autopilot/autopilot.sh triage` | What the production triage found; reads only if the evening run was missed (`--force` reads now, `--status`, `--report` the observations, `--handled FP ID`, which also acknowledges an app backlog issue in the app). |
+| `autopilot/autopilot.sh tidy [--look]` | What is new since the clean-up review (CLEAN-008); moves and deletes nothing. |
 | `autopilot/autopilot.sh evening [on\|off]` | The daily scheduler (18:30 IST): start it if missing and say its state; `off` keeps it down until `on`. |
 | `autopilot/autopilot.sh start triage [N] [a\|b]` | One phase that files the triage's causes as tasks, then phases only for a P0. The scheduler passes N=1: it files only; fixes wait for the owner's start. |
 | `autopilot/autopilot.sh stop` | Let the current phase finish, then stop. |
@@ -269,6 +270,15 @@ The same loop, every 30 minutes, collects the harness log (`agentlog.py`, see `L
 owner's finished grants out of CLAUDE.md section 9 (`grants.py`): each bullet there ends with
 `[standing]`, `[until: <task ids or a date>]` or `[done: ...]`; a finished one goes word for word to the
 archive, an unknown id counts as open, and `status` names bullets without a tag.
+
+**The monthly clean-up check (CLEAN-008 step 3; owner, 24 Dec 2026).** `tidy.py`, from the month's first Sunday at
+18:30 IST (a box that was off then catches up), also by hand: `autopilot.sh tidy`. No model. It compares the project
+folder with `devops-product/docs/cleanup-known.json`, what the full review judged, and names only what is new: a
+top-level file or folder that nothing names, a file nothing refers to, a document whose code is all gone, a merged
+branch, a finished work copy, a folder grown by more than 200 MB, a folder it cannot read. It moves and deletes
+nothing. A find goes to `tidy/` with one line in the inbox; nothing new is one line in the log. Each thing is named
+once (`flags/tidy.json`). To keep a file, folder or document it named wrongly, add its path to `kept_at_step3` in the
+known file. A folder under `grows_freely` there (the harness log) counts in no size.
 
 ### The expiry calendar (EXPIRY-1; owner, 9 Dec 2026)
 

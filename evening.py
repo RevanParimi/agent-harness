@@ -24,7 +24,8 @@ State: flags/evening.json. The ping key is never printed.
 
 The same loop keeps the harness log fresh (agentlog.py, every LOG_EVERY_MIN minutes; no model, no
 network): Claude Code deletes transcripts after 30 days, the log keeps what they said. It
-also moves the owner's finished grants out of CLAUDE.md (grants.py).
+also moves the owner's finished grants out of CLAUDE.md (grants.py), and once a month, from the first
+Sunday at RUN_AT, looks for new files to clean up (tidy.py: a script, it moves nothing).
 """
 from __future__ import annotations
 
@@ -60,6 +61,7 @@ START_LIMIT_S = 400     # `start` may first write the health line and take over 
 TICK_S = 60
 LOG_EVERY_MIN = 30      # agentlog.py collect
 LOG_LIMIT_S = 900
+TIDY_LIMIT_S = 600
 
 
 def now_ist() -> datetime:
@@ -215,6 +217,16 @@ def tidy_grants(said: str) -> str:
     return last
 
 
+def monthly_tidy(said: str) -> str:
+    """The month's clean-up check (CLEAN-008 step 3); tidy.py knows whether it is due. Returns the
+    failure already written down, so it is said once."""
+    rc, out = command(["nice", sys.executable, "-I", str(AP / "tidy.py"), "--if-due"], TIDY_LIMIT_S)
+    last = "" if rc == 0 else (out.splitlines() or ["no output"])[-1][:160]
+    if last and last != said:
+        log(f"the monthly clean-up check failed (exit {rc}): {last}")
+    return last
+
+
 def status_line(now: datetime | None = None) -> str:
     now = now or now_ist()
     state = load()
@@ -239,13 +251,14 @@ def main(argv: list[str]) -> int:
         tick()
         return 0
     log(f"scheduler up; daily at {RUN_AT[0]}:{RUN_AT[1]:02d} IST")
-    said, log_said, grants_said, log_at = "", "", "", 0.0
+    said, log_said, grants_said, tidy_said, log_at = "", "", "", "", 0.0
     while True:
         if time.monotonic() - log_at >= LOG_EVERY_MIN * 60 or not log_at:
             log_at = time.monotonic()
             try:
                 log_said = collect_log(log_said)
                 grants_said = tidy_grants(grants_said)
+                tidy_said = monthly_tidy(tidy_said)
             except Exception:         # never in the triage's way
                 pass
         try:

@@ -9,6 +9,7 @@ replay/
 bench-runs/
 shadow/
 behaviour/
+tidy/
 __pycache__/
 *.pyc
 account
