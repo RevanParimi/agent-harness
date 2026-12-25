@@ -763,10 +763,10 @@ const screens = {
 /* home while GitHub is disconnected: what it knew is gone, so it says only what it did */
 const blind = s => ({
   title: J.homeSays(s).title,
-  body: [p('lead', J.ready(s) ? 'It reads it once, in about 6 minutes, and then goes on here. Your app runs as before.' : s.code ? 'It is not connected yet: GitHub waits for an answer. Your app runs as before.' : 'GitHub is disconnected, and what it had read is deleted. Your app runs as before.'),
+  body: [p('lead', J.ready(s) ? 'It reads it once, in about 6 minutes, and then goes on here. Your app runs as before.' : s.code === 'all' ? 'GitHub lets it in. Say which repository is your app, and it can read it.' : s.code ? 'It is not connected yet: GitHub waits for an answer. Your app runs as before.' : 'GitHub is disconnected, and what it had read is deleted. Your app runs as before.'),
     s.kept.length > 0 && block('Waits until it can read your code again', list(s.kept.map(k => ['now', J.wordsOf(k), k.asker && 'Suggested by ' + k.asker])))],
   side: [thisMonth(s), didBlock(s)],
-  foot: [main(J.ready(s) ? 'Let it read your app' : s.code ? 'See how it stands' : 'Connect GitHub again', 'connect')],
+  foot: [main(J.ready(s) ? 'Let it read your app' : s.code === 'all' ? 'Choose your app' : s.code ? 'See how it stands' : 'Connect GitHub again', 'connect')],
 });
 const thisMonth = s => block('This month', month(s), J.monthSays(s) && p('told', J.monthSays(s)), quiet('Change the limit', 'usage'));
 const didBlock = s => block('What it did', s.log.length ? add(el('div', 'did'), ...s.log.map((e, i) => opens(icon(END[e.end][0], e.end), J.wordsOf(e), `${END[e.end][1]}, ${e.day}. ${e.paid ? `${J.tokens(e.used - e.paid)} tokens more, ${J.tokens(e.used)} in all` : `${J.tokens(e.used)} tokens`}`, 'look', i)).reverse()) : p('', J.didSays(s)));
@@ -982,6 +982,7 @@ function start() {
   $('h1').tabIndex = -1;
   era = (history.state && history.state.era) || 0;
   read();
+  if (!history.state || !history.state.state) history.replaceState({ ...history.state, state: now.state, era }, '');          // also the entry the visit began with knows its state, so that Back can tell what came after it
   drawWhy();
   draw(true);
   addEventListener('popstate', e => { read(); arrive(true, (e.state && e.state.y) || 0); });

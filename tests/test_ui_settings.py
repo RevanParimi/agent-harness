@@ -240,6 +240,13 @@ class Settings(unittest.TestCase):
         step, state = self.walk(budget, "budget", "usage", ["pick", 30], "save", "back")
         self.assertEqual((step, state["limit"], self.call("fits", state), state["told"]), ("budget", 10, True, "less"))
         self.assertEqual(self.call("toldOf", state), "Your limit for this goal is now 10M, as 16.8M are left this month.")
+        # tried only: with room again the goal has the limit it had, unless another was chosen
+        up = self.walk(state, "budget", "usage", ["pick", 60], "save", "back")[1]
+        self.assertEqual((up["limit"], up["told"], self.call("toldOf", up)), (20, "more", "Your limit for this goal is 20M again."))
+        self.assertIsNone(self.walk(up, "budget", "usage", "back")[1]["told"])
+        chosen = self.walk(state, "budget", ["limit", 10], "usage", ["pick", 60], "save", "back")[1]
+        self.assertEqual((chosen["limit"], chosen["told"]), (10, None))
+        self.assertEqual(self.walk(state, "budget", "home", ["pick", "speed"])[1]["was"], None)
         # with room for it, or with room for none, it is left as it is
         self.assertEqual([self.walk(budget, "budget", "usage", "back")[1][k] for k in ("limit", "told")], [20, None])
         none = {**budget, "month": 60, "log": [{**budget["log"][0], "used": 55}]}
@@ -469,6 +476,30 @@ class Settings(unittest.TestCase):
         _, again = self.walk(cut, "connect", "code", "yes")
         step, state = self.back("github-code", cut, "connect", again)
         self.assertEqual((step, state["code"], state["cut"]), ("home", "one", True))
+
+    def test_a_long_way_back_past_a_reconnection_brings_no_deleted_work_back(self):
+        _, busy = self.walk(self.home(), "home", *BACKUP, "home")
+        _, cut = self.walk(busy, "links", "offCode")
+        _, again = self.walk(cut, "connect", "code", "yes", "read", "later", "home")
+        step, state = self.back("home", busy, "home", again)
+        self.assertEqual((step, state["stands"], [e["end"] for e in state["log"]]), ("home", None, ["live", "cut"]))
+        # and what was read again is read, also on an entry from between
+        for kept in (cut, self.walk(cut, "connect", "code", "yes")[1]):
+            step, state = self.back("home", kept, "home", again)
+            self.assertEqual((step, state["cut"], state["code"]), ("home", False, "one"))
+
+    def test_the_paths_arrows_reconnect_and_say_so(self):
+        _, cut = self.walk(self.home(), "links", "offCode")
+        self.assertEqual([a["text"] for a in self.call("opened", "goal", cut)["state"]["acts"]], ["You disconnected GitHub", "You connected GitHub again"])
+        _, ready = self.walk(cut, "connect", "code", "yes")
+        self.assertEqual(len(self.call("opened", "goal", ready)["state"]["acts"]), 2)          # it was said already
+
+    def test_let_into_all_while_it_was_blind_it_asks_which_one(self):
+        _, state = self.walk(self.home(), "links", "offCode", "home", "connect", "code", "all")
+        self.assertEqual(self.call("homeSays", state)["title"], "GitHub is connected again. Which one is your app?")
+        self.assertEqual(self.call("settingsSays", state)["links"], "GitHub: choose your app. Railway")
+        _, asked = self.walk(self.home(), "links", "offCode", "home", "connect", "code", "asked")
+        self.assertEqual(self.call("settingsSays", asked)["links"], "Railway. GitHub waits for its owner")
 
     def test_back_from_a_connection_keeps_the_goal_that_is_under_way(self):
         _, busy = self.walk(self.home(), "home", *BACKUP, "home")

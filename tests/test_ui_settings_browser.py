@@ -59,6 +59,7 @@ STATES = {
     "limits from the budget": ("home", ["There is no backup", "See what", "Change it"]),
     "limits, a goal that no longer fits": ("home", ["There is no backup", "See what", "Change it", "30M", "Set it to", "Back to this goal"]),
     "github is back, not read yet": ("home", [*PEOPLE, *here(LONG, "Can suggest"), LONG, "~", "suggest a goal", "Settings", "Connections", "~", "Disconnect it now", "Connect GitHub again", "Choose a repository", "you pick", "Home"]),
+    "which one is your app": ("home", ["Settings", "Connections", "~", "Disconnect it now", "Connect GitHub again", "Choose a repository", "~", "all your repositories", "Home"]),
     "the owner of the repository is asked": ("home", ["Settings", "Connections", "~", "Disconnect it now", "Connect GitHub again", "Choose a repository", "~", "you are not the owner", "Home"]),
     "many changes": ("home", [*PEOPLE, *here(INES, "Can look"), *here("noor@crumb.example", "Can suggest"), *here("mo@crumb.example", "Can look"), *here("lea@crumb.example", "Can look"), "Back to settings", "~"]),
     "the account while it watches": ("home", [*BACKUP, "later", "Put it live", "you allow it", "Home", "Settings", "Your account", "~"]),
@@ -68,7 +69,7 @@ STATES = {
 SCRIPT = r"""
 const { chromium } = require('playwright');
 const fs = require('fs');
-const { base, check, sizes, states } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { base, check, sizes, states, here } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const out = { asked: [] }, errors = [];
 (async () => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
@@ -157,6 +158,19 @@ const out = { asked: [] }, errors = [];
   await fresh('home', 'backcut'); await tap(p, ...states['connections, a goal at work'][1]); await p.locator('.gone summary').first().click(); await tap(p, 'Disconnect it now');
   out.backCut = []; for (let i = 0; i < 4; i++) { await p.goBack(); out.backCut.push([await step(p), await text(p, '#screen h2')]); }
   await p.goForward(); out.backCut.push([await step(p), await text(p, '#screen h2')]);
+  // the entry the visit began with, and a long way back past a reconnection; each on a page of its own, as a history holds 50 entries
+  const drawn = q => q.waitForSelector('#page[aria-busy=false]');
+  let q = await open('customer?step=home');
+  await tap(q, 'Settings', ...here, 'Back to settings', 'Limits', '30M', 'Set it to', 'Back to settings', 'Connections'); await q.locator('.gone summary').first().click(); await tap(q, 'Disconnect it now');
+  const wayBack = async n => { const was = await q.evaluate(() => history.length); await q.evaluate(d => { window.arrived = new Promise(ok => addEventListener('popstate', () => setTimeout(ok, 50), { once: true })); history.go(d); }, n - was); await q.evaluate(() => window.arrived); };
+  const first = 2;          // about:blank is entry 1, the page 2
+  await wayBack(first); out.began = [await step(q), await text(q, '#screen h2')]; await tap(q, 'Settings'); out.began.push(await q.locator('#screen .a .pick').allInnerTexts(), await q.locator('#screen .b li').count());
+  await q.context().close();
+  q = await open('customer?step=home');
+  await tap(q, ...states['connections, a goal at work'][1]); await q.locator('.gone summary').first().click(); await tap(q, 'Disconnect it now', 'Connect GitHub again', 'Choose a repository', 'you pick', 'Read my app', 'later', 'Home');
+  await wayBack(first + 4); out.long = [await step(q), await text(q, '#screen .in')];
+  await q.reload(); await drawn(q); out.long.push(await text(q, '#screen .in'));
+  await q.context().close();
   await fresh('home', 'backmonth'); await tap(p, ...states['limits, a goal that no longer fits'][1].slice(0, -1)); await p.goBack();
   out.backMonth = [await step(p), await text(p, '#screen .in')];
   await fresh('home', 'less'); await tap(p, ...states['limits, a goal that no longer fits'][1]); out.less = [await text(p, '.told-once'), await p.locator('.foot .main').isDisabled()];
@@ -221,7 +235,7 @@ class Browser(unittest.TestCase):
         httpd = server.make_server(0, db=Path(tmp.name) / "none.db", font=server.FONT)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         cls.sizes = sizes()
-        given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": cls.sizes, "states": STATES}
+        given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": cls.sizes, "states": STATES, "here": ["People", *here(INES, "Can decide")]}
         try:
             run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True, timeout=420,
                                  env={**os.environ, "NODE_PATH": str(MODULES)})
@@ -340,6 +354,20 @@ class Browser(unittest.TestCase):
         self.assertTrue(all("no longer" in title or "cannot see" in title for _, title in self.got["backCut"]), self.got["backCut"])
         self.assertEqual(self.got["backMonth"][0], "budget")
         self.assertIn("of 30M tokens used", self.got["backMonth"][1])
+
+    def test_the_first_entry_of_a_visit_knows_what_was_done_after_it(self):
+        step, title, rows, changes = self.got["began"]
+        self.assertEqual((step, title), ("home", "It can no longer see your app."))
+        self.assertIn("You and one other", rows[0])
+        self.assertIn("GitHub is not connected", rows[1])
+        self.assertIn("of 30M", rows[2])
+        self.assertEqual(changes, 4)          # invited, came, the month, GitHub
+
+    def test_a_long_way_back_brings_no_deleted_work_back(self):
+        self.assertEqual(self.got["long"][0], "home")
+        for words in self.got["long"][1:]:
+            self.assertNotIn("working on your goal", words)
+            self.assertIn("Ended with GitHub, work deleted", words)
 
     def test_a_goal_that_no_longer_fits_the_month_gets_a_limit_that_does(self):
         self.assertEqual(self.got["less"], ["Your limit for this goal is now 10M, as 16.8M are left this month.", False])
