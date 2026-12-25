@@ -246,7 +246,7 @@ two factors allow. Hours are converted by the models' shares of units, the only 
 
 **Dollars** come last, from the four token counts of each job's past mix and a price list, `{model: {"input", "cache_write_5m",
 "cache_write_1h", "cache_read", "output"}}` in dollars a million tokens. A model asked for is priced at its own prices. One price a model:
-a provider with a second price above some prompt length is priced too low or too high by this.
+a second price above some prompt length (`over`) is not used here, only named: the dollars are then too low.
 
 **`--planned`** says the stories are a split of a requirement: the range is multiplied by the measured ratio of EST5 (low by low, upper by
 high, so both bad cases together).
@@ -254,6 +254,41 @@ high, so both bad cases together).
 **The backtest** (`est_backtest.py`) estimates every past run of 10 and of 20 stories from what had ended before its first story began,
 the choice of lane or size included, and once more as a plain count. **Pass line:** real use at or under the upper end in at least 9 of 10 runs, and the upper end at most
 1.5 times the middle in every run; fewer than 10 runs that do not overlap is "too few to say", whatever the figures.
+
+# The model factors (EST7)
+
+`est_factors.py` turns the calibration runs into what `estimate.py` needs: one passed result of each model against the base model, in units and in working time, for each job.
+
+    python3 -B est_factors.py --config <config.json> [--base opus] [--grades regrades.json] [--prices prices.json]      # prints, writes nothing
+    python3 -B est_factors.py ... --out factors.json [--same-as OLD=NEW ...]                                            # and writes the factors file and the est7_* tables
+
+**Three figures stand beside each other**, each with its range (the middle 90% when tasks and tries are drawn again):
+- *as graded*: units of all counted runs over the passed ones. Always shown first.
+- *corrected*: the same after grades corrected by hand, only when `--grades` is given: `{"runs": {folder: {"passed": 1, "why": "the card allows two readings, the hidden test one"}}}`. A correction needs a counted run and a reason, is printed with
+  it, and never changes `est3_runs`. A second entry, `"kept": {folder: why}`, names grades that were looked at and stay. Leave the option out to have every figure as graded. The factors file takes the corrected figures when there are any and names
+  the tasks (`grades_corrected`); every estimate that uses such a factor says so.
+- *every run*: no grade counts. This is what a run uses, not what a result costs. When it is far from the other two, the factor comes from who passed, not from how much was used.
+
+**The true share of passes** is given with its range (5% on each side): 12 of 12 passed still allows a true share of 78%.
+
+**From task to task.** Each task's own factor (every run) is set against the scatter between tries by an F test: p under 0.05 is "differs from task to task". With one task for each size, a difference may be the size or the task: the runs cannot tell.
+
+**To be surer** (a range within 1.25 times either way), two counts: for use alone, from the spread between tasks and between tries; and for a passed result, by drawing more tasks or more tries from the runs there are, passes and fails as they came. The search goes in steps, so its answer is a
+bracket ("9 to 12 tasks"). Both lean on the spread seen in few tasks: a planning figure, not a promise. A job below the pass line of EST3 gets neither.
+
+**The factors file** holds only what is measured, by model id, with `cases` = tasks and `no_pass`, the share of the drawings without a passed result: they are left out of the range, so above 5% the estimate says that the range is too narrow. Every job of
+`estimate.py` without a factor stands under `not_measured`, those outside the calibration (start, check, fix, shared) too: a review's factor is not a check's until it is measured.
+`--same-as` counts a past model as another one; it is a choice by hand, and every estimate prints it.
+
+**Dollars** come last, call by call: a price list entry may hold `"over": {"prompt": tokens, and the five prices}` for a second price above some prompt length. `estimate.py` has only sums to price, so it takes the lower price and says that it is too low.
+
+| Table | One row for |
+|---|---|
+| `est7_factors` | job, model, measure and kind of figure: factor, range, tasks, runs |
+| `est7_sizes` | task, model and measure: size, passes, use of a run, the task's own factor |
+| `est7_spread` | job, model and measure: spread between tasks and between tries, p, what it takes to be surer |
+| `est7_grades` | a corrected grade and its reason |
+| `est7_dollars` | job, model and kind of figure: dollars a passed result |
 
 # The record (EST8)
 

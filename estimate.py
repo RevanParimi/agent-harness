@@ -456,6 +456,19 @@ def estimate(db, asked, models=None, factors=None, prices=None, planned=False, a
     same = factors.get("same_as", {})
     notes = [f"{m} counted as {same[m]}, as the factors file says"
              for m in sorted(({str(m) for held in mix.values() for m in held} | set(models.values())) & set(same))]
+    for job in sorted({j["job"] for j in jobs if j["factor_cases"]}):               # a factor was used for these
+        tasks = factors.get("grades_corrected", {}).get(job)
+        if tasks:
+            notes.append(f"the factors of {job} rest on grades corrected by hand ("
+                         + ", ".join(f"{t}: {n} run{'s' * (n != 1)}" for t, n in tasks.items()) + ")")
+        for m in sorted({same.get(m, m) for m in (*mix[job], models[job])}, key=str):
+            share = factors["jobs"].get(job, {}).get(m, {}).get("no_pass") or 0
+            if share > 0.05:
+                notes.append(f"{share:.0%} of the draws behind the factor of {job} on {m} had no passed result: its range is too narrow")
+    if prices is not None:
+        notes += [f"{m} costs more above {prices[m]['over']['prompt']:,} prompt tokens: its dollars here are at the lower price, too low "
+                  "for work with longer prompts" for m in sorted({models.get(j["job"]) for j in jobs} | {m for held in mix.values() for m in held} - {None}, key=str)
+                  if prices.get(m, {}).get("over")]
     if planned and at:
         notes.append("the ratio of planned to real stories is measured on all past requirements, also later ones")
     notes += [f"left out of the past mix of {job}, under {SMALL:.0%} of it: {', '.join(names)}"
