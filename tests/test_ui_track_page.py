@@ -41,7 +41,7 @@ PASSED = {"tens": 12, "tens_under": 11, "widest": 1.4, "holds": True, "narrow": 
 
 def data(*stories, line=None, **more):
     judged = [s for s in stories if s["stands"] == "judged"]
-    of = lambda m: {"cases": len(judged), "under": sum(s["used"][m] <= (s["estimate"][m]["up"] or 1e9) for s in judged), "tens": 0, "tens_under": 0, "full": len(judged) // 10, "ten": WIDE if stories else None,  # noqa: E731
+    of = lambda m: {"cases": len(judged), "under": sum(s["used"][m] <= (s["estimate"][m]["up"] or 1e9) for s in judged), "tens": 0, "tens_under": 0, "lost": 0, "ten": WIDE if stories else None,  # noqa: E731
                     **(line or {}).get(m, {})}
     return {"now": "2027-03-11T04:00:00Z", "seen": "x", "filled_at": "2027-03-11T03:30:00Z", "collected_at": "2027-03-11T03:00:00Z", "cases": 10, "ten": 10, "method": "new", "use": None, "under": .9, "width": 1.5,
             "kept": len(stories), "stories": list(stories), "line": {m: of(m) for m in ("units", "hours")}, "past": [past(), past(20, separate=5, verdict="too few to say"), past(measure="hours")], **more}
@@ -78,17 +78,17 @@ class Headline(Page):
 
     def test_kept_but_none_judged(self):
         got = self.view(story("WEB-1"), story("WEB-2"), story("WEB-3", stands="gone"))
-        self.assertEqual(got["headline"], "Not yet: even for ten stories together the ranges are too wide to rely on. No estimate can be judged yet.")
-        self.assertEqual(got["subLine"], "3 stories have an estimate. From the log as of 11 March, 08:30. 1 of them has finished or left its list since.")
+        self.assertEqual(got["headline"], "Not yet: even ten stories together have too wide a range to rely on.")
+        self.assertEqual(got["subLine"], "3 stories have an estimate, and none can be judged yet. From the log as of 11 March, 08:30. 1 of them has finished or left its list since.")
         close = {"units": {"ten": CLOSE}}                     # ranges narrow enough: then it is only too early
         self.assertEqual(self.view(story("WEB-1"), story("WEB-2"), line=close)["headline"], "Too early to say: 2 stories have an estimate, and none can be judged yet.")
         self.assertIn("1 story has an estimate, and it cannot be judged yet", self.view(story("WEB-1"), line=close)["headline"])
 
     def test_too_few(self):
         got = self.view(*SIX, story("WEB-7"))                       # four more cannot make it pass, so that comes first
-        self.assertEqual(got["headline"], "Not yet: even for ten stories together the ranges are too wide to rely on. 6 stories are judged; the test takes at least 100.")
-        self.assertTrue(got["subLine"].startswith("So far 3 used less than estimated, 2 more and 1 the same, by working time as well. Together they used 27 units, 1.1 times the 24 estimated. From the log"), got["subLine"])
-        self.assertIn("1 story is judged; the test takes at least 100.", self.view(*SIX[:1])["headline"])
+        self.assertEqual(got["headline"], "Not yet: even ten stories together have too wide a range to rely on.")
+        self.assertTrue(got["subLine"].startswith("6 stories are judged; the test takes at least 100. So far 3 used less than estimated, 2 more and 1 the same, by working time as well. Together they used 27 units, 1.1 times the 24 estimated. From the log"), got["subLine"])
+        self.assertIn("1 story is judged; the test takes at least 100.", self.view(*SIX[:1])["subLine"])
         close = {"units": {"ten": CLOSE}}
         got = self.view(*SIX, story("WEB-7"), line=close)
         self.assertEqual(got["headline"], "Too few to say: 6 stories are judged; the test takes at least 100. So far 3 used less than estimated, 2 more and 1 the same.")
@@ -98,7 +98,7 @@ class Headline(Page):
         self.assertTrue(self.view(*(story(f"A-{i}", 9) for i in range(3)), line=close)["headline"].endswith("So far all 3 used more than estimated."))
 
     def test_the_hours_together(self):
-        self.assertTrue(self.view(*SIX, what="hours")["subLine"].startswith("So far 3 took less than estimated, 2 more and 1 the same, by units as well. Together they took 14 hours, 1.1 times the 12 hours estimated. From the log"))
+        self.assertTrue(self.view(*SIX, what="hours")["subLine"].startswith("6 stories are judged; the test takes at least 100. So far 3 took less than estimated, 2 more and 1 the same, by units as well. Together they took 14 hours, 1.1 times the 12 hours estimated. From the log"))
         # where the two measures differ, both are said
         mixed = self.view(*SIX[:5], story("WEB-6", 4.0, hours=1.0))["subLine"]
         self.assertIn("2 more and 1 the same. Together", mixed)
@@ -110,13 +110,15 @@ class Headline(Page):
     def test_more_than_ten_judged_stories_are_still_no_test(self):
         """Ten was the number of stories once; now it is the number of groups of ten."""
         many = [story(f"WEB-{i}", 3) for i in range(15)]
-        self.assertTrue(self.view(*many)["headline"].endswith("15 stories are judged; the test takes at least 100."))
-        self.assertNotIn("of the 10", self.view(*many)["headline"])
+        self.assertTrue(self.view(*many)["subLine"].startswith("15 stories are judged; the test takes at least 100. So far all 15 used less"))
+        # two groups hold estimates that kept no range for ten: ten more groups are needed beside them
+        self.assertTrue(self.view(*many, line={"units": {"lost": 2}})["subLine"].startswith("15 stories are judged; the test takes at least 120."))
+        self.assertTrue(self.view(*many, line={"units": {"lost": 2, "ten": CLOSE}})["headline"].startswith("Too few to say: 15 stories are judged; the test takes at least 120. So far"))
 
     def test_a_hundred_judged_of_which_some_groups_have_no_range(self):
         many = [story(f"WEB-{i}", 3) for i in range(103)]
-        self.assertTrue(self.view(*many, line={"units": {"tens": 8, "tens_under": 8}})["headline"].endswith("8 of the 10 groups of ten stories it takes can be judged."))
-        self.assertTrue(self.view(*many, line={"units": {"tens": 8, "tens_under": 8, "ten": CLOSE}})["headline"].startswith("Too few to say: 8 of the 10 groups of ten stories it takes can be judged. So far all 103 used less"))
+        self.assertTrue(self.view(*many, line={"units": {"tens": 8, "tens_under": 8}})["subLine"].startswith("8 of the 10 groups of ten stories that the test takes are full. So far"))
+        self.assertTrue(self.view(*many, line={"units": {"tens": 8, "tens_under": 8, "ten": CLOSE}})["headline"].startswith("Too few to say: 8 of the 10 groups of ten stories that the test takes are full. So far all 103 used less"))
 
     def test_enough_and_it_fails_by_its_width(self):
         self.assertEqual(self.verdict(widest=1.55, narrow=False, passed=False), "Not yet: 11 of 12 groups of ten stories stayed within their upper end, but that end is up to 1.55 times the middle.")
@@ -200,21 +202,22 @@ class Line(Page):
         got = self.view(*SIX)["test"]
         self.assertEqual(got["says"], "It cannot pass as it is: its ranges are too wide.")
         self.assertEqual([(x["state"], x["head"], x["text"]) for x in got["lines"]], [
-            ("open", "At least 9 in 10 groups of ten stories stay within their upper end", "None can be judged yet: 6 stories are judged, and it takes 10 groups."),
+            ("open", "At least 9 in 10 groups of ten stories stay within their upper end", "No group is full yet: 6 stories are judged, and it takes 10 groups of ten."),
             ("not", "The upper end of a group is at most 1.5 times its middle", "It is 1.53 to 1.56 times: ten stories estimated at 32 units may reach 50, where 48 is the most allowed.")])
         self.assertEqual(self.lines(6, "hours", ten={"narrow": 1.6, "wide": 1.6, "mid": 13, "up": 20.8})[1][1][1], "It is 1.60 times: ten stories estimated at 13 h may reach 21 h, where 20 h is the most allowed.")
 
-    def test_a_full_group_without_a_range_is_explained(self):
-        self.assertEqual(self.lines(15)[1][0], ("open", "None can be judged yet: 15 stories are judged, and it takes 10 groups. 1 group is full, but holds estimates that were kept without a range for ten."))
-        self.assertEqual(self.lines(34, tens=1, tens_under=1)[1][0], ("open", "1 of 1 so far, and it takes 10 groups. 2 more groups are full, but hold estimates that were kept without a range for ten."))
-        self.assertEqual(self.lines(34, tens=3, tens_under=2)[1][0], ("open", "2 of 3 so far, and it takes 10 groups."))
+    def test_groups_that_can_never_count_are_explained(self):
+        why = " estimates made before a range for ten was kept."
+        self.assertEqual(self.lines(15, lost=2)[1][0], ("open", "No group counts yet: 15 stories are judged, and it takes 10 groups of ten. 2 groups cannot count, as they hold" + why))
+        self.assertEqual(self.lines(34, tens=2, tens_under=1, lost=1)[1][0], ("open", "1 of 2 so far, and it takes 10 groups of ten. 1 group cannot count, as it holds" + why))
+        self.assertEqual(self.lines(34, tens=3, tens_under=2)[1][0], ("open", "2 of 3 so far, and it takes 10 groups of ten."))
 
     def test_with_none_judged(self):
         got = self.view(story("A-1"))["test"]["lines"][0]
-        self.assertEqual((got["state"], got["text"]), ("open", "None can be judged yet: no story is judged, and it takes 10 groups."))
+        self.assertEqual((got["state"], got["text"]), ("open", "No group is full yet: no story is judged, and it takes 10 groups of ten."))
 
     def test_the_width_is_only_called_too_wide_when_every_estimate_is(self):
-        self.assertEqual(self.lines(6, ten={"narrow": 1.4, "wide": 1.6, "mid": 30, "up": 48}), ("Too few to say yet.", [("open", "None can be judged yet: 6 stories are judged, and it takes 10 groups."),
+        self.assertEqual(self.lines(6, ten={"narrow": 1.4, "wide": 1.6, "mid": 30, "up": 48}), ("Too few to say yet.", [("open", "No group is full yet: 6 stories are judged, and it takes 10 groups of ten."),
                          ("open", "It is 1.40 to 1.60 times: ten stories estimated at 30 units may reach 48, where 45 is the most allowed.")]))
         self.assertEqual(self.lines(6, ten=CLOSE)[1][1], ("met", "It is 1.30 to 1.40 times."))
         self.assertEqual(self.lines(6, ten=None)[1][1], ("open", "No estimate has a range for ten yet."))
@@ -248,6 +251,11 @@ class Past(Page):
         self.assertEqual(got["says"], "It failed there: the real use was too often higher.")
         self.assertTrue(got["rows"][0]["text"].startswith("20% passed their upper end, 20% came out below the lower one. The upper end was up to 1.4 times the middle."))
 
+    def test_only_a_test_that_failed_gives_the_reason(self):
+        """The runs of 20 went past their end more often, but are too few to say: the runs of 10 failed by their width."""
+        rows = [past(under=.968, widest=2.2), past(20, under=.8, widest=1.7, separate=6, verdict="too few to say")]
+        self.assertTrue(self.view(*SIX, past=rows)["past"]["says"].startswith("It failed there too: the ranges are too wide"))
+
     def test_passed_or_never_tried(self):
         self.assertEqual(self.view(*SIX, past=[past(verdict="passed", widest=1.4)])["past"]["says"], "It passed there.")
         self.assertEqual(self.view(*SIX, past=[past(verdict="too few to say")])["past"]["says"], "Too few past runs to say.")
@@ -256,6 +264,10 @@ class Past(Page):
 
 
 class Open(Page):
+    def test_what_waits_does_not_claim_that_its_estimate_cannot_be_replaced(self):
+        got = self.view(story("A-1"))["open"][0]
+        self.assertEqual((got["key"], got["text"]), ("waits", "Judged once it is finished, by the last estimate made before its work began."))
+
     def test_estimates_of_an_earlier_method_are_named_as_such(self):
         old = {"method": "old", "use": "size"}
         three, five, one, new = story("A-1", 3, mid=3.5, **old), story("A-2", 3, mid=2.7, size=5, **old), story("A-3", 3, mid=1.3, size=1, **old), story("A-4", 3, mid=2.6)
@@ -278,6 +290,7 @@ class Open(Page):
         old = {"method": "old", "use": "size", "stands": "begun"}
         self.assertTrue(self.view(*waits, story("A-3", **old))["same"].endswith(" 1 of these was estimated by an earlier method, in which points counted."))
         self.assertTrue(self.view(*waits, story("A-3", **old), story("A-4", **old), story("A-5", 3, method="old"))["same"].endswith(" 2 of these were estimated by an earlier method, in which points counted."))
+        self.assertTrue(self.view(*waits, story("A-3", method="old", stands="begun"))["same"].endswith("makes a difference."))       # one in which points did not count either
         self.assertIsNone(self.view(*waits, use="size")["same"])
         self.assertIsNone(self.view(story("A-1"), story("A-2"))["same"])
         self.assertIsNone(self.view(story("A-1"), story("A-2", size=8, method="old", use="size"))["same"])
@@ -293,7 +306,7 @@ class Open(Page):
         self.assertTrue(all(g["name"] and g["text"] for g in got))
         # one never judged has a use too, and is in no figure of the judged
         whole = self.view(*SIX, *rest)
-        self.assertEqual((whole["tally"], whole["top"], whole["subLine"].split(". From")[0]), (self.view(*SIX)["tally"], self.view(*SIX)["top"], "So far 3 used less than estimated, 2 more and 1 the same, by working time as well. Together they used 27 units, 1.1 times the 24 estimated"))
+        self.assertEqual((whole["tally"], whole["top"], whole["subLine"].split(". From")[0]), (self.view(*SIX)["tally"], self.view(*SIX)["top"], "6 stories are judged; the test takes at least 100. So far 3 used less than estimated, 2 more and 1 the same, by working time as well. Together they used 27 units, 1.1 times the 24 estimated"))
 
     def test_each_has_its_estimate(self):
         one = self.view(story("A-1", title="A `blue` menu"))["open"][0]["stories"][0]

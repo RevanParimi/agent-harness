@@ -138,18 +138,18 @@
   /* ---------- how far to trust it ---------- */
 
   /* which of a story's facts count, and why: the record's judged stories decide it, not this page (docs/ESTIMATOR.md) */
-  const FACT = { size: ['Points', 'they were', 'points were'], lane: ['A lane', 'it was', 'the lane was'] };
+  const FACT = { size: ['points', 'them', 'With points'], lane: ['the lane', 'it', 'By lane'] };
+  const compared = (group, p) => `ried on ${p.cases} judged stories, an estimate with ${FACT[group][0]} was typically ${percent(p.with)} off, without ${FACT[group][1]} ${percent(p.plain)}`;
   function tried(group, p) {
-    const [name, were] = FACT[group];
-    if (p.with == null) return `${name} can be tried on ${p.cases ? `only ${p.cases}` : 'none'} so far.`;
-    return p.with < p.plain - 1e-9 ? `${name} did, but would put a larger story below a smaller one.` : `${name} did not: ${were} typically ${percent(p.with)} off on ${p.cases}, the plain count ${percent(p.plain)}.`;
+    if (p.with == null) return `${FACT[group][2]} ${p.cases ? `only ${p.cases}` : 'none'} could be tried so far; it takes ${FEW}.`;
+    return `T${compared(group, p)}${p.with < p.plain - 1e-9 ? ', but a larger story would come out below a smaller one' : ''}.`;
   }
   function counting(e) {
-    const own = e.use && e.proof[e.use], better = own && `on ${own.cases} finished stories of the track record ${FACT[e.use][2]} typically ${percent(own.with)} off, a plain count ${percent(own.plain)}.`;
+    const better = e.use && `t${compared(e.use, e.proof[e.use])}.`;
     if (e.use === 'size') return { href: 'points', text: `A story’s points count, its lane does not: ${better} ${newer(e.newer)}` + (e.thin.length ? ` There are too few finished stories of ${and(e.thin.map(sized))}, so those count as any story, held between the sizes around them.` : '') };
     if (e.use === 'lane') return { href: 'record', text: `A story’s lane counts, its points do not: ${better}` };
     if (e.chosen) return { href: 'record', text: `${e.chosen === 'size' ? 'Points' : 'The lane'} would count, but a story is picked that has none. So every story counts the same here.` };
-    return { href: 'record', text: `Every story counts the same. Points or a lane count only once they come nearer than this plain count on at least ${FEW} finished stories of the track record. ${tried('size', e.proof.size)} ${tried('lane', e.proof.lane)}` };
+    return { href: 'record', text: `Every story counts the same, whatever its points or lane. ${tried('size', e.proof.size)} ${tried('lane', e.proof.lane)} They count once they do better, and points only when no larger story comes out below a smaller one.` };
   }
 
   function trust(q, s, e) {
@@ -157,7 +157,7 @@
     const u = e.tested.find(t => t.measure === 'units'), h = u && e.tested.find(t => t.measure === 'hours' && t.of === u.of), both = [u, h].filter(Boolean);
     if (!u) out.push({ head: 'This way of estimating was never tested here.', text: own + 'Nothing says how far off it is.' });
     else {
-      const wide = both.some(t => t.widest > WIDE + 1e-9), high = both.some(t => t.under < UNDER - 1e-9), failed = both.some(t => t.verdict === 'failed'), passed = both.every(t => t.verdict === 'passed');
+      const wide = both.some(t => t.verdict === 'failed' && t.widest > WIDE + 1e-9), high = both.some(t => t.verdict === 'failed' && t.under < UNDER - 1e-9), failed = both.some(t => t.verdict === 'failed'), passed = both.every(t => t.verdict === 'passed');
       const over = t => 1 - t.under, past = (t, short) => over(t) > 1e-9 ? `passed it in ${percent(over(t))} of the runs${over(t) > 1 - UNDER + 1e-9 ? `, and the line is ${percent(1 - UNDER)}` : ''}` : short ? 'never did' : 'never passed it';
       const real = !h ? `The real units ${past(u)}.` : over(u) <= 1e-9 && over(h) <= 1e-9 ? 'The real units never passed it, nor did the real hours.' : `The real units ${past(u)}. The real hours ${past(h, over(u) > 1e-9)}.`;
       const text = `${own}On ${u.runs} past runs of ${u.of} stories${u.at ? `, tried on ${S.date(S.dayOf(u.at))},` : ''} it was up to ${u.widest.toFixed(1)} times for units${h ? ` and ${h.widest.toFixed(1)} times for hours` : ''}. ${real}`;
@@ -228,10 +228,10 @@
 
   /* so that one can check it: what a story takes on average here, and why the middle past story took less */
   function yardOf(q, e, t) {
-    const p = q.typical, each = { units: t.units.mid / e.count, hours: t.hours.mid / e.count }, long = p && ['units', 'hours'].some(m => each[m] > 1.3 * p[m]);
+    const p = q.typical, each = { units: t.units.mid / e.count, hours: t.hours.mid / e.count }, long = p ? ['units', 'hours'].filter(m => each[m] > 1.3 * p[m]) : [];
     const middle = p ? `The middle finished story took ${units(p.units)} and ${hours(p.hours)}` : '';
-    if (e.count === 1) return middle && middle + '.';
-    return `That is about ${units(each.units)} and ${hours(each.hours)} a story.` + (long && !e.planned ? ` ${middle}: a few long ones pull the average up.` : '');
+    if (e.count === 1) return [middle && middle + '.', e.shared.units > .05 && !e.planned && `${units(e.shared.units)} of this estimate ${one(e.shared.units) ? 'is' : 'are'} shared work, which the track record leaves out.`].filter(Boolean).join(' ');
+    return `That is about ${units(each.units)} and ${hours(each.hours)} a story.` + (long.length && !e.planned ? ` ${middle}: a few long ones pull the average ${long.length === 1 ? `of the ${long[0]} ` : ''}up.` : '');
   }
 
   /* q: what can be picked; s: what is chosen; e: the estimate of it, or null; split: the typed requirement */

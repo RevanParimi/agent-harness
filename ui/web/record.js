@@ -111,7 +111,7 @@ function test() {
     li.append(said('bdg', STATE[x.state]), said('name', x.head), said('sub', x.text));
     ul.append(li);
   }
-  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. Later it was changed to count stories in tens, in the order they began: one story alone is too hard to foretell.' + (view.filtered ? ' This is always of all stories.' : '')));
+  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. On 25 December it was changed to count stories in tens, in the order they began: the range of one story is over twice its middle, so no story alone could pass.' + (view.filtered ? ' This is always of all stories.' : '')));
   return p;
 }
 /* while nothing is judged this stands in the list's place, with the switch */
@@ -134,7 +134,7 @@ const side = (...panels) => { const box = el('div', 'tr-side'); box.append(...pa
 
 function open_() {
   const p = panel('tr-open', 'Kept, not judged');
-  p.append(el('p', 'mut', 'An estimate is made before the work begins and never changed. Once the story is finished, what it used is set beside it.'));
+  p.append(el('p', 'mut', 'An estimate is made before the work begins, and every one is kept: when a story is estimated again, the last one counts. Once the story is finished, what it used is set beside it.'));
   if (view.same) { const more = el('p', 'mut tr-more', view.same + ' '); more.append(way('why', 'See why on the Estimate page', 'estimate')); p.append(more); }
   for (const g of view.open) {
     const box = el('div', 'tr-group'), head = el('div', 'tr-head'), list = el('div', 'tr-cells'), all = chosen.more[g.key], shown = all ? g.stories : g.stories.slice(0, SOME + 1);

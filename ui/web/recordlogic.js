@@ -20,7 +20,7 @@
     gone: ['Finished or off its list', 'Its use is read when the record is next filled.', 'It has finished or left its list since the record was last filled.'],
     begun: ['Under way', 'Judged once it is finished.', 'It is judged once it is finished.'],
     reopened: ['Opened again', 'Judged once it is finished again.', 'It was opened again, so it is judged once it is finished again.'],
-    waits: ['Waiting to begin', 'Its estimate is fixed; it is judged once it is finished.', ''],
+    waits: ['Waiting to begin', 'Judged once it is finished, by the last estimate made before its work began.', ''],
     late: ['Never judged: estimated too late', 'The estimate was made after the work had begun.', 'The estimate was made after the work had begun, so it proves nothing.'],
     partly: ['Never judged: partly done before', 'Part of the work was done before the estimate was made.', 'Part of the work was done before the estimate was made, so it proves nothing.'],
     unknown: ['Where it stands is not known', 'The lists of what waits cannot be read.', 'Where it stands cannot be read.'],
@@ -77,21 +77,25 @@
     }
     const all = data.stories.length;
     const wide = testOf(data, what).lines[1].state === 'not';        // more judged stories cannot mend that, so it is said first
-    const least = data.cases * data.ten, so = n < least ? `${some(n, 'story')} ${n === 1 ? 'is' : 'are'} judged; the test takes at least ${least}.` : `${line.tens} of the ${data.cases} groups of ten stories it takes can be judged.`;
-    if (wide && line.passed == null) return `Not yet: even for ten stories together the ranges are too wide to rely on. ${n ? so : 'No estimate can be judged yet.'}`;
+    if (wide && line.passed == null) return 'Not yet: even ten stories together have too wide a range to rely on.';
     if (!n) return `Too early to say: ${some(all, 'story')} ${all === 1 ? 'has an estimate, and it cannot' : 'have an estimate, and none can'} be judged yet.`;
-    if (line.passed == null) return `Too few to say: ${so} So far ${came(v.judged, what)}.`;
+    if (line.passed == null) return `Too few to say: ${needed(data, line, n)} So far ${came(v.judged, what)}.`;
     const past = line.tens - line.tens_under, stayed = `${line.tens_under} of ${line.tens} groups of ten stories stayed within their upper end`;
     if (!line.holds) return `No: ${past} of ${line.tens} groups of ten stories ${w.past} the upper end of their estimate. The line is ${Math.round((1 - data.under) * 10)} in 10.`;
     return line.passed ? `Yes: ${stayed}, and that end is at most ${line.widest.toFixed(2)} times the middle.` : `Not yet: ${stayed}, but that end is up to ${line.widest.toFixed(2)} times the middle.`;
   }
+  /* how far the judged stories are from a verdict: ten groups of ten, beside those that can never count */
+  function needed(data, line, n) {
+    const least = (data.cases + line.lost) * data.ten;
+    return n < least ? `${some(n, 'story')} ${n === 1 ? 'is' : 'are'} judged; the test takes at least ${least}.` : `${line.tens} of the ${data.cases} groups of ten stories that the test takes are full.`;
+  }
   function subLine(v, f, data, what) {
     if (!data.stories.length) return 'Each story that waits gets one before its work begins.';
-    const w = WHAT[what], n = v.judged.length, sum = key => v.judged.reduce((t, s) => t + s[key], 0), gone = v.sessions.filter(s => s.stands === 'gone').length, parts = [];
-    if (n && !f.on && data.line[what].passed == null && testOf(data, what).lines[1].state === 'not') parts.push(`So far ${came(v.judged, what)}.`);
-    if (!n && !f.on) parts.push(`${some(data.stories.length, 'story')} ${data.stories.length === 1 ? 'has' : 'have'} an estimate.`);
+    const w = WHAT[what], n = v.judged.length, wide = testOf(data, what).lines[1].state === 'not', sum = key => v.judged.reduce((t, s) => t + s[key], 0), gone = v.sessions.filter(s => s.stands === 'gone').length, parts = [];
+    if (n && !f.on && data.line[what].passed == null && testOf(data, what).lines[1].state === 'not') parts.push(needed(data, data.line[what], n), `So far ${came(v.judged, what)}.`);
+    if (!n && !f.on) parts.push(`${some(data.stories.length, 'story')} ${data.stories.length === 1 ? 'has' : 'have'} an estimate${wide ? `, and ${data.stories.length === 1 ? 'it cannot' : 'none can'} be judged yet` : ''}.`);
     const its = n > 1 ? v.sessions.filter(s => s.stands === 'judged').map(s => measured(s, other(what))).filter(m => m.ratio != null) : [], alike = n > 1 && its.length === n && came(its, what) === came(v.judged, what);
-    if (alike && parts.length) parts[0] = parts[0].replace(/\.$/, `, by ${what === 'units' ? 'working time' : 'units'} as well.`);
+    if (alike && parts.length) parts[parts.length - 1] = parts[parts.length - 1].replace(/\.$/, `, by ${what === 'units' ? 'working time' : 'units'} as well.`);
     if (n > 1) {
       const used = sum('value'), mid = sum('mid');
       parts.push(`Together they ${w.did} ${w.say(used)}, ${off(used / mid, middleOf(what, mid))}.`);
@@ -107,12 +111,11 @@
   function testOf(data, what) {
     const line = data.line[what], w = WHAT[what], enough = line.passed != null, t = line.ten, n = data.stories.filter(s => s.stands === 'judged').length, fits = v => v <= data.width + 1e-9;
     const width = enough ? (line.narrow ? 'met' : 'not') : !t ? 'open' : fits(t.wide) ? 'met' : fits(t.narrow) ? 'open' : 'not';
-    const bare = line.full - line.tens, more = line.tens ? ' more' : '';
-    const without = bare > 0 ? ` ${bare}${more} group${bare === 1 ? ' is full, but holds' : 's are full, but hold'} estimates that were kept without a range for ten.` : '';
+    const lost = line.lost ? ` ${some(line.lost, 'group')} cannot count, as ${line.lost === 1 ? 'it holds' : 'they hold'} estimates made before a range for ten was kept.` : '', takes = `and it takes ${data.cases} groups of ten.`;
     const range = t && [...new Set([t.narrow, t.wide].map(v => v.toFixed(2)))].join(' to ');
     const lines = [
       { state: !enough ? 'open' : line.holds ? 'met' : 'not', head: `At least ${Math.round(data.under * 10)} in 10 groups of ten stories stay within their upper end`,
-        text: enough ? `${line.tens_under} of ${line.tens} did.` : (line.tens ? `${line.tens_under} of ${line.tens} so far, and it takes ${data.cases} groups.` : `None can be judged yet: ${n ? `${some(n, 'story')} ${n === 1 ? 'is' : 'are'}` : 'no story is'} judged, and it takes ${data.cases} groups.`) + without },
+        text: enough ? `${line.tens_under} of ${line.tens} did.` : (line.tens ? `${line.tens_under} of ${line.tens} so far, ${takes}` : `No group ${line.lost ? 'counts' : 'is full'} yet: ${n ? `${some(n, 'story')} ${n === 1 ? 'is' : 'are'}` : 'no story is'} judged, ${takes}`) + lost },
       { state: width, head: `The upper end of a group is at most ${data.width} times its middle`, text: enough ? `It is up to ${line.widest.toFixed(2)} times.` : !t ? 'No estimate has a range for ten yet.'
         : `It is ${range} times${fits(t.wide) ? '' : `: ten stories estimated at ${w.short(t.mid)} may reach ${w.bare(t.up)}, where ${w.bare(t.mid * data.width)} is the most allowed`}.` },
     ];
@@ -123,7 +126,7 @@
   function pastOf(data, what) {
     const rows = data.past.filter(p => p.measure === what);
     if (!rows.length) return null;
-    const over = p => 1 - p.under, failed = rows.some(p => p.verdict === 'failed'), high = rows.some(p => over(p) > 1 - data.under + 1e-9);
+    const over = p => 1 - p.under, fell = rows.filter(p => p.verdict === 'failed'), failed = fell.length > 0, high = fell.some(p => over(p) > 1 - data.under + 1e-9);
     const middle = list => { const i = (list.length - 1) / 2; return (list[Math.floor(i)] + list[Math.ceil(i)]) / 2; };
     const too = testOf(data, what).lines[1].state === 'not' ? ' too' : '';
     const less = rows.every(p => p.used.filter(r => r < 1 && !near(r)).length > p.used.length / 2);

@@ -509,7 +509,7 @@ neither is written again. The server takes `--estimator`; without that file this
 - **A step of a larger card is no story** (its `card` is another task): one card must not count six times. Such steps are left out and counted (9 on 24 Dec, of HARNESS-8, HARNESS-36 and CLEAN-008).
 - **Its size** is the one on its card when the work began (`est2_cards`), else the first recorded. One changed later says so.
 - **Tokens** are all read and written, its helpers' too, as on Cost. The work unit (`units`) only gives the one "weighed by price" line. **Working time** is the estimator's, and rough: the page says so.
-- **As fresh as the estimator's last filling**, which nothing does by itself yet. So the line under the headline names the time of the log it was filled from.
+- **As fresh as the estimator's last filling**: the runner fills it before each phase (from its first start after 25 Dec). So the line under the headline names the time of the log it was filled from.
 - **The written rule's sizes** count only when both raters sized the card as it now reads; of two that differ the larger counts, as in the estimator's report.
 - **Do they help to estimate**: the newest third of the stories estimated from the older ones, with and without the points (`est_points.held_out`, `drawn`), from 60 stories on. "Helps" or "made it worse" only when it is so in 95 of 100 draws.
   In work units this gives the estimator report's figure (40% and 35% on 149 stories, 41% and 35% on its 144); in plain tokens both are higher.
@@ -593,9 +593,9 @@ Which model for which job. Read-only. The runs are `est_calib.py`'s (`est3_runs`
 Can I trust the estimate. Read-only. Which estimate counts, which stories are judged and the line to pass are `est_record.py`'s (`judged`, `late`, `partly`, `summary`); how it did on past runs is `est_backtest.py`'s. Neither is worked out again.
 - **One entry a story**: the estimate that counts (the last one made before its first work, else the newest), the others made for it beside it (`again`), what it used, and both by job. Without the record's tables the page says that nothing is kept.
 - **`stands`**: `judged`; `late` and `partly` (closed, never judged); `reopened`; `begun`; `waits`; `gone` (finished or off its list, and its use not read yet); `unknown` (the lists cannot be read). What is open comes from `est_record.queued()`, so it is of this minute while the figures are of the record's last filling.
-- **As fresh as `est_record.py`'s last run**, which nothing starts by itself yet. The line under the headline names the time of the log and how many stories have finished or left their lists since.
+- **As fresh as `est_record.py`'s last run**: the runner starts it before each phase (from its first start after 25 Dec). The line under the headline names the time of the log and how many stories have finished or left their lists since.
 - **`past`** holds the runs of the same way of estimating as the newest kept one (with sizes, or as a plain count), each as what it used against its own middle.
-- **`line`** is `est_record.summary()`: `cases` and `under` count single stories, `tens` and `tens_under` the groups of ten that are judged. Added here: `full` (whole tens of judged stories, also those without a range) and `ten` (the range of ten stories together, by the
+- **`line`** is `est_record.summary()`: `cases` and `under` count single stories, `tens` and `tens_under` the groups of ten that are judged. Added here: `lost` (groups that can never count: the estimates of before 25 Dec kept no part of a ten, and 13 of them always lie in at least 2 groups) and `ten` (the range of ten stories together, by the
   part of a ten that each estimate kept: the narrowest, the widest, and ten stories like the widest; estimates never judged are not in it).
 - **`method`** and `use` are today's, and each estimate has its own: the record also holds the estimates of earlier methods.
 
@@ -604,17 +604,18 @@ Can I trust the estimate. Read-only. Which estimate counts, which stories are ju
 - **The worst miss first**: farthest from the middle, whether more or less (0.25 is as far as 4). Within 5% of the middle reads "as estimated".
 - **Inside, above, below** its range; the ends belong to it. The range is made to hold 8 in 10 (the 10% and 90% point of past errors), but the page names one target only, the line to pass: three shares side by side confused.
 - **Why** names the job farthest from what was expected of it, in the direction the story went. It says where, not whose fault.
-- **The headline** says first what waiting cannot mend: while every kept estimate's range for ten stories is wider than the line allows, "not yet: even for ten stories together the ranges are too wide to rely on", and how many stories are judged of the 100 it takes at least.
+- **The headline** says first what waiting cannot mend: while every kept estimate's range for ten stories is wider than the line allows, "not yet: even ten stories together have too wide a range to rely on"; the line under it says how many stories are judged and how many the test takes at least (`needed`: ten groups of ten, beside the groups that can never count).
   With narrow ranges and under ten judged groups "too few to say", with how the stories came out so far. From ten groups on "yes", "not yet" (the ranges are too wide) or "no" (too many went past the upper end). It follows the measure, and with a filter speaks only of what is chosen.
 - **The line to pass** has two parts, and is judged on **groups of ten stories, in the order they began** (`est_record.tens`), since 25 Dec: one story's range is over twice its middle, so the line of 1.5 could never be met story by story. The page says that this was changed after the line was written.
-  The width can be known before anything is judged: it "cannot pass as it is" only when the narrowest kept range for ten is already too wide; when only some are, it is open. Its widths have two decimals, as 1.53 against a line of 1.5 would read "1.5". A full group that holds an estimate kept without a range for ten
-  counts for nothing, and the page says so. The groups are cut again at each filling, so a verdict can change. The line and the past follow the measure, not the filter.
+  The width can be known before anything is judged: it "cannot pass as it is" only when the narrowest kept range for ten is already too wide; when only some are, it is open. Its widths have two decimals, as 1.53 against a line of 1.5 would read "1.5". A group that holds an estimate kept without a range for ten
+  counts for nothing, and the page says so. "Judged" is said of stories only; a group "counts" or is "full". The groups are cut again at each filling, so a verdict can change. The line and the past follow the measure, not the filter.
 - **With nothing judged** (or nothing under the filter) the past runs take the list's place, with the switch. A dot there is one run at its place in **its own** range (lower end, middle, upper end), never against another run's range: that made a true sentence look false. Runs with too few separate ones say so in their own row.
 - **Estimates of an earlier method** are named above the list, as they say little about today's. The first version let points count and put 5 points below 3; as long as the list shows that, the page says it with the figures, and that it is repaired.
 - **"Every story counts the same for now"** stands above the stories that wait when points do not count, or nobody would see why 8 points have the estimate of 2. It counts those of an earlier method apart.
+- **The past's reason** comes only from the tests that failed: one with too few separate runs says nothing, also not why (on both pages).
 - **A choice with none in it** cannot be tapped, and nothing used has no bar.
 - **An estimate never judged is in no figure of the judged**, though its use is shown when the story is opened.
-- **Left:** a chart over time waits for more judged stories; the record is filled by hand; shared work is in no single story's estimate, so nothing here speaks of it.
+- **Left:** a chart over time waits for more judged stories; shared work is in no single story's estimate, so nothing here speaks of it.
 
 # The customer's screens (`web/customer.html`, `customer.css`, `customer.js`, `journey.js`; tests `tests/test_ui_journey.py`, `tests/test_ui_journey_browser.py`, `tests/test_ui_home.py`, `tests/test_ui_home_browser.py`, `tests/test_ui_approve.py`, `tests/test_ui_approve_browser.py`, `tests/test_ui_settings.py`, `tests/test_ui_settings_browser.py`)
 A product of its own at the address `customer`: an invented bakery with an ordering app. It is not in `pages.js`: the menu names it apart ("Customer screens, an invented example").

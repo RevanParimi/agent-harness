@@ -171,7 +171,7 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   p = await open('record', 1440, 900, { status: 503, contentType: 'application/json', body: '{"error":"The estimator’s data cannot be read."}' });
   out.broken = [await text(p, 'h1'), await text(p, '#stale p'), await p.locator('#bar').isVisible()];
   await p.context().close();
-  const line = { cases: 0, under: 0, tens: 0, tens_under: 0, full: 0, ten: null };
+  const line = { cases: 0, under: 0, tens: 0, tens_under: 0, lost: 0, ten: null };
   p = await open('record', 1440, 900, { contentType: 'application/json', body: JSON.stringify({ now: '2027-03-11T04:00:00Z', seen: 'x', filled_at: null, collected_at: null, cases: 10, ten: 10, method: 'x', use: null, under: .9, width: 1.5, kept: 0, stories: [], line: { units: line, hours: line }, past: [] }) });
   out.empty = [await text(p, 'h1'), await text(p, '#page'), await p.locator('#bar').isVisible()];
   await browser.close();
@@ -200,8 +200,8 @@ class Driven(unittest.TestCase):
 
     def test_it_answers_the_question_and_nothing_went_wrong_in_the_browser(self):
         head, sub, title, menu = self.got["head"]
-        self.assertEqual(head, "Not yet: even for ten stories together the ranges are too wide to rely on. 4 stories are judged; the test takes at least 100.")
-        self.assertTrue(sub.startswith("So far 2 used more than estimated, 1 less and 1 the same. Together they used"), sub)
+        self.assertEqual(head, "Not yet: even ten stories together have too wide a range to rely on.")
+        self.assertTrue(sub.startswith("4 stories are judged; the test takes at least 100. So far 2 used more than estimated, 1 less and 1 the same. Together they used"), sub)
         self.assertIn("From the log as of 11 March, 08:30. 1 more has finished or left its list since.", sub)
         self.assertEqual((title, menu), ("Harness · Track record", "Record"))
         self.assertEqual(self.got["errors"], [])
@@ -244,7 +244,7 @@ class Driven(unittest.TestCase):
 
     def test_the_line_and_the_past(self):
         self.assertEqual(len(self.got["test"]), 2)
-        self.assertIn("None can be judged yet: 4 stories are judged, and it takes 10 groups.", self.got["test"][0])
+        self.assertIn("No group is full yet: 4 stories are judged, and it takes 10 groups of ten.", self.got["test"][0])
         self.assertEqual(self.got["states"][0], "open")
         self.assertIn("Runs of 10 stories Typically", self.got["past"][0])
         self.assertEqual(self.got["past"][1], 90)
@@ -256,7 +256,7 @@ class Driven(unittest.TestCase):
         self.assertEqual(self.got["same"], ["Every story counts the same for now, whatever its points: only the day of the estimate makes a difference. See why on the Estimate page"])
         address, said = self.got["why"]
         self.assertEqual((address, self.got["home"]), ("estimate", "record"))
-        self.assertIn("Points can be tried on only 4 so far. A lane can be tried on only 4 so far. See the track record", said)
+        self.assertIn("With points only 4 could be tried so far; it takes 10. By lane only 4 could be tried so far; it takes 10.", said)
         self.assertIn("Tried on 10 March, on 38 finished stories.", self.got["past"][0])
 
     def test_one_story_and_its_ways(self):
@@ -284,7 +284,7 @@ class Driven(unittest.TestCase):
         self.assertEqual((self.got["sheet"], self.got["back"]), (["record?story=WEB-101", True, 0], ["record", True]))
 
     def test_with_nothing_judged_the_past_stands_first(self):
-        self.assertEqual(self.got["early"], ["Not yet: even for ten stories together the ranges are too wide to rely on. No estimate can be judged yet.", 1, 0, 1, ["Finished or off its list 1", "Under way 1", "Waiting to begin 9"]])
+        self.assertEqual(self.got["early"], ["Not yet: even ten stories together have too wide a range to rely on.", 1, 0, 1, ["Finished or off its list 1", "Under way 1", "Waiting to begin 9"]])
         self.assertEqual(self.got["stuck"], 1)
 
     def test_data_that_cannot_be_read_or_is_empty_says_so(self):

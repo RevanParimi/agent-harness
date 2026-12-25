@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sqlite3
 import subprocess
 import sys
@@ -126,12 +127,14 @@ def of_ten(stories: list[dict], measure: str) -> dict | None:
 def worked_out(path: Path, db: sqlite3.Connection) -> dict:
     record = estimates.est_record
     if not {"est8_record", "est8_used"} <= tables(db):
-        return {"kept": 0, "stories": [], "use": None, "line": {m: {"cases": 0, "under": 0, "tens": 0, "tens_under": 0, "full": 0, "ten": None} for m in MEASURES}, "past": past_of(db, None)}
+        return {"kept": 0, "stories": [], "use": None, "line": {m: {"cases": 0, "under": 0, "tens": 0, "tens_under": 0, "lost": 0, "ten": None} for m in MEASURES}, "past": past_of(db, None)}
     judged = record.judged(db)
     stories = stories_of(path, db, judged)
     latest = db.execute("SELECT detail FROM est8_record ORDER BY made_at DESC, task LIMIT 1").fetchone()
     use = json.loads(latest[0] or "{}").get("use") if latest else None
-    line = {m: {**record.summary(judged, m), "full": len(judged) // record.TEN, "ten": of_ten(stories, m)} for m in MEASURES}
+    # groups of ten that can never count: an estimate that kept no part of a ten takes the range from its whole group, and so many lie in at least so many groups
+    lost = {m: math.ceil(sum(not json.loads(row["detail"] or "{}").get("ten", {}).get(m) for row in judged) / record.TEN) for m in MEASURES}
+    line = {m: {**record.summary(judged, m), "lost": lost[m], "ten": of_ten(stories, m)} for m in MEASURES}
     return {"kept": db.execute("SELECT COUNT(*) FROM est8_record").fetchone()[0], "stories": stories, "use": use, "line": line, "past": past_of(db, use)}
 
 

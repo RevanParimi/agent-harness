@@ -136,7 +136,7 @@ class Stories(Data):
             widest = max(parts[m], key=lambda p: p[1] / p[0])
             self.assertEqual({k: round(v, 9) for k, v in got["line"][m]["ten"].items()},
                              {"narrow": round(min(up / mid for mid, up in parts[m]), 9), "wide": round(widest[1] / widest[0], 9), "mid": round(widest[0] * 10, 9), "up": round(widest[1] * 10, 9)})
-        self.assertEqual((got["ten"], got["line"]["units"]["full"]), (est_record.TEN, 0))
+        self.assertEqual((got["ten"], got["line"]["units"]["lost"]), (est_record.TEN, 0))
 
     def test_an_estimate_that_kept_no_part_of_a_ten_says_nothing_of_its_range(self):
         keep(self.box)
@@ -153,6 +153,17 @@ class Stories(Data):
         self.assertEqual(self.one()["stands"], "late")
         self.assertLess(self.data()["line"]["units"]["ten"]["wide"], 99)
 
+    def test_estimates_kept_without_a_range_for_ten_cost_whole_groups(self):
+        """Thirteen of them always lie in at least two groups of ten, full or not, and neither group can count. The rest kept one for units only."""
+        with self.box.est.db() as db:
+            db.executescript(est_record.TABLES)
+            for i in range(21):
+                first = f"2027-02-{i + 1:02}T04:00:00Z"
+                db.execute("INSERT INTO est8_record VALUES(?, 1, 'state', 'light', 3, 'x', ?, ?, 30, 1, 2, 3, 1, 2, 3, ?)", (f"T-{i:02}", first, first, json.dumps({} if i < 13 else {"ten": {"units": [2, 3]}})))
+                db.execute("INSERT INTO est8_used VALUES(?, ?, 1, ?, ?, ?, ?, ?)", (f"T-{i:02}", 2.5, first, first, first, first, first))
+        line = self.data()["line"]
+        self.assertEqual((line["units"]["lost"], line["hours"]["lost"]), (2, 3))
+
     def test_the_line_is_judged_on_tens(self):
         """Twenty-one judged stories are two full tens; the one that holds an estimate with no part of a ten has no range."""
         with self.box.est.db() as db:
@@ -162,7 +173,7 @@ class Stories(Data):
                 db.execute("INSERT INTO est8_record VALUES(?, 1, 'state', 'light', 3, 'x', ?, ?, 30, 1, 2, 3, 1, 2, 3, ?)", (f"T-{i:02}", first, first, json.dumps({} if i == 3 else {"ten": {"units": [2, 3], "hours": [2, 3]}})))
                 db.execute("INSERT INTO est8_used VALUES(?, ?, 1, ?, ?, ?, ?, ?)", (f"T-{i:02}", 2.5, first, first, first, first, first))
         line = self.data()["line"]["units"]
-        self.assertEqual([line[k] for k in ("cases", "under", "full", "tens", "tens_under")], [21, 21, 2, 1, 1])
+        self.assertEqual([line[k] for k in ("cases", "under", "lost", "tens", "tens_under")], [21, 21, 1, 1, 1])
         self.assertNotIn("passed", line)
 
     def test_an_estimate_made_after_the_work_began_is_never_judged(self):
