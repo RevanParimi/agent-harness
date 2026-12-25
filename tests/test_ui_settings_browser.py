@@ -177,6 +177,7 @@ const out = { asked: [] }, errors = [];
   // 9c. one answer to "what may it do now", and no way out while a change is watched
   await fresh('home', 'now'); await tap(p, ...states['the account while it watches'][1]); out.watched = [await text(p, '.facts'), await p.locator('.delete').count(), await text(p, '.gone')];
   await fresh('home', 'blind'); await tap(p, ...states['github is back, not read yet'][1]); out.unread = [await text(p, '#screen .in'), await text(p, '.foot')];
+  await fresh('home', 'which'); await tap(p, ...states['which one is your app'][1]); out.which = [await text(p, '.foot .main')]; await tap(p, 'Settings', 'Connections'); out.which.push(await text(p, '.link-to .how'), await text(p, '.foot .main'));
   await fresh('home', 'asked'); await tap(p, ...states['the owner of the repository is asked'][1]); out.askedOwner = await text(p, '#screen .in');
   await fresh('home', 'many'); await tap(p, ...states['many changes'][1].slice(0, -1)); out.many = [await p.locator('#screen .b > .block > .marks li').count(), await text(p, '.rest summary')];
   await p.context().close();
@@ -385,6 +386,7 @@ class Browser(unittest.TestCase):
         self.assertIn("Suggested by " + LONG, words)
         self.assertEqual(foot, "Let it read your app")
         self.assertIn("GitHub waits for an answer", self.got["askedOwner"])
+        self.assertEqual(self.got["which"], ["Choose your app", "Choose one", "Choose your app"])
 
     def test_a_long_list_of_changes_says_that_there_are_more(self):
         self.assertEqual(self.got["many"], [6, "Show 2 more"])

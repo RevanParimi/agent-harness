@@ -725,8 +725,8 @@ const screens = {
 
   links: s => {
     const seen = J.ready(s), watched = s.stands === 'watching', off = (name, text, way) => watched ? null : add(el('details', 'gone'), add(el('summary'), el('span', '', name), icon('M6 9.5l6 6 6-6', 'more')), p('', text), button('delete', 'Disconnect it now', go(way)));
-    const waits = s.code === 'asked' ? 'Waits for its owner, whom GitHub has asked.' : s.code === 'all' && 'GitHub lets it into all of them. Which one is your app?';
-    const code = !seen ? link('GitHub', 'Your code', waits || (s.cut ? 'You disconnected it. What it had read is deleted.' : 'It cannot read your code.'), waits ? 'waits' : '')
+    const choose = s.code === 'all' && !seen, waits = s.code === 'asked' ? 'Waits for its owner, whom GitHub has asked.' : s.code === 'all' && 'GitHub lets it into all of them. Which one is your app?';
+    const code = !seen ? link('GitHub', 'Your code', waits || (s.cut ? 'You disconnected it. What it had read is deleted.' : 'It cannot read your code.'), waits ? 'waits' : '', null, choose && 'Choose one')
       : link('GitHub', s.repo, s.code === 'all' ? 'Your code. GitHub would also let it into your other repositories.' : 'Your code, this one repository', 'on', add(el('div'), s.code === 'all' && quiet('Let it into one only', 'narrow'), off('Disconnect GitHub', J.cutSays(s), 'offCode')));
     const cloud = s.cloud ? link('Railway', J.REPOS[0], 'Your live app, this one project', 'on', off('Disconnect Railway', 'It can no longer see what fails in your live app, and what it had read there is deleted at once. It can still read the code and work on goals. Nothing goes live until you connect it again: nobody would notice if something breaks.', 'offCloud'))
       : s.lost ? link('Railway', 'Your live app', `Since ${s.lost} Railway no longer lets it in. Somebody may have taken the right back there. What it knew stays, but it sees nothing new.`, 'waits', null, 'Ended')
@@ -736,7 +736,7 @@ const screens = {
       body: [add(el('div', 'links'), code, cloud), watched && p('told', 'You can disconnect once it has stopped watching, in 30 minutes at most. Until then it must be able to put the old version back. At GitHub and at Railway you can take back a right at any time.'),
         s.cloud && !watched && orElse([['lost', 'Railway ends it without a word']])],
       side: [rightsOf(s)],
-      foot: !seen ? [main(waits ? 'See how it stands' : 'Connect GitHub again', 'code'), quiet('Back to settings', 'back')] : !s.cloud ? [main(s.lost ? 'Connect Railway again' : 'Connect Railway', 'cloud'), quiet('Back to settings', 'back')] : [main('Back to settings', 'back')],
+      foot: !seen ? [main(choose ? 'Choose your app' : waits ? 'See how it stands' : 'Connect GitHub again', 'code'), quiet('Back to settings', 'back')] : !s.cloud ? [main(s.lost ? 'Connect Railway again' : 'Connect Railway', 'cloud'), quiet('Back to settings', 'back')] : [main('Back to settings', 'back')],
     };
   },
 

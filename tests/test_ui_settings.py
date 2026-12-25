@@ -244,6 +244,9 @@ class Settings(unittest.TestCase):
         up = self.walk(state, "budget", "usage", ["pick", 60], "save", "back")[1]
         self.assertEqual((up["limit"], up["told"], self.call("toldOf", up)), (20, "more", "Your limit for this goal is 20M again."))
         self.assertIsNone(self.walk(up, "budget", "usage", "back")[1]["told"])
+        # also for a goal that was kept for later in between
+        later = self.walk(state, "budget", "keep", "usage", ["pick", 60], "save", "back", ["wait", 0])
+        self.assertEqual((later[0], later[1]["limit"], later[1]["told"]), ("budget", 20, "more"))
         chosen = self.walk(state, "budget", ["limit", 10], "usage", ["pick", 60], "save", "back")[1]
         self.assertEqual((chosen["limit"], chosen["told"]), (10, None))
         self.assertEqual(self.walk(state, "budget", "home", ["pick", "speed"])[1]["was"], None)

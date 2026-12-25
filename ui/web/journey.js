@@ -740,7 +740,8 @@ const ways = {
       if (goal.fell === 'undone') return ['sendback', { ...resumed(next, goal), end: 'undone' }];
       if (goal.fell) return ['receipt', { ...resumed(next, goal), end: 'broke' }];          // there it says what putting it right uses
       if (goal.stopped) return ['limit', { ...next, stopped: false }];
-      return ['budget', fits(next) ? next : { ...next, limit: firstLimit(next) }];
+      const now = fitted(next);
+      return ['budget', fits(now) ? now : { ...now, limit: firstLimit(now) }];
     },
     drop: (s, i) => {
       const goal = s.kept[i];
