@@ -222,8 +222,13 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   await shut(p);
   // Cost over more days than a phone can show: the last 45 there, and it says so
   for (const days of [47, 80]) for (const [w, h] of [[360, 800], [1440, 900]]) {
-    p = await open('cost', w, h, ['**/cost.json*', g => ({ ...g, now: new Date(Date.parse(g.hours[0].slice(0, 10) + 'T12:00:00Z') + days * 864e5).toISOString() })]);
-    out[`long${days} ${w}`] = await p.evaluate(() => ({ title: document.querySelector('#days h2').innerText, n: document.querySelector('#days .bars').children.length, said: document.querySelector('#days').innerText, ends: document.querySelector('#days .ends').innerText.split('\n').length, h1: document.querySelector('h1').innerText }));
+    p = await open('cost', w, h, ['**/cost.json*', g => {
+      const day = n => new Date(Date.parse(g.hours[0].slice(0, 10) + 'T12:00:00Z') + n * 864e5).toISOString();
+      g.now = day(days);
+      if (days === 47) { g.hours.push(day(46).slice(0, 13)); g.rows.push([g.rows[0][0], g.hours.length - 1, ...g.rows[0].slice(2)]); }       // used until yesterday; else long ago
+      return g;
+    }]);
+    out[`long${days} ${w}`] = await p.evaluate(() => ({ title: document.querySelector('#days h2').innerText, n: document.querySelector('#days .bars').children.length, said: document.querySelector('#days').innerText, drawn: [...document.querySelectorAll('#days .bars i')].filter(i => i.offsetHeight).length, ends: document.querySelector('#days .ends').innerText.split('\n').length, h1: document.querySelector('h1').innerText }));
     await shut(p);
   }
   },
@@ -400,7 +405,9 @@ class PhonePages(unittest.TestCase):
         for days, wide in ((47, ("Day by day", 48)), (80, ("Week by week", 12))):
             phone, computer = self.got[f"long{days} 360"], self.got[f"long{days} 1440"]
             self.assertEqual((phone["title"], phone["n"]), ("Day by day", 45))         # a day can still be read and opened
-            self.assertIn(f"The last 45 of {days + 1} days.", phone["said"])
+            # the invented tokens lie at the beginning: 80 days on, the last 45 hold none, so the days that do are drawn
+            self.assertRegex(phone["said"], r"The last 45 of 48 days\." if days == 47 else r"45 of 81 days, up to \d+ [A-Z][a-z]{2}\.")
+            self.assertGreater(phone["drawn"], 0)
             self.assertEqual(computer["title"], wide[0])
             self.assertNotIn("The last 45", computer["said"])
             self.assertEqual(phone["h1"], computer["h1"])                              # the whole time, on both

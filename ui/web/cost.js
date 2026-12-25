@@ -55,7 +55,9 @@ function underBars(v) {
 }
 
 function chart(whole) {
-  const cut = whole.unit === 'day' && Shell.phone() && whole.bars.length > DAYS, v = cut ? { ...whole, bars: whole.bars.slice(-DAYS) } : whole;
+  const n = whole.bars.length, cut = whole.unit === 'day' && Shell.phone() && n > DAYS;
+  // the last days; when nothing was used in them (an old task alone) the days up to the last that has something
+  const used = whole.bars.findLastIndex(b => b.tokens > 0) + 1, end = !cut || !used || used > n - DAYS ? n : Math.max(DAYS, used), v = cut ? { ...whole, bars: whole.bars.slice(end - DAYS, end) } : whole;
   const title = { hour: 'Hour by hour', day: 'Day by day', week: 'Week by week' }[v.unit];
   const head = el('div', 'ph');
   head.append(el('h2', '', title), Parts.segmented({ work: 'Work', model: 'Model' }, chosen.split, k => { chosen.split = k; render(); }, 'Split by'));
@@ -117,7 +119,7 @@ function chart(whole) {
   };
   slides(bars, under, i => { picked = i; show(i); });
   foot.append(said, slideHint(), open);
-  p.append(head, ...(cut ? [el('p', 'mut', `The last ${DAYS} of ${whole.bars.length} days. A wider screen shows them all.`)] : []), plot, underBars(v), key, foot);
+  p.append(head, ...(cut ? [el('p', 'mut', `${end === n ? `The last ${DAYS} of ${n} days.` : `${DAYS} of ${n} days, up to ${short(v.bars.at(-1).key)}.`} A wider screen shows them all.`)] : []), plot, underBars(v), key, foot);
   show(picked);
   return p;
 }

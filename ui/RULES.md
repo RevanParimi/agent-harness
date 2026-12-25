@@ -47,7 +47,8 @@
   own label. Where a real `table` is drawn as cards its parts carry their roles, so that a screen reader still finds a table. A matrix of
   three short columns (Models) stays a table: it fits.
 - **Bars on a phone can be read one by one**: `Parts.slides` lets a finger run along them (up and down still moves the page), a tap still picks one, and a page's first chart says so
-  until it is used. Never more than 45 days in a row at that width (under 6 px a day): Cost and Health then draw the last 45 and say of how many.
+  until it is used. Never more than 45 days in a row at that width (under 6 px a day): Cost and Health then draw the last 45 and say of how many. Where
+  the last 45 hold nothing (an old task alone on Cost), the 45 up to the last day with something are drawn.
   A small chart that a mouse would ask (Trends, by kind) has its figures written on the bars. The weeks under a chart are all written the same way, the day over the month.
 - **On the home screen:** `app.webmanifest`, the icons (the menu's mark on the menu's pale violet, drawn once with Chromium) and `sw.js`.
   The phone keeps the app's own files, so it opens with no connection. **It never keeps a reading of the log**: a copy on the phone would lie
