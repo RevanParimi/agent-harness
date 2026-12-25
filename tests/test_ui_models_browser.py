@@ -50,7 +50,8 @@ const [base, bare, empty] = process.argv.slice(1), out = {}, errors = [];
   out.head = [await text(p, 'h1'), await text(p, '#sub'), await p.title(), await text(p, '.pl.on'), await p.locator('#bar').isVisible()];
   out.model = await model(p, 'units', 'build');
   const row = '#md-jobs .md-row:not(.md-axis)';
-  out.drawn = { rows: await texts(p, row), bands: await places(p, row, '.band'), ticks: await places(p, row, '.tick'), lines: await places(p, row, 'u'), axis: await places(p, '#md-jobs .md-axis', 'span') };
+  out.drawn = { rows: await texts(p, row), bands: await places(p, row, '.band'), ticks: await places(p, row, '.tick'), lines: await places(p, row, 'u'), axis: await places(p, '#md-jobs .md-rows > .md-axis', 'span') };
+  out.oneScale = await p.locator('#md-jobs .md-axis').evaluateAll(all => all.filter(e => e.offsetHeight).length);
   out.straight = await p.locator('#md-jobs u').evaluateAll(all => [...new Set(all.map(e => Math.round(e.getBoundingClientRect().left)))].length);
   out.colours = await p.locator('#md-jobs .md-plot .band').evaluateAll(all => [...new Set(all.map(e => e.style.background))]);
   const tries = '#md-tasks .md-task .md-try';
@@ -89,6 +90,7 @@ const [base, bare, empty] = process.argv.slice(1), out = {}, errors = [];
     p = await open('models', width, 800);
     (out.wide = out.wide || []).push(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth));
     (out.under = out.under || []).push(await p.evaluate(() => { const r = document.querySelector('.md-row.more'), a = r.querySelector('.what').getBoundingClientRect(), s = r.querySelector('.md-plot').getBoundingClientRect(); return s.top >= a.bottom - 1 && s.width > r.getBoundingClientRect().width - 4; }));
+    (out.scales = out.scales || []).push(await p.locator('#md-jobs .md-axis').evaluateAll(all => all.filter(e => e.offsetHeight).length));
     if (width === 390) {
       await p.locator('[data-k="task:build-1"]').tap();
       out.sheet = [at(p), await p.locator('#detail').isVisible(), await p.evaluate(() => { const d = document.querySelector('#detail'); return d.scrollWidth - d.clientWidth; })];
@@ -136,8 +138,8 @@ class Driven(unittest.TestCase):
         cls.got = json.loads(run.stdout)
 
     def test_it_answers_the_question_and_nothing_went_wrong_in_the_browser(self):
-        self.assertEqual(self.got["head"], ["Sonnet took more than Opus only to review (1.3 times). Haiku took more to build (3.4 times) and to review (1.8 times), but less to plan (0.7 times).",
-                                            "A first reading, not proof: 4 small tasks for each job, 3 tries by each model, at high effort, on 9 and 10 March.", "Harness · Models", "Models", False])
+        self.assertEqual(self.got["head"], ["Sonnet used more units than Opus only to review (1.3 times). Haiku used more to build (3.4 times) and to review (1.8 times), but fewer to plan (0.7 times).",
+                                            "A first reading, not proof: 4 small tasks for each job, 3 tries by each model, on 9 and 10 March. Units count work, not price: in dollars Opus cost the most.", "Harness · Models", "Models", False])
         self.assertEqual(self.got["errors"], [])
 
     def test_every_bar_stands_where_its_figure_is_and_the_base_is_one_line(self):
@@ -157,7 +159,7 @@ class Driven(unittest.TestCase):
 
     def test_a_row_says_how_many_passed_the_tokens_the_figure_and_what_it_means(self):
         self.assertEqual(self.got["drawn"]["rows"][3:6], ["Opus All 12 passed · 404K tokens a try 0.33 units The others are set against it", "Sonnet All 12 passed · 404K tokens a try 0.9 times 0.7 to 1.2 No clear difference",
-                                                          "Haiku 9 of 12 passed · 404K tokens a try 3.4 times 2.4 to 7.4 More than Opus"])
+                                                          "Haiku 9 of 12 passed · 404K tokens a try 3.4 times 2.4 to 7.4 More units than Opus"])
 
     def test_every_try_stands_at_its_value_and_wears_its_result(self):
         tasks, tries = self.got["model"]["tasks"], self.got["tries"]
@@ -172,7 +174,7 @@ class Driven(unittest.TestCase):
 
     def test_the_panels_beside(self):
         self.assertIn("Building 7 to 8 over 96", self.got["sure"])
-        self.assertIn("3 grades put right by hand", self.got["grades"])
+        self.assertIn("3 grades corrected later", self.got["grades"])
         self.assertIn("Sonnet, building 0.6 times 0.9 times", self.got["grades"])
         self.assertIn("Building $1.50 $0.61 $0.06", self.got["money"])
 
@@ -186,7 +188,7 @@ class Driven(unittest.TestCase):
     def test_one_task_its_address_and_the_way_back(self):
         at, text, focus = self.got["task"]
         self.assertEqual((at, focus), ("models?task=build-3", "dx"))
-        for part in ("Building · 3 points · build-3", "Opus 5.6 0.36 units a try", "Try 1 Passed, put right by hand 0.33 units · 5 min · 404K tokens · 7 calls 2 of 34 tests failed", "Haiku 5.5 0.90 units a try, 2.5 times Opus", WHY):
+        for part in ("Building · 3 points · build-3", "Opus 5.6 0.36 units a try", "Try 1 Passed, grade corrected 0.33 units · 5 min · 404K tokens · 7 calls 2 of 34 tests failed", "Haiku 5.5 0.90 units a try, 2.5 times Opus", WHY):
             self.assertIn(part, text)
         self.assertEqual(self.got["shut"], ["models", True, "task:build-3"])
         self.assertEqual((self.got["direct"], "no-1 is not among the tasks" in self.got["unknown"]), ("The build of a <b>part 5</b>", True))
@@ -196,6 +198,7 @@ class Driven(unittest.TestCase):
 
     def test_on_a_phone_the_bar_lies_under_its_model_and_back_shuts_the_sheet(self):
         self.assertEqual((self.got["wide"], self.got["under"]), ([0, 0], [True, True]))
+        self.assertEqual((self.got["scales"], self.got["oneScale"]), ([3, 3], 1))                    # on a phone each job has the scale under it
         self.assertEqual((self.got["sheet"], self.got["back"]), (["models?task=build-1", True, 0], ["models", True]))
 
     def test_tries_without_factors_none_at_all_and_nothing_to_read(self):

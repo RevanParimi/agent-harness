@@ -43,16 +43,17 @@ def tasks(job):
 
 SAME = factor(.94, .68, 1.14)
 DATA = {
-    "now": "2027-03-11T04:00:00Z", "seen": "x", "made_at": "2027-03-10T20:00:00Z", "base": "opus", "models": [{"key": k, "id": v} for k, v in IDS.items()], "effort": ["high"],
+    "now": "2027-03-11T04:00:00Z", "seen": "x", "made_at": "2027-03-10T20:00:00Z", "base": "opus", "models": [{"key": k, "id": v, "over": {"prompt": 100_000, "times": 5} if k == "haiku" else None} for k, v in IDS.items()],
+    "grader": "opus", "corrected_by": "opus", "prompt": 180_011, "effort": ["high"],
     "from": "2027-03-09T10:00:00Z", "to": "2027-03-09T21:45:00Z", "left": {"usage limit": 11, "driver stopped": 1}, "newer": 0,
     "jobs": [
-        {"job": "plan", "story": {"n": 200, "units": .35, "hours": .05}, "tasks": tasks("plan"), "models": {
+        {"job": "plan", "story": {"n": 200, "units": .35, "hours": .05, "effort": {"xhigh": .71, "high": .29}}, "tasks": tasks("plan"), "models": {
             "opus": model(.3, dollars=1.2), "sonnet": model(.27, 10, factors=both(factor(1.07, .82, 1.71), SAME), enough=(12, 16), dollars=.64),
             "haiku": model(.27, 11, factors=both(factor(.985, .72, 1.37), factor(1.4, .94, 1.9)), enough=(8, 12), dollars=.03)}},
-        {"job": "build", "story": {"n": 204, "units": 1.28, "hours": .5}, "tasks": tasks("build"), "models": {
+        {"job": "build", "story": {"n": 204, "units": 1.28, "hours": .5, "effort": {"xhigh": .73, "high": .27}}, "tasks": tasks("build"), "models": {
             "opus": model(.36, 11, 8, dollars=1.58), "sonnet": model(.37, 12, factors=both(factor(.94, .68, 1.14, {"factor": .685, "low": .28, "high": 1.006}), SAME), dollars=.74),
             "haiku": model(.88, 8, 6, factors=both(factor(3.354, 2.4, 7.42, {"factor": 3.25}), factor(2.5, 1.84, 5.2)), enough=None, dollars=.48, tokens=3_431_186)}},
-        {"job": "review", "story": {"n": 59, "units": 1.27, "hours": .3}, "tasks": tasks("review"), "models": {
+        {"job": "review", "story": {"n": 59, "units": 1.27, "hours": .3, "effort": {"xhigh": 1}}, "tasks": tasks("review"), "models": {
             "opus": model(.157, dollars=.63), "sonnet": model(.21, factors=both(factor(1.33, 1.23, 1.42), factor(1.14, .81, 1.52)), enough=(0, 4), dollars=.42),
             "haiku": model(.29, factors=both(factor(1.83, 1.63, 2.06), factor(1.52, 1.1, 2.05)), enough=(0, 4), dollars=.03)}},
     ],
@@ -79,7 +80,7 @@ class Page(unittest.TestCase):
 
 class Headline(Page):
     def test_it_says_for_each_model_which_jobs_took_more_than_the_base(self):
-        self.assertEqual(self.view()["headline"], "Sonnet took more than Opus only to review (1.3 times). Haiku took more to build (3.4 times) and to review (1.8 times).")
+        self.assertEqual(self.view()["headline"], "Sonnet used more units than Opus only to review (1.3 times). Haiku used more to build (3.4 times) and to review (1.8 times).")
 
     def test_by_time_it_says_so_and_a_model_that_cannot_be_told_apart_is_never_called_the_same(self):
         self.assertEqual(self.view(what="hours")["headline"], "By working time, Sonnet cannot be told from Opus. Haiku took longer to build (2.5 times) and to review (1.5 times).")
@@ -87,19 +88,19 @@ class Headline(Page):
     def test_less_and_more_stand_side_by_side(self):
         def change(d):
             d["jobs"][0]["models"]["haiku"]["factors"]["units"] = factor(.5, .4, .7)
-        self.assertIn("Haiku took more to build (3.4 times) and to review (1.8 times), but less to plan (0.5 times).", self.view(but(change))["headline"])
+        self.assertIn("Haiku used more to build (3.4 times) and to review (1.8 times), but fewer to plan (0.5 times).", self.view(but(change))["headline"])
 
     def test_only_less(self):
         def change(d):
             d["jobs"] = d["jobs"][:1]
             for m in ("sonnet", "haiku"):
                 d["jobs"][0]["models"][m]["factors"]["units"] = factor(.5, .4, .7)
-        self.assertEqual(self.view(but(change), job="plan")["headline"], "Sonnet took less than Opus to plan (0.5 times). Haiku took less to plan (0.5 times).")
+        self.assertEqual(self.view(but(change), job="plan")["headline"], "Sonnet used fewer units than Opus to plan (0.5 times). Haiku used fewer to plan (0.5 times).")
 
     def test_it_says_only_when_nothing_else_differs(self):
         def change(d):
             d["jobs"][0]["models"]["sonnet"]["factors"]["units"] = factor(.5, .4, .7)
-        self.assertTrue(self.view(but(change))["headline"].startswith("Sonnet took more than Opus to review (1.3 times), but less to plan (0.5 times). "))
+        self.assertTrue(self.view(but(change))["headline"].startswith("Sonnet used more units than Opus to review (1.3 times), but fewer to plan (0.5 times). "))
 
     def test_a_model_with_no_factor_is_said_to_be_not_measured(self):
         def change(d):
@@ -108,7 +109,13 @@ class Headline(Page):
         self.assertTrue(self.view(but(change))["headline"].endswith("Haiku could not be measured against it."))
 
     def test_the_line_under_it_says_how_little_it_rests_on(self):
-        self.assertEqual(self.view()["subLine"], "A first reading, not proof: 4 small tasks for each job, 3 tries by each model, at high effort, on 9 and 10 March.")
+        self.assertEqual(self.view()["subLine"], "A first reading, not proof: 4 small tasks for each job, 3 tries by each model, on 9 and 10 March. Units count work, not price: in dollars Opus cost the most.")
+        self.assertTrue(self.view(what="hours")["subLine"].endswith("on 9 and 10 March."))
+
+    def test_no_model_is_called_the_dearest_when_none_is_so_for_every_job(self):
+        def change(d):
+            d["jobs"][0]["models"]["sonnet"]["dollars"] = 9
+        self.assertTrue(self.view(but(change))["subLine"].endswith(" Units count work, not price."))
 
     def test_enough_tasks_are_no_first_reading(self):
         def change(d):
@@ -145,14 +152,14 @@ class Rows(Page):
     def test_the_figure_its_range_and_what_it_means(self):
         rows = self.rows("build")
         self.assertEqual([(r["big"], r["range"], r["word"]) for r in rows.values()],
-                         [("0.39 units", "", "The others are set against it"), ("0.9 times", "0.7 to 1.1", "No clear difference"), ("3.4 times", "2.4 to 7.4", "More than Opus")])
+                         [("0.39 units", "", "The others are set against it"), ("0.9 times", "0.7 to 1.1", "No clear difference"), ("3.4 times", "2.4 to 7.4", "More units than Opus")])
 
     def test_beside_one_a_second_figure_is_given_so_that_the_range_does_not_contradict_the_word(self):
         self.assertEqual(self.rows("plan")["haiku"]["big"], "0.98 times")
         def change(d):
             d["jobs"][0]["models"]["haiku"]["factors"]["units"] = factor(1.3, 1.02, 1.6)
         row = self.rows("plan", data=but(change))["haiku"]
-        self.assertEqual((row["range"], row["word"]), ("1.02 to 1.6", "More than Opus"))
+        self.assertEqual((row["range"], row["word"]), ("1.02 to 1.6", "More units than Opus"))
 
     def test_a_range_that_touches_one_is_no_clear_difference(self):
         def change(d):
@@ -184,15 +191,26 @@ class Rows(Page):
 
     def test_each_job_in_a_sentence(self):
         says = lambda **how: [j["says"] for j in self.view(**how)["jobs"]]  # noqa: E731
-        self.assertEqual(says(), ["No clear difference between Opus, Sonnet and Haiku. Failed tries: Sonnet 2, Haiku 1, of 12 each.",
-                                  "No clear difference between Opus and Sonnet. Haiku takes more. Failed tries: Opus 1, Haiku 4, of 12 each.", "Opus takes the least. Every try passed."])
-        self.assertEqual(says(what="hours")[2], "No clear difference between Opus and Sonnet. Haiku takes longer. Every try passed.")
+        self.assertEqual(says(), ["No clear difference in units between Opus, Sonnet and Haiku. Passed: Opus 12, Sonnet 10, Haiku 11, of 12.",
+                                  "No clear difference in units between Opus and Sonnet. Haiku used more. Passed: Opus 11, Sonnet 12, Haiku 8, of 12. Haiku never passed the 5-point task.",
+                                  "Opus used the fewest units. Every try passed."])
+        self.assertEqual(says(what="hours")[2], "No clear difference in working time between Opus and Sonnet. Haiku took longer. Every try passed.")
         def change(d):
             d["jobs"][0]["models"]["haiku"]["factors"]["units"] = factor(.5, .4, .7)
             d["jobs"][0]["models"]["haiku"]["runs"] = 11
+            for m in ("sonnet", "haiku"):
+                d["jobs"][1]["models"][m]["factors"]["hours"] = factor(2, 1.5, 3)
             d["jobs"][2]["models"]["haiku"]["factors"]["units"] = factor(.5, .4, .7)
-        self.assertEqual(says(data=but(change))[::2], ["No clear difference between Opus and Sonnet. Haiku takes less. Failed tries: Sonnet 2 of 12.",
-                                                      "Sonnet takes more than Opus. Haiku takes less. Every try passed."])
+        self.assertEqual(says(data=but(change))[::2], ["No clear difference in units between Opus and Sonnet. Haiku used fewer. Passed: Opus 12 of 12, Sonnet 10 of 12, Haiku 11 of 11.",
+                                                      "Sonnet used more units than Opus. Haiku used fewer. Every try passed."])
+        self.assertTrue(says(data=but(change), what="hours")[1].startswith("Opus was the fastest. "))
+
+    def test_every_task_a_model_never_passed_is_named(self):
+        def change(d):
+            for t in d["jobs"][1]["tasks"][2:]:
+                for r in t["models"]["haiku"]["runs"]:
+                    r["passed"] = 0
+        self.assertTrue(self.view(but(change))["jobs"][1]["says"].endswith("Haiku never passed the 3-point and the 5-point tasks."))
 
     def test_what_passing_meant_is_said_for_each_job(self):
         self.assertEqual([j["name"] for j in self.view()["jobs"]], ["Planning", "Building", "Reviewing"])
@@ -235,7 +253,7 @@ class Sure(Page):
         got = self.view()["sure"]
         self.assertEqual(got["heads"], ["Sonnet", "Haiku"])
         self.assertEqual(got["rows"], [{"name": "Planning", "cells": ["13 to 16", "9 to 12"]}, {"name": "Building", "cells": ["7 to 8", "over 96"]}, {"name": "Reviewing", "cells": ["enough", "enough"]}])
-        self.assertIn("More tries of the same tasks would not be enough.", got["text"])
+        self.assertEqual(got["text"], "Tasks needed before a figure is right to within about 25%. There are 4 for each job now. More tries of the same tasks would not be enough. “Enough” means for tasks like these.")
 
     def test_more_tries_are_not_ruled_out_where_they_would_do(self):
         def change(d):
@@ -246,12 +264,15 @@ class Sure(Page):
         notes = self.view()["sure"]["notes"]
         self.assertEqual(notes, [
             "The tasks are small. A try took Opus 0.36 units to build and 0.16 to review. The middle one of our finished stories took 1.3 to build and 1.3 to review.",
+            "All our own reviewing and most of our planning and building ran at xhigh effort, these tries at high. Whether the figures hold there is not measured.",
             "Every model found every planted fault, so nothing here says which one finds the harder ones.",
+            "Opus graded the plans and reviews, without being told which model wrote them. It may still favour its own.",
             "Never compared: checking, fixing and starting a session."])
 
     def test_a_missed_fault_takes_that_note_away_and_our_stories_can_be_unknown(self):
         def change(d):
             d["jobs"][2]["models"]["haiku"]["passed"] = 11
+            d["grader"] = None
             for j in d["jobs"]:
                 j["story"] = None
         self.assertEqual(self.view(but(change))["sure"]["notes"], ["Never compared: checking, fixing and starting a session."])
@@ -260,9 +281,10 @@ class Sure(Page):
 class Beside(Page):
     def test_what_the_grades_put_right_by_hand_change(self):
         got = self.view()["grades"]
-        self.assertEqual(got["title"], "5 grades put right by hand")
-        self.assertEqual(got["says"], "“The build of part 3” was first failed for Opus in 3 tries and for Haiku in 2. Read again, they count as passed.")
-        self.assertEqual(got["helps"], "This helps Opus most: 11 of 12 passed instead of 8.")
+        self.assertEqual(got["title"], "5 grades corrected later")
+        self.assertEqual(got["says"], "“The build of part 3” was first failed for Opus in 3 tries and for Haiku in 2. Looked at again, they count as passed.")
+        self.assertEqual(got["helps"], "An Opus session found this, and it helps Opus most: 11 of 12 passed instead of 8.")
+        self.assertTrue(self.view(but(lambda d: d.update(corrected_by=None)))["grades"]["helps"].startswith("This helps Opus most: "))
         self.assertEqual(got["rows"], [{"key": "sonnet", "name": "Sonnet, building", "was": "0.7 times", "now": "0.9 times"}, {"key": "haiku", "name": "Haiku, building", "was": "3.3 times", "now": "3.4 times"}])
 
     def test_a_figure_that_hardly_moved_is_not_listed(self):
@@ -276,6 +298,8 @@ class Beside(Page):
     def test_dollars_come_last_and_the_order_they_give_is_said(self):
         got = self.view()["money"]
         self.assertEqual(got["says"], "In dollars Haiku cost the least for every job, though it took the most units to build and to review.")
+        self.assertEqual(got["jump"], "Haiku’s price is 5 times higher in calls above 100K tokens. A call in our own stories reads 180K on average, so there it would cost more than this.")
+        self.assertEqual(self.view(but(lambda d: d.update(prompt=90_000)))["money"]["jump"], "Haiku’s price is 5 times higher in calls above 100K tokens.")
         self.assertEqual((got["heads"], got["rows"][1]), (["Opus", "Sonnet", "Haiku"], {"name": "Building", "cells": ["$1.58", "$0.74", "$0.48"]}))
 
     def test_no_single_cheapest_model(self):
@@ -317,7 +341,7 @@ class One(Page):
             for r in d["jobs"][1]["tasks"][2]["models"]["opus"]["runs"]:
                 r.update(graded=0, passed=1)
         got = self.call("one", but(change), "build-3", "units")
-        self.assertEqual((got["models"][0]["runs"][0]["word"], got["why"]), ("Passed, put right by hand", ["Two readings"]))
+        self.assertEqual((got["models"][0]["runs"][0]["word"], got["why"]), ("Passed, grade corrected", ["Two readings"]))
         self.assertEqual(self.call("one", DATA, "build-1", "units")["why"], [])
 
     def test_a_task_without_a_name_says_its_id_once(self):

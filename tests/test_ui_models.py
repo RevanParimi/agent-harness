@@ -91,7 +91,7 @@ class Compared(Estimator):
                     db.execute("INSERT INTO est7_spread VALUES(?, ?, 'opus', ?, .1, .1, ?, 4, 3, 1.3, 5, NULL, ?, 'null')", (job, model, measure, .01 if model == "haiku" else .4, need))
                 for i, basis in enumerate(("as graded", "corrected")):
                     db.execute("INSERT INTO est7_dollars VALUES(?, ?, ?, 12, ?)", (job, model, basis, {"sonnet": .6, "haiku": .05}[model] + i / 100))
-            for job, passed in (("plan", 1.2), ("build", 1.5), ("review", .6)):
+            for job, passed in (("plan", 1.2), ("build", 1.5), ("review", .9)):
                 db.execute("INSERT INTO est7_dollars VALUES(?, 'opus', 'corrected', 12, ?)", (job, passed))
             db.execute("""INSERT INTO est7_grades SELECT folder, task, model, "try", 0, 1, ? FROM est3_runs WHERE task = 'build-3' AND passed = 0""", (WHY,))
             db.execute("""INSERT INTO est7_sizes SELECT r.job, r.size, r.task, r.model, 'opus', m.name, COUNT(*), SUM(r.passed), SUM(r.passed),
@@ -117,7 +117,7 @@ class Data(unittest.TestCase):
 
     def test_it_names_the_models_the_base_first_and_when_they_ran(self):
         got = self.data()
-        self.assertEqual((got["base"], got["models"], got["effort"]), ("opus", [{"key": k, "id": IDS[k]} for k in ("opus", "sonnet", "haiku")], ["high"]))
+        self.assertEqual((got["base"], got["models"], got["effort"]), ("opus", [{"key": k, "id": IDS[k], "over": None} for k in ("opus", "sonnet", "haiku")], ["high"]))
         self.assertEqual((got["from"][:10], got["to"][:10], got["made_at"]), ("2027-03-09", "2027-03-09", MADE))
         self.assertEqual([j["job"] for j in got["jobs"]], ["plan", "build", "review"])
 
@@ -217,8 +217,31 @@ class Data(unittest.TestCase):
         est.add("est_jobs", task="WEB-8", job="build", units=1000, working_s=1)
         est.add("est_jobs", task="WEB-0", job="review", units=0, working_s=0)
         got = self.data(est)
-        self.assertEqual(self.job("build", got)["story"], {"n": 3, "units": 2, "hours": 20 / 60})
+        self.assertEqual(self.job("build", got)["story"], {"n": 3, "units": 2, "hours": 20 / 60, "effort": {}})
         self.assertIsNone(self.job("review", got)["story"])
+
+    def test_how_long_a_call_in_our_own_stories_is_and_at_what_effort_they_ran(self):
+        est = Compared(self.folder)
+        for i, (effort, units, calls) in enumerate((("xhigh", 3, 10), ("high", 1, 30))):
+            est.story(f"WEB-{i}", 4, 3, jobs={"build": 4})
+            est.add("est_jobs", task=f"WEB-{i}", job="build", units=units, working_s=60, effort=effort, calls=calls, fresh_input=0, cache_write_5m=0, cache_write_1h=0, cache_read=4_000_000, output=9_000_000)
+        est.story("WEB-8", 10, 3, jobs={"build": 1}, finished=0)
+        est.add("est_jobs", task="WEB-8", job="build", units=9, working_s=60, effort="low", calls=1, fresh_input=0, cache_write_5m=0, cache_write_1h=0, cache_read=9_000_000, output=0)
+        got = self.data(est)
+        self.assertEqual((got["prompt"], self.job("build", got)["story"]["effort"]), (200_000, {"xhigh": .75, "high": .25}))
+
+    def test_who_graded_who_corrected_and_a_price_that_jumps(self):
+        got = self.data()
+        self.assertEqual((got["grader"], got["corrected_by"], [m["over"] for m in got["models"]], got["prompt"]), (None, None, [None] * 3, None))       # nothing beside the database
+        (self.folder / "calib").mkdir()
+        (self.folder / "config.json").write_text(json.dumps({"calib": {"dir": str(self.folder / "calib"), "grader": "claude-opus-5-6"}}))
+        (self.folder / "calib" / "regrades.json").write_text(json.dumps({"checked": "WEB-50, 2027-03-10, by its tests"}))
+        (self.folder / "prices.json").write_text(json.dumps({"claude-opus-5-6": {"input": 4}, "claude-haiku-5-5": {"input": .1, "over": {"prompt": 100_000, "input": .5}}}))
+        self.est.story("WEB-50", 3, 3, model="claude-sonnet-5-6")
+        got = self.data()
+        self.assertEqual((got["grader"], got["corrected_by"], [m["over"] for m in got["models"]]), ("opus", "sonnet", [None, None, {"prompt": 100_000, "times": 5}]))
+        (self.folder / "calib" / "regrades.json").write_text(json.dumps({"checked": "by hand"}))
+        self.assertIsNone(self.data()["corrected_by"])
 
     def test_runs_that_came_after_the_figures_are_counted(self):
         est = Compared(self.folder)

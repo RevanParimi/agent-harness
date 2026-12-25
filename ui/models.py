@@ -24,7 +24,7 @@ for folder in (HERE, HERE.parent):
     if str(folder) not in sys.path:
         sys.path.append(str(folder))
 
-from points import COUNTS, DB, Unread  # noqa: E402
+from points import COUNTS, DB, Unread, family  # noqa: E402
 
 try:                            # the tasks' cards, for their names; without them a task has its id only
     from est_tasks import TASKS as CARDS
@@ -90,11 +90,44 @@ def enough_of(rows: list[sqlite3.Row]) -> dict:
 
 def own(db: sqlite3.Connection, job: str) -> dict | None:
     """The same job in our own finished stories: the middle one of those that had it."""
-    rows = db.execute("SELECT j.units, j.working_s FROM est_jobs j JOIN est_stories s ON s.task = j.task WHERE s.finished = 1 AND j.job = ? AND j.units > 0", (job,)).fetchall()
-    return {"n": len(rows), "units": st.median(r[0] for r in rows), "hours": st.median(r[1] or 0 for r in rows) / 3600} if rows else None
+    rows = db.execute("SELECT j.units, j.working_s, j.effort FROM est_jobs j JOIN est_stories s ON s.task = j.task WHERE s.finished = 1 AND j.job = ? AND j.units > 0", (job,)).fetchall()
+    efforts = Counter()
+    for units, _, effort in rows:
+        efforts[effort] += units
+    return {"n": len(rows), "units": st.median(r[0] for r in rows), "hours": st.median(r[1] or 0 for r in rows) / 3600,
+            "effort": {k: round(v / sum(efforts.values()), 3) for k, v in efforts.items() if k}} if rows else None
 
 
-def worked_out(db: sqlite3.Connection, tables: set[str]) -> dict:
+def prompt_of(db: sqlite3.Connection) -> int | None:
+    """What a call in our own finished stories reads, on average: some models cost more above a length."""
+    read, calls = db.execute(f"SELECT SUM({' + '.join('j.' + c for c in COUNTS if c != 'output')}), SUM(j.calls) FROM est_jobs j JOIN est_stories s ON s.task = j.task WHERE s.finished = 1 AND j.calls > 0").fetchone()
+    return round(read / calls) if read and calls else None
+
+
+def held_in(path: Path) -> dict:
+    try:
+        got = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def judges(db: sqlite3.Connection, folder: Path) -> tuple[str | None, str | None]:
+    """The model that graded plans and reviews (est_data.py's config names it), and the model of the session that corrected grades later
+    (its file names the task it was done under). Both can be one of the models compared, so the page says it."""
+    calib = held_in(folder / "config.json").get("calib") or {}
+    task = str(held_in(Path(calib["dir"], "regrades.json")).get("checked") or "").split(",")[0] if calib.get("dir") else ""
+    by = db.execute("SELECT model FROM est_stories WHERE task = ?", (task,)).fetchone()
+    return family(calib["grader"]) if calib.get("grader") else None, family(by[0]) if by else None
+
+
+def jump(price: dict | None) -> dict | None:
+    """A second price for long calls: from what length, and how many times as much."""
+    over = (price or {}).get("over")
+    return {"prompt": over["prompt"], "times": round(over["input"] / price["input"], 1)} if over else None
+
+
+def worked_out(db: sqlite3.Connection, tables: set[str], folder: Path) -> dict:
     read = lambda table: db.execute(f"SELECT * FROM {table}").fetchall() if table in tables else []      # noqa: E731
     every = db.execute(f"SELECT *, {' + '.join(COUNTS)} AS tokens FROM est3_runs ORDER BY size, task, \"try\", started").fetchall() if "est3_runs" in tables else []
     runs = [r for r in every if r["excluded"] is None]
@@ -117,8 +150,10 @@ def worked_out(db: sqlite3.Connection, tables: set[str]) -> dict:
                 m: {**{measure: st.mean(use(r, measure) for r in held) for measure in MEASURES}, "factor": {measure: alone.get((task, m, measure)) for measure in MEASURES},
                     "runs": [one_run(r, grades) for r in held]}
                 for m, rows in mine.items() if (held := [r for r in rows if r["task"] == task])}} for task, size in tasks.items()]})
+    prices, (grader, corrected_by) = held_in(folder / "prices.json"), judges(db, folder)
     began = [r["started"] for r in runs]
-    return {"base": base, "models": [{"key": m, "id": ids[m]} for m in order], "effort": sorted({r["effort"] for r in runs}), "from": min(began, default=None), "to": max(began, default=None),
+    return {"base": base, "models": [{"key": m, "id": ids[m], "over": jump(prices.get(ids[m]))} for m in order], "grader": grader, "corrected_by": corrected_by, "prompt": prompt_of(db),
+            "effort": sorted({r["effort"] for r in runs}), "from": min(began, default=None), "to": max(began, default=None),
             "left": dict(Counter(r["excluded"] for r in every if r["excluded"] is not None)), "newer": max(0, len(runs) - sum(r["runs"] for r in sizes if r["measure"] == "units")) if factors else 0,
             "jobs": jobs, "grades": [{k: r[k] for k in ("task", "model", "try", "was", "passed", "why")} for r in corrected]}
 
@@ -132,9 +167,10 @@ def models_data(path: Path = DB, seen: str | None = None, now: datetime | None =
             made = db.execute("SELECT MAX(made_at) FROM est7_factors").fetchone()[0] if "est7_factors" in tables else None
             held = "{}, {}".format(*db.execute("SELECT COUNT(*), MAX(finished) FROM est3_runs").fetchone()) if "est3_runs" in tables else "none"
             filled = db.execute("SELECT value FROM est_meta WHERE key = 'filled_at'").fetchone()
-            mark = f"{made}|{held}|{filled and filled[0]}"
+            beside = [f.stat().st_mtime_ns if f.is_file() else 0 for f in (path.parent / "config.json", path.parent / "prices.json")]
+            mark = f"{made}|{held}|{filled and filled[0]}|{beside[0]}|{beside[1]}"
             told = {"now": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"), "seen": mark}
-            return {**told, "same": True} if seen == mark else {**told, "made_at": made, **worked_out(db, tables)}
+            return {**told, "same": True} if seen == mark else {**told, "made_at": made, **worked_out(db, tables, path.parent)}
     except sqlite3.Error as exc:
         raise Unread(f"{type(exc).__name__}: {exc}") from exc
 

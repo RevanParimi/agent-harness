@@ -1487,6 +1487,7 @@ button.tr-row>*{border-top:1px solid #EEEBF5}
 .md-axis .md-plot{min-height:20px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
 .md-axis .md-plot span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap}
 .md-try.md-axis .md-plot{border-left:0}
+#md-jobs .md-job .md-axis{display:none}
 .md-axis>.sub{align-self:start;text-align:right}
 .md-task{display:block;width:calc(100% + 16px);margin:0 -8px;padding:14px 8px 10px;border-radius:9px;overflow-wrap:anywhere}
 .md-task+.md-task{border-top:1px solid #EEEBF5}
@@ -1534,7 +1535,8 @@ button.tr-row>*{border-top:1px solid #EEEBF5}
   .md-row .fig .sub{display:block;margin:0}
   .md-row .md-plot u{top:0;bottom:0}
   .md-axis .md-plot{min-height:20px}
-  .md-try.md-axis .md-plot{border-left:0}
-.md-axis>.sub{grid-column:1/-1;grid-row:3}
+  .md-axis>.sub{grid-column:1/-1;grid-row:3}
+  #md-jobs .md-job .md-axis{display:grid}
+  #md-jobs .md-rows>.md-axis{display:none}
   .md-try{grid-template-columns:84px minmax(0,1fr) 52px;gap:0 10px}
 }

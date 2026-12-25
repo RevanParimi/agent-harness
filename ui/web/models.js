@@ -1,5 +1,5 @@
 /* The Models page: what one passed result takes on each model against the base model, job by job; the same tasks try by try; how sure that is;
-   what the grades put right by hand change; dollars last. One task has an address (?task=…). It draws what modellogic.js worked out from
+   what the corrected grades change; dollars last. One task has an address (?task=…). It draws what modellogic.js worked out from
    models.json. Everything from the records is put on the page as text, never as HTML. */
 (function () {
 'use strict';
@@ -46,13 +46,21 @@ function facts(r) { const s = said('sub md-facts'); s.append(said('', r.tried), 
 
 /* ---------- the jobs: a bar for the range, a mark for the figure, and one line through all rows where the base is ---------- */
 
+function axis(name) {
+  const line = el('div', 'md-row md-axis'), plot = el('div', 'md-plot');
+  line.setAttribute('aria-hidden', 'true');
+  for (const t of view.scale.ticks) { const s = said('', t.text); s.style.left = pc(t.at); plot.append(s); }
+  line.append(el('div'), plot, said('sub', `times ${name}, each step twice as much`));
+  return line;
+}
 function jobs() {
   const p = panel('md-jobs', 'What one passed result takes', segmented(WHAT, chosen.what, k => { chosen.what = k; render(); }, 'Measure')), base = got.base && view.jobs[0].rows.find(r => r.base);
   if (base) p.append(legend(['line', base.name], ['tick', 'Measured, as times ' + base.name], ['band', 'Where the true figure likely lies']));
   const box = el('div', 'md-rows');
   for (const j of view.jobs) {
     const g = el('section', 'md-job');
-    g.append(el('h3', '', j.name), el('p', 'md-says', j.says), el('p', 'mut', j.means));
+    // "5-point" stays on one line
+    g.append(el('h3', '', j.name), el('p', 'md-says', j.says.replace(/(\d)-point/g, '$1\u2060-\u2060point')), el('p', 'mut', j.means));
     for (const r of j.rows) {
       const row = el('div', 'md-row ' + r.says), what = el('div', 'what'), plot = el('div', 'md-plot'), fig = el('div', 'fig');
       what.append(named(r.key, r.name), facts(r));
@@ -64,16 +72,11 @@ function jobs() {
       row.append(what, plot, fig);
       g.append(row);
     }
+    if (got.base) g.append(axis(base.name));               // on a phone each job has its own (page.css)
     box.append(g);
   }
-  if (got.base) {
-    const line = el('div', 'md-row md-axis'), plot = el('div', 'md-plot');
-    line.setAttribute('aria-hidden', 'true');
-    for (const t of view.scale.ticks) { const s = said('', t.text); s.style.left = pc(t.at); plot.append(s); }
-    line.append(el('div'), plot, said('sub', 'times ' + base.name));
-    box.append(line);
-  }
-  p.append(box, el('p', 'mut foot', (chosen.what === 'units' ? '1 unit costs as much as a million fresh input tokens on that model, so fewer units on another model are not always fewer dollars. ' : 'Working time is a model or its tools at work, without waiting. ')
+  if (got.base) box.append(axis(base.name));
+  p.append(box, el('p', 'mut foot', (chosen.what === 'units' ? 'Units weigh tokens the same way for every model: 1 unit is as much as a million fresh input tokens. They are not a price. ' : 'Working time is a model or its tools at work, without waiting. ')
     + 'A passed result pays for the failed tries too.'));
   if (got.base) p.append(way('to:estimate', 'Estimate a story with these figures', 'estimate'));
   return p;
@@ -96,7 +99,7 @@ function marks(m, top) {
 }
 function tasks() {
   const t = view.tasks, p = panel('md-tasks', 'The same task on every model', segmented(t.names, t.job, k => { chosen.job = k; render(); }, 'Job')), top = t.top * 1.04, box = el('div', 'md-rows');
-  p.append(el('p', 'mut', t.means), legend(['dot', 'A try that passed'], ...(t.righted ? [['ring', 'Passed, its grade put right by hand']] : []), ...(t.failed ? [['cross', 'A try that failed']] : [])));
+  p.append(el('p', 'mut', t.means), legend(['dot', 'A try that passed'], ...(t.righted ? [['ring', 'Passed after its grade was corrected']] : []), ...(t.failed ? [['cross', 'A try that failed']] : [])));
   for (const r of t.rows) {
     const k = 'task:' + r.id, b = keyed(k, button('md-task', null, () => read(r.id, k))), head = said('md-head');
     if (reading && reading.id === r.id) b.classList.add('on');
@@ -145,7 +148,7 @@ function grades() {
 function money() {
   const m = view.money, p = panel('md-money', 'Dollars, last');
   if (m.says) p.append(el('p', '', m.says));
-  p.append(table(m.heads, m.rows, 'md-paid'), el('p', 'mut foot', 'For one passed result of these small tasks, at API prices: it measures use and is no bill.'));
+  p.append(table(m.heads, m.rows, 'md-paid'), ...(m.jump ? [el('p', '', m.jump)] : []), el('p', 'mut foot', 'For one passed result of these small tasks, at API prices: it measures use and is no bill.'));
   return p;
 }
 
@@ -190,7 +193,7 @@ function sheet() {
     }
     root.append(h, el('p', 'mut', m.says), ul);
   }
-  if (t.why.length) root.append(el('h3', '', 'Why its grade was put right'), ...t.why.map(w => el('p', 'words', w)));
+  if (t.why.length) root.append(el('h3', '', 'Why its grade was corrected'), ...t.why.map(w => el('p', 'words', w)));
   root.scrollTop = same ? scrolled : 0;
 }
 

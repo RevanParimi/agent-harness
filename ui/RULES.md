@@ -563,19 +563,25 @@ Another site cannot start one: it needs a header that a foreign page cannot send
 
 Which model for which job. Read-only. The runs are `est_calib.py`'s (`est3_runs`), the factors, their ranges and what it takes to be surer `est_factors.py`'s (`est7_*` tables, `docs/ESTIMATOR.md`). Only plain sums are made here; no factor is worked out again.
 - **Units of a try** are `units_cold`: its first call counted as if nothing had been in the cache, as the factors are made. A try that does not count (`excluded`) is in no figure.
-- **The factor that counts** is the one after grades were put right by hand (`corrected`), as in the estimator's factors file, so this page and Estimate speak of the same one. The one as first graded stands beside it. Dollars follow the same grades.
+- **The factor that counts** is the one after grades were corrected later (`corrected`), as in the estimator's factors file, so this page and Estimate speak of the same one. The one as first graded stands beside it. Dollars follow the same grades.
 - **A passed result** pays for the failed tries too: all that was used, over the tries that passed.
 - **Our own stories** (`story`) are the middle finished story that had the job: they show how small the tasks are.
+- **Who judged**: the grader of plans and reviews is the config's (`calib.grader`); the session that corrected grades is found by the task its file names (`regrades.json`, `checked`). Unknown is left out.
+- **`prompt`** is what a call in our own finished stories reads on average, and `over` a second price for long calls (`prices.json`): Haiku's is five times higher above 100,000 tokens.
 - **`newer`** counts tries that came after the factors were worked out. Without `est7_*` the tries are shown and nothing is compared.
 
 ## What the page says (`web/modellogic.js`, `web/models.js`; tests `tests/test_ui_models_page.py`, `tests/test_ui_models_browser.py`)
 - **More, less, or no clear difference**: more only when the whole range lies above 1, less only when it lies below. A range that touches 1 is never called "the same". The headline names each model's clear jobs with their figure and follows the measure.
-- **"A first reading, not proof"** as long as a factor rests on fewer than 10 tasks (`est_factors.FEW`). It names no winner: units say how much work a model did, not what it costs.
-- **One scale for all jobs**, on which twice as much is as far to the right as half is to the left; the line through all rows is the base model. Within 5% of 1 a figure has two decimals, or a clear range could read "1.0".
+- **"A first reading, not proof"** as long as a factor rests on fewer than 10 tasks (`est_factors.FEW`). It names no winner.
+- **Units are work, not price**, and every sentence says of what a model used more. The line under the headline says which model cost the most in dollars, or fewer units would read as cheaper. For Haiku a unit is no price at all: its cache prices have another ratio.
+- **A model that never passed a task** is named in its job's sentence: the factor alone would suggest that paying more gets a pass.
+- **Judged by one of the compared**: the page says that Opus graded plans and reviews, and that an Opus session corrected the grades and helped Opus most.
+- **At another effort**: our own work ran mostly at xhigh, the tries at high. "Enough" holds for tasks like these only.
+- **One scale for all jobs**, on which twice as much is as far to the right as half is to the left; the line through all rows is the base model. On a phone each job has the scale under it. Within 5% of 1 a figure has two decimals, or a clear range could read "1.0".
 - **"or more"** at a range: over 5% of the draws behind it had no passed result, so it is too narrow (`est_factors.py` leaves them out).
-- **The order in dollars is another one** than in units (Haiku uses most and costs least), and the page says so: dollars come last, but without them fewer units would read as cheaper.
+- **The order in dollars is another one** than in units (Haiku uses most to build and to review, and costs least), and the page says so, last. It also says that Haiku's figure does not carry over to our longer calls.
 - **How many tasks to be sure** (within a quarter) comes from drawing more tasks or tries out of those there are; "over 96" is as far as it looked. "Not be enough" for more tries is said only when it is so for every figure still open.
-- **A failed try** is a red cross, one whose grade was put right a ring; the reason stands in the task's own sheet. The page says which model the corrections help most.
+- **A failed try** is a red cross, one whose grade was corrected a ring; the reason stands in the task's own sheet.
 - **Left:** the harder faults, checking, fixing and starting a session were never compared; the tasks are the harness's own and small.
 
 # The Track record page's data (`track.py`; tests `tests/test_ui_track.py`)

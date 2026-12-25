@@ -34,7 +34,7 @@
   /* ---------- the headline ---------- */
 
   function headline(d, what) {
-    const base = d.base && nameOf(d.base), parts = [], took = what === 'hours' ? ['longer', 'less time'] : ['more', 'less'];
+    const base = d.base && nameOf(d.base), parts = [], took = what === 'hours' ? ['took longer', 'took less time'] : ['used more', 'used fewer'];
     if (!d.jobs.length) return 'No model has been compared yet.';
     if (!base) return 'The tries are in, but the models are not compared yet.';
     let named = false;                     // the base is said once
@@ -45,42 +45,54 @@
         const f = j.models[key] && factorOf(j.models[key], what), says = told(f);
         if (says) by[says].push(`${to(j.job)} (${times(f.factor)})`);
       }
-      const all = by.more.length + by.less.length + by.same.length, than = named ? '' : ` than ${base}`, first = by.more.length ? 'more' : 'less';
+      const all = by.more.length + by.less.length + by.same.length, than = named ? '' : `${what === 'hours' ? '' : ' units'} than ${base}`, first = by.more.length ? 'more' : 'less';
       if (!all) { parts.push(`${nameOf(key)} could not be measured against ${named ? 'it' : base}.`); named = true; continue; }
       if (all === by.same.length) parts.push(`${nameOf(key)} cannot be told from ${named ? 'it' : base}.`);
       else {
         const only = by[first].length === 1 && by.same.length === all - 1 && all > 1 ? ' only' : '';
-        parts.push(`${nameOf(key)} took ${took[first === 'more' ? 0 : 1]}${than}${only} ${and(by[first])}${first === 'more' && by.less.length ? `, but ${took[1]} ${and(by.less)}` : ''}.`);
+        parts.push(`${nameOf(key)} ${took[first === 'more' ? 0 : 1]}${than}${only} ${and(by[first])}${first === 'more' && by.less.length ? `, but ${what === 'hours' ? 'less time' : 'fewer'} ${and(by.less)}` : ''}.`);
       }
       named = true;
     }
     return (what === 'hours' ? 'By working time, ' : '') + parts.join(' ');
   }
 
-  /* one job in a sentence: who takes more, and whose tries failed */
+  /* one job in a sentence: who used more, how many tries passed, and a task that a model never passed */
   function verdict(d, j, what) {
     const keys = d.models.map(m => m.key).filter(k => j.models[k]), of = says => keys.filter(k => k !== d.base && told(factorOf(j.models[k], what)) === says).map(nameOf);
-    const more = of('more'), less = of('less'), same = of('same'), base = d.base && nameOf(d.base), take = (list, how) => `${and(list)} ${list.length > 1 ? 'take' : 'takes'} ${how}`, parts = [];
-    const [up, down] = what === 'hours' ? ['longer', 'less time'] : ['more', 'less'];
-    if (same.length && !more.length && !less.length) parts.push(`No clear difference between ${and([base, ...same])}`);
-    else if (more.length && !same.length && !less.length) parts.push(`${base} takes the least`);
+    const more = of('more'), less = of('less'), same = of('same'), base = d.base && nameOf(d.base), time = what === 'hours', up = time ? 'took longer' : 'used more', down = time ? 'took less time' : 'used fewer', parts = [];
+    if (same.length) parts.push(`No clear difference in ${time ? 'working time' : 'units'} between ${and([base, ...same])}`);
+    if (more.length && !same.length && !less.length) parts.push(`${base} ${time ? 'was the fastest' : 'used the fewest units'}`);
     else {
-      if (same.length) parts.push(`No clear difference between ${and([base, ...same])}`);
-      if (more.length) parts.push(take(more, up + (same.length ? '' : ` than ${base}`)));
-      if (less.length) parts.push(take(less, down + (same.length || more.length ? '' : ` than ${base}`)));
+      const than = parts.length ? '' : `${time ? '' : ' units'} than ${base}`;
+      if (more.length) parts.push(`${and(more)} ${up}${than}`);
+      if (less.length) parts.push(`${and(less)} ${down}${more.length ? '' : than}`);
     }
-    const failed = keys.filter(k => j.models[k].passed < j.models[k].runs), alike = new Set(keys.map(k => j.models[k].runs)).size === 1;
-    parts.push(!failed.length ? 'Every try passed' : `Failed tries: ${failed.map(k => `${nameOf(k)} ${j.models[k].runs - j.models[k].passed}${alike ? '' : ` of ${j.models[k].runs}`}`).join(', ')}${alike ? `, of ${j.models[keys[0]].runs} each` : ''}`);
+    const alike = new Set(keys.map(k => j.models[k].runs)).size === 1;
+    if (keys.every(k => j.models[k].passed === j.models[k].runs)) parts.push('Every try passed');
+    else parts.push(`Passed: ${keys.map(k => `${nameOf(k)} ${j.models[k].passed}${alike ? '' : ` of ${j.models[k].runs}`}`).join(', ')}${alike ? `, of ${j.models[keys[0]].runs}` : ''}`);
+    for (const k of keys) {
+      const never = j.tasks.filter(t => t.models[k] && t.models[k].runs.every(r => !r.passed)).map(t => `the ${t.size}-point`);
+      if (never.length) parts.push(`${nameOf(k)} never passed ${and(never)} task${never.length > 1 ? 's' : ''}`);
+    }
     return parts.join('. ') + '.';
   }
 
   const tasksOf = d => { const all = d.jobs.flatMap(j => Object.values(j.models).flatMap(m => Object.values(m.factors).map(f => f.now && f.now.tasks))).filter(Boolean); return all.length ? Math.min(...all) : null; };
-  function subLine(d) {
+  /* a model that cost the most for every job, when every price is known */
+  function dearest(d) {
+    const all = d.jobs.map(j => Object.entries(j.models).map(([key, m]) => ({ key, dollars: m.dollars })));
+    if (!all.length || all.some(j => j.length < 2 || j.some(m => m.dollars == null))) return null;
+    const top = all.map(j => j.reduce((a, b) => b.dollars > a.dollars ? b : a).key);
+    return top.every(k => k === top[0]) ? top[0] : null;
+  }
+  function subLine(d, what) {
     if (!d.jobs.length) return '';
     const held = tasksOf(d) || Math.min(...d.jobs.map(j => j.tasks.length)), tries = Math.max(...d.jobs.flatMap(j => j.tasks.flatMap(t => Object.values(t.models).map(m => m.runs.length))));
     const days = [...new Set([d.from, d.to].map(dayOf))], when = days.length < 2 || days[0].slice(0, 7) !== days[1].slice(0, 7) ? days.map(date).join(' to ') : `${+days[0].slice(8)} ${days[1] === next(days[0]) ? 'and' : 'to'} ${date(days[1])}`;
-    return `${held < FEW ? 'A first reading, not proof: ' : ''}${held} small tasks for each job, ${tries} tries by each model, ${d.effort.length === 1 ? `at ${d.effort[0]} effort, ` : ''}on ${when}.`
-      + (d.newer ? ` ${some(d.newer, 'try').replace('trys', 'tries')} ${d.newer === 1 ? 'has' : 'have'} come since and ${d.newer === 1 ? 'is' : 'are'} not in the times yet.` : '');
+    return `${held < FEW ? 'A first reading, not proof: ' : ''}${held} small tasks for each job, ${tries} tries by each model, on ${when}.`
+      + (d.newer ? ` ${some(d.newer, 'try').replace('trys', 'tries')} ${d.newer === 1 ? 'has' : 'have'} come since and ${d.newer === 1 ? 'is' : 'are'} not in the times yet.` : '')
+      + (d.base && what !== 'hours' ? ` Units count work, not price${dearest(d) ? `: in dollars ${nameOf(dearest(d))} cost the most` : ''}.` : '');
   }
   const next = day => new Date(+new Date(day + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
 
@@ -99,7 +111,7 @@
       tried: m.passed === m.runs ? `All ${m.runs} passed` : m.passed ? `${m.passed} of ${m.runs} passed` : `None of ${m.runs} passed`, tokens: `${tokens(m.tokens)} tokens a try`,
       big: base || !d.base ? m.result[what] == null ? 'No result' : long(what, m.result[what]) : says ? times(f.factor) : 'Not measured',
       range: says && !base ? `${num(f.low)} to ${num(f.high)}${f.undrawn > THIN ? ' or more' : ''}` : '',
-      word: !d.base ? 'Not compared yet' : base ? 'The others are set against it' : { more: what === 'hours' ? `Longer than ${other}` : `More than ${other}`, less: `Less than ${other}`, same: 'No clear difference' }[says] || 'Too little to say',
+      word: !d.base ? 'Not compared yet' : base ? 'The others are set against it' : { more: what === 'hours' ? `Longer than ${other}` : `More units than ${other}`, less: what === 'hours' ? `Shorter than ${other}` : `Fewer units than ${other}`, same: 'No clear difference' }[says] || 'Too little to say',
       at: base ? scale.one : says ? scale.at(f.factor) : null, from: says && !base ? scale.at(f.low) : null, to: says && !base ? scale.at(f.high) : null,
     };
   }
@@ -134,15 +146,23 @@
     if (small.length) {
       notes.push(`The tasks are small. A try took ${nameOf(d.base)} ${and(small.map((j, i) => `${i ? amount(what, j.models[d.base][what]) : long(what, j.models[d.base][what])} ${to(j.job)}`))}. The middle one of our finished stories took ${and(small.map(j => `${amount(what, j.story[what])} ${to(j.job)}`))}.`);
     }
+    // our own work at another effort than the tries: by its units, all of it or most of it
+    const tried = d.effort.length === 1 ? d.effort[0] : null, at = new Map();
+    for (const j of tried ? d.jobs : []) for (const [e, share] of Object.entries((j.story || {}).effort || {})) if (e !== tried && share > .5) (at.get(e) || at.set(e, []).get(e)).push({ job: jobOf(j.job).toLowerCase(), all: share > .995 });
+    for (const [effort, jobs] of at) {
+      const whole = jobs.filter(x => x.all).map(x => x.job), most = jobs.filter(x => !x.all).map(x => x.job);
+      notes.push(cap(and([whole.length && `all our own ${and(whole)}`, most.length && `most of our ${whole.length ? '' : 'own '}${and(most)}`].filter(Boolean))) + ` ran at ${effort} effort, these tries at ${tried}. Whether the figures hold there is not measured.`);
+    }
     const review = d.jobs.find(j => j.job === 'review');
     if (review && Object.values(review.models).every(m => m.passed === m.runs)) notes.push('Every model found every planted fault, so nothing here says which one finds the harder ones.');
+    if (d.grader && d.jobs.some(j => j.job !== 'build')) notes.push(`${nameOf(d.grader)} graded the plans and reviews, without being told which model wrote them.${d.models.some(m => m.key === d.grader) ? ' It may still favour its own.' : ''}`);
     const never = Object.keys(JOB).filter(k => !d.jobs.some(j => j.job === k)).map(k => k === 'start' ? 'starting a session' : JOB[k].toLowerCase());
     if (never.length) notes.push(`Never compared: ${and(never)}.`);
-    return { heads: others.map(m => nameOf(m.key)), rows, notes, text: `How many tasks it would take to know each figure within a quarter. There are ${Math.min(...cells.map(e => e.held))} now.`
-      + (short.length && short.every(e => !e.tries) ? ' More tries of the same tasks would not be enough.' : '') };
+    return { heads: others.map(m => nameOf(m.key)), rows, notes, text: `Tasks needed before a figure is right to within about 25%. There are ${Math.min(...cells.map(e => e.held))} for each job now.`
+      + (short.length && short.every(e => !e.tries) ? ' More tries of the same tasks would not be enough.' : '') + (short.length < cells.length ? ' “Enough” means for tasks like these.' : '') };
   }
 
-  /* ---------- the grades put right by hand, and the dollars ---------- */
+  /* ---------- the corrected grades, and the dollars ---------- */
 
   function gradesOf(d, what) {
     if (!d.grades.length) return null;
@@ -150,14 +170,14 @@
     for (const g of d.grades) { const of = by.get(g.task) || by.set(g.task, new Map()).get(g.task); of.set(g.model, (of.get(g.model) || 0) + 1); }
     const title = id => (d.jobs.flatMap(j => j.tasks).find(t => t.id === id) || {}).title || id;
     const says = [...by].map(([task, of]) => `“${title(task)}” was first ${d.grades.find(g => g.task === task).passed ? 'failed' : 'passed'} ${and([...of].map(([m, k], i) => `for ${nameOf(m)} in ${i ? k : some(k, 'try').replace('trys', 'tries')}`))}.`).join(' ')
-      + (d.grades.every(g => g.passed) ? ` Read again, ${n === 1 ? 'it counts' : 'they count'} as passed.` : ' Read again, the grade was turned.');
+      + (d.grades.every(g => g.passed) ? ` Looked at again, ${n === 1 ? 'it counts' : 'they count'} as passed.` : ' Looked at again, the grade was turned.');
     const gains = d.jobs.flatMap(j => Object.entries(j.models).map(([key, m]) => ({ key, m, gain: m.passed - m.graded }))).sort((a, b) => b.gain - a.gain), [most, second] = gains;
     const rows = d.jobs.flatMap(j => d.models.filter(m => j.models[m.key]).map(m => {
       const f = j.models[m.key].factors[what], ok = f && f.now && f.graded && f.now.factor != null && f.graded.factor != null;
       return ok && Math.abs(f.now.factor - f.graded.factor) > MOVED * f.now.factor ? { key: m.key, name: `${nameOf(m.key)}, ${jobOf(j.job).toLowerCase()}`, was: times(f.graded.factor), now: times(f.now.factor) } : null;
     }).filter(Boolean));
-    return { title: `${some(n, 'grade')} put right by hand`, says, rows,
-      helps: most.gain > 0 && (!second || most.gain > second.gain) ? `This helps ${nameOf(most.key)} most: ${most.m.passed} of ${most.m.runs} passed instead of ${most.m.graded}.` : '' };
+    return { title: `${some(n, 'grade')} corrected later`, says, rows,
+      helps: most.gain > 0 && (!second || most.gain > second.gain) ? `${d.corrected_by ? `A${/^[aeiou]/.test(d.corrected_by) ? 'n' : ''} ${nameOf(d.corrected_by)} session found this, and it` : 'This'} helps ${nameOf(most.key)} most: ${most.m.passed} of ${most.m.runs} passed instead of ${most.m.graded}.` : '' };
   }
   function moneyOf(d) {
     const all = d.jobs.map(j => ({ job: j.job, paid: d.models.map(m => ({ key: m.key, m: j.models[m.key], dollars: j.models[m.key] ? j.models[m.key].dollars : null })) }));
@@ -168,14 +188,15 @@
       const most = all.filter(j => j.paid.every(p => p.key === least[0].key || p.m.result.units < j.paid.find(q => q.key === least[0].key).m.result.units)).map(j => to(j.job));
       says = `In dollars ${nameOf(least[0].key)} cost the least for every job${most.length ? `, though it took the most units ${and(most)}` : ''}.`;
     } else if (whole) says = `In dollars the cheapest was ${and(least.map(x => `${nameOf(x.key)} ${to(x.job)}`))}.`;
-    return { says, heads: d.models.map(m => nameOf(m.key)), rows: all.map(j => ({ name: jobOf(j.job), cells: j.paid.map(p => p.dollars == null ? 'not priced' : '$' + p.dollars.toFixed(2)) })) };
+    const jump = d.models.filter(m => m.over).map(m => `${nameOf(m.key)}’s price is ${+m.over.times.toFixed(1)} times higher in calls above ${tokens(m.over.prompt)} tokens.${d.prompt > m.over.prompt ? ` A call in our own stories reads ${tokens(d.prompt)} on average, so there it would cost more than this.` : ''}`).join(' ');
+    return { says, jump, heads: d.models.map(m => nameOf(m.key)), rows: all.map(j => ({ name: jobOf(j.job), cells: j.paid.map(p => p.dollars == null ? 'not priced' : '$' + p.dollars.toFixed(2)) })) };
   }
 
   /* data: models.py's; what: units or hours; job: the one whose tasks are listed */
   function view(d, what = 'units', job = 'build') {
     const { at, ...scale } = scaleOf(d, what);
     return {
-      headline: headline(d, what), subLine: subLine(d), scale,
+      headline: headline(d, what), subLine: subLine(d, what), scale,
       jobs: d.jobs.map(j => ({ job: j.job, name: jobOf(j.job), says: verdict(d, j, what), means: MEANS[j.job] || '', rows: d.models.filter(m => j.models[m.key]).map(m => rowOf(d, m.key, j.models[m.key], what, { ...scale, at })) })),
       tasks: tasksOn(d, what, job), sure: sureOf(d, what), grades: gradesOf(d, what), money: moneyOf(d),
     };
@@ -198,7 +219,7 @@
       models: d.models.filter(m => t.models[m.key]).map(m => {
         const c = t.models[m.key], f = c.factor[what];
         return { key: m.key, name: full(m.id), says: `${long(what, c[what])} a try${m.key !== d.base && d.base && f != null ? `, ${times(f)} ${nameOf(d.base)}` : ''}`,
-          runs: c.runs.map(r => ({ n: `Try ${r.try}`, state: stateOf(r), word: { failed: 'Failed', passed: 'Passed', righted: 'Passed, put right by hand' }[stateOf(r)],
+          runs: c.runs.map(r => ({ n: `Try ${r.try}`, state: stateOf(r), word: { failed: 'Failed', passed: 'Passed', righted: 'Passed, grade corrected' }[stateOf(r)],
             text: `${long('units', r.units)} · ${E.brief(r.hours)} · ${tokens(r.tokens)} tokens · ${some(r.calls, 'call')}`, said: judged(r.said) })) };
       }),
     };
