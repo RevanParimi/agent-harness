@@ -1446,3 +1446,95 @@ button.tr-row>*{border-top:1px solid #EEEBF5}
   .tr-row .tr-scale{grid-row:2;height:20px}
   .tr-row .fig{max-width:132px}
 }
+/* the Models page: a bar for the range and one line through every row where the base model is; the tries of a task as dots on one scale */
+#md-jobs{grid-column:1/-1;padding:22px 24px 20px}
+#md-tasks{grid-column:span 8;padding:22px 24px 20px}
+#md-sure{grid-column:span 4;padding:22px 22px 18px}
+#md-grades,#md-money{grid-column:span 6;padding:22px 24px 18px}
+.md p,#md-sure li{line-height:1.45}
+.md-says{font-size:16px;margin-top:2px}
+#md-sure>p,#md-grades>p,#md-money>p:not(.mut){font-size:16px;margin-top:8px}
+#md-sure h3{font-size:16px;font-weight:500;margin-top:20px}
+#md-sure ul{padding-left:18px;font-size:16px}
+#md-sure li{margin-top:7px}
+.md .sub{display:block;font-size:14px;color:var(--ink2);line-height:1.35}
+.md-sw{display:inline-block;flex:none;width:12px;height:12px;margin-right:8px;border-radius:4px}
+.md-key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--ink2);margin-top:12px}
+.md-key span{display:flex;align-items:center;gap:7px}
+.md-key i{flex:none;font-style:normal}
+.md-key .tick{width:5px;height:16px;border-radius:3px;background:var(--violet)}
+.md-key .line{width:2px;height:16px;background:var(--ink)}
+.md-key .band{width:24px;height:12px;border-radius:6px;background:#D5C8F4}
+.md-key .dot,.md-key .ring{width:12px;height:12px;border-radius:50%;background:var(--violet)}
+.md-key .ring{background:#fff;border:3px solid var(--violet)}
+.md-key .cross::before{content:'✕';color:#D2334C;font-weight:600}
+.md-rows{margin-top:8px;font-variant-numeric:tabular-nums}
+.md-job{padding-top:18px}
+.md-job+.md-job{margin-top:14px;border-top:1px solid var(--line)}
+.md-job h3{font-size:18px;font-weight:500}
+.md-row{display:grid;grid-template-columns:236px minmax(0,1fr) 200px;gap:0 24px;align-items:center;padding:7px 0}
+.md-row .name,.md-try .name{display:flex;align-items:center;font-size:16px}
+.md-row .fig{text-align:right;line-height:1.35}
+.md-row .fig b{font-size:17px;font-weight:500}
+.md-row .fig .sub{display:inline;margin-left:8px}
+.md-row .word{display:block;font-size:14px;color:var(--ink2)}
+.md-row.more .word,.md-row.less .word{color:var(--ink);font-weight:500}
+.md-plot{position:relative;align-self:stretch;min-height:44px}
+.md-plot i{position:absolute;pointer-events:none;font-style:normal}
+.md-row .md-plot u{position:absolute;top:-7px;bottom:-7px;width:2px;margin-left:-1px;background:var(--ink)}
+.md-plot .band{top:50%;height:22px;margin-top:-11px;border-radius:11px;opacity:.3}
+.md-plot .tick{top:50%;width:6px;height:26px;margin:-13px 0 0 -3px;border-radius:3px;box-shadow:0 0 0 1px #fff}
+.md-axis .md-plot{min-height:20px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
+.md-axis .md-plot span{position:absolute;top:4px;transform:translateX(-50%);white-space:nowrap}
+.md-try.md-axis .md-plot{border-left:0}
+.md-axis>.sub{align-self:start;text-align:right}
+.md-task{display:block;width:calc(100% + 16px);margin:0 -8px;padding:14px 8px 10px;border-radius:9px;overflow-wrap:anywhere}
+.md-task+.md-task{border-top:1px solid #EEEBF5}
+.md-task:hover,.md-task.on{background:#F3F0FB}
+.md-head{display:flex;justify-content:space-between;gap:16px;align-items:baseline;margin-bottom:4px;line-height:1.35}
+.md-head .name{font-size:16px;font-weight:500}
+.md-head .sub{flex:none}
+.md-try{display:grid;grid-template-columns:96px minmax(0,1fr) 64px;gap:0 14px;align-items:center}
+.md-try b{font-size:16px;font-weight:500;text-align:right}
+.md-try .md-plot{display:block;min-height:40px;border-left:1px solid var(--line)}
+.md-try+.md-try .md-plot{border-top:1px solid #EEEBF5}
+.md-plot .try{width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px #fff}
+.md-plot .righted{background:#fff;box-shadow:inset 0 0 0 3px var(--c),0 0 0 1px #fff}
+.md-plot .failed{background:none;box-shadow:none}
+.md-plot .failed::before,.md-plot .failed::after{content:'';position:absolute;left:4px;top:-1px;width:2.5px;height:12px;border-radius:1px;background:#D2334C;transform:rotate(45deg)}
+.md-plot .failed::after{transform:rotate(-45deg)}
+.md .pt-table td:nth-child(2){font-weight:400}
+.md .pt-table td{white-space:nowrap}
+.md-was td:last-child{font-weight:500!important}
+#detail .md-runs{list-style:none;padding:0;margin-top:6px;font-variant-numeric:tabular-nums}
+.md-runs li{display:grid;grid-template-columns:58px minmax(0,1fr);gap:1px 8px;padding:9px 0;border-top:1px solid #EEEBF5}
+#detail .md-runs li+li{margin-top:0}
+.md-runs b{font-weight:500}
+.md-runs .sub{grid-column:2;font-size:14px;color:var(--ink2);line-height:1.4}
+#detail.slip h3>.md-sw{vertical-align:-1px}
+@media(max-width:1120px){
+  #md-tasks,#md-sure{grid-column:1/-1}
+  .md-row{grid-template-columns:200px minmax(0,1fr) 150px;gap:0 18px}
+  .md-row .fig .sub{display:block;margin:0}
+}
+@media (max-width:760px),(max-height:500px) and (max-width:1000px){
+  #md-jobs,#md-tasks,#md-sure,#md-grades,#md-money{padding:16px 16px 14px}
+  .md .ph .seg{display:flex;width:100%}
+  .md .ph .seg button{flex:1;text-align:center;padding-left:4px;padding-right:4px}
+}
+@media(max-width:760px){
+  #md-grades,#md-money{grid-column:1/-1}
+}
+@media(max-width:600px){
+  .md-row{grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:start}
+  .md-row .md-plot{grid-column:1/-1;grid-row:2;min-height:40px;margin-top:4px}
+  .md-row.base .md-plot{display:none}
+  .md-facts span{display:block}
+  .md-facts .sep{display:none}
+  .md-row .fig .sub{display:block;margin:0}
+  .md-row .md-plot u{top:0;bottom:0}
+  .md-axis .md-plot{min-height:20px}
+  .md-try.md-axis .md-plot{border-left:0}
+.md-axis>.sub{grid-column:1/-1;grid-row:3}
+  .md-try{grid-template-columns:84px minmax(0,1fr) 52px;gap:0 10px}
+}

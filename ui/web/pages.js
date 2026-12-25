@@ -17,6 +17,7 @@
     { id: 'trends', name: 'Trends', ready: true, question: 'Is it getting better?', icon: 'M3 17l6-6 4 4 8-9' },
     { id: 'points', name: 'Points', ready: true, question: 'Do our points mean anything?', icon: 'M5 19h.01M10 19v-3M15 19v-6M20 19V6' },
     { id: 'estimate', name: 'Estimate', ready: true, question: 'What will this take?', icon: 'M4 12h16M4 8v8M20 8v8M12 9v6' },
+    { id: 'models', name: 'Models', ready: true, question: 'Which model for which job?', icon: 'M12 4v16M8 20h8M5 7h14M5 7l-2.5 7h5zM19 7l-2.5 7h5z' },
     { id: 'record', name: 'Record', ready: true, question: 'Can I trust the estimate?', icon: 'M20.5 10.5A9 9 0 1 1 13.5 3.1M16 12a4 4 0 1 1-4-4M12 12l8-8M17 4v3h3' },
     { id: 'tasks', name: 'Tasks', ready: true, question: 'What comes next?', icon: 'M4 7l2 2 3-4M4 17l2 2 3-4M13 7h7M13 17h7' },
     { id: 'proof', name: 'Proof', ready: true, question: 'Can I trust this change?',

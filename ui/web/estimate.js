@@ -188,20 +188,21 @@ function jobs(v) {
     if (j.key) li.append(select('model:' + j.key, v.options, j.choice, `Model for ${j.name.toLowerCase()}`, m => { const models = { ...s.models }; if (m) models[j.key] = m; else delete models[j.key]; set({ ...s, models }); }));
     list.append(li);
   }
-  p.append(list);
+  p.append(list, way('to:models', 'See how the models compare', 'models'));
   return p;
 }
 
+function way(key, text, href) {
+  const a = keyed(key, el('a', 'go', text));
+  a.href = href;
+  a.addEventListener('click', event => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); Shell.visit(href); });
+  return a;
+}
 function trust(v) {
   const p = panel('es-trust', 'How far can I trust it?'), dl = el('dl');
   for (const t of v.trust) {
     const dd = el('dd', '', whole(t.text));
-    if (t.href) {
-      const a = keyed('to:' + t.href, el('a', 'go', 'See the Points page'));
-      a.href = t.href;
-      a.addEventListener('click', event => { if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return; event.preventDefault(); Shell.visit(t.href); });
-      dd.append(a);
-    }
+    if (t.href) dd.append(way('to:' + t.href, 'See the Points page', t.href));
     dl.append(el('dt', '', t.head), dd);
   }
   p.append(dl);

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; from the files that hold the rules: Rules; from the estimator's database: Story points, Estimate and Track record. The customer's screens (web/customer.html) are an invented example.
+"""The harness's own pages, from the harness log: Tonight, Sessions, Cost, Decisions, Trends; from the planning file: Tasks; from both, git and the kept proofs: Proof; from the box's logs and the runner's: Health; from the daily triage: Alerts; from the files that hold the rules: Rules; from the estimator's database: Story points, Estimate, Models and Track record. The customer's screens (web/customer.html) are an invented example.
 
     python3 ui/server.py [--port 8768]
 
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
-<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py) and the estimator's database (points.py, estimates.py, track.py), and writes nothing. One
+<code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessions.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py) and the estimator's database (points.py, estimates.py, models.py, track.py), and writes nothing. One
 thing it starts: a requirement typed on the Estimate page is split into stories by a model (estimates.Splits), one at a time. The
 page asks no other site for anything. One request is served at a time, so it can never pile up
 threads. The font is the locked design's, kept outside this repository; without it the page uses
@@ -31,6 +31,7 @@ import cost  # noqa: E402
 import decisions  # noqa: E402
 import estimates  # noqa: E402
 import health  # noqa: E402
+import models  # noqa: E402
 import night  # noqa: E402
 import plan  # noqa: E402
 import points  # noqa: E402
@@ -75,6 +76,8 @@ FILES = {
     "/points.js": ("points.js", "text/javascript; charset=utf-8"),
     "/estimatelogic.js": ("estimatelogic.js", "text/javascript; charset=utf-8"),
     "/estimate.js": ("estimate.js", "text/javascript; charset=utf-8"),
+    "/modellogic.js": ("modellogic.js", "text/javascript; charset=utf-8"),
+    "/models.js": ("models.js", "text/javascript; charset=utf-8"),
     "/recordlogic.js": ("recordlogic.js", "text/javascript; charset=utf-8"),
     "/record.js": ("record.js", "text/javascript; charset=utf-8"),
     # the customer's screens, on an invented example: a page of their own, which reads nothing
@@ -91,7 +94,7 @@ FILES = {
     "/icon-512-full.png": ("icon-512-full.png", "image/png"),
 }
 # every page's address brings the same shell, which then shows the page (web/pages.js holds the list)
-PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules", "points", "estimate", "record")
+PAGES = ("sessions", "cost", "decisions", "trends", "tasks", "proof", "health", "alerts", "rules", "points", "estimate", "models", "record")
 FILES.update({"/" + page: FILES["/"] for page in PAGES})
 NO_PLAN = "The planning file cannot be read."
 HEADERS = {
@@ -178,6 +181,9 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.answer(lambda: estimates.queue_data(estimator, seen), "The estimator’s data cannot be read.")
             elif url.path == "/estimate.json":
                 self.answer(lambda: estimates.estimate_data(estimator, **estimates.question(estimator, parse_qs(url.query))), "The estimate cannot be worked out.")
+            elif url.path == "/models.json":
+                seen = parse_qs(url.query).get("seen", [None])[0]
+                self.answer(lambda: models.models_data(estimator, seen), "The estimator’s data cannot be read.")
             elif url.path == "/record.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
                 self.answer(lambda: track.record_data(estimator, seen), "The estimator’s data cannot be read.")

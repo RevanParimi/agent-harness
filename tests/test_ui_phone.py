@@ -31,6 +31,7 @@ from test_ui_browser import MODULES, playwright_here  # noqa: E402
 from test_ui_sessions_browser import full_log  # noqa: E402
 from test_ui_health import NOW  # noqa: E402
 from test_ui_health_browser import full_logs  # noqa: E402
+from test_ui_models import Compared  # noqa: E402
 from test_ui_track_browser import full_track  # noqa: E402
 from test_ui_tasks_browser import invented_plan  # noqa: E402
 
@@ -263,10 +264,10 @@ class Browser(unittest.TestCase):
                     "**Decisions I took**\n" + "- Kept `a/long/path/that/has/no/space/in/it/anywhere/at_all.py` as it is: nobody asked for more.\n" * (i + 1)
                     + "**Needs you**\n- Which one of the two should it be, and by when?\n- Optional: read a/long/path/that/has/no/space/in/it/anywhere.md\n"))
             db.commit()
-        httpd = server.make_server(0, db=path, font=server.FONT, plan_file=invented_plan(Path(tmp.name)), places=full_logs(Path(tmp.name) / "box"), estimator=full_track(Path(tmp.name) / "est"))
+        httpd = server.make_server(0, db=path, font=server.FONT, plan_file=invented_plan(Path(tmp.name)), places=full_logs(Path(tmp.name) / "box"), estimator=Compared.beside(full_track(Path(tmp.name) / "est")))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(),
-                 "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "tasks", "proof", "health", "health?day=2027-03-08", "alerts", "alerts?day=2027-03-10", "points", "estimate", "record", "sessions", "sessions?session=big"],
+                 "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "tasks", "proof", "health", "health?day=2027-03-08", "alerts", "alerts?day=2027-03-10", "points", "estimate", "models", "record", "sessions", "sessions?session=big"],
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         try:
             with mock.patch.object(health, "health_data", functools.partial(health.health_data, now=NOW)), full_triage(), full_rules():       # its logs are of that day
@@ -293,7 +294,7 @@ class Browser(unittest.TestCase):
         for one in self.got["pages"]:
             with self.subTest(size=one["size"], page=one["at"] or "tonight"):
                 self.assertEqual(one["got"]["faults"], [])
-                if one["at"].startswith(("health", "alerts", "rules", "points", "estimate", "record")):
+                if one["at"].startswith(("health", "alerts", "rules", "points", "estimate", "models", "record")):
                     self.assertTrue(one["got"]["full"])
 
     def test_a_page_still_reading_or_unable_to_read_does_not_pass(self):

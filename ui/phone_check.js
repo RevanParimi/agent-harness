@@ -367,6 +367,11 @@ async () => {
         shut: async () => { const b = $('[data-k="model:build"]'); b.value = ''; b.onchange(); await wait(700); } },
       { name: 'a requirement to type', open: async () => { if (!press('[data-k="Of:typed"]')) return false; await wait(400); return true; }, shut: async () => { press('[data-k="Of:waits"]'); await wait(700); } },
     ] },
+    models: { full: () => shown($('#md-jobs .band')), must: ['the working time', 'the tasks of another job', 'one task'], open: [
+      { name: 'the working time', open: () => press('[data-k="Measure:hours"]'), shut: () => press('[data-k="Measure:units"]') },
+      { name: 'the tasks of another job', open: () => press('[data-k="Job:review"]'), shut: () => press('[data-k="Job:build"]') },
+      { name: 'one task', within: '#detail', sheet: true, open: async () => { const b = $('.md-task'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
+    ] },
     record: { full: () => shown($('#tr-list .tr-row, #tr-past.first')), must: [...(phone() ? ['the filter'] : ['Points menu', 'Lane menu']), 'a filter on', 'the working time', 'one story'], open: [
       { name: 'the working time', open: () => press('[data-k="Measure:hours"]'), shut: () => press('[data-k="Measure:units"]') },
       { name: 'one story', within: '#detail', sheet: true, open: async () => { const b = $('[data-k^="story:"]'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
