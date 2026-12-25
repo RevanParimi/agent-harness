@@ -280,12 +280,12 @@ function growthPanel(v) {
 
 function filledPanel(v) {
   const p = panel('fill', `What filled the ${L.tokens(data.peak)}`, el('p', 'mut', 'Up to its highest point. The sizes are measured; how they split is worked out from the length of each answer.'));
-  const most = v.filled[0].tokens, dl = el('dl');
+  const dl = el('dl');
   for (const f of v.filled) {
     const d = el('div'), whole = el('dd', 'bar'), bar = el('i');
     whole.setAttribute('aria-hidden', 'true');
     whole.append(bar);
-    bar.style.width = Math.max(1, f.tokens / most * 100) + '%';
+    bar.style.width = Math.max(1, f.share * 100) + '%';
     const dd = el('dd');
     dd.append(el('strong', '', L.tokens(f.tokens)), el('span', '', ` ${f.share < .01 ? 'under 1' : Math.round(f.share * 100)}%`));
     d.append(el('dt', '', f.name), dd, whole);

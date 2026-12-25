@@ -64,19 +64,35 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   const lines = e => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size; };
   const parts = {
   names: async () => {
-  // 1. the tasks under Tonight's headline: one line, which opens them
-  let p = await open('?night=2025-03-09');
-  const names = p.locator('#names');
-  out.names = { tall: (await names.boundingBox()).height, say: (await names.innerText()).trim(), headline: await p.locator('h1').innerText() };
+  // 1. the tasks under Tonight's headline: one line, which opens them; twelve tasks, one with a long name and three sessions
+  const LONG = "the other lane (WEB-36, -26, -8, CLEAN-008), record and merge";
+  const twelve = g => {
+    const one = g.sessions[0], add = (id, story, more) => g.sessions.push({ ...one, id, story, result: 'done', finished: true, done_items: ['Built the first part of <b>it</b>, and wrote down why it is so and what comes after it.'], ...more });
+    for (let i = 0; i < 9; i++) add('t' + i, 'API-' + (10 + i));
+    for (let i = 0; i < 3; i++) add('l' + i, LONG, { result: 'handed', finished: false, step: 'part ' + i, start: one.start + 20 * i, end: one.start + 20 * i + 15, done_items: [['Read it.'], ['Wrote the rest.'], []][i] });
+    return g;
+  };
+  let p = await open('?night=2025-03-09', 360, 800, ['**/night.json*', twelve]);
+  const names = p.locator('#names'), rows = () => p.locator('#detail .tk').evaluateAll(all => all.map(b => ({ text: b.innerText.replace(/\s+/g, ' ').trim(), name: (b.querySelector('.name') || {}).textContent, tall: b.offsetHeight, cut: b.scrollHeight - b.offsetHeight, line: getComputedStyle(b).borderTopWidth })));
+  const now = async () => ({ hidden: await p.locator('#detail').isHidden(), title: await p.locator('#detail h2').first().innerText().catch(() => ''), back: await p.locator('#detail .dx').innerText().catch(() => ''), whole: await p.locator('#detail').evaluate(d => d.classList.contains('whole')), focus: await p.evaluate(() => document.activeElement.dataset.k || document.activeElement.tagName), url: p.url().split('/').pop(), filter: await p.locator('.chips').innerText() });
+  out.names = { tall: (await names.boundingBox()).height, say: (await names.innerText()).trim() };
   out.inline = await (async () => { const q = await open('?night=2025-03-09', 1440, 900); const t = (await q.locator('#names').innerText()).replace(/\s+/g, ' ').trim(); await shut(q); return t; })();
   await names.locator('button').first().tap(); await settle(p);
-  out.namesOpen = { ...await screen(p), rows: await p.locator('#detail .tk').evaluateAll(all => all.map(b => [b.innerText.replace(/\s+/g, ' ').trim(), b.getBoundingClientRect().height])), heads: await p.locator('#detail h3').allInnerTexts() };
+  out.namesOpen = { ...await screen(p), rows: await rows(), heads: await p.locator('#detail h3').allInnerTexts() };
+  // one session: it opens; its way back, or the phone's, leads to the tasks
+  await p.locator('#detail .tk', { hasText: 'API-13' }).tap(); await settle(p);
+  out.steps1 = [await now()];
   await p.locator('#detail .dx').tap(); await settle(p);
-  out.namesShut = await p.evaluate(() => [document.querySelector('#detail').hidden, document.activeElement.closest('#names') !== null]);
-  await names.locator('button').first().tap(); await settle(p);
-  const chosen = (await p.locator('#detail .tk .name').first().innerText()).trim();
-  await p.locator('#detail .tk').first().tap(); await settle(p);
-  out.namesTo = { chosen, shut: await p.evaluate(() => document.querySelector('#detail').hidden), chips: await p.locator('.chips').innerText(), step: await p.evaluate(() => !!(history.state && history.state.layer)) };
+  out.steps1.push(await now());
+  await p.locator('#detail .tk', { hasText: 'API-13' }).tap(); await settle(p);
+  await p.goBack(); await settle(p);
+  out.steps1.push(await now());
+  // more than one: they are listed, and each opens
+  await p.locator('#detail .tk', { hasText: 'other lane' }).tap(); await settle(p);
+  out.steps3 = [{ ...await now(), rows: await rows() }];
+  await p.locator('#detail .tk').nth(1).tap(); await settle(p);
+  out.steps3.push(await now());
+  for (let i = 0; i < 3; i++) { await p.goBack(); await settle(p); out.steps3.push(await now()); }
   await shut(p);
   },
 
@@ -184,9 +200,16 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   await shut(p);
   },
 
+  greys: async () => {
+  let p = await open('cost', 360, 800, ['**/cost.json*', g => { g.sessions.push({ ...g.sessions[0], id: 'x1', kind: 'manual', story: 'WEB-1', work: 'outside', result: null }); g.rows.push([g.sessions.length - 1, ...g.rows[0].slice(1)]); g.sessions.push({ ...g.sessions[0], id: 'x2', kind: 'manual', story: null, work: null, result: null }); g.rows.push([g.sessions.length - 1, ...g.rows[0].slice(1)]); return g; }]);
+  out.greys = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#days .key span')].filter(s => /Beside|Chats/.test(s.textContent)).map(s => [/Beside/.test(s.textContent) ? 'outside' : 'unknown', s.querySelector('i').style.background])));
+  await shut(p);
+  },
+
   steps: async () => {
   // the calls of one session: the words over the whole width
   let p = await open('sessions?session=big');
+  out.fill = await p.locator('#fill dl>div').evaluateAll(all => all.filter(d => !/under/.test(d.textContent)).map(d => [parseFloat(d.querySelector('dd span').textContent), d.querySelector('.bar i').getBoundingClientRect().width / d.querySelector('.bar').getBoundingClientRect().width * 100]));
   out.steps = await p.locator('#steps li').evaluateAll(all => all.map(li => { const w = li.querySelector('div').getBoundingClientRect(), n = li.querySelector('strong').getBoundingClientRect(), r = document.createRange(), first = li.querySelector('p'); r.selectNodeContents(first); return [w.width / li.getBoundingClientRect().width, n.left - Math.max(...[...r.getClientRects()].map(q => q.right)), Math.abs(n.top - w.top) < 8]; }));
   await shut(p);
   },
@@ -197,10 +220,10 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   p = await open('cost', 360, 800, ['**/cost.json*', g => ({ ...g, now: new Date(Date.parse(g.hours[0].slice(0, 10) + 'T12:00:00Z') + 6 * 864e5).toISOString() })]);
   out.named = await p.locator('#days .each span').evaluateAll(all => { const at = all.map(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); }); return [all.length, Math.min(...at.slice(1).map((q, i) => q.left - at[i].right))]; });
   await shut(p);
-  // Cost over more days than a phone can show goes by the week there, and by the day on a computer
-  for (const [w, h] of [[360, 800], [1440, 900]]) {
-    p = await open('cost', w, h, ['**/cost.json*', g => ({ ...g, now: new Date(Date.parse(g.hours[0].slice(0, 10) + 'T12:00:00Z') + 47 * 864e5).toISOString() })]);
-    out['weekly' + w] = await p.evaluate(`(() => { const lines = ${lines}; return { title: document.querySelector('#days h2').innerText, n: document.querySelector('#days .bars').children.length}; })()`);
+  // Cost over more days than a phone can show: the last 45 there, and it says so
+  for (const days of [47, 80]) for (const [w, h] of [[360, 800], [1440, 900]]) {
+    p = await open('cost', w, h, ['**/cost.json*', g => ({ ...g, now: new Date(Date.parse(g.hours[0].slice(0, 10) + 'T12:00:00Z') + days * 864e5).toISOString() })]);
+    out[`long${days} ${w}`] = await p.evaluate(() => ({ title: document.querySelector('#days h2').innerText, n: document.querySelector('#days .bars').children.length, said: document.querySelector('#days').innerText, ends: document.querySelector('#days .ends').innerText.split('\n').length, h1: document.querySelector('h1').innerText }));
     await shut(p);
   }
   },
@@ -253,21 +276,41 @@ class PhonePages(unittest.TestCase):
     def test_the_task_names_take_one_line_and_open_in_a_sheet(self):
         got, opened = self.got["names"], self.got["namesOpen"]
         self.assertLessEqual(got["tall"], 48)
-        rows = [name for name, _ in opened["rows"]]
-        self.assertEqual(got["say"].split(" ")[0], str(len(rows)))                    # it says how many there are
-        self.assertGreaterEqual(len(rows), 3)
-        for name in rows:                                                             # the same tasks as a computer lists
-            self.assertIn(name.split(" ")[0], self.got["inline"])
-        self.assertTrue(all(tall >= 44 for _, tall in opened["rows"]))
-        self.assertTrue(set(opened["heads"]) <= {"Finished", "Not finished"} and opened["heads"])
+        self.assertGreaterEqual(len(opened["rows"]), 12)
+        self.assertTrue(got["say"].startswith(f"{len(opened['rows'])} tasks: "), got["say"])
+        for name in self.got["inline"].replace("Not finished:", ",").replace("Finished:", ",").split(","):       # the tasks a computer lists by name
+            if name.strip():
+                self.assertIn(name.strip(), [row["name"] for row in opened["rows"]])
+        self.assertEqual(opened["heads"], ["Finished", "Not finished"])
         self.assertTrue(opened["open"] and opened["held"])
 
-    def test_a_task_in_the_sheet_shows_only_its_sessions_and_the_way_back_works(self):
-        self.assertEqual(self.got["namesShut"], [True, True])
-        to = self.got["namesTo"]
-        self.assertTrue(to["shut"])
-        self.assertIn(to["chosen"], to["chips"])
-        self.assertFalse(to["step"])                                                  # no step of the sheet is left for Back
+    def test_a_row_of_the_sheet_is_never_squashed_and_says_what_was_done(self):
+        for row in self.got["namesOpen"]["rows"]:
+            self.assertGreaterEqual(row["tall"], 44)
+            self.assertLessEqual(row["cut"], 0, row["text"])
+            self.assertEqual(row["line"], "1px")
+        text = {row["name"]: row["text"] for row in self.got["namesOpen"]["rows"]}
+        self.assertEqual(text["API-13"], "API-13 Built the first part of <b>it</b>, and wrote down why it is so and what comes after it. 1 session")
+        long = next(t for name, t in text.items() if name.startswith("the other lane"))
+        self.assertTrue(long.endswith("Wrote the rest. 3 sessions"), long)                   # its newest session that left word
+
+    def test_a_task_with_one_session_opens_it_and_back_leads_to_the_tasks(self):
+        first, *back = self.got["steps1"]
+        self.assertTrue(first["title"].startswith("API-13"))
+        self.assertEqual((first["whole"], first["back"]), (True, "Back to the tasks"))
+        for one in back:
+            self.assertEqual((one["hidden"], one["whole"], one["back"], one["focus"]), (False, False, "Back to the night", "task:API-13"))
+
+    def test_a_task_with_more_lists_them_and_back_goes_one_step_at_a_time(self):
+        its, one, again, tasks, night = self.got["steps3"]
+        self.assertEqual((len(its["rows"]), its["back"], its["whole"]), (3, "Back to the tasks", False))
+        self.assertTrue(its["title"].startswith("the other lane"))
+        self.assertTrue(all(row["cut"] <= 0 for row in its["rows"]))
+        self.assertEqual((one["whole"], one["back"]), (True, "Back to the task"))
+        self.assertEqual((again["title"], again["focus"]), (its["title"], "in:l1"))
+        self.assertTrue(tasks["title"].endswith("tasks"))
+        self.assertEqual((night["hidden"], night["focus"], night["url"]), (True, "names", "?night=2025-03-09"))
+        self.assertEqual({x["filter"] for x in self.got["steps3"]}, {night["filter"]})      # nothing was filtered on the way
 
     def test_what_opens_to_be_read_fills_a_phones_screen(self):
         for name in ("session", "receipt", "problem"):
@@ -351,12 +394,26 @@ class PhonePages(unittest.TestCase):
             self.assertGreaterEqual(room, 4)
             self.assertTrue(level)
 
-    def test_many_days_of_cost_go_by_the_week_on_a_phone_alone(self):
-        self.assertEqual(self.got["weekly360"]["title"], "Week by week")
-        self.assertLessEqual(self.got["weekly360"]["n"], 8)
+    def test_many_days_of_cost_are_cut_to_the_last_ones_on_a_phone_alone(self):
         self.assertEqual(self.got["named"][0], 7)
         self.assertGreaterEqual(self.got["named"][1], 4)
-        self.assertEqual((self.got["weekly1440"]["title"], self.got["weekly1440"]["n"]), ("Day by day", 48))
+        for days, wide in ((47, ("Day by day", 48)), (80, ("Week by week", 12))):
+            phone, computer = self.got[f"long{days} 360"], self.got[f"long{days} 1440"]
+            self.assertEqual((phone["title"], phone["n"]), ("Day by day", 45))         # a day can still be read and opened
+            self.assertIn(f"The last 45 of {days + 1} days.", phone["said"])
+            self.assertEqual(computer["title"], wide[0])
+            self.assertNotIn("The last 45", computer["said"])
+            self.assertEqual(phone["h1"], computer["h1"])                              # the whole time, on both
+        self.assertEqual(self.got["long47 1440"]["n"], 48)
+
+    def test_two_kinds_of_grey_can_be_told_apart(self):
+        self.assertIn("gradient", self.got["greys"]["outside"])
+        self.assertNotIn("gradient", self.got["greys"]["unknown"])
+
+    def test_a_bar_is_as_long_as_its_share_says(self):
+        self.assertTrue(self.got["fill"])
+        for share, drawn in self.got["fill"]:
+            self.assertLess(abs(share - drawn), 1.2)
 
     def test_many_days_are_cut_to_what_a_phone_can_show_and_it_says_so(self):
         phone, wide = self.got["many360"], self.got["many1440"]

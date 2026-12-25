@@ -5,11 +5,12 @@
 const { hm, dur, barOf, BUDGET } = Logic;
 const { $, el, svg, button, badge, spark, tile, stepFor, money, count, ist, RESULT, MARK, NAMES, colour, nameOf, paint } = Parts;
 const { filters } = Shell, { filter } = filters;       // the filter is the whole app's
+const ALL = '*';
 const NAMED = 6;                           // task names listed under the headline, per group
 const NAMED_PHONE = 2;                     // more than these are one line on a phone, which opens them
 
 /* what the viewer chose; it survives the reload every minute */
-const chosen = { measure: 'ctx', by: 'work', sort: 'late', allSessions: false, allQuestions: false, allNames: false, open: null };
+const chosen = { measure: 'ctx', by: 'work', sort: 'late', allSessions: false, allQuestions: false, tasks: null, open: null };      // tasks: a phone's sheet of them, ALL or the name of one
 let data = null, view = null, drawChart = null, opener = null;
 
 const taskName = s => s.story || 'Task not recorded';
@@ -50,10 +51,21 @@ function openSession(id, from) {
   if (back) back.focus({ preventScroll: true });
 }
 
+const focusOn = k => { const e = document.querySelector(`[data-k="${CSS.escape(k)}"]`) || $('#detail .dx'); if (e) e.focus({ preventScroll: true }); };
+
+/* one step back: from a session to the tasks it was opened from, from one task's sessions to all tasks, and at last to the page */
 function closeSession() {
+  if (chosen.tasks && (chosen.open || chosen.tasks !== ALL)) {
+    const was = view.all.find(s => s.id === chosen.open);
+    const to = chosen.tasks === ALL ? 'task:' + (was && was.story) : was ? 'in:' + was.id : 'task:' + chosen.tasks;
+    if (chosen.open) chosen.open = null; else chosen.tasks = ALL;
+    render();
+    focusOn(to);
+    return;
+  }
   chosen.open = null;
   if (Shell.phone()) chosen.allQuestions = false;        // there the questions lie in the same sheet
-  chosen.allNames = false;
+  chosen.tasks = null;
   render();
   const again = opener && document.querySelector(`[data-k="${CSS.escape(opener)}"]`);
   if (again) again.focus({ preventScroll: true });
@@ -67,8 +79,8 @@ function stepSession(k) {
 
 function detail() {
   const root = $('#detail'), s = view.all.find(x => x.id === chosen.open);
-  const asks = !s && chosen.allQuestions && view.questions.length && Shell.phone(), tasks = !s && !asks && chosen.allNames && Shell.phone() && namesInFull();
-  const id = s ? s.id : asks ? 'asks' : tasks ? 'tasks' : '';
+  const asks = !s && chosen.allQuestions && view.questions.length && Shell.phone(), tasks = !s && !asks && chosen.tasks && Shell.phone() && namesInFull();
+  const id = s ? s.id : asks ? 'asks' : tasks ? 'tasks:' + chosen.tasks : '';
   const same = root.dataset.id === id, scrolled = root.scrollTop;
   root.textContent = '';
   root.hidden = !id;
@@ -77,14 +89,15 @@ function detail() {
   root.classList.toggle('whole', !!s);                   // on a phone one session fills the screen; a few questions or names are a sheet
   root.setAttribute('aria-label', asks ? 'Questions' : tasks ? 'Tasks' : 'Session');
   if (!s) chosen.open = null;
-  if (!tasks) chosen.allNames = false;
+  if (!Shell.phone() || (!s && !tasks)) chosen.tasks = null;
   if (!id) return;
   const top = el('div', 'dtop');
-  const back = button('dx', 'Back to the night', closeSession);
+  const from = chosen.tasks === ALL ? s : chosen.tasks;       // what lies under it in the sheet
+  const back = button('dx', !from ? 'Back to the night' : s && chosen.tasks !== ALL ? 'Back to the task' : 'Back to the tasks', closeSession);
   if (asks || tasks) {
     back.dataset.k = 'd:back';
     top.append(back);
-    root.append(top, el('h2', '', asks ? 'Needs you' : count(view.done.length + view.notDone.length, 'task')), ...(asks ? [...questionsInFull().children] : tasks));
+    root.append(top, el('h2', '', asks ? 'Needs you' : chosen.tasks === ALL ? count(view.done.length + view.notDone.length, 'task') : chosen.tasks), ...(asks ? [...questionsInFull().children] : tasks));
     root.scrollTop = same ? scrolled : 0;
     return;
   }
@@ -133,6 +146,7 @@ function detail() {
       filters.clear();
       filter.story = s.story;
       chosen.allSessions = true;
+      chosen.tasks = null;
       closeSession();
     });
     all.dataset.k = 'd:all';
@@ -546,19 +560,28 @@ function sessionList() {
 
 /* which tasks, by name: each one shows its sessions */
 const groups = () => [['Finished', view.done], ['Not finished', view.notDone]];
-const onlyTask = story => { filters.clear(); filter.story = story; chosen.allSessions = true; };
 
-/* every task of the night, for a phone's sheet: a tap shows its sessions. null: there is none */
+/* A phone's sheet: every task of the night with what its newest session says it did. A tap opens its session, or lists them when it has
+   more than one. null: there is none */
+const into = to => { Object.assign(chosen, to); render(); $('#detail .dx').focus({ preventScroll: true }); };
 function namesInFull() {
+  const row = (k, act, name, did, sub) => {
+    const b = button('tk', null, act);
+    b.dataset.k = k;
+    b.append(el('span', 'name', name), ...(did ? [el('span', 'told2', did)] : []), el('span', 'sub', sub));
+    return b;
+  };
+  const own = story => view.all.filter(s => s.story === story).sort((a, b) => a.t0 - b.t0);
+  const its = chosen.tasks === ALL ? [] : own(chosen.tasks);
+  if (its.length) return its.map(s => row('in:' + s.id, () => into({ open: s.id }), s.step || 'Session', s.did[0], `${RESULT[s.result] || s.result}, ${hm(s.t0)}${s.result === 'running' ? '' : ` to ${hm(s.endAt)}`}`));
+  chosen.tasks = ALL;                                    // the task is not in view any more
   const all = [];
   for (const [title, list] of groups()) {
     if (!list.length) continue;
     all.push(el('h3', '', title));
     for (const story of list) {
-      const own = view.all.filter(s => s.story === story), b = button('tk', null, () => { onlyTask(story); closeSession(); });
-      b.dataset.k = 'task:' + story;
-      b.append(el('span', 'name', story), el('span', 'sub', count(own.length, 'session')));
-      all.push(b);
+      const of = own(story), last = of.findLast(s => s.did.length);
+      all.push(row('task:' + story, () => into(of.length > 1 ? { tasks: story } : { open: of[0].id }), story, last && last.did[0], count(of.length, 'session')));
     }
   }
   return all.length ? all : null;
@@ -570,7 +593,7 @@ function names() {
   box.classList.toggle('many', n > NAMED_PHONE);
   if (n > NAMED_PHONE) {                                 // on a phone one line opens them; the computer lists them (page.css shows the one or the other)
     const say = !view.notDone.length ? `${n} finished tasks` : !view.done.length ? `${n} tasks, none finished` : `${n} tasks: ${view.done.length} finished, ${view.notDone.length} not`;
-    const all = button('nall', say, () => { chosen.allNames = true; opener = 'names'; render(); const back = $('#detail .dx'); if (back) back.focus({ preventScroll: true }); });
+    const all = button('nall', say, () => { opener = 'names'; into({ tasks: ALL }); });
     all.dataset.k = 'names';
     all.setAttribute('aria-haspopup', 'dialog');
     box.append(all);
@@ -580,7 +603,7 @@ function names() {
     const group = el('span', 'ng');
     group.append(title + ': ');
     list.slice(0, NAMED).forEach((story, i) => {
-      const b = button('', story, () => { onlyTask(story); render(); });
+      const b = button('', story, () => { filters.clear(); filter.story = story; chosen.allSessions = true; render(); });
       b.dataset.k = 'name:' + story;
       const one = el('span', 'nn');                      // the comma stays on the line of its name
       one.append(b, i < Math.min(list.length, NAMED) - 1 ? ',' : '');
@@ -654,7 +677,8 @@ function drawLostNight() {
 /* what belongs to one night only */
 function forgetNight() {
   chosen.open = null;
-  chosen.allSessions = chosen.allQuestions = chosen.allNames = false;
+  chosen.allSessions = chosen.allQuestions = false;
+  chosen.tasks = null;
   filter.story = null;                    // a task of one night is seldom in the next
 }
 

@@ -6,7 +6,7 @@
 const L = CostLogic;
 const { $, el, button, tip, ist, colour, nameOf, nameFor, keyed, count, slides, slideHint } = Parts;
 const { filters } = Shell, { filter } = filters;
-const DAYS = 45;                           // on a phone more days than this are drawn by the week: thinner bars cannot be told apart
+const DAYS = 45;                           // a phone draws the last ones: thinner bars cannot be told apart. As on Health
 const FEW = 8, MORE = 20;                  // tasks or sessions shown before "more"
 const { tokens, dollars, percent } = L;
 
@@ -54,12 +54,15 @@ function underBars(v) {
   return foot;
 }
 
-function chart(v) {
+function chart(whole) {
+  const cut = whole.unit === 'day' && Shell.phone() && whole.bars.length > DAYS, v = cut ? { ...whole, bars: whole.bars.slice(-DAYS) } : whole;
   const title = { hour: 'Hour by hour', day: 'Day by day', week: 'Week by week' }[v.unit];
   const head = el('div', 'ph');
   head.append(el('h2', '', title), Parts.segmented({ work: 'Work', model: 'Model' }, chosen.split, k => { chosen.split = k; render(); }, 'Split by'));
   const p = el('section', 'p'), plot = el('div', 'plot'), axis = el('div', 'axis'), bars = el('div', 'bars stack');
   p.id = 'days';
+  // a chat on a task and one on none are both grey: the first is striped
+  const shade = key => chosen.split === 'work' && key === 'outside' ? 'repeating-linear-gradient(135deg,#A9A3BF 0 1.5px,#fff 1.5px 4px)' : colour(chosen.split, key);
   const high = v.bars.reduce((a, b) => b.tokens > a.tokens ? b : a), top = high.tokens * 1.06;
   bars.setAttribute('role', 'img');
   bars.setAttribute('aria-label', `${title}: the most is ${L.told(v, high)}`);
@@ -75,7 +78,7 @@ function chart(v) {
     for (const part of b.parts) {
       const u = el('u');
       u.style.height = part.tokens / b.tokens * 100 + '%';
-      u.style.background = colour(chosen.split, part.key);
+      u.style.background = shade(part.key);
       bar.append(u);
     }
     bars.append(bar);
@@ -85,7 +88,7 @@ function chart(v) {
   const key = el('p', 'key');
   for (const { key: k, name } of v.key) {
     const one = el('span'), mark = el('i');
-    mark.style.background = colour(chosen.split, k);
+    mark.style.background = shade(k);
     one.append(mark, name);
     key.append(one);
   }
@@ -114,7 +117,7 @@ function chart(v) {
   };
   slides(bars, under, i => { picked = i; show(i); });
   foot.append(said, slideHint(), open);
-  p.append(head, plot, underBars(v), key, foot);
+  p.append(head, ...(cut ? [el('p', 'mut', `The last ${DAYS} of ${whole.bars.length} days. A wider screen shows them all.`)] : []), plot, underBars(v), key, foot);
   show(picked);
   return p;
 }
@@ -246,7 +249,7 @@ function most(v) {
 
 function draw() {
   const d = day();
-  view = L.view(log, filter, d, chosen.split, Shell.phone() ? DAYS : undefined);
+  view = L.view(log, filter, d, chosen.split, Shell.phone() ? Infinity : undefined);
   Shell.headline(view.headline, view.subLine);
   Shell.behind(view.behind);
   ways = { earlier: view.earlier, later: view.later || (d && 'every') };       // after the newest day comes every day

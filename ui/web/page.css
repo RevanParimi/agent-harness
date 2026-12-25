@@ -981,6 +981,9 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #when{display:none}                     /* the arrows are at the foot, and the Tonight tab leads to tonight */
   #names{margin:0}
   #names.many .ng{display:none}
+  #detail>*{flex-shrink:0}                         /* a full sheet scrolls, it squashes nothing */
+  #detail>.tk{border-top:1px solid #EEEBF5;border-radius:0;padding:12px 8px}
+  .told2{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:15px}
   #names .nall{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:500;text-decoration:underline;text-underline-offset:4px}
   .slide{display:block;margin-top:2px;font-size:14px}
   .p:has(.bars.picked) .slide{display:none}
