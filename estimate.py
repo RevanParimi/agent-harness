@@ -11,14 +11,14 @@ import argparse
 import json
 import sqlite3
 import statistics as st
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
 from est_data import COUNTS, JOBS, seconds_of, stamp, units as units_of
 from est_split import ratio as split_ratio
 
-METHOD = "est6-1"
+METHOD = "est6-2"
 HALF = 20               # a story's weight halves every 20 stories back
 MIN = 10                # fewer cases than this are too few to say
 SHARED_OVER = 40        # shared work is measured over the time of this many of the newest stories
@@ -30,6 +30,10 @@ LANES = ("light", "decision")
 MEASURES = ("units", "hours")
 BOUNDS = ("low", "mid", "up")
 GROUPS = ("lane", "size")
+# the record's finished stories, each with the estimate judged: the last one made before its first work
+CLOSED = ("FROM est8_used u JOIN est8_record r ON r.task = u.task AND r.n = (SELECT MAX(n) FROM est8_record "
+          "WHERE task = u.task AND made_at <= u.first_at) "
+          "WHERE NOT EXISTS (SELECT 1 FROM est_stories e WHERE e.task = u.task AND e.finished = 0)")
 PRICE_KEYS = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output")      # in the order of est_data.COUNTS
 
 
@@ -63,15 +67,29 @@ def weighted(known):
 
 def base(known, asked, use, measure="units"):
     """What the asked stories would cost by the newest-weighted mean of the known ones. `use` is 'lane' or 'size' to take the
-    mean of the known stories of the same group, when at least MIN are known, else of all."""
+    mean of the known stories of the same group, when at least MIN are known, else of all. A size with fewer is held between the
+    means of the nearest smaller and larger sizes that have enough, so that it is not priced out of its place."""
     pairs, held = weighted(known), {}
+    groups = defaultdict(list)
+    for s, w in pairs:
+        if use and s[use] is not None:
+            groups[s[use]].append((s, w))
+
+    def average(group):
+        return sum(s[measure] * w for s, w in group) / sum(w for _, w in group)
 
     def mean(value):
         if value not in held:
-            group = [(s, w) for s, w in pairs if value is not None and s[use] == value]
-            if len(group) < MIN:
-                group = pairs
-            held[value] = sum(s[measure] * w for s, w in group) / sum(w for _, w in group)
+            group = groups.get(value, ())
+            out = average(group if len(group) >= MIN else pairs)
+            if use == "size" and value is not None and len(group) < MIN:
+                enough = sorted(size for size, found in groups.items() if len(found) >= MIN)
+                below, above = [v for v in enough if v < value], [v for v in enough if v > value]
+                if below:
+                    out = max(out, average(groups[below[-1]]))
+                if above:
+                    out = min(out, average(groups[above[0]]))
+            held[value] = out
         return held[value]
 
     return sum(mean(story.get(use) if use else None) for story in asked)
@@ -136,29 +154,56 @@ def spread(stories, n, measure, use, at=None, history=None):
     return got
 
 
-def choose(stories, at=None, history=None):
-    """{passed: [groups], use: the best of them or None, errors}: a group passes only if, on the older two thirds of the known
-    stories, it lowers both the typical error of one story and of a run of ten."""
-    history = history or History(stories)
-    known = [i for i, s in enumerate(history.stories) if at is None or s["last"] < at]
-    older = known[:len(known) * 2 // 3]
-    inside = set(older)
+def proven(db):
+    """[{task, lane, size}] of the record's closed stories (est_record.py), lane and size as the card showed them before the
+    first work. A story estimated after part of it was done is not one of them. [] where nothing is kept."""
+    try:
+        found = db.execute(f"SELECT r.task, r.lane, r.size, r.detail {CLOSED} ORDER BY r.task").fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [{"task": task, "lane": lane, "size": size} for task, lane, size, detail in found
+            if not json.loads(detail or "{}").get("part_done")]
 
-    def typical(n, use):
+
+def ordered(known):
+    """Whether no larger size gets a lower middle than a smaller one, in units or in hours. Sizes with enough stories are
+    compared; base() holds every other size between its neighbours."""
+    counted = Counter(s["size"] for s in known if s["size"] is not None)
+    sizes = sorted(size for size, count in counted.items() if count >= MIN)
+    for measure in MEASURES:
+        middles = [base(known, [{"size": size}], "size", measure) for size in sizes]
+        if any(a > b + 1e-9 for a, b in zip(middles, middles[1:])):
+            return False
+    return True
+
+
+def choose(stories, cases=(), at=None):
+    """{passed: [groups], use: the best of them or None, errors}. The plain count is used unless the record has proved better:
+    a group passes only when at least MIN closed stories (`cases`) carry it and, each estimated from what had ended before it
+    began, its typical error of one story in units is below the plain count's on the same stories. A size must also never
+    price a larger size below a smaller one (ordered())."""
+    known = known_at(stories, at)
+    by_task = {s["task"]: s for s in known}
+    passed, errors = [], {}
+    for group in GROUPS:
         found = []
-        for i in older:
-            if all(j in inside for j in range(i, i + n)):
-                got = history.run(i, n, "units", use)
-                if got:
-                    found.append(abs(got[1] - got[0]) / got[0])
-        return st.median(found) if len(found) >= MIN else None
-
-    errors = {use or "none": (typical(1, use), typical(10, use)) for use in (None, *GROUPS)}
-    plain = errors["none"]
-    better = [use for use in GROUPS
-              if all(a is not None and b is not None and a < b - 1e-9 for a, b in zip(errors[use], plain))]
-    better.sort(key=lambda u: errors[u][1])
-    return {"passed": better, "use": better[0] if better else None, "errors": errors}
+        for case in cases:
+            story = by_task.get(case["task"])
+            if story is None or case[group] is None:
+                continue
+            seen = known_at(stories, story["first"])
+            if len(seen) >= MIN:
+                found.append([abs(base(seen, [case], use) - story["units"]) / story["units"] for use in (group, None)])
+        got = errors[group] = {"cases": len(found)}
+        if len(found) < MIN:
+            continue
+        got["with"], got["plain"] = (st.median(column) for column in zip(*found))
+        if group == "size":
+            got["ordered"] = ordered(known)
+        if got["with"] < got["plain"] - 1e-9 and got.get("ordered", True):
+            passed.append(group)
+    passed.sort(key=lambda g: errors[g]["with"] / errors[g]["plain"])
+    return {"passed": passed, "use": passed[0] if passed else None, "errors": errors}
 
 
 def job_shares(known, measure):
@@ -296,12 +341,16 @@ def models_of(given):
 
 
 def tested(db):
-    """{"<runs of> <measure>": verdict} of the last backtest of this method here (est_backtest.py), empty when never run."""
+    """({"<runs of> <measure>": verdict}, {stories, on}) of the last backtest of this method here (est_backtest.py): the number
+    of finished stories it had and its day. ({}, None) when never run."""
     try:
-        found = [(name, json.loads(value)) for name, value in db.execute("SELECT name, value FROM est6_figures ORDER BY name")]
+        found = [(name, json.loads(value), at) for name, value, at in
+                 db.execute("SELECT name, value, at FROM est6_figures ORDER BY name")]
     except sqlite3.OperationalError:
-        return {}
-    return {name: got["verdict"] for name, got in found if got.get("method") == METHOD}
+        return {}, None
+    mine = [(name, got, at) for name, got, at in found if got.get("method") == METHOD]
+    return ({name: got["verdict"] for name, got, _ in mine},
+            {"stories": mine[0][1].get("stories"), "on": str(mine[0][2])[:10]} if mine else None)
 
 
 def time_of(text):
@@ -315,29 +364,40 @@ def time_of(text):
     return stamp(seconds_of((when if when.tzinfo else when.replace(tzinfo=timezone.utc)).isoformat()))
 
 
-def usable(asked, passed):
-    """(the group to use, what to say about it): the best group that passed and that every asked story gives, so that the range is
-    that of the same kind of estimate. A plain count gets the range of plain counts."""
+def check_asked(asked):
     for story in asked:
         size = story.get("size")
         if size is not None and (isinstance(size, bool) or not isinstance(size, (int, float))):
             raise SystemExit(f"size {size!r}: a size is a number of points")
         if story.get("lane") not in (None, *LANES):
             raise SystemExit(f"lane {story['lane']!r} is neither 'light' nor 'decision'")
+
+
+def usable(asked, chosen):
+    """(the group to use, what to say about it): the best group that passed and that every asked story gives, so that the range is
+    that of the same kind of estimate. A plain count gets the range of plain counts."""
+    passed = chosen["passed"]
     given = {group: sum(1 for story in asked if story.get(group) is not None) for group in GROUPS}
     use = next((group for group in passed if given[group] == len(asked)), None)
     notes = []
     for group in GROUPS:
         if not given[group]:
             continue
+        got = chosen["errors"][group]
+        figures = (f"({got['with']:.0%} against {got['plain']:.0%} typical error of one story)" if "with" in got else "")
         if group == use:
-            notes.append(f"The {group} is used: on the older stories it beat using none.")
-        elif group not in passed:
-            notes.append(f"The {group} you gave is not used: on the older stories it did not beat using none.")
-        elif given[group] < len(asked):
-            notes.append(f"The {group} is not used: it was not given for every story.")
+            notes.append(f"The {group} is used: on the {got['cases']} closed stories of the record it beat the plain count {figures}.")
+        elif group in passed:
+            notes.append(f"The {group} is not used: " + ("it was not given for every story." if given[group] < len(asked)
+                                                          else f"the {use} did better."))
+        elif got["cases"] < MIN:
+            notes.append(f"The {group} you gave is not used: the record holds {got['cases']} closed stories with one that can be "
+                         f"judged, and {MIN} are needed.")
+        elif got["with"] >= got["plain"] - 1e-9:
+            notes.append(f"The {group} you gave is not used: on the {got['cases']} closed stories of the record it did not beat "
+                         f"the plain count {figures}.")
         else:
-            notes.append(f"The {group} is not used: the {use} did better.")
+            notes.append(f"The {group} you gave is not used: it would price a larger size below a smaller one.")
     return use, notes
 
 
@@ -352,12 +412,14 @@ def estimate(db, asked, models=None, factors=None, prices=None, planned=False, a
     if not asked:
         raise SystemExit("no story to estimate")
     history, n = History(stories), len(asked)
-    chosen = choose(stories, at, history)
-    use, said = usable(asked, chosen["passed"])
+    check_asked(asked)
+    chosen = choose(stories, proven(db), at)
+    use, said = usable(asked, chosen)
     for value in sorted({story[use] for story in asked} if use else ()):
         if sum(1 for s in known if s[use] == value) < MIN:
-            said.append(f"{use} {value:g}: fewer than {MIN} past stories, so taken as any story."
-                        if use == "size" else f"{use} {value}: fewer than {MIN} past stories, so taken as any story.")
+            said.append(f"size {value:g}: fewer than {MIN} past stories, so taken as any story, held between the sizes around it "
+                        "that have enough." if use == "size" else
+                        f"{use} {value}: fewer than {MIN} past stories, so taken as any story.")
     split = None
     if not use and any(story.get("size") is not None for story in asked):
         for value in sorted({story["size"] for story in asked if story.get("size") is not None}):
@@ -475,7 +537,8 @@ def estimate(db, asked, models=None, factors=None, prices=None, planned=False, a
               for job, names in small.items() if names]
     past_models = {job: {str(m): round(row[5] / sum(r[5] for r in held.values()), 2) for m, row in held.items()}
                    for job, held in mix.items()}
-    return {"tested": tested(db), "method": METHOD, "count": n, "known": len(known), "use": use, "chosen": chosen["use"],
+    verdicts, when = tested(db)
+    return {"tested": verdicts, "tested_on": when, "method": METHOD, "count": n, "known": len(known), "use": use, "chosen": chosen["use"],
             "said": said, "priced": prices is not None, "errors": chosen["errors"], "planned": split,
             "range": ranges, "stories": figures, "jobs": jobs, "shared": shared, "total": total, "past_total": past_total,
             "asked_models": models, "past_models": past_models, "not_measured": sorted(set(missing)),
@@ -541,9 +604,14 @@ def say(got):
         lines.append(f"  planned stories taken {p['middle']:.2f} times ({p['low']:.2f} to {p['high']:.2f}, {p['cases']} past "
                      f"requirements{'' if p.get('passed') else ', not proven'}); what a search for faults finds is not in it.")
     held = ", ".join(f"{name.removesuffix(', plain count')}: {verdict}" for name, verdict in got["tested"].items()
-                     if name.endswith(", plain count") != bool(got["use"]))
-    lines.append(f"  on past runs (est_backtest.py, runs of 10 and 20): {held}." if held
-                 else "  this method was never tested on past runs here (est_backtest.py).")
+                     if name.endswith(", plain count"))
+    if got["use"]:
+        lines.append(f"  the {got['use']} rests on the closed stories of the record, not on past runs (est_backtest.py).")
+    elif held:
+        when = got["tested_on"]
+        lines.append(f"  on past runs (est_backtest.py, runs of 10 and 20; {when['stories']} finished stories, {when['on']}): {held}.")
+    else:
+        lines.append("  this method was never tested on past runs here (est_backtest.py).")
     lines.append(f"  chats that belong to no story were {got['shared']['chats_share']:.0%} more, benchmark runs "
                  f"{got['shared']['bench_share']:.0%}; neither is in the total.")
     lines += [f"  {note}." for note in got["notes"]]

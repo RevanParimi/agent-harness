@@ -538,6 +538,13 @@ def group(config, log, log_path):
         placed[sid] = task
         tasks.setdefault(task, {"track": track, "sessions": []})["sessions"].append((sid, fields))
 
+    named = config.get("named", {})                     # {session: task}: by hand, where the log names the wrong one
+    run_of = {sid: run for run, sid, _ in log["phases"]}
+    for sid, task in named.items():
+        if log["sessions"].get(sid, {}).get("parent"):
+            continue                                    # a subagent goes with its parent
+        titles = report["titles"].get(run_of.get(sid), [])
+        add(task, "runner" if sid in run_of else "by hand", sid, [f.strip() for f in titles[-1].split(" · ")] if titles else [])
     for row in stories:
         for phase in row["phases"]:
             own = any(T.TITLE.search(q["answer"]) for q in log["qa"].get(phase["sid"], []))
@@ -555,7 +562,8 @@ def group(config, log, log_path):
             add(name, "shared", phase["sid"], [])
     # by hand: a header naming one task that no phase and no lane worked, else shared. A chat about a task
     # that has its own sessions mostly reports on it, and would be counted as the task's work
-    worked = set(tasks)
+    worked = {task for task, info in tasks.items()      # a hand session named above does not make its task one a phase worked
+              if any(sid not in named or sid in run_of or sid in lane_info for sid, _ in info["sessions"])}
     for sid, s in log["sessions"].items():
         if s["parent"] or sid in placed:
             continue

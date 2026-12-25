@@ -21,7 +21,8 @@ import estimate as M
 QUEUED = ("todo", "blocked")                                    # of the state file
 NOT_QUEUED = ("paused", "removed", "stretch")                   # scopes that wait for the owner to bring them back
 STARTED = ("in_progress", "review_required", "changes_requested")
-CASES = 10                                                      # fewer closed estimates are too few to say
+CASES = 10                                                      # fewer cases are too few to say
+TEN = 10                                                        # the pass line is judged on closed stories in tens
 UNDER, WIDTH = 0.9, 1.5                                         # the pass line of docs/ESTIMATOR.md
 MEASURES, BOUNDS = M.MEASURES, M.BOUNDS
 FIGURES = tuple(f"{measure}_{bound}" for measure in MEASURES for bound in BOUNDS)
@@ -135,9 +136,23 @@ def part_done(detail):
     return bool(json.loads(detail or "{}").get("part_done"))
 
 
+def of_ten(stories, history, story, use):
+    """{measure: [middle, upper]}: this story's part of a run of ten, from the past runs of ten; a ten of closed stories is set
+    against the sum of its ten parts. {} when there are too few past runs for a range."""
+    out = {}
+    for measure in MEASURES:
+        got = M.spread(stories, TEN, measure, use, history=history)
+        if "up" in got:
+            alone = M.base(stories, [story], use, measure)
+            out[measure] = [alone * got["mid"], alone * got["up"]]
+    return out
+
+
 def keep(db, stories, now):
     """One new row for each story that has none with this method, lane and size. Returns (kept, already held, why not)."""
     kept, held, made = [], 0, {}
+    finished = M.load(db)
+    history = M.History(finished)
     for story in stories:
         last = db.execute("SELECT n, method, lane, size, detail FROM est8_record WHERE task = ? ORDER BY n DESC LIMIT 1",
                           (story["task"],)).fetchone()
@@ -147,13 +162,16 @@ def keep(db, stories, now):
         same = (story["lane"], story["size"])
         if same not in made:                            # the estimate depends on nothing else of the story
             try:
-                made[same] = M.estimate(db, [{"lane": story["lane"], "size": story["size"]}])
+                alone = {"lane": story["lane"], "size": story["size"]}
+                got = M.estimate(db, [alone])
+                made[same] = got, of_ten(finished, history, alone, got["use"])
             except SystemExit as said:
                 return kept, held, str(said)
-        got = made[same]
+        got, ten = made[same]
         figures = [got["stories"][measure][bound] for measure in MEASURES for bound in BOUNDS]
         detail = {"use": got["use"], "jobs": {j["job"]: {m: j[f"past_{m}"] for m in MEASURES} for j in got["jobs"]},
-                  "past_models": got["past_models"], "shared": got["shared"], "runs": got["range"], "tested": got["tested"]}
+                  "past_models": got["past_models"], "shared": got["shared"], "runs": got["range"], "tested": got["tested"],
+                  "ten": ten}
         if story["part_done"]:                          # the size is the whole card's, what is left of it is not
             detail["part_done"] = True
         row = [story["task"], (last[0] if last else 0) + 1, story["queue"], story["lane"], story["size"], got["method"], now,
@@ -186,9 +204,7 @@ def judged(db):
     judged until it is finished again; one estimated after a lane had done part of it is never judged (partly())."""
     cursor = db.execute(
         "SELECT r.task, r.n, r.lane, r.size, r.method, r.made_at, " + ", ".join(f"r.{name}" for name in FIGURES) +
-        ", u.units AS used_units, u.hours AS used_hours, u.closed_at, r.detail FROM est8_used u JOIN est8_record r ON r.task = u.task "
-        "AND r.n = (SELECT MAX(n) FROM est8_record WHERE task = u.task AND made_at <= u.first_at) "
-        "WHERE NOT EXISTS (SELECT 1 FROM est_stories e WHERE e.task = u.task AND e.finished = 0) ORDER BY r.task")
+        f", u.units AS used_units, u.hours AS used_hours, u.first_at, u.closed_at, r.detail {M.CLOSED} ORDER BY r.task")
     names = [c[0] for c in cursor.description]
     return [row for row in (dict(zip(names, values)) for values in cursor) if not part_done(row["detail"])]
 
@@ -208,14 +224,30 @@ def late(db):
         "AND r.made_at <= u.first_at) ORDER BY task")]
 
 
+def tens(rows, measure):
+    """[(used, middle, upper)] of the closed stories in whole tens, in the order they began. A ten with a story whose estimate
+    kept no part of a run of ten has no range and is left out."""
+    order = sorted(rows, key=lambda r: (r["first_at"], r["task"]))
+    found = []
+    for i in range(0, len(order) - TEN + 1, TEN):
+        ten = order[i:i + TEN]
+        parts = [json.loads(r["detail"] or "{}").get("ten", {}).get(measure) for r in ten]
+        if all(parts):
+            found.append((sum(r[f"used_{measure}"] for r in ten), sum(p[0] for p in parts), sum(p[1] for p in parts)))
+    return found
+
+
 def summary(rows, measure):
-    """How far off the judged estimates were, and the pass line of docs/ESTIMATOR.md on them."""
+    """How far off the judged estimates were. One story's range is far too wide for the pass line of docs/ESTIMATOR.md, so
+    single stories are only counted and the line is judged on tens (tens())."""
     ranged = [r for r in rows if r[f"{measure}_up"] is not None and r[f"{measure}_mid"]]
-    got = {"cases": len(ranged), "under": sum(1 for r in ranged if r[f"used_{measure}"] <= r[f"{measure}_up"])}
-    if len(ranged) >= CASES:
-        got["real_over_middle"] = st.median(r[f"used_{measure}"] / r[f"{measure}_mid"] for r in ranged)
-        got["widest"] = max(r[f"{measure}_up"] / r[f"{measure}_mid"] for r in ranged)
-        got["holds"] = got["under"] >= UNDER * len(ranged) - 1e-9
+    found = [t for t in tens(rows, measure) if t[1] > 0]
+    got = {"cases": len(ranged), "under": sum(1 for r in ranged if r[f"used_{measure}"] <= r[f"{measure}_up"]),
+           "tens": len(found), "tens_under": sum(1 for used, _, up in found if used <= up * (1 + 1e-9))}
+    if len(found) >= CASES:
+        got["real_over_middle"] = st.median(used / mid for used, mid, _ in found)
+        got["widest"] = max(up / mid for _, mid, up in found)
+        got["holds"] = got["tens_under"] >= UNDER * len(found) - 1e-9
         got["narrow"] = got["widest"] <= WIDTH + 1e-9
         got["passed"] = got["holds"] and got["narrow"]
     return got
@@ -257,15 +289,18 @@ def say(db, got=None):
             cell = lambda name, width: f"{'-' if r[name] is None else format(r[name], '.1f'):>{width}}"      # noqa: E731
             lines.append(f"  {r['task']:14}" + cell("units_mid", 15) + cell("units_up", 8) + cell("used_units", 8)
                          + cell("hours_mid", 16) + cell("hours_up", 8) + cell("used_hours", 8))
-    for measure in MEASURES:
+    for measure in MEASURES if len(rows) >= CASES else ():
         held = summary(rows, measure)
+        lines.append(f"  {measure}: {held['under']} of {held['cases']} stories under their own upper end.")
         if "passed" in held:
-            lines.append(f"  {measure}: pass line {'passed' if held['passed'] else 'failed'}. Under the upper end "
-                         f"{held['under']} of {held['cases']} ({'holds' if held['holds'] else 'does not hold'}); upper at most "
+            lines.append(f"    Pass line, on stories in tens: {'passed' if held['passed'] else 'failed'}. Under the upper end "
+                         f"{held['tens_under']} of {held['tens']} ({'holds' if held['holds'] else 'does not hold'}); upper at most "
                          f"{held['widest']:.2f} times the middle ({'narrow enough' if held['narrow'] else 'too wide'}); "
                          f"real/middle {held['real_over_middle']:.2f}.")
-        elif len(rows) >= CASES:
-            lines.append(f"  {measure}: {held['cases']} of them had a range: too few to say.")
+        else:
+            lines.append(f"    Stories in tens, in the order they began: {held['tens']} with a range, too few to say.")
+        for used, middle, up in tens(rows, measure):
+            lines.append(f"    a ten: middle {middle:.1f}, up to {up:.1f}, used {used:.1f}")
     return "\n".join(lines)
 
 

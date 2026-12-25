@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import est_backtest as B  # noqa: E402
+import est_record as R  # noqa: E402
 import estimate as M  # noqa: E402
 
 warnings.simplefilter("ignore", ResourceWarning)           # the invented databases live in memory
@@ -61,6 +62,33 @@ class Db:
         self.db.execute("INSERT INTO est_sessions VALUES (?,?,?,?,?,?)",
                         (f"x-{self.n_s}", task, units, hours * 3600, first, last or first))
         return self
+
+
+    def close(self, count, after=0, made=None, **shown):
+        """The record closes `count` stories from the `after`-th on; `shown` is what their cards said, else their own lane and
+        size. `made`: when the estimate was made, else just before the work."""
+        self.db.executescript(R.TABLES)
+        found = self.db.execute("SELECT task, risk, points, first_at, last_at FROM est_stories ORDER BY first_at, task "
+                                "LIMIT ? OFFSET ?", (count, after)).fetchall()
+        for task, lane, size, first, last in found:
+            row = [task, 1, "state", shown.get("lane", lane), shown.get("size", size), "m", made or first[:11] + "00:00:00Z",
+                   None, 1, *[None] * 6, shown.get("detail", "{}")]
+            self.db.execute(f"INSERT INTO est8_record VALUES ({','.join('?' * len(row))})", row)
+            self.db.execute("INSERT INTO est8_used VALUES (?,?,?,?,?,?,?,?)", (task, 1, 1, first, last, last, last, None))
+        return self
+
+
+def told(count=150):
+    """Lane and size both tell, size better; every size of the sizing rule has its stories."""
+    db = Db()
+    for i in range(count):
+        units, lane, points = ((1, "light", 1), (2, "light", 2), (3, "light", 3), (12, "decision", 5), (13, "decision", 8))[i % 5]
+        db.story(units=units, lane=lane, points=points)
+    return db
+
+
+def passed(db, **kw):
+    return M.choose(M.load(db.db), M.proven(db.db), **kw)["passed"]
 
 
 def steady(count, **kw):
@@ -133,22 +161,109 @@ class Range(unittest.TestCase):
 
 
 class Choice(unittest.TestCase):
-    def test_the_lane_is_used_when_it_tells(self):
-        db = Db()
-        for i in range(90):
-            lane = "decision" if i % 3 == 0 else "light"
-            db.story(units=12 if lane == "decision" else 2, lane=lane)
-        self.assertEqual(M.choose(M.load(db.db))["use"], "lane")
+    """The plain count, unless the record has proved that a lane or a size does better."""
 
-    def test_the_lane_is_not_used_when_it_tells_nothing(self):
+    def test_a_plain_count_is_used_while_the_record_proves_nothing(self):
+        db = told()
+        got = M.estimate(db.db, [{"lane": "decision", "size": 8}] * 10)
+        stories = M.load(db.db)
+        self.assertEqual((got["use"], got["chosen"]), (None, None))
+        self.assertAlmostEqual(got["stories"]["units"]["mid"],
+                               M.base(stories, [{}] * 10, None) * M.spread(stories, 10, "units", None)["mid"])
+        self.assertIn("the record holds 0 closed stories with one that can be judged, and 10 are needed", M.say(got))
+
+    def test_without_a_record_no_larger_size_is_priced_below_a_smaller_one(self):
         db = Db()
-        for i in range(90):
-            db.story(units=4, lane="decision" if i % 3 == 0 else "light", points=2)
-        got = M.choose(M.load(db.db))
+        for i in range(150):                                    # in the past, sizes 5 and 8 were cheaper than 3
+            units, points = ((1, 1), (2, 2), (12, 3), (3, 5), (2, 8))[i % 5]
+            db.story(units=units, points=points)
+        middles = [M.estimate(db.db, [{"size": size}])["stories"]["units"]["mid"] for size in (1, 2, 3, 5, 8)]
+        self.assertEqual(middles, sorted(middles))
+
+    def test_nine_closed_stories_are_too_few(self):
+        db = told().close(9, after=100)
+        self.assertEqual(passed(db), [])
+        self.assertIn("the record holds 9 closed", M.say(M.estimate(db.db, [{"size": 8}])))
+
+    def test_ten_closed_stories_on_which_it_beats_the_plain_count_bring_a_group_back(self):
+        db = told().close(12, after=100)
+        self.assertEqual(passed(db), ["size", "lane"])
+        got = M.estimate(db.db, [{"size": 8}] * 10)
+        self.assertEqual(got["use"], "size")
+        self.assertIn("on the 12 closed stories of the record it beat the plain count", M.say(got))
+
+    def test_a_group_that_does_no_better_on_them_stays_out(self):
+        db = told().close(12, after=100, lane="decision", size=8)  # what the cards said told nothing
+        self.assertEqual(passed(db), [])
+        self.assertIn("it did not beat the plain count", M.say(M.estimate(db.db, [{"size": 2}])))
+
+    def test_a_tie_is_not_better(self):
+        self.assertEqual(passed(steady(90).close(12, after=60)), [])
+
+    def test_a_size_that_would_price_a_larger_story_below_a_smaller_one_is_not_used(self):
+        db = Db()
+        for i in range(150):
+            units, points = ((2, 1), (12, 2), (6, 5))[i % 3]
+            db.story(units=units, points=points)
+        db.close(12, after=100)
+        got = M.estimate(db.db, [{"size": 2}])
         self.assertIsNone(got["use"])
+        self.assertIn("it would price a larger size below a smaller one", M.say(got))
 
-    def test_too_few_stories_use_nothing(self):
-        self.assertIsNone(M.choose(M.load(steady(15).db))["use"])
+    def test_a_size_with_too_few_stories_asked_alone_stays_between_its_neighbours(self):
+        db = told()
+        for _ in range(3):
+            db.story(units=1, points=13, lane="decision")
+        db.close(12, after=100)
+        got = [M.estimate(db.db, [{"size": size}]) for size in (0.5, 1, 2, 3, 4, 5, 8, 13, 21)]
+        self.assertEqual({g["use"] for g in got}, {"size"})
+        middles = [g["stories"]["units"]["mid"] for g in got]
+        self.assertEqual(middles, sorted(middles))
+
+    def test_a_size_whose_hours_fall_as_it_grows_is_not_used(self):
+        db = Db()
+        for i in range(150):
+            units, hours, points = ((1, 3, 1), (2, 2.5, 2), (3, 2, 3), (12, 1.5, 5), (13, 1, 8))[i % 5]
+            db.story(units=units, hours=hours, points=points)
+        db.close(12, after=100)
+        got = M.choose(M.load(db.db), M.proven(db.db))
+        self.assertEqual((got["passed"], got["errors"]["size"]["ordered"]), ([], False))
+
+    def test_the_order_is_judged_on_what_was_known_then(self):
+        db = told().close(12, after=100)
+        for _ in range(200):
+            db.story(units=1, points=8)                         # later, size 8 became the cheapest
+        self.assertIn("size", passed(db, at=day(150)))
+
+    def test_a_closed_story_is_judged_from_what_had_ended_before_it_began(self):
+        db = Db()
+        for _ in range(60):
+            db.story(units=4, points=3)
+        for _ in range(12):                                     # the first of size 8, all begun before any of them ended
+            db.story(units=40, points=8, at=day(60), ended=day(61))
+        db.close(12, after=60)
+        self.assertEqual(passed(db), [])
+
+    def test_a_closed_story_with_no_size_is_no_case_for_the_size(self):
+        db = told().close(12, after=100).close(5, after=120, size=None)
+        errors = M.choose(M.load(db.db), M.proven(db.db))["errors"]
+        self.assertEqual((errors["size"]["cases"], errors["lane"]["cases"]), (12, 17))
+
+    def test_only_a_finished_story_estimated_whole_before_its_work_counts(self):
+        cases = lambda db: len(M.proven(db.db))                   # noqa: E731
+        self.assertEqual(cases(told().close(12)), 12)
+        self.assertEqual(cases(told().close(12, made=day(200))), 0)
+        self.assertEqual(cases(told().close(12, detail='{"part_done": true}')), 0)
+        db = told().close(12)
+        db.story(task="T-0", finished=0)
+        self.assertEqual(cases(db), 11)
+
+    def test_no_record_at_all_is_an_empty_record(self):
+        self.assertEqual(M.proven(told().db), [])
+
+    def test_a_closed_story_counts_only_from_when_it_had_ended(self):
+        db = told().close(12, after=100)
+        self.assertEqual(passed(db, at=day(105)), [])
 
 
 class Jobs(unittest.TestCase):
@@ -326,36 +441,19 @@ class NoLookAhead(unittest.TestCase):
             M.estimate(db.db, [{}], at="yesterday")
 
     def test_the_backtest_chooses_from_what_was_known_then(self):
-        db = Db()
-        for i in range(280):
-            lane = "decision" if i % 3 == 0 else "light"
-            db.story(units=4 if i < 40 else 12 if lane == "decision" else 2, lane=lane)
-        rows = B.judge(M.load(db.db), 10, "units")["rows"]
-        early = [r for r in rows if r["start"] < day(40)]
+        db = told(280).close(12, after=100)
+        rows = B.judge(M.load(db.db), 10, "units", cases=M.proven(db.db))["rows"]
+        early = [r for r in rows if r["start"] < day(110)]
         self.assertTrue(early)
         self.assertEqual({r["use"] for r in early}, {None})
-        self.assertIn("lane", {r["use"] for r in rows})
+        self.assertIn("size", {r["use"] for r in rows})
 
-    def test_the_choice_reads_the_older_two_thirds_only(self):
-        def errors(newest):
-            db = Db()
-            for i in range(90):
-                db.story(units=(3, 5, 9)[i % 3] if i < 60 else newest * (1 + i % 2), lane=("light", "decision")[i % 2])
-            return M.choose(M.load(db.db))["errors"]
-        self.assertEqual(errors(1), errors(70))
+    def test_the_backtest_reads_the_record(self):
+        db = told(280).close(12, after=100)
+        self.assertGreater(B.run(db.db)["10 units"]["runs that used lane or size"], 0)
 
 
 class Gates(unittest.TestCase):
-    def test_a_group_must_lower_both_errors(self):
-        off = {(None, 1): 5, (None, 10): 1, ("lane", 1): 1, ("lane", 10): 2, ("size", 1): 6, ("size", 10): 0.5}
-
-        class Told(M.History):
-            def run(self, i, n, measure, use):
-                return 10.0, 10.0 + off[use, n]
-
-        stories = M.load(steady(90).db)
-        self.assertIsNone(M.choose(stories, history=Told(stories))["use"])
-
     def test_the_middle_is_moved_by_the_middle_past_error(self):
         db = Db()
         for i in range(80):
@@ -407,6 +505,7 @@ class Honest(unittest.TestCase):
         db = Db()
         for i in range(90):
             db.story(units=12 if i % 3 == 0 else 2, lane="decision" if i % 3 == 0 else "light")
+        db.close(12, after=60)
         got = M.estimate(db.db, [{}] * 10)
         plain = M.spread(M.load(db.db), 10, "units", None)
         self.assertEqual((got["chosen"], got["use"]), ("lane", None))
@@ -457,16 +556,11 @@ class SecondLook(unittest.TestCase):
     """What the checker found the second time, 24 Dec."""
 
     def both(self):
-        """Lane and size both tell, size better."""
-        db = Db()
-        for i in range(150):
-            units, lane, points = ((2, "light", 2), (6, "light", 5), (12, "decision", 8))[i % 3]
-            db.story(units=units, lane=lane, points=points)
-        return db
+        return told().close(12, after=100)
 
     def test_a_group_that_beats_none_is_used_when_it_is_the_one_given(self):
         db = self.both()
-        self.assertEqual(M.choose(M.load(db.db))["passed"], ["size", "lane"])
+        self.assertEqual(passed(db), ["size", "lane"])
         got = M.estimate(db.db, [{"lane": "decision"}] * 10)
         self.assertEqual(got["use"], "lane")
         self.assertAlmostEqual(got["stories"]["units"]["mid"],
@@ -484,17 +578,22 @@ class SecondLook(unittest.TestCase):
 
     def test_the_plain_count_backtest_uses_no_group(self):
         stories = M.load(self.both().db)
-        self.assertEqual({r["use"] for r in B.judge(stories, 10, "units", plain=True)["rows"]}, {None})
-        self.assertIn("size", {r["use"] for r in B.judge(stories, 10, "units")["rows"]})
+        cases = [{"task": s["task"], "lane": s["lane"], "size": s["size"]} for s in stories[100:112]]
+        self.assertEqual({r["use"] for r in B.judge(stories, 10, "units", plain=True, cases=cases)["rows"]}, {None})
+        self.assertIn("size", {r["use"] for r in B.judge(stories, 10, "units", cases=cases)["rows"]})
 
-    def test_the_verdicts_shown_are_of_the_same_kind_of_estimate(self):
+    def test_past_verdicts_are_shown_for_a_plain_count_only(self):
         db = self.both()
-        db.db.execute("CREATE TABLE est6_figures(name TEXT, value TEXT)")
+        db.db.execute("CREATE TABLE est6_figures(name TEXT, value TEXT, at TEXT)")
         for name, verdict in (("10 units", "passed"), ("10 units, plain count", "failed")):
-            db.db.execute("INSERT INTO est6_figures VALUES (?,?)",
-                          (name, json.dumps({"verdict": verdict, "method": M.METHOD})))
-        self.assertIn("10 units: failed", M.say(M.estimate(db.db, [{}] * 10)))
-        self.assertIn("10 units: passed", M.say(M.estimate(db.db, [{"size": 8}] * 10)))
+            value = {"verdict": verdict, "method": M.METHOD, "stories": 150}
+            db.db.execute("INSERT INTO est6_figures VALUES (?,?,?)", (name, json.dumps(value), "2030-09-09T10:00:00Z"))
+        plain = M.say(M.estimate(db.db, [{}] * 10))
+        self.assertIn("10 units: failed", plain)
+        self.assertIn("150 finished stories, 2030-09-09", plain)
+        sized = M.say(M.estimate(db.db, [{"size": 8}] * 10))
+        self.assertIn("rests on the closed stories of the record, not on past runs", sized)
+        self.assertNotIn("10 units:", sized)
 
 
 class Arithmetic(unittest.TestCase):

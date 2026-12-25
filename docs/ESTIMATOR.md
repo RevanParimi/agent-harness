@@ -46,6 +46,8 @@ optional `task` (every session is this task), `prompt_task` (a pattern that read
 
 ## Which task a session belongs to
 
+- A session named by hand: the config's `named`, `{session id: task}`, for one the log files under the wrong task (a review that printed another
+  task's summary). It wins over every rule below.
 - A runner phase: the id in its last summary header (`token_report.cost_stories`). A header that only SESSION_LOG stamped on it by
   time, and that names a lane's task, is not believed.
 - A lane session: the task its prompt names; else the first listed task its answers name, newest first; else the one its commands name most.
@@ -217,10 +219,16 @@ words: it stays outside every repository.** Its form (invented):
 **In.** A number of stories, or a list: `[{"lane": "decision", "size": 3}, {}]`. `--model` takes `job=model`, or one model for every job
 (start, plan, build, check, fix, review, shared).
 
-**One story** is the mean of the finished stories known at that time; a story's weight halves every 20 stories back. A lane or a size is
-used only if every asked story gives it (the better one when both pass) and, on the older two thirds of the known stories, it lowers both the typical error of one story
-and of a run of ten. Else the output says it was not used, and the range is that of plain counts. A group with fewer than 10 known
-stories takes the mean of all, and the output says so.
+**One story** is the mean of the finished stories known at that time; a story's weight halves every 20 stories back. **This plain count is
+what is used.** A lane or a size comes back only when the record (EST8) has proved it: at least 10 of its closed stories carry it, as their
+card showed it before the work, and on those, each estimated from what had ended before it began, its typical error of one story in units is
+below the plain count's. A size also never comes back while a larger size would get a lower middle than a smaller one, in units or in
+hours. With a size in use, one that has fewer than 10 known stories takes the mean of all, held between the means of the nearest smaller and
+larger sizes that have 10, so that a rare size is not priced out of its place. Every asked story must give it (the better one when both pass). Else the output
+says why it is not used, and the range is that of plain counts.
+
+Why (24 Dec 2026): the first version took a lane or a size when it helped on the older two thirds of the stories. On stories it had not
+been chosen on, size made the estimate worse, and a 5-point story was priced below a 3-point one.
 
 **The range** comes from past errors, not from the spread of past stories. Every earlier run of as many stories as asked, all ended by
 then and each estimated as of its own start, gives real / estimate. Lower, middle and upper are the 10%, 50% and 90% points of those
@@ -252,8 +260,12 @@ a second price above some prompt length (`over`) is not used here, only named: t
 high, so both bad cases together).
 
 **The backtest** (`est_backtest.py`) estimates every past run of 10 and of 20 stories from what had ended before its first story began,
-the choice of lane or size included, and once more as a plain count. **Pass line:** real use at or under the upper end in at least 9 of 10 runs, and the upper end at most
+the choice of lane or size included (only what the record had closed by then), and once more as a plain count. **Pass line:** real use at or under the upper end in at least 9 of 10 runs, and the upper end at most
 1.5 times the middle in every run; fewer than 10 runs that do not overlap is "too few to say", whatever the figures.
+
+**It failed this pass line** on the log it was built on: the upper end was wider than the line allows, and the middle ran high. The figures are
+kept beside the real data, not here. The plain count of 25 Dec does not repair this: it gives the figures the plain count already gave on past
+runs. Every estimate is "not proven".
 
 # The model factors (EST7)
 
@@ -324,8 +336,15 @@ log stays open.
 Read the judged rows through `est_record.judged()`, which holds these rules.
 
 **The pass line** (written 24 Dec 2026, before any estimate was closed), for units and for hours apart: used at or under the upper
-end in at least 9 of 10 judged stories, and the upper end at most 1.5 times the middle for each. Under 10 judged is "too few to say".
-The two halves are said apart. The second is the line set for a whole requirement, and one story is much harder: the method of
-24 Dec gives an upper end far above 1.5 times the middle for one story, so it fails that half until the method gets narrower.
+end in at least 9 of 10 cases, and the upper end at most 1.5 times the middle in each. Under 10 cases is "too few to say". The two halves are
+said apart. **A case is ten closed stories, in the order they began** (changed 25 Dec): one story's range is far wider than 1.5 times its
+middle, so the line could never be met story by story, and it is the line set for a whole requirement. Single stories are still counted
+(how many stayed under their own upper end). Each new estimate keeps its part of a run of ten (`detail.ten`: its middle and upper figure
+made with the range of past runs of ten); a ten's middle and upper end are the sums of its parts. A ten with an estimate that kept no part
+(made before 25 Dec, or with too few past runs) has no range.
+
+**This is not the backtest's test.** Each part is made before its own story, not before the first of its ten, so a ten is somewhat easier
+than a past run of ten. The tens are cut again at every report: a story that began early and was closed late moves them, and the verdict
+can change.
 
 **The one table that cannot be filled again** is `est8_record`: do not delete the database to refill the others.

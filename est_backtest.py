@@ -20,9 +20,9 @@ WIDTH = 1.5             # the upper end against the middle
 ROW = ("size", "measure", "start", "task", "newest_known_end", "use", "real", "base", "low", "mid", "up")
 
 
-def judge(stories, n, measure, history=None, plain=False):
+def judge(stories, n, measure, history=None, plain=False, cases=()):
     """One size and one measure: the rows, the share under the upper end, the widest range, and the verdict. `plain`: the
-    stories are only counted, so no lane or size is used."""
+    stories are only counted, so no lane or size is used. `cases`: the record's closed stories (estimate.proven)."""
     history = history or M.History(stories)
     rows, at_index = [], []
     for i in range(len(history.stories) - n + 1):
@@ -30,7 +30,7 @@ def judge(stories, n, measure, history=None, plain=False):
         seen = history.seen(i)
         if len(seen) < M.MIN:
             continue
-        use = None if plain else M.choose(stories, start, history)["use"]   # from what was known then, no look ahead
+        use = None if plain else M.choose(stories, cases, start)["use"]     # from what was known then, no look ahead
         got = M.spread(stories, n, measure, use, start, history)
         if "up" not in got:
             continue
@@ -76,8 +76,8 @@ def run(db):
     """Every size and measure, with lane or size and as a plain count; kept in est6_runs and est6_figures. Returns
     {"<size> <measure>[, plain count]": figures}."""
     stories = M.load(db)
-    history = M.History(stories)
-    out = {f"{n} {measure}{', plain count' if plain else ''}": judge(stories, n, measure, history, plain)
+    history, cases = M.History(stories), M.proven(db)
+    out = {f"{n} {measure}{', plain count' if plain else ''}": judge(stories, n, measure, history, plain, cases)
            for n in SIZES for measure in M.MEASURES for plain in (False, True)}
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     with db:
