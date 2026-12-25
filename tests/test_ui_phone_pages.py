@@ -100,9 +100,10 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   history: async () => {
   const p = await open('?night=2025-03-09', 360, 800, ['**/night.json*', g => {
     const one = g.sessions[0], add = (id, story, more) => g.sessions.push({ ...one, id, story, result: 'done', finished: true, ends: null, ...more });
-    for (let i = 0; i < 9; i++) add('t' + i, 'API-' + (10 + i));
+    for (let i = 0; i < 9; i++) add('t' + i, 'API-' + (10 + i), i === 5 ? { ends: 'done (stopped, nothing built)' } : {});
     for (let i = 0; i < 3; i++) add('l' + i, 'API-70', { result: 'handed', finished: false, step: 'part ' + i, start: one.start + 20 * i, end: one.start + 20 * i + 15, ends: ['in progress', 'handed over', 'built, waits for its fresh review'][i] });
     add('z', 'API-71', { start: one.start + 200, end: one.start + 210 });
+    g.needs_you = [{ story: 'API-70', id: 'l2', asked_at: '2025-03-09T15:00:00Z', since: 4, items: ['Choose one.', 'And another.'] }, { story: 'API-71', id: 'z', asked_at: '2025-03-09T15:10:00Z', since: 4, items: ['Choose two.'] }];
     return g;
   }]);
   const h = out.history = {};
@@ -137,8 +138,8 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   await p.reload(); await p.waitForSelector('#page[aria-busy=false]', { state: 'attached' }); await settle(p);
   h.reloaded = await see();
   // from the page itself: the way to all sessions of a task is its list
-  await p.evaluate(() => { document.querySelector('#late .rest') && document.querySelector('#late .rest').click(); }); await settle(p);
-  await tap('[data-k$=":l1"]');
+  await tap('[data-k=sessions]');
+  await tap('[data-k="open:card:l1"]');
   h.direct = await see();
   h.all.push(await p.locator('[data-k="d:all"]').count());
   h.list = [await tap('[data-k="d:all"]'), await p.locator('#detail .tk').count(), await p.locator('.chips').innerText()];
@@ -148,6 +149,13 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   h.visited = [p.url().split('/').pop(), await see()];
   await back(); await p.waitForTimeout(400);
   h.returned = [p.url().split('/').pop(), await see()];
+  // Forward finds the steps that were left of what was open: they open nothing, and what is opened there begins anew
+  await back(-1); await p.waitForTimeout(400); await back(-1); await p.waitForTimeout(400);
+  h.ahead = [p.url().split('/').pop(), await see(), await tap('#names .nall'), await tap('[data-k="task:API-70"]'), await tap('#detail .dx'), p.url().split('/').pop(), await tap('#detail .dx')];
+  // a session opened from the questions: its task's list, not the questions again
+  await tap('[data-k=questions]'); h.asked = [await see()];
+  await tap('#detail [data-k="open:ask:l2"]'); await tap('[data-k="d:all"]'); h.asked.push(await see());
+  await back(2); h.asked.push(await see());
   h.ends = await tap('#names .nall') && await p.locator('#detail .tk').evaluateAll(all => Object.fromEntries(all.map(b => [b.querySelector('.name').textContent, b.querySelector('.sub').textContent])));
   await shut(p);
   },
@@ -395,6 +403,20 @@ class PhonePages(unittest.TestCase):
         self.assertEqual((h["visited"][0], h["visited"][1]["deep"]), ("rules", 0))
         self.assertEqual((h["returned"][0], h["returned"][1]["title"], h["returned"][1]["deep"]), ("?night=2025-03-09", None, 0))
 
+    def test_forward_opens_nothing_and_what_is_opened_there_begins_anew(self):
+        night = "?night=2025-03-09"
+        address, there, tasks, its, again, still, shut = self.got["history"]["ahead"]
+        self.assertEqual((address, there["title"], there["deep"]), (night, None, 0))
+        self.assertEqual([x["deep"] for x in (tasks, its, again, shut)], [1, 2, 1, 0])
+        self.assertEqual((again["title"], still, shut["title"]), (tasks["title"], night, None))
+
+    def test_from_a_question_the_way_to_all_sessions_leads_to_the_tasks_list(self):
+        asks, its, shut = self.got["history"]["asked"]
+        self.assertEqual((asks["title"], asks["deep"]), ("Needs you", 1))
+        self.assertEqual((its["back"], its["deep"]), ("Back to the tasks", 2))
+        self.assertNotEqual(its["title"], "Needs you")
+        self.assertEqual((shut["title"], shut["deep"]), (None, 0))
+
     def test_the_arrows_stay_within_the_task_whose_list_was_open(self):
         first, last, still, start = self.got["history"]["arrows"]
         self.assertEqual(first[1:3], [False, False])
@@ -412,9 +434,10 @@ class PhonePages(unittest.TestCase):
         self.assertEqual((list_["title"], list_["back"], list_["deep"], rows), ("API-70", "Back to the tasks", 2, 3))
         self.assertNotIn("API-70", chips)
 
-    def test_a_task_that_is_not_finished_says_how_far_it_is(self):
+    def test_a_task_not_finished_says_how_far_it_is_and_a_finished_one_how_it_ended(self):
         ends = self.got["history"]["ends"]
         self.assertEqual(ends["API-70"], "3 sessions: built, waits for its fresh review")
+        self.assertEqual(ends["API-15"], "1 session: done (stopped, nothing built)")
         self.assertEqual(ends["API-13"], "1 session")
 
     def test_what_opens_to_be_read_fills_a_phones_screen(self):

@@ -159,7 +159,7 @@ function detail() {
   const siblings = view.all.filter(x => s.story && x.story === s.story).length;
   if (siblings > 1 && filter.story !== s.story && chosen.tasks !== s.story) {
     const all = button('dall', `Show all ${siblings} sessions of ${s.story}`, () => {
-      if (Shell.phone()) { into({ open: null, tasks: s.story }); return; }       // there they are a sheet, not a filter on the page behind it
+      if (Shell.phone()) { into({ open: null, tasks: s.story, allQuestions: false }); return; }       // there they are a sheet, not a filter on the page behind it
       filters.clear();
       filter.story = s.story;
       chosen.allSessions = true;
@@ -596,8 +596,8 @@ function namesInFull() {
     if (!list.length) continue;
     all.push(el('h3', '', title));
     for (const story of list) {
-      const of = own(story), last = of.findLast(s => s.did.length), ends = list === view.notDone && of.at(-1).ends;
-      // "Finished the first part" under "Not finished" reads as a contradiction, so the session's own word for how far it is stands with it
+      const of = own(story), last = of.findLast(s => s.did.length), ends = of.at(-1).ends;
+      // "Finished the first part" under "Not finished" reads as a contradiction, and so does "Started it" under "Finished": how it ended stands with it
       all.push(row('task:' + story, () => into(of.length > 1 ? { tasks: story } : { open: of[0].id }), story, last && last.did[0], count(of.length, 'session') + (ends ? ': ' + ends : '')));
     }
   }

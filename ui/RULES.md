@@ -65,7 +65,7 @@
 - **Back brings a page as it was left**: `kept()` gives what to keep (a list's order, how much of it is shown) and `open(kept)` gets it.
   `Shell.visit(address, { state: { from } })` opens one thing from a list; `{ instead: true }` puts it in the place of this one, so
   stepping through ten sessions is still one Back.
-- **The night's tasks by name** are one line on a phone once there are more than two ("12 tasks: 9 finished, 3 not"); it opens them in a sheet, each with what its newest session says it did.
+- **The night's tasks by name** are one line on a phone once there are more than two ("12 tasks: 9 finished, 3 not"); it opens them in a sheet, each with what its newest session says it did and how far the task is, in the words of its last summary when they say more than "done" (`ends`). The arrows of a session opened from one task stay within that task.
   A task there opens its session, or lists them when it has more than one; Back goes one step at a time, and nothing is filtered on the way.
 
 # The Tonight page's data: how a row becomes what the page shows

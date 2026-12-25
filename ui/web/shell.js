@@ -313,6 +313,8 @@ function popped(e) {
     else steps();                          // something else opened meanwhile
     return;
   }
+  // Forward, to a step that is left of what was open: nothing opens, so it is no step any more
+  if (!layer && e.state && e.state.layer && !e.state.address) history.replaceState({ ...e.state, layer: false, deep: 0 }, '');
   if (layer && layer.step && layer.address) { layer.step = false; layer.shut(); }
   else if (layer && layer.step) {
     layer.step = !!(e.state && e.state.layer);
