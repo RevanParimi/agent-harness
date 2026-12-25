@@ -208,8 +208,8 @@ class Line(Page):
 
     def test_groups_that_can_never_count_are_explained(self):
         why = " estimates made before a range for ten was kept."
-        self.assertEqual(self.lines(15, lost=2)[1][0], ("open", "No group counts yet: 15 stories are judged, and it takes 10 groups of ten. 2 groups cannot count, as they hold" + why))
-        self.assertEqual(self.lines(34, tens=2, tens_under=1, lost=1)[1][0], ("open", "1 of 2 so far, and it takes 10 groups of ten. 1 group cannot count, as it holds" + why))
+        self.assertEqual(self.lines(15, lost=2)[1][0], ("open", "No group counts yet: 15 stories are judged, and it takes 10 groups of ten. At least 2 groups cannot count, as they hold" + why))
+        self.assertEqual(self.lines(34, tens=2, tens_under=1, lost=1)[1][0], ("open", "1 of 2 so far, and it takes 10 groups of ten. At least 1 group cannot count, as it holds" + why))
         self.assertEqual(self.lines(34, tens=3, tens_under=2)[1][0], ("open", "2 of 3 so far, and it takes 10 groups of ten."))
 
     def test_with_none_judged(self):

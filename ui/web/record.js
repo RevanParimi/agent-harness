@@ -111,7 +111,7 @@ function test() {
     li.append(said('bdg', STATE[x.state]), said('name', x.head), said('sub', x.text));
     ul.append(li);
   }
-  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. On 25 December it was changed to count stories in tens, in the order they began: the range of one story is over twice its middle, so no story alone could pass.' + (view.filtered ? ' This is always of all stories.' : '')));
+  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. On 25 December it was changed to count stories in tens, in the order they began: the upper end of one story is over twice its middle, so no story alone could pass.' + (view.filtered ? ' This is always of all stories.' : '')));
   return p;
 }
 /* while nothing is judged this stands in the list's place, with the switch */

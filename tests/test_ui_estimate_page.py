@@ -348,7 +348,7 @@ class Trust(Page):
 
     def test_when_every_story_counts_the_same_the_record_says_why(self):
         why = lambda size, lane: self.counts(estimate(use=None, chosen=None, proof={"size": size, "lane": lane}))["text"]  # noqa: E731
-        first, last = "Every story counts the same, whatever its points or lane. ", " They count once they do better, and points only when no larger story comes out below a smaller one."
+        first, last = "Every story counts the same, whatever its points or lane. ", " Points or a lane count once they do better, and points only when no larger story comes out below a smaller one."
         self.assertEqual(why({"cases": 14, "with": .5309, "plain": .432, "ordered": False}, {"cases": 4}),
                          first + "Tried on 14 judged stories, an estimate with points was typically 53% off, without them 43%. By lane only 4 could be tried so far; it takes 10." + last)
         self.assertEqual(why({"cases": 0}, {"cases": 9}), first + "With points none could be tried so far; it takes 10. By lane only 9 could be tried so far; it takes 10." + last)

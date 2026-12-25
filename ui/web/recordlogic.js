@@ -111,7 +111,7 @@
   function testOf(data, what) {
     const line = data.line[what], w = WHAT[what], enough = line.passed != null, t = line.ten, n = data.stories.filter(s => s.stands === 'judged').length, fits = v => v <= data.width + 1e-9;
     const width = enough ? (line.narrow ? 'met' : 'not') : !t ? 'open' : fits(t.wide) ? 'met' : fits(t.narrow) ? 'open' : 'not';
-    const lost = line.lost ? ` ${some(line.lost, 'group')} cannot count, as ${line.lost === 1 ? 'it holds' : 'they hold'} estimates made before a range for ten was kept.` : '', takes = `and it takes ${data.cases} groups of ten.`;
+    const lost = line.lost ? ` At least ${some(line.lost, 'group')} cannot count, as ${line.lost === 1 ? 'it holds' : 'they hold'} estimates made before a range for ten was kept.` : '', takes = `and it takes ${data.cases} groups of ten.`;
     const range = t && [...new Set([t.narrow, t.wide].map(v => v.toFixed(2)))].join(' to ');
     const lines = [
       { state: !enough ? 'open' : line.holds ? 'met' : 'not', head: `At least ${Math.round(data.under * 10)} in 10 groups of ten stories stay within their upper end`,

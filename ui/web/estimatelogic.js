@@ -149,7 +149,7 @@
     if (e.use === 'size') return { href: 'points', text: `A story’s points count, its lane does not: ${better} ${newer(e.newer)}` + (e.thin.length ? ` There are too few finished stories of ${and(e.thin.map(sized))}, so those count as any story, held between the sizes around them.` : '') };
     if (e.use === 'lane') return { href: 'record', text: `A story’s lane counts, its points do not: ${better}` };
     if (e.chosen) return { href: 'record', text: `${e.chosen === 'size' ? 'Points' : 'The lane'} would count, but a story is picked that has none. So every story counts the same here.` };
-    return { href: 'record', text: `Every story counts the same, whatever its points or lane. ${tried('size', e.proof.size)} ${tried('lane', e.proof.lane)} They count once they do better, and points only when no larger story comes out below a smaller one.` };
+    return { href: 'record', text: `Every story counts the same, whatever its points or lane. ${tried('size', e.proof.size)} ${tried('lane', e.proof.lane)} Points or a lane count once they do better, and points only when no larger story comes out below a smaller one.` };
   }
 
   function trust(q, s, e) {
