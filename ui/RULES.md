@@ -576,7 +576,7 @@ Which model for which job. Read-only. The runs are `est_calib.py`'s (`est3_runs`
 - **Units are work, not price**, and every sentence says of what a model used more. The line under the headline says which model cost the most in dollars, or fewer units would read as cheaper. For Haiku a unit is no price at all: its cache prices have another ratio.
 - **A model that never passed a task** is named in its job's sentence: the factor alone would suggest that paying more gets a pass.
 - **Judged by one of the compared**: the page says that Opus graded plans and reviews, and that an Opus session corrected the grades and helped Opus most.
-- **At another effort**: our own work ran mostly at xhigh, the tries at high. "Enough" holds for tasks like these only.
+- **At another effort**: our own work ran mostly at xhigh, the tries at high. "4 will do" holds for tasks like these only.
 - **One scale for all jobs**, on which twice as much is as far to the right as half is to the left; the line through all rows is the base model. On a phone each job has the scale under it. Within 5% of 1 a figure has two decimals, or a clear range could read "1.0".
 - **"or more"** at a range: over 5% of the draws behind it had no passed result, so it is too narrow (`est_factors.py` leaves them out).
 - **The order in dollars is another one** than in units (Haiku uses most to build and to review, and costs least), and the page says so, last. It also says that Haiku's figure does not carry over to our longer calls.

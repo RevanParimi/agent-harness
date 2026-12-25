@@ -138,7 +138,7 @@
       const e = j.models[m.key] && j.models[m.key].enough[what];
       if (!e) return '–';
       cells.push(e);
-      return !e.tasks ? `over ${MOST * e.held}` : e.tasks[0] ? `${e.tasks[0] + 1} to ${e.tasks[1]}` : 'enough';
+      return !e.tasks ? `over ${MOST * e.held}` : e.tasks[0] ? `${e.tasks[0] + 1} to ${e.tasks[1]}` : `${e.held} will do`;
     }) }));
     if (!cells.length) return null;
     const short = cells.filter(e => !e.tasks || e.tasks[0]), notes = [];
@@ -159,7 +159,7 @@
     const never = Object.keys(JOB).filter(k => !d.jobs.some(j => j.job === k)).map(k => k === 'start' ? 'starting a session' : JOB[k].toLowerCase());
     if (never.length) notes.push(`Never compared: ${and(never)}.`);
     return { heads: others.map(m => nameOf(m.key)), rows, notes, text: `Tasks needed before a figure is right to within about 25%. There are ${Math.min(...cells.map(e => e.held))} for each job now.`
-      + (short.length && short.every(e => !e.tries) ? ' More tries of the same tasks would not be enough.' : '') + (short.length < cells.length ? ' “Enough” means for tasks like these.' : '') };
+      + (short.length && short.every(e => !e.tries) ? ' Where more are needed, more tries of the same ones would not help enough.' : '') + (short.length < cells.length ? ' That holds only for tasks like these.' : '') };
   }
 
   /* ---------- the corrected grades, and the dollars ---------- */
@@ -220,7 +220,7 @@
         const c = t.models[m.key], f = c.factor[what];
         return { key: m.key, name: full(m.id), says: `${long(what, c[what])} a try${m.key !== d.base && d.base && f != null ? `, ${times(f)} ${nameOf(d.base)}` : ''}`,
           runs: c.runs.map(r => ({ n: `Try ${r.try}`, state: stateOf(r), word: { failed: 'Failed', passed: 'Passed', righted: 'Passed, grade corrected' }[stateOf(r)],
-            text: `${long('units', r.units)} · ${E.brief(r.hours)} · ${tokens(r.tokens)} tokens · ${some(r.calls, 'call')}`, said: judged(r.said) })) };
+            text: `${long('units', r.units)} · ${E.brief(r.hours)} · ${tokens(r.tokens)} tokens · ${some(r.calls, 'call')}`, said: judged(r.said) + (r.kept ? `. Looked at again, and it stays ${r.passed ? 'passed' : 'failed'}` : '') })) };
       }),
     };
   }

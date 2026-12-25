@@ -193,7 +193,7 @@ function sheet() {
     }
     root.append(h, el('p', 'mut', m.says), ul);
   }
-  if (t.why.length) root.append(el('h3', '', 'Why its grade was corrected'), ...t.why.map(w => el('p', 'words', w)));
+  if (t.why.length) root.append(el('h3', '', 'Why its grade was corrected'), el('p', 'mut', 'In the words of the session that corrected it:'), ...t.why.map(w => el('p', 'words', w)));
   root.scrollTop = same ? scrolled : 0;
 }
 

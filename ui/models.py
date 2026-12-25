@@ -68,9 +68,9 @@ def counted(runs: list[sqlite3.Row], grades: dict[str, int]) -> dict:
             "result": {m: sum(use(r, m) for r in runs) / passed if passed else None for m in MEASURES}}
 
 
-def one_run(run: sqlite3.Row, grades: dict[str, int]) -> dict:
+def one_run(run: sqlite3.Row, grades: dict[str, int], kept: dict) -> dict:
     return {"try": run["try"], **{m: use(run, m) for m in MEASURES}, "tokens": run["tokens"], "calls": run["calls"], "graded": run["passed"],
-            "passed": grades.get(run["folder"], run["passed"]), "said": said(run["detail"])}
+            "passed": grades.get(run["folder"], run["passed"]), "said": said(run["detail"]), "kept": run["folder"] in kept}
 
 
 def factors_of(rows: list[sqlite3.Row]) -> dict:
@@ -112,13 +112,15 @@ def held_in(path: Path) -> dict:
     return got if isinstance(got, dict) else {}
 
 
-def judges(db: sqlite3.Connection, folder: Path) -> tuple[str | None, str | None]:
+def judges(db: sqlite3.Connection, folder: Path) -> tuple[str | None, str | None, dict]:
     """The model that graded plans and reviews (est_data.py's config names it), and the model of the session that corrected grades later
-    (its file names the task it was done under). Both can be one of the models compared, so the page says it."""
+    (its file names the task it was done under). Both can be one of the models compared, so the page says it.
+    And the runs whose grade was looked at and stayed."""
     calib = held_in(folder / "config.json").get("calib") or {}
-    task = str(held_in(Path(calib["dir"], "regrades.json")).get("checked") or "").split(",")[0] if calib.get("dir") else ""
+    again = held_in(Path(calib["dir"], "regrades.json")) if calib.get("dir") else {}
+    task = str(again.get("checked") or "").split(",")[0]
     by = db.execute("SELECT model FROM est_stories WHERE task = ?", (task,)).fetchone()
-    return family(calib["grader"]) if calib.get("grader") else None, family(by[0]) if by else None
+    return family(calib["grader"]) if calib.get("grader") else None, family(by[0]) if by else None, again.get("kept") or {}
 
 
 def jump(price: dict | None) -> dict | None:
@@ -138,6 +140,7 @@ def worked_out(db: sqlite3.Connection, tables: set[str], folder: Path) -> dict:
     order = sorted(ids, key=lambda m: (m != base, FAMILIES.index(m) if m in FAMILIES else len(FAMILIES), m))
     paid = {(r["job"], r["model"]): r["dollars_a_passed_result"] for basis in (GRADED, CORRECTED) for r in dollars if r["basis"] == basis}
     alone = {(r["task"], r["model"], r["measure"]): r["factor_every_run"] for r in sizes}
+    prices, (grader, corrected_by, kept) = held_in(folder / "prices.json"), judges(db, folder)
     jobs = []
     for job in sorted({r["job"] for r in runs}, key=lambda j: (JOBS.index(j) if j in JOBS else len(JOBS), j)):
         mine = {m: [r for r in runs if r["job"] == job and r["model"] == m] for m in order}
@@ -148,9 +151,8 @@ def worked_out(db: sqlite3.Connection, tables: set[str], folder: Path) -> dict:
             "models": {m: {**counted(rows, grades), "factors": factors_of(of(factors, m)), "enough": enough_of(of(spread, m)), "dollars": paid.get((job, m))} for m, rows in mine.items() if rows},
             "tasks": [{"id": task, "title": title(task), "size": size, "models": {
                 m: {**{measure: st.mean(use(r, measure) for r in held) for measure in MEASURES}, "factor": {measure: alone.get((task, m, measure)) for measure in MEASURES},
-                    "runs": [one_run(r, grades) for r in held]}
+                    "runs": [one_run(r, grades, kept) for r in held]}
                 for m, rows in mine.items() if (held := [r for r in rows if r["task"] == task])}} for task, size in tasks.items()]})
-    prices, (grader, corrected_by) = held_in(folder / "prices.json"), judges(db, folder)
     began = [r["started"] for r in runs]
     return {"base": base, "models": [{"key": m, "id": ids[m], "over": jump(prices.get(ids[m]))} for m in order], "grader": grader, "corrected_by": corrected_by, "prompt": prompt_of(db),
             "effort": sorted({r["effort"] for r in runs}), "from": min(began, default=None), "to": max(began, default=None),

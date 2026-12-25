@@ -116,6 +116,9 @@ class Headline(Page):
         def change(d):
             d["jobs"][0]["models"]["sonnet"]["dollars"] = 9
         self.assertTrue(self.view(but(change))["subLine"].endswith(" Units count work, not price."))
+        def unknown(d):
+            d["jobs"][0]["models"]["haiku"]["dollars"] = None
+        self.assertTrue(self.view(but(unknown))["subLine"].endswith(" Units count work, not price."))
 
     def test_enough_tasks_are_no_first_reading(self):
         def change(d):
@@ -211,6 +214,9 @@ class Rows(Page):
                 for r in t["models"]["haiku"]["runs"]:
                     r["passed"] = 0
         self.assertTrue(self.view(but(change))["jobs"][1]["says"].endswith("Haiku never passed the 3-point and the 5-point tasks."))
+        def once(d):
+            d["jobs"][1]["tasks"][0]["models"]["opus"]["runs"][0]["passed"] = 0
+        self.assertNotIn("Opus never", self.view(but(once))["jobs"][1]["says"])
 
     def test_what_passing_meant_is_said_for_each_job(self):
         self.assertEqual([j["name"] for j in self.view()["jobs"]], ["Planning", "Building", "Reviewing"])
@@ -252,13 +258,13 @@ class Sure(Page):
     def test_how_many_tasks_it_takes(self):
         got = self.view()["sure"]
         self.assertEqual(got["heads"], ["Sonnet", "Haiku"])
-        self.assertEqual(got["rows"], [{"name": "Planning", "cells": ["13 to 16", "9 to 12"]}, {"name": "Building", "cells": ["7 to 8", "over 96"]}, {"name": "Reviewing", "cells": ["enough", "enough"]}])
-        self.assertEqual(got["text"], "Tasks needed before a figure is right to within about 25%. There are 4 for each job now. More tries of the same tasks would not be enough. “Enough” means for tasks like these.")
+        self.assertEqual(got["rows"], [{"name": "Planning", "cells": ["13 to 16", "9 to 12"]}, {"name": "Building", "cells": ["7 to 8", "over 96"]}, {"name": "Reviewing", "cells": ["4 will do", "4 will do"]}])
+        self.assertEqual(got["text"], "Tasks needed before a figure is right to within about 25%. There are 4 for each job now. Where more are needed, more tries of the same ones would not help enough. That holds only for tasks like these.")
 
     def test_more_tries_are_not_ruled_out_where_they_would_do(self):
         def change(d):
             d["jobs"][0]["models"]["sonnet"]["enough"]["units"]["tries"] = True
-        self.assertNotIn("More tries", self.view(but(change))["sure"]["text"])
+        self.assertNotIn("more tries", self.view(but(change))["sure"]["text"])
 
     def test_what_is_left_open(self):
         notes = self.view()["sure"]["notes"]
@@ -268,6 +274,20 @@ class Sure(Page):
             "Every model found every planted fault, so nothing here says which one finds the harder ones.",
             "Opus graded the plans and reviews, without being told which model wrote them. It may still favour its own.",
             "Never compared: checking, fixing and starting a session."])
+
+    def test_our_own_effort_is_named_only_where_most_of_it_was_another(self):
+        def change(d):
+            d["jobs"][0]["story"]["effort"] = {"high": .8, "xhigh": .2}
+            d["jobs"][1]["story"]["effort"] = {"high": 1}
+        self.assertIn("All our own reviewing ran at xhigh effort, these tries at high. Whether the figures hold there is not measured.", self.view(but(change))["sure"]["notes"])
+        def none(d):
+            for j in d["jobs"]:
+                j["story"]["effort"] = {"high": 1}
+        self.assertNotIn("effort", " ".join(self.view(but(none))["sure"]["notes"]))
+
+    def test_a_grader_that_is_not_compared_favours_nobody(self):
+        notes = self.view(but(lambda d: d.update(grader="fable")))["sure"]["notes"]
+        self.assertIn("Fable graded the plans and reviews, without being told which model wrote them.", notes)
 
     def test_a_missed_fault_takes_that_note_away_and_our_stories_can_be_unknown(self):
         def change(d):
@@ -285,6 +305,7 @@ class Beside(Page):
         self.assertEqual(got["says"], "“The build of part 3” was first failed for Opus in 3 tries and for Haiku in 2. Looked at again, they count as passed.")
         self.assertEqual(got["helps"], "An Opus session found this, and it helps Opus most: 11 of 12 passed instead of 8.")
         self.assertTrue(self.view(but(lambda d: d.update(corrected_by=None)))["grades"]["helps"].startswith("This helps Opus most: "))
+        self.assertTrue(self.view(but(lambda d: d.update(corrected_by="sonnet")))["grades"]["helps"].startswith("A Sonnet session found this, "))
         self.assertEqual(got["rows"], [{"key": "sonnet", "name": "Sonnet, building", "was": "0.7 times", "now": "0.9 times"}, {"key": "haiku", "name": "Haiku, building", "was": "3.3 times", "now": "3.4 times"}])
 
     def test_a_figure_that_hardly_moved_is_not_listed(self):
@@ -343,6 +364,11 @@ class One(Page):
         got = self.call("one", but(change), "build-3", "units")
         self.assertEqual((got["models"][0]["runs"][0]["word"], got["why"]), ("Passed, grade corrected", ["Two readings"]))
         self.assertEqual(self.call("one", DATA, "build-1", "units")["why"], [])
+
+    def test_a_failed_try_that_was_looked_at_again_says_so(self):
+        def change(d):
+            d["jobs"][1]["tasks"][3]["models"]["haiku"]["runs"][0]["kept"] = True
+        self.assertEqual([r["said"] for r in self.call("one", but(change), "build-5", "units")["models"][2]["runs"]][:2], ["2 of 34 tests failed. Looked at again, and it stays failed", "2 of 34 tests failed"])
 
     def test_a_task_without_a_name_says_its_id_once(self):
         def change(d):

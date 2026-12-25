@@ -235,13 +235,20 @@ class Data(unittest.TestCase):
         self.assertEqual((got["grader"], got["corrected_by"], [m["over"] for m in got["models"]], got["prompt"]), (None, None, [None] * 3, None))       # nothing beside the database
         (self.folder / "calib").mkdir()
         (self.folder / "config.json").write_text(json.dumps({"calib": {"dir": str(self.folder / "calib"), "grader": "claude-opus-5-6"}}))
-        (self.folder / "calib" / "regrades.json").write_text(json.dumps({"checked": "WEB-50, 2027-03-10, by its tests"}))
+        (self.folder / "calib" / "regrades.json").write_text(json.dumps({"checked": "WEB-50, 2027-03-10, by its tests", "kept": {"c0001": "a fault of its own"}}))
         (self.folder / "prices.json").write_text(json.dumps({"claude-opus-5-6": {"input": 4}, "claude-haiku-5-5": {"input": .1, "over": {"prompt": 100_000, "input": .5}}}))
         self.est.story("WEB-50", 3, 3, model="claude-sonnet-5-6")
         got = self.data()
         self.assertEqual((got["grader"], got["corrected_by"], [m["over"] for m in got["models"]]), ("opus", "sonnet", [None, None, {"prompt": 100_000, "times": 5}]))
+        self.assertEqual([r["kept"] for r in self.job("plan", got)["tasks"][0]["models"]["opus"]["runs"]], [True, False, False])
         (self.folder / "calib" / "regrades.json").write_text(json.dumps({"checked": "by hand"}))
         self.assertIsNone(self.data()["corrected_by"])
+        seen = self.data()["seen"]
+        (self.folder / "config.json").write_text(json.dumps({"calib": {"grader": "claude-sonnet-5-6"}}))
+        self.assertEqual(self.data(seen=seen)["grader"], "sonnet")                # a changed file beside the database is a new reading
+        seen = self.data()["seen"]
+        (self.folder / "prices.json").write_text("{}")
+        self.assertEqual([m["over"] for m in self.data(seen=seen)["models"]], [None] * 3)
 
     def test_runs_that_came_after_the_figures_are_counted(self):
         est = Compared(self.folder)
