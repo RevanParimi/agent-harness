@@ -618,6 +618,29 @@ rescue_says() {  # $1 pane pid, $2 --busy or --waits
   [ -n "$1" ] && python3 -I "$RESCUE" --root "$1" "$2" >/dev/null 2>&1
 }
 
+# HARNESS-8: before a phase the estimator keeps an estimate for each story that waits (est_record.py reads the
+# harness log and the state file and calls no model), and the phase's story is shown with its own, in the log and
+# in `status`. It holds nothing: a run that fails or takes too long is said, and the phase starts.
+EST_CONFIG=${AUTOPILOT_EST_CONFIG:-$AP/../devops-product/estimator/data/config.json}
+EST_LIMIT_S=${AUTOPILOT_EST_LIMIT_S:-300}   # the longest each of its two steps may take (override: tests)
+estimate_story() {  # $1 run id, $2 the phase's kind. Uses run_phase's n
+  [ -f "$AP/est_record.py" ] && [ -f "$EST_CONFIG" ] || return 0     # absent in test copies
+  local out=$CFG_STATE_DIR/logs/estimates.log line story=""
+  mkdir -p "$CFG_STATE_DIR/logs"
+  : > "$out"   # only this phase's report is kept
+  [ ! -f "$AP/agentlog.py" ] || timeout "$EST_LIMIT_S" nice python3 -I "$AP/agentlog.py" collect >>"$out" 2>&1 ||
+    log "phase $n: the harness log was not collected whole (exit $?; logs/estimates.log)"
+  timeout "$EST_LIMIT_S" nice python3 -B "$AP/est_record.py" --config "$EST_CONFIG" >>"$out" 2>&1 ||
+    log "phase $n: the estimates were not updated (exit $?; logs/estimates.log)"
+  case "$2" in triage) ;; p0) story=$P0 ;; *) story=$(next_story id | tr 'a-z' 'A-Z') ;; esac
+  [ -n "$story" ] || return 0
+  line=$(timeout 30 python3 -B "$AP/est_record.py" --config "$EST_CONFIG" --show "$story" 2>>"$out") ||
+    { log "phase $n: no estimate could be read for $story (exit $?; logs/estimates.log)"; return 0; }
+  [ -n "$line" ] || return 0
+  printf '%s\n' "$line" > "$CFG_STATE_DIR/runs/$1.estimate"
+  log "phase $n: $line"
+}
+
 run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty). 0 go on, 1 stop the runner, 2 no status, 3 needs Opus,
                # 4 a box event: stop the runner, push nothing.
   local n=$1 max=$2 model=${3:-$LIGHT_MODEL} kind=${4:-} id w st s effort ask=continue
@@ -637,6 +660,7 @@ run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty
   esac
   { story_note; push_note; } >> "$CFG_STATE_DIR/runs/$id.prompt"
   secret_hooks
+  estimate_story "$id" "$kind"
   local lean settings=$AP/settings.json lean_args=""
   lean=$(lean_side)
   if [ "$lean" = on ]; then
@@ -897,7 +921,9 @@ case "${1:-}" in
       if [ -z "$m" ] && [ -e "$CFG_STATE_DIR/runs/$i.transcript" ]; then    # running, or ended without the runner's meter
         m=$(tokens_of "$i") && m="$m$(started_as "$i")$(handed "$i") (read now)" || m=""
       fi
-      echo "  $i: $s${m:+ · $m}"; newest=0; done; }
+      echo "  $i: $s${m:+ · $m}"
+      [ ! -f "$CFG_STATE_DIR/runs/$i.estimate" ] || sed 's/^/      /' "$CFG_STATE_DIR/runs/$i.estimate"
+      newest=0; done; }
     echo "--- log"; tail -n 8 "$LOG" 2>/dev/null ;;
   check)
     box_check; rc=$?; echo "$BOX_MSG"; exit $rc ;;

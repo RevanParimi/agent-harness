@@ -253,7 +253,7 @@ log() { case "$1" in
     *"reminders used"*) say wait:reminders-used ;;
     *"rescue ended"*) say wait:rescued ;;
   esac; }
-note() { :; }; meter() { :; }; secret_hooks() { :; }; mark_stopped() { :; }
+note() { :; }; meter() { :; }; secret_hooks() { :; }; mark_stopped() { :; }; estimate_story() { :; }
 shadow_now() { SHADOW_NOW=$NOW; }                  # the runner's own asks the shell for the time
 acct_env() { :; }; story_note() { :; }; push_note() { :; }
 lean_side() { echo off; }; effort_for() { echo high; }; tokens_of() { :; }

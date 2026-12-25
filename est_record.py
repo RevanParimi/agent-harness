@@ -3,6 +3,7 @@
 
     python3 -B est_record.py --config <config.json>             # fill the tables from the log, close, keep
     python3 -B est_record.py --config <config.json> --report    # what is kept; writes nothing
+    python3 -B est_record.py --config <config.json> --show ID    # the runner's line for one story; writes nothing
 
 Reads the log and the state file, writes the estimator's database, calls no model and touches no runner.
 docs/ESTIMATOR.md, "The record", says what is kept and what is judged."""
@@ -253,6 +254,22 @@ def summary(rows, measure):
     return got
 
 
+def shown(db, task):
+    """The runner's line for one story: the estimate kept last. None is made once the log shows work on a story has begun,
+    but a log that lags can let one be made after the start (docs/ESTIMATOR.md, "What is judged"). A card that a lane has
+    done part of is estimated whole, and says so."""
+    row = None
+    if db and db.execute("SELECT 1 FROM sqlite_master WHERE name = 'est8_record'").fetchone():
+        row = db.execute("SELECT task, units_mid, units_up, hours_mid, hours_up, detail FROM est8_record "
+                         "WHERE task = ? COLLATE NOCASE ORDER BY n DESC LIMIT 1", (task,)).fetchone()
+    if not row:
+        return f"estimate {task.upper()}: none was kept before its start"
+    name, units, units_up, hours, hours_up, detail = row
+    whole = "whole card, part already done" if part_done(detail) else "whole story"
+    said = lambda middle, up, unit: f"{middle:.1f} {unit}" + ("" if up is None else f", up to {up:.1f}")    # noqa: E731
+    return f"estimate {name} ({whole}, not proven): {said(units, units_up, 'units')}; {said(hours, hours_up, 'h at work')}"
+
+
 def record(db, config, now=None):
     """Close what has finished, then keep an estimate for what waits. One transaction: all or nothing."""
     now = now or est_data.stamp(datetime.now(timezone.utc).timestamp())
@@ -308,9 +325,19 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--config", required=True, help="est_data.py's config")
     ap.add_argument("--report", action="store_true", help="only say what is kept")
+    ap.add_argument("--show", metavar="STORY", help="only say the estimate kept for one story, in one line")
     ap.add_argument("--no-fill", action="store_true", help="do not fill the est_* tables from the log first")
     args = ap.parse_args(argv)
     config = json.loads(Path(args.config).read_text())
+    if args.show:
+        db = (sqlite3.connect(f"file:{config['out']}?mode=ro", uri=True, timeout=10)
+              if Path(config["out"]).exists() else None)
+        try:
+            print(shown(db, args.show))
+        finally:
+            if db:
+                db.close()
+        return
     if not (args.report or args.no_fill):
         est_data.fill(config, config["log"], config["out"])
     needed = "est8_record" if args.report else "est_stories"

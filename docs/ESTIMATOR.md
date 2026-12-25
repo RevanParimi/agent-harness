@@ -309,6 +309,14 @@ and the state file, and writes only the estimator's database.
 
     python3 -B est_record.py --config <config.json>             # fill the est_* tables from the log, close, keep
     python3 -B est_record.py --config <config.json> --report    # what is kept and how far off it was; writes nothing
+    python3 -B est_record.py --config <config.json> --show ID    # one story's newest estimate in one line; writes nothing
+
+**The runner runs it before each phase** (25 Dec 2026): `agentlog.py collect`, then the record, then `--show` for the story
+the phase takes (STATE's active story, else its next one; a P0 phase takes the P0 story; a triage phase has none). The line is in the runner's log, in
+`runs/<id>.estimate` and under that phase in `autopilot.sh status`. The config is
+`devops-product/estimator/data/config.json` beside the harness (`AUTOPILOT_EST_CONFIG` names another; without the file nothing
+runs). A step that fails or runs out of time (5 minutes each for the first two, 30 seconds for the look) is said in the
+runner's log and the phase starts all the same; what the last phase's steps printed is in `logs/estimates.log`. A runner keeps the code it started with, so this runs from its next start.
 
 **What waits** and gets an estimate: state-file tasks that are `todo` or `blocked`, their scope not paused, removed or stretch,
 and the `todo` or `waits` rows of each lane's list. A task that stands in both takes its lane and size from the state file.
