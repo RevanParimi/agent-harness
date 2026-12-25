@@ -150,6 +150,7 @@ const base = process.argv[1], out = {}, errors = [];
   for (const [w, h] of [[1440, 900], [360, 800]]) {
     p = await open('health', w, h, d => {
       const day = d.days.find(x => x.day === '2027-03-09');
+      d.pauses = [];
       day.memory = { peak: 4151, at: '2027-03-09T12:13:05Z', by: [] };
       d.events = [{ kind: 'over', at: '2027-03-09T12:13:05Z', seen: true, memory: 4151, line: 4000, monitor: 3962 }, ...d.events.filter(e => e.kind === 'restart')];
     });
