@@ -178,8 +178,8 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
       // the open filter at its fullest: no word in it breaks, and the hours can still be set
       let bar = null;
       if (layout && !at) {
-        await p.locator('#names .nall').click();
-        await p.locator('#detail .tk').first().click();
+        const all = p.locator('#names .nall');           // more than two tasks are one line, which opens them
+        if (await all.count()) { await all.click(); await p.locator('#detail .tk').first().click(); } else await p.locator('#names button').first().click();
         await p.locator('.pf').click();
         await p.locator('.facet .opt:enabled').first().click();
         bar = await p.evaluate(() => ({ tall: Math.max(...[...document.querySelectorAll('.froll button')].filter(b => b.checkVisibility()).map(b => b.offsetHeight)),

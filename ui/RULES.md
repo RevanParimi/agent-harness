@@ -40,7 +40,15 @@
   phone wakes and when it is online again. Its time is the log's own reading, the same as under the headline.
 - **Nights read since the app was opened stay in its memory** (12 at most, gone when it is shut): with no connection the arrows
   and Back still show them. A night never read is not gone to: the one on screen stays, and the line says why (the Tonight tab asks the page first: `stays`).
-- **What a page opens to be read is a sheet on a phone**, the questions in full too: not a panel that pushes the page down.
+- **What a page opens is over the page on a phone**, never a panel that pushes it down. **One session, receipt, problem or other record
+  fills the screen** (`#detail.whole`, `.slip`), its way back at the foot; what one chooses from (the filter, the night's tasks, one planned task,
+  the questions) stays a sheet, with the page still to be seen above it.
+- **Tables on a phone are cards** (tests: `tests/test_ui_phone_pages.py`): the name over the whole width and never cut, its figures under it, each with its
+  own label. Where a real `table` is drawn as cards its parts carry their roles, so that a screen reader still finds a table. A matrix of
+  three short columns (Models) stays a table: it fits.
+- **Bars on a phone can be read one by one**: `Parts.slides` lets a finger run along them (up and down still moves the page), a tap still picks one, and a page's first chart says so
+  until it is used. Never more than 45 days in a row at that width (under 6 px a day): Cost then goes by the week, Health shows the last 45 and says of how many.
+  A small chart that a mouse would ask (Trends, by kind) has its figures written on the bars. The weeks under a chart are all written the same way, the day over the month.
 - **On the home screen:** `app.webmanifest`, the icons (the menu's mark on the menu's pale violet, drawn once with Chromium) and `sw.js`.
   The phone keeps the app's own files, so it opens with no connection. **It never keeps a reading of the log**: a copy on the phone would lie
   outside the login. A new file of the app goes into `FILES` (server.py) and `APP` (sw.js); a test holds them together.
@@ -53,7 +61,7 @@
 - **Back brings a page as it was left**: `kept()` gives what to keep (a list's order, how much of it is shown) and `open(kept)` gets it.
   `Shell.visit(address, { state: { from } })` opens one thing from a list; `{ instead: true }` puts it in the place of this one, so
   stepping through ten sessions is still one Back.
-- **For MOB-3:** the tasks by name take up to five lines on a small phone and push "Needs you" down: one line that opens them in a sheet.
+- **The night's tasks by name** are one line on a phone once there are more than two ("12 tasks: 9 finished, 3 not"); it opens them in a sheet, and a task there shows its sessions.
 
 # The Tonight page's data: how a row becomes what the page shows
 
@@ -254,7 +262,7 @@ hour its call was made, so a session over midnight is on both days, each with it
 - **Tokens first, dollars after**, in every line; a bar of dollars is grey. In the last list a bar is measured against the largest, and says so; elsewhere a full bar is all. A share is never rounded to nothing or to all ("under 1%", "over 99%").
 - **The last 7 and 30 days** are whole days, today the last; the last 24 hours are clock hours. So on the Sessions page, which counts back from this minute
   by when a session began, the same choice can hold a few sessions more or less.
-- **The bars**: by the hour for one day or 24 hours, by the day up to 62 days, then by the week from Monday. A day with nothing keeps its place, and the
+- **The bars**: by the hour for one day or 24 hours, by the day up to 62 days (45 on a phone), then by the week from Monday. A day with nothing keeps its place, and the
   bars do not move under a filter. They are split by work (first, as the headline speaks of it) or by model; the lists below wear the same colours, the
   autopilot's bar being its kinds of work one after the other. Chats, trials and phases with no task are grey, and the Work menu names them so here and on Sessions.
 - **One day** has an address (`cost?day=2027-03-10`). The arrows go by days that have a call; right of the newest comes every day. With a mouse a click

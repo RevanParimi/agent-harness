@@ -1477,7 +1477,7 @@ button.tr-row>*{border-top:1px solid #EEEBF5}
 @media(max-width:600px){
   .tr-cells,.first .tr-runs{grid-template-columns:minmax(0,1fr)}
   .tr-row{grid-template-columns:minmax(0,1fr) auto}
-  .tr-row .what{grid-column:1/-1;padding:12px 0 2px}
+  .tr-row .what{padding:12px 0 2px}
   .tr-row .name{display:block}
   .tr-row .fig{grid-column:1/-1;grid-row:2;display:flex;align-items:baseline;gap:8px;padding:4px 0 0;border-top:0;text-align:left}
   .tr-row>.tr-strip,.tr-row>.tr-scale{grid-column:1/-1;grid-row:3;height:44px;padding:0 9px;border-top:0}

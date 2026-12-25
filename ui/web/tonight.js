@@ -557,7 +557,7 @@ function namesInFull() {
     for (const story of list) {
       const own = view.all.filter(s => s.story === story), b = button('tk', null, () => { onlyTask(story); closeSession(); });
       b.dataset.k = 'task:' + story;
-      b.append(el('span', 'name', story), el('span', 'sub', `${count(own.length, 'session')}, ${dur(own.reduce((a, s) => a + s.ran, 0))} of work`));
+      b.append(el('span', 'name', story), el('span', 'sub', count(own.length, 'session')));
       all.push(b);
     }
   }

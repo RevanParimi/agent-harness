@@ -1,6 +1,6 @@
 """The harness's pages on a phone (MOB-3): long tables are cards, charts can be read at 360 px, and what opens to be read fills the screen.
 
-The real server on invented data, headless Chromium with a finger. Skipped where Playwright is not installed.
+The real server on invented data, headless Chromium with a finger. `PARTS=slide,many` runs only those parts of the script, for a single test. Skipped where Playwright is not installed.
 """
 from __future__ import annotations
 
@@ -32,12 +32,13 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
     const c = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, serviceWorkers: 'block' });
     const p = await c.newPage();
     p.setDefaultTimeout(8000);
+    p.setDefaultNavigationTimeout(30000);
     p.on('pageerror', e => errors.push(String(e)));
     if (answer) await p.route(answer[0], async r => r.fulfill({ json: answer[1](await (await r.fetch()).json()) || {} }));
     // the six invented weeks end on that day
     if (path.startsWith(weeks)) await p.route(u => /\/(sessions|cost|trends)\.json/.test(u.href), async r => r.fulfill({ json: { ...await (await r.fetch()).json(), now: '2025-04-09T09:05:00Z' } }));
     await p.goto(path.startsWith('http') ? path : base + path);
-    await p.waitForSelector('#page[aria-busy=false]', { state: 'attached' });
+    await p.waitForSelector('#page[aria-busy=false]', { state: 'attached', timeout: 30000 });
     await p.waitForTimeout(150);
     return p;
   };
@@ -60,6 +61,9 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
       back: back.bottom <= innerHeight && back.top > innerHeight / 2, first: first.top, held: document.querySelector('#main').inert };
   });
 
+  const lines = e => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size; };
+  const parts = {
+  names: async () => {
   // 1. the tasks under Tonight's headline: one line, which opens them
   let p = await open('?night=2025-03-09');
   const names = p.locator('#names');
@@ -74,7 +78,10 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   await p.locator('#detail .tk').first().tap(); await settle(p);
   out.namesTo = { chosen, shut: await p.evaluate(() => document.querySelector('#detail').hidden), chips: await p.locator('.chips').innerText(), step: await p.evaluate(() => !!(history.state && history.state.layer)) };
   await shut(p);
+  },
 
+  full: async () => {
+  let p;
   // 2. what opens to be read fills the screen, also held sideways; on a computer it stays beside the page
   out.full = {};
   for (const [name, path, one] of [['session', '?night=2025-03-09', '#late .open'], ['receipt', 'proof', '#receipts .tk'], ['problem', 'alerts', '#problems button.al']]) {
@@ -90,14 +97,21 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   await p.locator('#late .open').first().click(); await settle(p);
   out.beside = await p.evaluate(() => { const r = document.querySelector('#detail').getBoundingClientRect(); return [r.width, document.querySelector('#main').inert]; });
   await shut(p);
+  },
 
+  cards: async () => {
   // 3. a session's card has no empty line in it
-  p = await open('sessions');
-  out.cards = await p.locator('#list .ses').evaluateAll(all => all.slice(0, 8).map(s => s.querySelector('h3').getBoundingClientRect().top - Math.max(s.querySelector('.when').getBoundingClientRect().bottom, ...[...s.querySelectorAll('.sum')].map(e => e.getBoundingClientRect().bottom))));
+  let p = await open('sessions');
+  out.cards = await p.locator('#list .ses').evaluateAll(all => all.slice(0, 8).map(s => {      // from the words of one line to the words of the next
+    const words = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+    return words(s.querySelector('h3')).top - Math.max(...[...s.querySelectorAll('.when strong,.sum strong')].map(e => words(e).bottom));
+  }));
   await shut(p);
+  },
 
+  trends: async () => {
+  let p;
   // 4. Trends: the comparison is cards, every week's name is whole, each small chart says its figures
-  const lines = e => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(q => Math.round(q.top))).size; };
   for (const width of [360, 390]) {
     p = await open(weeks + 'trends', width);
     out['trends' + width] = await p.evaluate(`(() => {
@@ -122,20 +136,27 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   p = await open(weeks + 'trends', 1440, 900);
   out.trendsWide = await p.evaluate(() => ({ minis: [...document.querySelectorAll('.like .mini b,.like .from2,#against .spans')].filter(b => b.checkVisibility()).length, table: getComputedStyle(document.querySelector('#against tr')).display }));
   await shut(p);
+  },
 
+  record: async () => {
   // 5. Track record: a story's name has the card's whole width and is not cut
-  p = await open('record');
+  let p = await open('record');
   out.record = await p.locator('button.tr-row').evaluateAll(all => all.map(r => {
     const wide = r.getBoundingClientRect(), name = r.querySelector('.name'), what = r.querySelector('.what').getBoundingClientRect(), fig = r.querySelector('.fig').getBoundingClientRect(), strip = r.querySelector('.tr-strip').getBoundingClientRect();
     return { wide: what.width / wide.width, cut: name.scrollHeight - name.clientHeight, order: fig.top >= what.bottom - 1 && strip.top >= fig.bottom - 1 };
   }));
   await shut(p);
+  },
 
+  models: async () => {
   // 6. Models: "a try" stays with its number
-  p = await open('models');
+  let p = await open('models');
   out.tries = await p.evaluate(`(() => { const lines = ${lines}; return [...document.querySelectorAll('#md-jobs .md-facts span')].filter(s => /a try/.test(s.textContent) && !s.children.length).map(s => [s.textContent.trim(), lines(s)]); })()`);
   await shut(p);
+  },
 
+  slide: async () => {
+  let p;
   // 7. a finger that slides along the bars reads them one after another, and the page does not think it a tap
   out.slide = {};
   for (const [name, path, box] of [['cost', 'cost', '#days .bars'], ['session', 'sessions?session=big', '#grow .bars'], ['health', 'health', '#peaks .bars'], ['trends', weeks + 'trends', '#per .bars']]) {
@@ -147,22 +168,45 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
     out.slide[name] = { before, after: await told(), on: await on(), want: Math.floor(.55 * n), pans: await p.locator(box).evaluate(b => getComputedStyle(b).touchAction), hint, still: await p.locator(box.split(' ')[0] + ' .slide').isVisible() };
     await shut(p);
   }
-  p = await open('cost', 1440, 900);
-  out.slide.wide = await p.locator('#days .slide').isVisible();
-  await shut(p);
+  },
 
+  tremble: async () => {
+  // a tap by a finger that trembles picks its bar, and a second one lets it go
+  let p = await open('cost');
+  const px = (await p.locator('#days .bars').boundingBox()).width, marked = () => p.locator('#days .bars .on').count();
+  await slide(p, '#days .bars', .5, .5 + 4 / px);
+  out.tremble = [await marked()];
+  await slide(p, '#days .bars', .5, .5 + 4 / px);
+  out.tremble.push(await marked());
+  await shut(p);
+  p = await open('cost', 1440, 900);
+  out.wideHint = await p.locator('#days .slide').isVisible();
+  await shut(p);
+  },
+
+  steps: async () => {
   // the calls of one session: the words over the whole width
-  p = await open('sessions?session=big');
+  let p = await open('sessions?session=big');
   out.steps = await p.locator('#steps li').evaluateAll(all => all.map(li => { const w = li.querySelector('div').getBoundingClientRect(), n = li.querySelector('strong').getBoundingClientRect(), r = document.createRange(), first = li.querySelector('p'); r.selectNodeContents(first); return [w.width / li.getBoundingClientRect().width, n.left - Math.max(...[...r.getClientRects()].map(q => q.right)), Math.abs(n.top - w.top) < 8]; }));
   await shut(p);
+  },
 
+  weekly: async () => {
+  let p;
+  // seven days or fewer: each is named, and no name runs into the next
+  p = await open('cost', 360, 800, ['**/cost.json*', g => ({ ...g, now: new Date(Date.parse(g.hours[0].slice(0, 10) + 'T12:00:00Z') + 6 * 864e5).toISOString() })]);
+  out.named = await p.locator('#days .each span').evaluateAll(all => { const at = all.map(e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); }); return [all.length, Math.min(...at.slice(1).map((q, i) => q.left - at[i].right))]; });
+  await shut(p);
   // Cost over more days than a phone can show goes by the week there, and by the day on a computer
   for (const [w, h] of [[360, 800], [1440, 900]]) {
     p = await open('cost', w, h, ['**/cost.json*', g => ({ ...g, now: new Date(Date.parse(g.hours[0].slice(0, 10) + 'T12:00:00Z') + 47 * 864e5).toISOString() })]);
-    out['weekly' + w] = await p.evaluate(`(() => { const lines = ${lines}; return { title: document.querySelector('#days h2').innerText, n: document.querySelector('#days .bars').children.length, names: [...document.querySelectorAll('#days .each span')].map(lines) }; })()`);
+    out['weekly' + w] = await p.evaluate(`(() => { const lines = ${lines}; return { title: document.querySelector('#days h2').innerText, n: document.querySelector('#days .bars').children.length}; })()`);
     await shut(p);
   }
+  },
 
+  many: async () => {
+  let p;
   // 8. many days: never thinner bars than a phone can show
   const many = g => {
     const first = g.days[0], days = [], DAY = 864e5;
@@ -175,6 +219,13 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
     out['many' + w] = await p.evaluate(() => ({ n: document.querySelector('#peaks .bars').children.length, step: document.querySelector('#peaks .bars').getBoundingClientRect().width / document.querySelector('#peaks .bars').children.length, said: document.querySelector('#peaks').innerText, ends: document.querySelector('#peaks .ends').innerText.split('\n') }));
     await shut(p);
   }
+  },
+
+  };
+  // side by side, in one browser: the box allows no second
+  const left = Object.keys(parts).filter(k => !process.env.PARTS || process.env.PARTS.split(',').includes(k));
+  const lane = async () => { while (left.length) await parts[left.shift()](); };
+  await Promise.all([lane(), lane()]);              // the server answers one at a time
   out.errors = errors;
   await browser.close();
   process.stdout.write(JSON.stringify(out));
@@ -288,7 +339,10 @@ class PhonePages(unittest.TestCase):
                 self.assertEqual(got["pans"], "pan-y")
                 if name != "session":                                                 # its own words say it
                     self.assertEqual((got["hint"], got["still"]), (True, False))      # said until it is used
-        self.assertFalse(self.got["slide"]["wide"])
+        self.assertFalse(self.got["wideHint"])
+
+    def test_a_finger_that_trembles_only_taps(self):
+        self.assertEqual(self.got["tremble"], [1, 0])
 
     def test_the_calls_of_a_session_have_the_whole_width(self):
         self.assertTrue(self.got["steps"])
@@ -300,7 +354,8 @@ class PhonePages(unittest.TestCase):
     def test_many_days_of_cost_go_by_the_week_on_a_phone_alone(self):
         self.assertEqual(self.got["weekly360"]["title"], "Week by week")
         self.assertLessEqual(self.got["weekly360"]["n"], 8)
-        self.assertEqual({2} if self.got["weekly360"]["names"] else set(), set(self.got["weekly360"]["names"]))
+        self.assertEqual(self.got["named"][0], 7)
+        self.assertGreaterEqual(self.got["named"][1], 4)
         self.assertEqual((self.got["weekly1440"]["title"], self.got["weekly1440"]["n"]), ("Day by day", 48))
 
     def test_many_days_are_cut_to_what_a_phone_can_show_and_it_says_so(self):

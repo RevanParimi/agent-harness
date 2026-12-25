@@ -30,15 +30,18 @@ const COLOUR = {
   model: { opus: '#3A2670', sonnet: '#A08BE0', haiku: '#B5762A' },
 };
 /* A finger that slides along the bars reads them one after another; up and down still moves the page (touch-action: pan-y).
-   `at(event)` is the bar under it, `read(bar)` says it. A tap stays a tap: that is the click's. */
+   `at(event)` is the bar under it, `read(bar)` says it. A finger that only trembles is a tap, and that is the click's. */
+const TREMBLE = 8;                         // px
 function slides(bars, at, read) {
-  let last = null;
-  bars.addEventListener('pointerdown', () => { last = null; });
+  let from = null, last = null;
+  bars.addEventListener('pointerdown', e => { from = e.clientX; last = null; });
   bars.addEventListener('pointermove', e => {
-    if (e.pointerType === 'mouse') return;
+    if (e.pointerType === 'mouse' || (last === null && Math.abs(e.clientX - from) < TREMBLE)) return;
     const i = at(e);
     if (i !== last) read(last = i);
   });
+  // lifting it after a slide is no tap: what was read last stays
+  bars.addEventListener('click', e => { if (last !== null) { last = null; e.stopImmediatePropagation(); } }, true);
 }
 const slideHint = () => el('p', 'mut slide', 'Slide a finger along the bars to read each one.');       // on a phone, under a page's first chart
 const colour = (group, key) => (COLOUR[group] || {})[key] || GREY;
