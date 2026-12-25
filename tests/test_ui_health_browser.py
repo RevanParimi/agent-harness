@@ -184,9 +184,9 @@ class Browser(unittest.TestCase):
         cls.got = json.loads(run.stdout)
 
     def test_the_headline_and_what_holds_the_autopilot(self):
-        self.assertEqual(self.got["head"], ["The autopilot holds until you have seen 2 events of the machine.", "Last reading 11:29. 3 days without a restart.", "Harness · Health", 0])
-        self.assertEqual(self.got["held"], ["Close to the process limit, Tue 9 Mar, 13:43", "A process was ended for want of memory, Tue 9 Mar, 11:30"])
-        self.assertEqual((self.got["code"], self.got["unseen"]), ("autopilot.sh seen", 2))
+        self.assertEqual(self.got["head"], ["The autopilot holds until you have seen this: a process was ended for want of memory, Tue 9 Mar, 11:30.", "Last reading 11:29. 3 days without a restart.", "Harness · Health", 0])
+        self.assertEqual(self.got["held"], ["A process was ended for want of memory, Tue 9 Mar, 11:30"])
+        self.assertEqual((self.got["code"], self.got["unseen"]), ("autopilot.sh seen", 1))   # close to the process limit with nothing refused is only a warning
 
     def test_the_limits_are_drawn_where_they_are(self):
         self.assertEqual(self.got["limits"][:2], ["Memory 1,000 of 7,629 MB", "Processes 250 of 1,000"])
