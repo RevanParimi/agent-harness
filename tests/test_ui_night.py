@@ -250,6 +250,15 @@ class Results(Base):
             with self.subTest(title):
                 self.assertFalse(night.finished("done", title))
 
+    def test_a_session_says_in_its_own_words_how_far_the_task_is(self):
+        for title, ends in (("WEB-41 · implement · light · built and pushed, waits for five nights", "built and pushed, waits for five nights"),
+                            ("WEB-41 · implement · decision path · review_required", "review required"),
+                            ("WEB-41 · implement · light · done", None),               # it says no more than the heading it stands under
+                            ("WEB-41 · implement · light", None), ("WEB-41 · in progress", None), (None, None)):
+            with self.subTest(title):
+                self.setUp()
+                self.assertEqual(self.one(title)["ends"], ends)
+
     def test_the_last_part_and_a_title_that_names_no_part_still_finish_it(self):
         for title in ("WEB-41 · slice 4 of 4 · light · done",
                       "WEB-41 · fresh review of slice 4 of 4 · decision path · accepted",

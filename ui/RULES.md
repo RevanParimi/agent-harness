@@ -28,6 +28,9 @@
 - **What lies over a phone's page** (`lift`, `lower`; a page uses `Shell.over(shut)`) is one thing at a time: the menu, the
   filter, or what the page opened. The page behind it is dimmed and takes no tap. A tap outside, Escape and **the phone's Back**
   shut it: opening adds a step to the history, shutting it another way takes that step out again, and going to a page uses it up.
+  What opens in levels (Tonight's tasks, one task's sessions, one of them; Decisions' questions, a summary) names its level,
+  `Shell.over(shut, address, depth)`: each level has a step of its own, added by the tap that opened it. **No step is ever added while
+  going Back**: Chrome's own Back passes over a page that adds one without a tap, and the owner would be out of the harness.
   On a computer a page's own panel opens beside the page, which stays live, and Back is Back. So a page changes its
   address only through `Shell.move(address, then)`, never by itself.
 - **Its way out is at its foot** (`reach` in the phone check). A page marks what else a thumb needs often with `data-thumb`.

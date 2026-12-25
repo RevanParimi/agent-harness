@@ -119,7 +119,7 @@ function chart(whole) {
   };
   slides(bars, under, i => { picked = i; show(i); });
   foot.append(said, slideHint(), open);
-  p.append(head, ...(cut ? [el('p', 'mut', `${end === n ? `The last ${DAYS} of ${n} days.` : `${DAYS} of ${n} days, up to ${short(v.bars.at(-1).key)}.`} A wider screen shows them all.`)] : []), plot, underBars(v), key, foot);
+  p.append(head, ...(cut ? [el('p', 'mut', `${end === n ? `The last ${DAYS} of ${n} days.` : `${DAYS} of ${n} days, up to ${short(v.bars.at(-1).key)}.`} A wider screen shows ${n > L.WEEKS_FROM ? 'all of them by the week' : 'them all'}.`)] : []), plot, underBars(v), key, foot);
   show(picked);
   return p;
 }

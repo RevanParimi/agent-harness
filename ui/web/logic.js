@@ -49,7 +49,7 @@
     const t0 = clip(s.start), t1 = Math.max(t0, clip(end));
     return {
       id: s.id, story: s.story || null, step: s.step || null, work: s.work || 'unknown',
-      model: s.model || 'unknown', result: s.result, finished: !!s.finished, note: s.note || null, asks: s.asks || null,
+      model: s.model || 'unknown', result: s.result, finished: !!s.finished, note: s.note || null, ends: s.ends || null, asks: s.asks || null,
       t0, t1, minutes: t1 - t0,                          // inside the night: what is drawn and added up
       endAt: end, ran: Math.max(0, end - s.start),       // as it was: what is said
       cost: s.cost_usd == null ? null : s.cost_usd,

@@ -63,9 +63,10 @@ async function readSummary(id, from) {
   if (reading === mine) render();
 }
 
-function shutSummary() {
+function shutSummary(whole) {
   const { from } = reading;
   reading = null;
+  if (whole === true) all = false;           // the questions under it too
   render();
   const again = document.querySelector(`[data-k="${CSS.escape(from)}"]`);
   if (again) again.focus({ preventScroll: true });
@@ -147,7 +148,7 @@ function sheet() {
   root.dataset.id = on ? what : '';
   root.textContent = '';
   root.hidden = !on;
-  Shell.over(on && (reading ? shutSummary : () => showAll(false)));
+  Shell.over(on && (reading ? shutSummary : () => showAll(false)), '', reading && all && Shell.phone() ? 2 : 1);
   if (!on) return;
   root.setAttribute('aria-label', reading ? 'Summary' : 'Questions with no answer');
   if (reading) { summary(root); root.scrollTop = same ? scrolled : 0; return; }

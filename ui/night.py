@@ -106,6 +106,12 @@ def title_parts(title: str) -> tuple[str, str, str]:
     return parts[0], step, state
 
 
+def ends_as(title: str | None) -> str | None:
+    """How far a task is, in its last summary's own words ("built, waits for its fresh review"). None: it says no more than done."""
+    state = title_parts(title or "")[2].replace("_", " ")
+    return None if state.lower() in ("", "done", *LANES) else state
+
+
 def story_key(story: str) -> str:
     """"WEB-41 (stage 2)", "triage + WEB-41" and "WEB-41" are one task. A name that begins with no id
     and holds none, or several, is its own."""
@@ -285,6 +291,7 @@ def phases_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[tu
             "work": work_of(row["kind"], title),
             "result": result,
             "finished": finished(result, summary["title"] if summary else None),
+            "ends": ends_as(summary["title"] if summary else None),
             "to_opus": to_opus,
             "status": row["status"],
             "note": next((d for d in did if not HOUSEKEEPING.match(d)), did[0] if did else None),

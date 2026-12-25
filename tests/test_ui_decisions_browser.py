@@ -171,9 +171,12 @@ const base = process.argv[1], out = {}, errors = [];
   // a summary read from there leads back to the questions, by the phone's Back too
   await click(p, '#detail [data-k="ask:x1"]');
   await p.waitForSelector('#detail h2');
+  out.deep = [await p.evaluate(() => history.state.deep)];
+  await p.evaluate(() => { window.added = 0; const was = history.pushState; history.pushState = function (...a) { window.added++; return was.apply(this, a); }; });
   await p.goBack();
   await p.waitForTimeout(200);
   out.stillAsks = await p.locator('#detail .ask1').count();
+  out.deep.push(await p.evaluate(() => history.state.deep), await p.evaluate(() => window.added));
   await p.goBack();
   await p.waitForTimeout(200);
   out.shut = [await p.locator('#detail').isHidden(), at(p), await p.evaluate(() => document.activeElement.dataset.k)];
@@ -300,6 +303,7 @@ class Browser(unittest.TestCase):
     def test_on_a_phone_the_open_questions_are_a_sheet_that_back_shuts(self):
         self.assertEqual((self.got["phoneCards"], self.got["tablet"]), (1, 2))
         self.assertEqual(self.got["sheet"], [3, 1, True])
+        self.assertEqual(self.got["deep"], [2, 1, 0])               # a step for each level, and none added on the way back
         self.assertEqual((self.got["stillAsks"], self.got["led"][1]), (3, 6))
         self.assertTrue(0 <= self.got["led"][0] <= 60, self.got["led"])
         self.assertEqual(self.got["shut"], [True, "decisions", "waits"])

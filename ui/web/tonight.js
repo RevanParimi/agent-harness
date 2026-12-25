@@ -53,9 +53,10 @@ function openSession(id, from) {
 
 const focusOn = k => { const e = document.querySelector(`[data-k="${CSS.escape(k)}"]`) || $('#detail .dx'); if (e) e.focus({ preventScroll: true }); };
 
-/* one step back: from a session to the tasks it was opened from, from one task's sessions to all tasks, and at last to the page */
-function closeSession() {
-  if (chosen.tasks && (chosen.open || chosen.tasks !== ALL)) {
+/* one step back: from a session to the tasks it was opened from, from one task's sessions to all tasks, and at last to the page.
+   `all` is true: to the page at once */
+function closeSession(all) {
+  if (all !== true && chosen.tasks && (chosen.open || chosen.tasks !== ALL)) {
     const was = view.all.find(s => s.id === chosen.open);
     const to = chosen.tasks === ALL ? 'task:' + (was && was.story) : was ? 'in:' + was.id : 'task:' + chosen.tasks;
     if (chosen.open) chosen.open = null; else chosen.tasks = ALL;
@@ -72,8 +73,20 @@ function closeSession() {
   opener = null;
 }
 
+/* the sessions of one task, in the order they ran */
+const own = story => view.all.filter(s => s.story === story).sort((a, b) => a.t0 - b.t0);
+
+/* the session before or after the open one: of the night, or only of the task whose list it was opened from. null: there is none */
+function beside(k) {
+  if (!chosen.tasks || chosen.tasks === ALL) return Logic.step(view, chosen.open, k);
+  const its = own(chosen.tasks), next = its[its.findIndex(s => s.id === chosen.open) + k];
+  return next ? next.id : null;
+}
+
 function stepSession(k) {
-  chosen.open = Logic.step(view, chosen.open, k);
+  const next = beside(k);
+  if (!next) return;
+  chosen.open = next;
   render();
 }
 
@@ -84,12 +97,13 @@ function detail() {
   const same = root.dataset.id === id, scrolled = root.scrollTop;
   root.textContent = '';
   root.hidden = !id;
-  Shell.over(id && closeSession);
+  const within = !Shell.phone() || (!s && !tasks) ? null : chosen.tasks;
+  Shell.over(id && closeSession, '', !within ? 1 : (within === ALL ? 1 : 2) + (s ? 1 : 0));
   root.dataset.id = id;
   root.classList.toggle('whole', !!s);                   // on a phone one session fills the screen; a few questions or names are a sheet
   root.setAttribute('aria-label', asks ? 'Questions' : tasks ? 'Tasks' : 'Session');
   if (!s) chosen.open = null;
-  if (!Shell.phone() || (!s && !tasks)) chosen.tasks = null;
+  chosen.tasks = within;
   if (!id) return;
   const top = el('div', 'dtop');
   const from = chosen.tasks === ALL ? s : chosen.tasks;       // what lies under it in the sheet
@@ -107,6 +121,8 @@ function detail() {
   back.dataset.k = 'd:back';
   before.dataset.k = 'd:before';
   after.dataset.k = 'd:after';
+  before.disabled = !beside(-1);
+  after.disabled = !beside(1);
   top.append(back, before, after);
   const result = el('p');
   result.append(badgeOf(s));
@@ -141,8 +157,9 @@ function detail() {
   if (s.peak != null) root.append(whole);
 
   const siblings = view.all.filter(x => s.story && x.story === s.story).length;
-  if (siblings > 1 && filter.story !== s.story) {
+  if (siblings > 1 && filter.story !== s.story && chosen.tasks !== s.story) {
     const all = button('dall', `Show all ${siblings} sessions of ${s.story}`, () => {
+      if (Shell.phone()) { into({ open: null, tasks: s.story }); return; }       // there they are a sheet, not a filter on the page behind it
       filters.clear();
       filter.story = s.story;
       chosen.allSessions = true;
@@ -571,7 +588,6 @@ function namesInFull() {
     b.append(el('span', 'name', name), ...(did ? [el('span', 'told2', did)] : []), el('span', 'sub', sub));
     return b;
   };
-  const own = story => view.all.filter(s => s.story === story).sort((a, b) => a.t0 - b.t0);
   const its = chosen.tasks === ALL ? [] : own(chosen.tasks);
   if (its.length) return its.map(s => row('in:' + s.id, () => into({ open: s.id }), s.step || 'Session', s.did[0], `${RESULT[s.result] || s.result}, ${hm(s.t0)}${s.result === 'running' ? '' : ` to ${hm(s.endAt)}`}`));
   chosen.tasks = ALL;                                    // the task is not in view any more
@@ -580,8 +596,9 @@ function namesInFull() {
     if (!list.length) continue;
     all.push(el('h3', '', title));
     for (const story of list) {
-      const of = own(story), last = of.findLast(s => s.did.length);
-      all.push(row('task:' + story, () => into(of.length > 1 ? { tasks: story } : { open: of[0].id }), story, last && last.did[0], count(of.length, 'session')));
+      const of = own(story), last = of.findLast(s => s.did.length), ends = list === view.notDone && of.at(-1).ends;
+      // "Finished the first part" under "Not finished" reads as a contradiction, so the session's own word for how far it is stands with it
+      all.push(row('task:' + story, () => into(of.length > 1 ? { tasks: story } : { open: of[0].id }), story, last && last.did[0], count(of.length, 'session') + (ends ? ': ' + ends : '')));
     }
   }
   return all.length ? all : null;
@@ -644,7 +661,8 @@ function render() {
   detail();
   if (held) {
     const again = document.querySelector(`[data-k="${CSS.escape(held)}"]`);
-    if (again) again.focus({ preventScroll: true });
+    if (again && again.disabled) $('#detail .dx').focus({ preventScroll: true });        // the last arrow of a task
+    else if (again) again.focus({ preventScroll: true });
   }
 }
 

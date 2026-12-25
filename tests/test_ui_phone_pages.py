@@ -96,6 +96,62 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   await shut(p);
   },
 
+  // the phone's own Back, level by level: every step was added by the tap that opened its level, none on the way back
+  history: async () => {
+  const p = await open('?night=2025-03-09', 360, 800, ['**/night.json*', g => {
+    const one = g.sessions[0], add = (id, story, more) => g.sessions.push({ ...one, id, story, result: 'done', finished: true, ends: null, ...more });
+    for (let i = 0; i < 9; i++) add('t' + i, 'API-' + (10 + i));
+    for (let i = 0; i < 3; i++) add('l' + i, 'API-70', { result: 'handed', finished: false, step: 'part ' + i, start: one.start + 20 * i, end: one.start + 20 * i + 15, ends: ['in progress', 'handed over', 'built, waits for its fresh review'][i] });
+    add('z', 'API-71', { start: one.start + 200, end: one.start + 210 });
+    return g;
+  }]);
+  const h = out.history = {};
+  const see = () => p.evaluate(() => ({ title: document.querySelector('#detail').hidden ? null : document.querySelector('#detail h2').textContent, back: (document.querySelector('#detail .dx') || {}).textContent, deep: (history.state && history.state.layer && history.state.deep) || 0, added: window.added, left: !document.querySelector('#page') }));
+  const tap = async s => { await p.locator(s).first().tap(); await settle(p); return see(); };
+  const back = async (n = 1) => { await p.evaluate(k => history.go(-k), n); await settle(p); return see(); };
+  await p.evaluate(() => { window.added = 0; const was = history.pushState; history.pushState = function (...a) { window.added++; return was.apply(this, a); }; });
+  const down = async () => [await tap('#names .nall'), await tap('[data-k="task:API-70"]'), await tap('[data-k="in:l1"]')];
+  h.down = await down();
+  h.up = [await back(), await back(), await back()];
+  // by the buttons on the screen, and the two ways mixed
+  await down();
+  h.buttons = [await tap('#detail .dx'), await tap('#detail .dx'), await tap('#detail .dx')];
+  await down();
+  h.mixed = [await tap('#detail .dx'), await back(), await tap('[data-k="task:API-70"]'), await back(), await back()];
+  // a long press on Back takes all at once, and a step forward opens nothing
+  await down();
+  h.far = await back(3);
+  await down();
+  h.two = await back(2);
+  h.forward = await back(-1);
+  await back();
+  // the arrows stay within the task, and end where it ends
+  await down();
+  const arrows = async () => [await p.locator('#detail p.mut').first().innerText(), await p.locator('[data-k="d:before"]').isDisabled(), await p.locator('[data-k="d:after"]').isDisabled(), await p.evaluate(() => document.activeElement.dataset.k)];
+  h.arrows = [await arrows()];
+  await tap('[data-k="d:after"]'); h.arrows.push(await arrows());
+  await p.keyboard.press('ArrowRight'); await settle(p); h.arrows.push(await arrows());
+  await tap('[data-k="d:before"]'); await tap('[data-k="d:before"]'); h.arrows.push(await arrows());
+  h.all = [await p.locator('[data-k="d:all"]').count()];
+  // loaded again three levels down: nothing is open, and no step is left over
+  await p.reload(); await p.waitForSelector('#page[aria-busy=false]', { state: 'attached' }); await settle(p);
+  h.reloaded = await see();
+  // from the page itself: the way to all sessions of a task is its list
+  await p.evaluate(() => { document.querySelector('#late .rest') && document.querySelector('#late .rest').click(); }); await settle(p);
+  await tap('[data-k$=":l1"]');
+  h.direct = await see();
+  h.all.push(await p.locator('[data-k="d:all"]').count());
+  h.list = [await tap('[data-k="d:all"]'), await p.locator('#detail .tk').count(), await p.locator('.chips').innerText()];
+  // another page from three levels down: Back leads from it to the night at once
+  await tap('[data-k="in:l1"]');
+  await p.evaluate(() => Shell.visit('rules')); await p.waitForTimeout(600);
+  h.visited = [p.url().split('/').pop(), await see()];
+  await back(); await p.waitForTimeout(400);
+  h.returned = [p.url().split('/').pop(), await see()];
+  h.ends = await tap('#names .nall') && await p.locator('#detail .tk').evaluateAll(all => Object.fromEntries(all.map(b => [b.querySelector('.name').textContent, b.querySelector('.sub').textContent])));
+  await shut(p);
+  },
+
   full: async () => {
   let p;
   // 2. what opens to be read fills the screen, also held sideways; on a computer it stays beside the page
@@ -317,6 +373,50 @@ class PhonePages(unittest.TestCase):
         self.assertEqual((night["hidden"], night["focus"], night["url"]), (True, "names", "?night=2025-03-09"))
         self.assertEqual({x["filter"] for x in self.got["steps3"]}, {night["filter"]})      # nothing was filtered on the way
 
+    def test_the_phones_back_never_adds_a_step_so_the_browser_keeps_the_page(self):
+        # Chrome's own Back passes over a page that adds a step without a tap: the second Back in a row would leave the harness
+        h = self.got["history"]
+        self.assertEqual([x["deep"] for x in h["down"]], [1, 2, 3])
+        self.assertEqual([x["added"] for x in h["down"]], [1, 2, 3])                          # one a tap
+        self.assertEqual([x["added"] for x in h["up"]], [3, 3, 3])
+        self.assertEqual([x["deep"] for x in h["up"]], [2, 1, 0])
+        self.assertEqual([x["title"] for x in h["up"]], [h["down"][1]["title"], h["down"][0]["title"], None])
+        self.assertEqual([(x["title"], x["deep"]) for x in h["buttons"]], [(x["title"], x["deep"]) for x in h["up"]])      # the button on the screen does the same
+        self.assertEqual(h["buttons"][-1]["added"], 6)
+        self.assertEqual([x["deep"] for x in h["mixed"]], [2, 1, 2, 1, 0])
+        self.assertEqual([x["added"] for x in h["mixed"]], [9, 9, 10, 10, 10])
+        self.assertEqual((h["far"]["title"], h["far"]["deep"], h["far"]["added"]), (None, 0, 13))
+        self.assertEqual((h["two"]["title"], h["two"]["deep"], h["two"]["added"]), (h["down"][0]["title"], 1, 16))
+        self.assertEqual((h["forward"]["title"], h["forward"]["deep"], h["forward"]["added"]), (h["down"][0]["title"], 1, 16))
+
+    def test_loaded_again_or_left_from_three_levels_down_no_step_is_left_over(self):
+        h = self.got["history"]
+        self.assertEqual((h["reloaded"]["title"], h["reloaded"]["deep"]), (None, 0))
+        self.assertEqual((h["visited"][0], h["visited"][1]["deep"]), ("rules", 0))
+        self.assertEqual((h["returned"][0], h["returned"][1]["title"], h["returned"][1]["deep"]), ("?night=2025-03-09", None, 0))
+
+    def test_the_arrows_stay_within_the_task_whose_list_was_open(self):
+        first, last, still, start = self.got["history"]["arrows"]
+        self.assertEqual(first[1:3], [False, False])
+        self.assertEqual(last[1:3], [False, True])
+        self.assertEqual((still[0], still[2]), (last[0], True))                               # the key does not leave it either
+        self.assertEqual(start[1:3], [True, False])
+        self.assertEqual({x[3] for x in (last, still, start)} - {"d:before", "d:after", "d:back"}, set())      # the focus is never lost with the arrow
+        self.assertEqual(len({first[0], last[0], start[0]}), 3)
+
+    def test_all_sessions_of_a_task_are_its_list_on_a_phone(self):
+        h = self.got["history"]
+        self.assertEqual(h["all"], [0, 1])                                                    # not offered by a session that came from that list
+        self.assertEqual((h["direct"]["back"], h["direct"]["deep"]), ("Back to the night", 1))
+        (list_, rows, chips) = h["list"]
+        self.assertEqual((list_["title"], list_["back"], list_["deep"], rows), ("API-70", "Back to the tasks", 2, 3))
+        self.assertNotIn("API-70", chips)
+
+    def test_a_task_that_is_not_finished_says_how_far_it_is(self):
+        ends = self.got["history"]["ends"]
+        self.assertEqual(ends["API-70"], "3 sessions: built, waits for its fresh review")
+        self.assertEqual(ends["API-13"], "1 session")
+
     def test_what_opens_to_be_read_fills_a_phones_screen(self):
         for name in ("session", "receipt", "problem"):
             for width in (360, 390, 800):
@@ -406,7 +506,7 @@ class PhonePages(unittest.TestCase):
             phone, computer = self.got[f"long{days} 360"], self.got[f"long{days} 1440"]
             self.assertEqual((phone["title"], phone["n"]), ("Day by day", 45))         # a day can still be read and opened
             # the invented tokens lie at the beginning: 80 days on, the last 45 hold none, so the days that do are drawn
-            self.assertRegex(phone["said"], r"The last 45 of 48 days\." if days == 47 else r"45 of 81 days, up to \d+ [A-Z][a-z]{2}\.")
+            self.assertRegex(phone["said"], r"The last 45 of 48 days\. A wider screen shows them all\." if days == 47 else r"45 of 81 days, up to \d+ [A-Z][a-z]{2}\. A wider screen shows all of them by the week\.")
             self.assertGreater(phone["drawn"], 0)
             self.assertEqual(computer["title"], wide[0])
             self.assertNotIn("The last 45", computer["said"])
