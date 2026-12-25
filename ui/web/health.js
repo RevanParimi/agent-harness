@@ -9,8 +9,8 @@ const { amount, dur, num, some } = L;
 const FEW = 6, EVENTS = 4, MORE = 20;                  // of a list, shown before "more"
 const MEASURE = { memory: 'Memory', tasks: 'Processes' }, SPAN = { hours: '24 hours', days: 'Every day' };
 const WHAT = { memory: 'What the running processes hold. The file cache is not in it.', tasks: 'Processes and their threads, counted together.' };
-const MARK = { restart: '↻', killed: '✕', limit: '✕', memory: '!', stopped: '✕', full: '!' };
-const KEY = { '↻': 'Restarted', '!': 'Passed a warning', '✕': 'Out of memory or processes' };
+const MARK = { restart: '↻', killed: '✕', limit: '✕', memory: '!', over: '!', stopped: '✕', full: '!' };
+const KEY = { '↻': 'Restarted', '!': 'Passed a warning line', '✕': 'Out of memory or processes' };
 
 const fresh = { measure: 'memory', span: 'days', events: EVENTS, pushes: FEW, pauses: 5 };
 const chosen = { ...fresh };               // Back brings it again
@@ -80,10 +80,10 @@ function since(v) {
   if (r) p.append(el('p', 'big', r.days ? some(r.days, 'day') : some(r.hours, 'hour')), el('p', 'mut', `Since ${r.when}`));
   else p.append(el('p', 'much', 'None on record'));
   const from = log.events_from && L.short(SessionLogic.dayOf(log.events_from)), dl = el('dl');
-  const later = v.watched && v.watched > SessionLogic.dayOf(log.events_from) ? ` (since ${L.short(v.watched).slice(4)})` : '';       // the log of processes began after the log of events
-  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'passed the memory warning'], [['limit'], 'reached the process limit' + later], [['full', 'stopped'], 'came close to it' + later], [['restart'], 'restarted']]) {
+  const after = day => day && day > SessionLogic.dayOf(log.events_from) ? ` (since ${L.short(day).slice(4)})` : '', later = after(v.watched);       // the log of processes began after the log of events
+  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'passed the memory warning'], [['over'], 'went over its line with no warning' + after(v.read)], [['limit'], 'reached the process limit' + later], [['full', 'stopped'], 'came close to it' + later], [['restart'], 'restarted']]) {
     const n = kinds.reduce((a, k) => a + v.counts[k], 0), d = el('div');
-    d.append(el('dt', '', what), el('dd', '', n ? L.times(n) : kinds.includes('limit') && v.unread.includes('guard') ? 'not known' : 'never'));
+    d.append(el('dt', '', what), el('dd', '', n ? L.times(n) : /limit|over/.test(kinds) && v.unread.includes('guard') || kinds.includes('over') && !(v.read && log.memory && log.memory.warn) ? 'not known' : 'never'));
     dl.append(d);
   }
   p.append(el('p', 'foot', `Since ${from}, when the log begins, it`), dl);

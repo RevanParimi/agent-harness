@@ -146,6 +146,19 @@ const base = process.argv[1], out = {}, errors = [];
     await p.context().close();
   }
 
+  // 4b. a day over the warning line on which the monitor gave no warning: the bar crosses the line, and its mark stands on it
+  for (const [w, h] of [[1440, 900], [360, 800]]) {
+    p = await open('health', w, h, d => {
+      const day = d.days.find(x => x.day === '2027-03-09');
+      day.memory = { peak: 4151, at: '2027-03-09T12:13:05Z', by: [] };
+      d.events = [{ kind: 'over', at: '2027-03-09T12:13:05Z', seen: true, memory: 4151, line: 4000, monitor: 3962 }, ...d.events.filter(e => e.kind === 'restart')];
+    });
+    (out.over = out.over || []).push([await text(p, 'h1'), await p.locator('#peaks').evaluate(e => { const y = s => e.querySelector(s).getBoundingClientRect(), bar = [...e.querySelectorAll('.hbar')].find(b => b.textContent === '!'); return [bar.querySelector('i').getBoundingClientRect().top < y('.budget').bottom, bar.querySelector('b').getBoundingClientRect().bottom <= bar.querySelector('i').getBoundingClientRect().top + 3]; }),
+      (await texts(p, '#peaks .marks span')).slice(1), await text(p, '#peaks .told'), (await texts(p, '#since dl div'))[2], (await texts(p, '#events .ev'))[0]]);
+    out.fits.push(await fits(p));
+    await p.context().close();
+  }
+
   // 5. all is well; then the logs cannot be read, one after the other
   p = await open('health', 1440, 900, d => { d.events = d.events.filter(e => e.kind === 'restart'); d.pauses = []; });
   out.well = [await text(p, 'h1'), await p.locator('#held').count()];
@@ -200,7 +213,7 @@ class Browser(unittest.TestCase):
 
     def test_the_lists(self):
         self.assertIn("3 days", self.got["since"])
-        self.assertEqual((len(self.got["events"]), self.got["counts"]), (4, ["ran out of memory once", "passed the memory warning once", "reached the process limit (since 8 Mar) never", "came close to it (since 8 Mar) once", "restarted once"]))
+        self.assertEqual((len(self.got["events"]), self.got["counts"]), (4, ["ran out of memory once", "passed the memory warning once", "went over its line with no warning (since 8 Mar) never", "reached the process limit (since 8 Mar) never", "came close to it (since 8 Mar) once", "restarted once"]))
         self.assertEqual(self.got["pushes"][:3], [6, "Show the other 6", "6 commits wait for the night’s window, as of 01:10."])
         self.assertIn("For 2 of 8 pushes a session wrote down how it went: 1 came up, 1 had not when it was read.", self.got["pushes"][3])
         self.assertEqual(self.got["more"][0], 12)
@@ -230,6 +243,14 @@ class Browser(unittest.TestCase):
     def test_marks_never_run_into_each_other_nor_into_the_name_of_the_line(self):
         self.assertEqual(self.got["apart"], [8, 0])
         self.assertEqual(self.got["key"], ["Warning today: 4,000 MB", "↻Restarted", "✕Out of memory or processes"])
+
+    def test_a_day_over_the_line_with_no_warning_has_its_mark_and_its_words(self):
+        for head, drawn, key, told, since, row in self.got["over"]:
+            self.assertEqual(head, "The machine is all right now. In the last 24 hours it went over its memory warning line once, with no warning.")
+            self.assertEqual((drawn, key), ([True, True], ["↻Restarted", "!Passed a warning line"]))
+            self.assertEqual(told, "Highest: 4,151 MB on Tue 9 Mar at 17:43. Also that day: memory went over the warning line, with no warning (17:43).")
+            self.assertEqual(since, "went over its line with no warning (since 8 Mar) once")
+            self.assertTrue(row.startswith("! Tue 9 Mar, 17:43 Memory went over the warning line, with no warning The guard read 4,151 MB;"), row)
 
     def test_the_arrows_go_from_now_to_today_and_back(self):
         self.assertEqual(self.got["arrows"], ["health?day=2027-03-10", "Today: no trouble of the machine on record.", "health"])

@@ -25,13 +25,18 @@
 
   const DID = {                            // in a sentence: "the machine …"
     restart: n => `restarted${n > 1 ? ' ' + times(n) : ''}`, limit: n => `reached its process limit ${times(n)}`, killed: n => `ran out of memory ${times(n)} and a process was ended`, memory: n => `passed its memory warning ${times(n)}`,
-    stopped: n => `had a runaway command stopped${n > 1 ? ' ' + times(n) : ''}`, full: n => `came close to its process limit ${times(n)}`,
+    stopped: n => `had a runaway command stopped${n > 1 ? ' ' + times(n) : ''}`, full: n => `came close to its process limit ${times(n)}`, over: n => `went over its memory warning line ${times(n)}, with no warning`,
   };
   const TITLE = { restart: 'The machine restarted', limit: 'The process limit was reached', killed: 'A process was ended for want of memory', memory: 'Memory passed the warning line', stopped: 'A runaway command was stopped',
-    full: 'Close to the process limit', link: 'The link to the Claude app broke off' };
+    full: 'Close to the process limit', link: 'The link to the Claude app broke off', over: 'Memory went over the warning line, with no warning' };
   function text(e, limit) {
     if (e.kind === 'restart') return `${e.gap_s != null ? `${num(e.memory)} MB were in use ${e.gap_s < 90 ? e.gap_s + ' seconds' : dur(Math.round(e.gap_s / 60))} before. ` : ''}The machine’s log does not say why.`;
     if (e.kind === 'memory') return e.memory == null ? '' : `${num(e.memory)} MB in use${e.line ? `; the line was at ${num(e.line)} MB` : ''}.`;
+    if (e.kind === 'over') {
+      const missed = e.monitor <= e.line;                  // none (null) counts as 0
+      return `${missed ? `The guard read ${num(e.memory)} MB` : `${num(e.memory)} MB in use`}; the line was at ${num(e.line)} MB. The monitor${missed ? ', which gives the warning,' : ''} ${e.monitor == null ? 'has no reading of that time on record.'
+        : missed ? `looks once a minute and missed it: it saw ${num(e.monitor)} MB at most around then.` : 'saw it too; it warns at most once in ten minutes, and gave none then.'}`;
+    }
     if (e.kind === 'full') return `${e.tasks == null ? 'Many' : num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes. ${e.warning ? 'No single command was large enough to stop, and nothing was refused: a warning only.' : 'The box refused to start something, so the autopilot ' + (e.seen ? 'held new work and pushes until this was seen.' : 'holds new work and pushes until this is seen.')}`;
     if (e.kind === 'limit') return `${some(e.refused, 'start')} of a process ${e.refused === 1 ? 'was' : 'were'} refused${e.before ? ' before the log of processes began' : ''}.`;
     if (e.kind === 'stopped') return e.tasks == null ? '' : `The machine had reached ${num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes.`;
@@ -48,7 +53,7 @@
     }
     return out.map(r => ({ ...r, when: r.before ? `${short(dayOf(r.at))}, before ${clock(r.at)}` : when(r.at, d.now) }));
   }
-  const GRAVE = ['killed', 'limit', 'stopped', 'restart', 'full', 'memory'];         // the gravest first
+  const GRAVE = ['killed', 'limit', 'stopped', 'restart', 'full', 'memory', 'over'];         // the gravest first
   const counted = events => GRAVE.map(k => [k, events.filter(e => e.kind === k).length]).filter(([, n]) => n).map(([k, n]) => DID[k](n));
 
   /* ---------- pushes ---------- */
@@ -144,6 +149,7 @@
       holds: rows(d.events.filter(e => !e.seen), d), pausing: pauses.find(p => p.going) || null, unread: d.unread.map(u => u.what) };
     // the first day on which the process limit would have been noticed: the log is replaced every few weeks, its events stay
     v.watched = [d.tasks_from, ...d.events.filter(e => ['limit', 'full', 'stopped'].includes(e.kind)).map(e => e.at)].filter(Boolean).map(dayOf).sort()[0] || null;
+    v.read = d.tasks_from ? dayOf(d.tasks_from) : null;           // since when the guard's readings are there, which tell of what the monitor missed
     v.deploys = { of: pushes.filter(p => p.how === 'out').length, known: pushes.filter(p => p.deploy).length, up: pushes.filter(p => p.deploy && p.deploy.good).length };
     if (!day) {
       Object.assign(v, { earlier: all[all.length - 1] || null, later: null, headline: nowHeadline(d, v) });

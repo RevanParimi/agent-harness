@@ -39,6 +39,8 @@ SLOT_MIN = 15              # a day is drawn in quarters of an hour
 SLOTS = 24 * 60 // SLOT_MIN
 BIGGEST = 3                # what was largest at a peak
 RUN_ON_S = 600             # starts refused this soon after each other are one event
+WARNS_S = 600              # the monitor gives one warning in ten minutes at most
+LOOKS_S = 120              # it looks once a minute: within two it has seen what lasts, or missed it
 DEPLOY_H = 48              # a session's word on a push comes at most this long after it
 RESTART_WORDS = re.compile(r"last_sample_before=\[(\S+) .*?\banon=(\d+)MB")
 MEASURE = re.compile(r"\b(tasks|anon|count|code)=(\d+)")
@@ -195,6 +197,34 @@ def refusals(guard: list[tuple], begun: bool) -> list[dict]:
                 found.append({"at": at(when), "kind": "limit", "seen": True, "refused": more, "before": was is None, "last": when})
         was = count
     return [{k: v for k, v in one.items() if k != "last"} for one in found]
+
+
+def unwarned(memory: list[tuple], guard: list[tuple], happened: list[dict], warn: int | None, first: int | None, now: float) -> list[dict]:
+    """Memory over the warning line, and no warning of the monitor: it looks once a minute, and the guard can look in between. One event for readings
+    within ten minutes of each other on one day. `first`: when the log of warnings begins; before it none can be missed."""
+    if not warn or first is None:
+        return []
+    warnings = [(night.parse(e["at"]).timestamp(), e["line"]) for e in happened if e["kind"] == "memory"]
+    lines = {day_of(t): line for t, line in warnings if line}          # as the page draws a day: by the line its own warning tells of
+    lowest, runs = min([warn, *lines.values()]), []
+    for when, mb in sorted((when, mb) for when, mb in [(x[0], x[1]) for x in memory] + [(x[0], x[2]) for x in guard] if mb > lowest and when >= first):
+        day = day_of(when)
+        if mb <= lines.get(day, warn):
+            continue
+        if runs and when - runs[-1][-1][0] <= WARNS_S and day_of(runs[-1][-1][0]) == day:
+            runs[-1].append((when, mb))
+        else:
+            runs.append([(when, mb)])
+    found = []
+    for run in runs:
+        (begun, _), (ended, _) = run[0], run[-1]
+        day = day_of(begun)
+        if now - ended <= LOOKS_S or any(begun - WARNS_S <= t <= ended + LOOKS_S and day_of(t) == day for t, _ in warnings):
+            continue
+        top = max(run, key=lambda x: x[1])
+        found.append({"at": at(top[0]), "kind": "over", "seen": True, "memory": top[1], "line": lines.get(day, warn),
+                      "monitor": max((x[1] for x in memory if begun - LOOKS_S <= x[0] <= ended + LOOKS_S), default=None)})
+    return found
 
 
 def with_incidents(found: list[dict], folder: Path) -> list[dict]:
@@ -399,12 +429,15 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
 
     begun = bool(guard) and " START " in first_line(logs[0])
     happened = [told(ev, unseen) for ev in once(events)] + reading("incidents", lambda: with_incidents(refusals(guard, begun), places.guard.parent / "incidents"), [])
+    warn = re.search(WARN, places.monitor.read_text(errors="replace")) if places.monitor.exists() else None
+    warn = int(warn[1]) if warn else None
+    first_event = min((ev.logged for ev in events), default=None)
+    happened += unwarned(memory, guard, happened, warn, first_event, now.timestamp())
     happened.sort(key=lambda e: e["at"], reverse=True)
 
     mem, tasks = by_day(memory, 1), by_day(guard, 1)
     # the guard reads the memory too, and went on on days that the monitor's own log no longer holds
     guarded = by_day(guard, 2)
-    first_event = min((ev.logged for ev in events), default=None)
     known = [*mem, *tasks, *daily, *([day_of(first_event)] if events else []), *([day_of(rows[0][0].timestamp())] if rows else [])]
     today = day_of(now.timestamp())
     days, quarters = [], {}
@@ -445,12 +478,11 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
         got = [(v, when) for some in reads for when, v in some if now.timestamp() - 86_400 <= when]
         return (lambda top: {"v": top[0], "at": at(top[1])})(max(got, key=lambda x: x[0])) if got else None
 
-    warn = re.search(WARN, places.monitor.read_text(errors="replace")) if places.monitor.exists() else None
     limit = number(places.cgroup / "memory.max")
     last, held = memory[-1] if memory else None, guard[-1] if guard else None
     return {
         "now": night.stamp(now), "unread": unread,
-        "memory": last and {"at": at(last[0]), "used": last[1], "all": last[2], "cache": last[3], "limit": limit and limit // MB, "warn": int(warn[1]) if warn else None,
+        "memory": last and {"at": at(last[0]), "used": last[1], "all": last[2], "cache": last[3], "limit": limit and limit // MB, "warn": warn,
                             "high_24h": high([(x[0], x[1]) for x in memory], [(x[0], x[2]) for x in guard])},
         "tasks": held and {"at": at(held[0]), "used": held[1], "limit": number(places.cgroup / "pids.max"), "high": taskguard.HIGH_AT, "act": taskguard.KILL_AT, "high_24h": high([(x[0], x[1]) for x in guard])},
         "disk": disk_of(places.disk),

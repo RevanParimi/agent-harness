@@ -187,6 +187,54 @@ class Health(unittest.TestCase):
         full = self.read(guard_events="2027-03-09T08:13:38Z TASK_LIMIT tasks=998 the box refused 3 start(s); incidents/x.txt\n")["events"][1]
         self.assertEqual((full["kind"], full["warning"], full["seen"], full["tasks"]), ("full", False, False, 998))
 
+    # --- over the warning line, and the monitor gave no warning (seen 25 Dec: a peak over the line on a day with no "!")
+    def over(self, memory=(), readings=(), now=NOW, **more):
+        """The events of this kind, from [(time of day 9 March in India, MB)] of the monitor and of the guard."""
+        utc = lambda t: (datetime.fromisoformat(f"2027-03-{t if ' ' in t else '09 ' + t}") - timedelta(minutes=330)).strftime("%dT%H:%M:%S")  # noqa: E731
+        got = self.read(now=now, **{"memory": "".join(sample(utc(t), mb) for t, mb in memory), "guard_old": None, "guard_events": None,
+                                    "guard": "".join(guard(t if " " in t else "09 " + t, 300, mb) for t, mb in readings), **more})
+        return [(e["at"][8:], e["memory"], e["line"], e["monitor"]) for e in reversed(got["events"]) if e["kind"] == "over"]
+
+    AROUND = [("17:41:49", 2010), ("17:42:49", 3962), ("17:43:49", 3098), ("17:46:00", 3999)]
+
+    def test_a_reading_over_the_line_that_the_monitor_missed_is_an_event_that_holds_nothing(self):
+        self.assertEqual(self.over(self.AROUND, [("17:42:05", 2588), ("17:43:05", 4151), ("17:44:06", 1818)]), [("09T12:13:05Z", 4151, 4000, 3962)])
+        self.assertEqual([e["seen"] for e in self.got["events"] if e["kind"] == "over"], [True])
+        self.assertEqual((self.days["03-09"]["memory"]["peak"], self.days["03-09"]["memory"]["at"]), (4151, "2027-03-09T12:13:05Z"))        # the same reading, the same minute
+
+    def test_on_the_line_is_not_over_it(self):
+        self.assertEqual(self.over(self.AROUND, [("17:43:05", 4000)]), [])
+
+    def test_a_warning_near_it_is_its_warning(self):
+        warned = lambda clock, line=4000: EVENTS + f"2027-03-09T{clock}Z ANOMALY anon=4100MB > {line}MB\n"  # noqa: E731
+        at_all = lambda clock: len(self.over(self.AROUND, [("17:43:05", 4151)], events=warned(clock)))  # noqa: E731
+        # 12:13:05: the monitor looks within a minute after it, and is quiet for ten minutes after a warning
+        self.assertEqual([at_all(c) for c in ("12:03:00", "12:03:06", "12:13:49", "12:15:05", "12:15:06")], [1, 0, 0, 0, 1])
+
+    def test_a_warning_of_the_day_before_puts_no_mark_on_this_day(self):
+        events = EVENTS + "2027-03-09T18:28:00Z ANOMALY anon=4100MB > 4000MB\n"          # 23:58
+        self.assertEqual([x[0] for x in self.over((), [("10 00:01:00", 4200)], events=events)], ["09T18:31:00Z"])
+
+    def test_readings_within_ten_minutes_are_one_event_at_the_highest_and_a_new_day_begins_a_new_one(self):
+        self.assertEqual([x[:2] for x in self.over((), [("17:43:00", 4100), ("17:53:00", 4300), ("18:03:00", 4200), ("18:13:01", 4050)])], [("09T12:23:00Z", 4300), ("09T12:43:01Z", 4050)])
+        self.assertEqual([x[:2] for x in self.over((), [("09 23:59:00", 4100), ("10 00:01:00", 4200)])], [("09T18:29:00Z", 4100), ("09T18:31:00Z", 4200)])
+
+    def test_the_monitors_own_reading_around_then_or_none(self):
+        self.assertEqual([x[3] for x in self.over([("17:41:04", 3990), ("17:41:05", 3100), ("17:45:05", 3200), ("17:45:06", 3990)], [("17:43:05", 4151)])], [3200])
+        self.assertEqual([x[3] for x in self.over([("10:00:00", 900)], [("17:43:05", 4151)])], [None])
+        self.assertEqual(self.over([("17:43:00", 4200)], ()), [("09T12:13:00Z", 4200, 4000, 4200)])       # it saw it itself, and its log has no warning
+
+    def test_a_day_has_the_line_that_its_own_warning_tells_of(self):
+        events = EVENTS + "2027-03-09T02:00:00Z ANOMALY anon=2600MB > 2500MB\n"
+        self.assertEqual([x[:3] for x in self.over((), [("17:43:05", 2600), ("10 09:00:00", 2600), ("10 10:00:00", 4000)], events=events)], [("09T12:13:05Z", 2600, 2500)])
+
+    def test_nothing_is_said_of_a_warning_that_may_still_come_or_cannot_be_known(self):
+        at = lambda s: datetime(2027, 3, 9, 12, 13, 5, tzinfo=timezone.utc) + timedelta(seconds=s)  # noqa: E731
+        self.assertEqual([len(self.over((), [("17:43:05", 4151)], now=at(s))) for s in (120, 121)], [0, 1])
+        self.assertEqual(self.over((), [("17:43:05", 4151)], events=None), [])                              # the log of warnings cannot be read
+        self.assertEqual(self.over((), [("17:43:05", 4151)], events="2027-03-09T12:20:00Z RC_EXIT code=0\n"), [])      # nor does it reach back so far
+        self.assertEqual(self.over((), [("17:43:05", 4151)], monitor="nothing\n"), [])                     # and no line is known
+
     # --- the process limit itself: the counter of refused starts
     def refused(self, *counts, first="2027-03-08 09:59:00 IST  START pid 7; logs closely\n"):
         lines = [guard(f"08 {10 + i // 60:02}:{i % 60:02}:00", 150, 1300).replace("refused=0", f"refused={n}") for i, n in counts]
