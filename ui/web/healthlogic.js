@@ -33,9 +33,9 @@
     if (e.kind === 'restart') return `${e.gap_s != null ? `${num(e.memory)} MB were in use ${e.gap_s < 90 ? e.gap_s + ' seconds' : dur(Math.round(e.gap_s / 60))} before. ` : ''}The machine’s log does not say why.`;
     if (e.kind === 'memory') return e.memory == null ? '' : `${num(e.memory)} MB in use${e.line ? `; the line was at ${num(e.line)} MB` : ''}.`;
     if (e.kind === 'over') {
-      const n = Math.ceil(e.within_s / 60), long = e.within_s && n <= 60 ? ` for less than ${n === 1 ? 'a minute' : n + ' minutes'}` : '', it = 'The check that gives warnings', day = e.monitor_day;
+      const n = Math.ceil(e.within_s / 60), long = e.monitor != null && e.within_s && n <= 60 ? ` for less than ${n === 1 ? 'a minute' : n + ' minutes'}` : '', it = 'The check that gives warnings', day = e.monitor_day;
       return `${num(e.memory)} MB, over the line of ${num(e.line)} MB${long}. ${e.monitor != null ? e.monitor > e.line ? `${it} saw it too, and gave none.` : `${it} runs once a minute and saw ${num(e.monitor)} MB at most.`
-        : day != null && day <= e.line ? `${it} saw ${num(day)} MB at most on that day.` : 'What the check that gives warnings saw then is no longer kept.'} The autopilot was not held.`;
+        : day != null && day <= e.line ? `${it} saw ${num(day)} MB at most on that day.` : 'What the check that gives warnings saw then is no longer kept.'} This did not hold the autopilot.`;
     }
     if (e.kind === 'full') return `${e.tasks == null ? 'Many' : num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes. ${e.warning ? 'No single command was large enough to stop, and nothing was refused: a warning only.' : 'The box refused to start something, so the autopilot ' + (e.seen ? 'held new work and pushes until this was seen.' : 'holds new work and pushes until this is seen.')}`;
     if (e.kind === 'limit') return `${some(e.refused, 'start')} of a process ${e.refused === 1 ? 'was' : 'were'} refused${e.before ? ' before the log of processes began' : ''}.`;

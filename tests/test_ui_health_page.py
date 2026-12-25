@@ -155,19 +155,19 @@ class Now(Page):
         got = self.quiet(events=[self.OVER])
         self.assertEqual(got["headline"], "The machine is all right now. In the last 24 hours it went over its memory warning line once (no warning was given).")
         self.assertEqual((got["events"][0]["title"], got["events"][0]["text"], got["events"][0]["fault"], got["holds"]), ("Memory went over the warning line; no warning was given",
-                         "4,151 MB, over the line of 4,000 MB for less than a minute. The check that gives warnings runs once a minute and saw 3,962 MB at most. The autopilot was not held.", True, []))
+                         "4,151 MB, over the line of 4,000 MB for less than a minute. The check that gives warnings runs once a minute and saw 3,962 MB at most. This did not hold the autopilot.", True, []))
         self.assertEqual((got["counts"]["over"], got["counts"]["memory"]), (1, 0))
         got = self.quiet("2027-03-09", events=[self.OVER])
         self.assertEqual((got["headline"], got["warned"]), ("Tue 9 Mar: the machine went over its memory warning line once (no warning was given).", 4000))
 
     def test_what_is_said_of_it_when_less_is_known(self):
-        text = lambda **more: self.quiet(events=[{**self.OVER, **more}])["events"][0]["text"].removesuffix(" The autopilot was not held.")  # noqa: E731
+        text = lambda **more: self.quiet(events=[{**self.OVER, **more}])["events"][0]["text"].removesuffix(" This did not hold the autopilot.")  # noqa: E731
         rest = " The check that gives warnings runs once a minute and saw 3,962 MB at most."
         self.assertEqual([text(within_s=n) for n in (61, 180, None, 3601)], [f"4,151 MB, over the line of 4,000 MB{how}.{rest}" for how in (" for less than 2 minutes", " for less than 3 minutes", "", "")])
-        begin = "4,151 MB, over the line of 4,000 MB for less than a minute."
+        self.assertEqual(text(monitor=4100), "4,151 MB, over the line of 4,000 MB for less than a minute. The check that gives warnings saw it too, and gave none.")
+        begin = "4,151 MB, over the line of 4,000 MB."          # without the monitor's readings the guard's alone stand too far apart: the same event would grow longer
         self.assertEqual(text(monitor=None), f"{begin} The check that gives warnings saw 3,962 MB at most on that day.")
         self.assertEqual(text(monitor=None, monitor_day=None), f"{begin} What the check that gives warnings saw then is no longer kept.")
-        self.assertEqual(text(monitor=4100), f"{begin} The check that gives warnings saw it too, and gave none.")
         self.assertEqual(text(monitor=None, monitor_day=4100), f"{begin} What the check that gives warnings saw then is no longer kept.")
 
     def test_the_days_highest_and_the_event_are_told_as_one(self):
