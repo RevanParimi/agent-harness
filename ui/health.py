@@ -9,6 +9,7 @@ written again here: it is the harness's own box_events.py, box_health.py and tas
 from __future__ import annotations
 
 import argparse
+import bisect
 import functools
 import json
 import os
@@ -199,7 +200,7 @@ def refusals(guard: list[tuple], begun: bool) -> list[dict]:
     return [{k: v for k, v in one.items() if k != "last"} for one in found]
 
 
-def unwarned(memory: list[tuple], guard: list[tuple], happened: list[dict], warn: int | None, first: int | None, now: float) -> list[dict]:
+def unwarned(memory: list[tuple], guard: list[tuple], happened: list[dict], daily: dict, warn: int | None, first: int | None, now: float) -> list[dict]:
     """Memory over the warning line, and no warning of the monitor: it looks once a minute, and the guard can look in between. One event for readings
     within ten minutes of each other on one day. `first`: when the log of warnings begins; before it none can be missed."""
     if not warn or first is None:
@@ -207,7 +208,10 @@ def unwarned(memory: list[tuple], guard: list[tuple], happened: list[dict], warn
     warnings = [(night.parse(e["at"]).timestamp(), e["line"]) for e in happened if e["kind"] == "memory"]
     lines = {day_of(t): line for t, line in warnings if line}          # as the page draws a day: by the line its own warning tells of
     lowest, runs = min([warn, *lines.values()]), []
-    for when, mb in sorted((when, mb) for when, mb in [(x[0], x[1]) for x in memory] + [(x[0], x[2]) for x in guard] if mb > lowest and when >= first):
+    every = sorted([(x[0], x[1]) for x in memory] + [(x[0], x[2]) for x in guard])
+    for when, mb in every:
+        if mb <= lowest or when < first:
+            continue
         day = day_of(when)
         if mb <= lines.get(day, warn):
             continue
@@ -219,10 +223,14 @@ def unwarned(memory: list[tuple], guard: list[tuple], happened: list[dict], warn
     for run in runs:
         (begun, _), (ended, _) = run[0], run[-1]
         day = day_of(begun)
-        if now - ended <= LOOKS_S or any(begun - WARNS_S <= t <= ended + LOOKS_S and day_of(t) == day for t, _ in warnings):
+        if now - ended <= LOOKS_S or any(begun - WARNS_S <= t <= ended + LOOKS_S for t, _ in warnings):
             continue
-        top = max(run, key=lambda x: x[1])
-        found.append({"at": at(top[0]), "kind": "over", "seen": True, "memory": top[1], "line": lines.get(day, warn),
+        top, line, own = max(run, key=lambda x: x[1]), lines.get(day, warn), daily.get(day)
+        # it was over the line for less than the time between the nearest readings that were not
+        before = next((t for t, mb in reversed(every[:bisect.bisect_left(every, (begun, 0))]) if mb <= line), None)
+        after = next((t for t, mb in every[bisect.bisect_right(every, (ended, 1e9)):] if mb <= line), None)
+        found.append({"at": at(top[0]), "kind": "over", "seen": True, "memory": top[1], "line": line, "within_s": after - before if before and after else None,
+                      "monitor_day": int(own[2].replace(",", "")) if own else None,          # the monitor's log keeps a few days, the daily line its highest
                       "monitor": max((x[1] for x in memory if begun - LOOKS_S <= x[0] <= ended + LOOKS_S), default=None)})
     return found
 
@@ -432,7 +440,7 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
     warn = re.search(WARN, places.monitor.read_text(errors="replace")) if places.monitor.exists() else None
     warn = int(warn[1]) if warn else None
     first_event = min((ev.logged for ev in events), default=None)
-    happened += unwarned(memory, guard, happened, warn, first_event, now.timestamp())
+    happened += unwarned(memory, guard, happened, daily, warn, first_event, now.timestamp())
     happened.sort(key=lambda e: e["at"], reverse=True)
 
     mem, tasks = by_day(memory, 1), by_day(guard, 1)

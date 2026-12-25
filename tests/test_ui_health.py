@@ -211,9 +211,26 @@ class Health(unittest.TestCase):
         # 12:13:05: the monitor looks within a minute after it, and is quiet for ten minutes after a warning
         self.assertEqual([at_all(c) for c in ("12:03:00", "12:03:06", "12:13:49", "12:15:05", "12:15:06")], [1, 0, 0, 0, 1])
 
-    def test_a_warning_of_the_day_before_puts_no_mark_on_this_day(self):
-        events = EVENTS + "2027-03-09T18:28:00Z ANOMALY anon=4100MB > 4000MB\n"          # 23:58
-        self.assertEqual([x[0] for x in self.over((), [("10 00:01:00", 4200)], events=events)], ["09T18:31:00Z"])
+    def test_a_warning_given_across_midnight_is_not_denied(self):
+        for warning, reading in (("18:28:00", "10 00:01:00"), ("18:30:20", "09 23:59:50")):          # 23:58 and 00:00:20
+            with self.subTest(warning):
+                self.assertEqual(self.over((), [(reading, 4200)], events=EVENTS + f"2027-03-09T{warning}Z ANOMALY anon=4100MB > 4000MB\n"), [])
+
+    def one(self, *args, **more):
+        self.over(*args, **more)
+        return next(e for e in self.got["events"] if e["kind"] == "over")
+
+    def test_how_long_at_most_from_the_readings_on_both_sides(self):
+        self.assertEqual(self.one(self.AROUND, [("17:43:05", 4151)])["within_s"], 60)          # the monitor at 17:42:49 and 17:43:49
+        self.assertEqual(self.one((), [("17:40:00", 4000), ("17:43:05", 4151), ("17:44:05", 4100), ("17:44:35", 900)])["within_s"], 275)
+        self.assertEqual(self.one((), [("17:42:05", 900), ("17:43:05", 4151), ("17:44:05", 900), ("17:45:05", 4100), ("17:46:05", 900)])["within_s"], 240)       # twice over it, one event
+        self.assertIsNone(self.one((), [("17:43:05", 4151), ("17:44:05", 900)])["within_s"])
+        self.assertIsNone(self.one((), [("17:42:05", 900), ("17:43:05", 4151)])["within_s"])
+
+    def test_when_the_monitors_readings_are_gone_the_daily_line_still_has_its_highest(self):
+        daily = "### Box health 2027-03-09 (IST day) · peak anon 3,962 MB at 17:42 IST (1,440 samples) · x\n"
+        self.assertEqual([(e["monitor"], e["monitor_day"]) for e in (self.one([("10 11:00:00", 900)], [("17:43:05", 4151)], daily=daily), self.one([("10 11:00:00", 900)], [("17:43:05", 4151)], daily=""))],
+                         [(None, 3962), (None, None)])
 
     def test_readings_within_ten_minutes_are_one_event_at_the_highest_and_a_new_day_begins_a_new_one(self):
         self.assertEqual([x[:2] for x in self.over((), [("17:43:00", 4100), ("17:53:00", 4300), ("18:03:00", 4200), ("18:13:01", 4050)])], [("09T12:23:00Z", 4300), ("09T12:43:01Z", 4050)])

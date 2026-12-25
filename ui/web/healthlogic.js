@@ -25,17 +25,17 @@
 
   const DID = {                            // in a sentence: "the machine …"
     restart: n => `restarted${n > 1 ? ' ' + times(n) : ''}`, limit: n => `reached its process limit ${times(n)}`, killed: n => `ran out of memory ${times(n)} and a process was ended`, memory: n => `passed its memory warning ${times(n)}`,
-    stopped: n => `had a runaway command stopped${n > 1 ? ' ' + times(n) : ''}`, full: n => `came close to its process limit ${times(n)}`, over: n => `went over its memory warning line ${times(n)}, with no warning`,
+    stopped: n => `had a runaway command stopped${n > 1 ? ' ' + times(n) : ''}`, full: n => `came close to its process limit ${times(n)}`, over: n => `went over its memory warning line ${times(n)} (no warning was given)`,
   };
   const TITLE = { restart: 'The machine restarted', limit: 'The process limit was reached', killed: 'A process was ended for want of memory', memory: 'Memory passed the warning line', stopped: 'A runaway command was stopped',
-    full: 'Close to the process limit', link: 'The link to the Claude app broke off', over: 'Memory went over the warning line, with no warning' };
+    full: 'Close to the process limit', link: 'The link to the Claude app broke off', over: 'Memory went over the warning line; no warning was given' };
   function text(e, limit) {
     if (e.kind === 'restart') return `${e.gap_s != null ? `${num(e.memory)} MB were in use ${e.gap_s < 90 ? e.gap_s + ' seconds' : dur(Math.round(e.gap_s / 60))} before. ` : ''}The machine’s log does not say why.`;
     if (e.kind === 'memory') return e.memory == null ? '' : `${num(e.memory)} MB in use${e.line ? `; the line was at ${num(e.line)} MB` : ''}.`;
     if (e.kind === 'over') {
-      const missed = e.monitor <= e.line;                  // none (null) counts as 0
-      return `${missed ? `The guard read ${num(e.memory)} MB` : `${num(e.memory)} MB in use`}; the line was at ${num(e.line)} MB. The monitor${missed ? ', which gives the warning,' : ''} ${e.monitor == null ? 'has no reading of that time on record.'
-        : missed ? `looks once a minute and missed it: it saw ${num(e.monitor)} MB at most around then.` : 'saw it too; it warns at most once in ten minutes, and gave none then.'}`;
+      const n = Math.ceil(e.within_s / 60), long = e.within_s && n <= 60 ? ` for less than ${n === 1 ? 'a minute' : n + ' minutes'}` : '', it = 'The check that gives warnings', day = e.monitor_day;
+      return `${num(e.memory)} MB, over the line of ${num(e.line)} MB${long}. ${e.monitor != null ? e.monitor > e.line ? `${it} saw it too, and gave none.` : `${it} runs once a minute and saw ${num(e.monitor)} MB at most.`
+        : day != null && day <= e.line ? `${it} saw ${num(day)} MB at most on that day.` : 'What the check that gives warnings saw then is no longer kept.'} The autopilot was not held.`;
     }
     if (e.kind === 'full') return `${e.tasks == null ? 'Many' : num(e.tasks)}${limit ? ` of ${num(limit)}` : ''} processes. ${e.warning ? 'No single command was large enough to stop, and nothing was refused: a warning only.' : 'The box refused to start something, so the autopilot ' + (e.seen ? 'held new work and pushes until this was seen.' : 'holds new work and pushes until this is seen.')}`;
     if (e.kind === 'limit') return `${some(e.refused, 'start')} of a process ${e.refused === 1 ? 'was' : 'were'} refused${e.before ? ' before the log of processes began' : ''}.`;
@@ -54,6 +54,9 @@
     return out.map(r => ({ ...r, when: r.before ? `${short(dayOf(r.at))}, before ${clock(r.at)}` : when(r.at, d.now) }));
   }
   const GRAVE = ['killed', 'limit', 'stopped', 'restart', 'full', 'memory', 'over'];         // the gravest first
+  const MARKS = { memory: ['killed', 'restart', 'memory', 'over'], tasks: ['limit', 'stopped', 'restart', 'full'] };          // a chart has the marks of its own measure
+  const PEAK = ', over the warning line; no warning was given';
+  const peakOver = (events, top) => events.find(e => e.kind === 'over' && top && e.at === top.at);          // the event is the day's highest: told in one sentence
   const counted = events => GRAVE.map(k => [k, events.filter(e => e.kind === k).length]).filter(([, n]) => n).map(([k, n]) => DID[k](n));
 
   /* ---------- pushes ---------- */
@@ -175,6 +178,7 @@
     const own = d.events.filter(e => on(e.at)), title = day === today ? 'Today' : short(day), did = counted(own);
     // the day's highest was kept, its own reading was not: the chart is empty at that time
     v.gone = Object.fromEntries(['memory', 'tasks'].map(key => { const top = v.one && v.one[key], q = d.quarters[day]; return [key, !!top && (!q || q[key][Math.floor((Date.parse(top.at) - Date.parse(day + 'T00:00:00+05:30')) / (d.slot * MIN))] == null)]; }));
+    v.over = v.one && peakOver(own, v.one.memory) ? PEAK : '';
     v.warned = (own.find(e => e.line) || { line: null }).line;           // the warning line that held on that day, where its event says it
     if (!v.one) { v.headline = `No log of the machine reaches ${date(day)}.`; v.subLine = ''; return v; }
     const known = v.one.restarts != null, out = v.pushes.filter(p => p.how === 'out').length;
@@ -189,10 +193,10 @@
     const from = d.days.findIndex(x => x[key]);
     if (from < 0) return [];
     return d.days.slice(from).map(x => {
-      const own = d.events.filter(e => e.kind !== 'link' && dayOf(e.at) === x.day), is = x.day === dayOf(d.now);
-      const also = GRAVE.map(k => [k, own.filter(e => e.kind === k)]).filter(([, l]) => l.length).map(([k, l]) => `${TITLE[k][0].toLowerCase() + TITLE[k].slice(1)} (${l.length > 1 ? times(l.length) : l[0].before ? 'before ' + clock(l[0].at) : clock(l[0].at)})`);
+      const own = d.events.filter(e => e.kind !== 'link' && dayOf(e.at) === x.day), one = key === 'memory' && peakOver(own, x.memory), is = x.day === dayOf(d.now);
+      const also = GRAVE.map(k => [k, own.filter(e => e.kind === k && e !== one)]).filter(([, l]) => l.length).map(([k, l]) => `${TITLE[k][0].toLowerCase() + TITLE[k].slice(1)} (${l.length > 1 ? times(l.length) : l[0].before ? 'before ' + clock(l[0].at) : clock(l[0].at)})`);
       return { day: x.day, v: x[key] ? x[key].peak : null, at: x[key] && x[key].at, by: x[key] ? x[key].by : [], name: is ? 'Today, so far' : short(x.day), on: is ? 'today' : `on ${short(x.day)}`,
-        marks: own.map(e => e.kind).sort((a, b) => GRAVE.indexOf(a) - GRAVE.indexOf(b)), also: also.length ? `Also that day: ${and(also)}.` : '' };
+        over: one ? PEAK : '', marks: own.map(e => e.kind).filter(k => MARKS[key].includes(k)).sort((a, b) => GRAVE.indexOf(a) - GRAVE.indexOf(b)), also: also.length ? `Also that day: ${and(also)}.` : '' };
     });
   }
 

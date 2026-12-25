@@ -10,7 +10,7 @@ const FEW = 6, EVENTS = 4, MORE = 20;                  // of a list, shown befor
 const MEASURE = { memory: 'Memory', tasks: 'Processes' }, SPAN = { hours: '24 hours', days: 'Every day' };
 const WHAT = { memory: 'What the running processes hold. The file cache is not in it.', tasks: 'Processes and their threads, counted together.' };
 const MARK = { restart: '↻', killed: '✕', limit: '✕', memory: '!', over: '!', stopped: '✕', full: '!' };
-const KEY = { '↻': 'Restarted', '!': 'Passed a warning line', '✕': 'Out of memory or processes' };
+const KEY = { memory: { '↻': 'Restarted', '!': 'Over that day’s warning line', '✕': 'Out of memory' }, tasks: { '↻': 'Restarted', '!': 'Close to the limit', '✕': 'At the limit, or a command stopped' } };
 
 const fresh = { measure: 'memory', span: 'days', events: EVENTS, pushes: FEW, pauses: 5 };
 const chosen = { ...fresh };               // Back brings it again
@@ -81,7 +81,7 @@ function since(v) {
   else p.append(el('p', 'much', 'None on record'));
   const from = log.events_from && L.short(SessionLogic.dayOf(log.events_from)), dl = el('dl');
   const after = day => day && day > SessionLogic.dayOf(log.events_from) ? ` (since ${L.short(day).slice(4)})` : '', later = after(v.watched);       // the log of processes began after the log of events
-  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'passed the memory warning'], [['over'], 'went over its line with no warning' + after(v.read)], [['limit'], 'reached the process limit' + later], [['full', 'stopped'], 'came close to it' + later], [['restart'], 'restarted']]) {
+  for (const [kinds, what] of [[['killed'], 'ran out of memory'], [['memory'], 'went over the memory line, warning given'], [['over'], 'went over the memory line, no warning given' + after(v.read)], [['limit'], 'reached the process limit' + later], [['full', 'stopped'], 'came close to it' + later], [['restart'], 'restarted']]) {
     const n = kinds.reduce((a, k) => a + v.counts[k], 0), d = el('div');
     d.append(el('dt', '', what), el('dd', '', n ? L.times(n) : /limit|over/.test(kinds) && v.unread.includes('guard') || kinds.includes('over') && !(v.read && log.memory && log.memory.warn) ? 'not known' : 'never'));
     dl.append(d);
@@ -174,12 +174,12 @@ function peaks(v) {
   if (!known.length) { p.append(nil('No reading of it is on record.')); return p; }
   const high = known.reduce((a, x) => x.v > a.v ? x : a);
   const most = x => `${largest(key, x.by)}${x.also ? ` ${x.also}` : ''}`;
-  const said = x => x.v == null ? `${x.name}: no reading on record.${x.also ? ` ${x.also}` : ''}` : span === 'days' ? `${x.name}: ${amount(key, x.v)} at ${L.clock(x.at)}.${most(x)}` : `${x.name}: ${amount(key, x.v)} at most.`;
-  const hint = span === 'days' ? `Highest: ${amount(key, high.v)} ${high.on} at ${L.clock(high.at)}.${most(high)}` : `Highest: ${amount(key, high.v)}, between ${high.name.replace(' to ', ' and ')}.`;
+  const said = x => x.v == null ? `${x.name}: no reading on record.${x.also ? ` ${x.also}` : ''}` : span === 'days' ? `${x.name}: ${amount(key, x.v)} at ${L.clock(x.at)}${x.over}.${most(x)}` : `${x.name}: ${amount(key, x.v)} at most.`;
+  const hint = span === 'days' ? `Highest: ${amount(key, high.v)} ${high.on} at ${L.clock(high.at)}${high.over}.${most(high)}` : `Highest: ${amount(key, high.v)}, between ${high.name.replace(' to ', ' and ')}.`;
   const marks = span === 'days' ? [...new Set(list.flatMap(x => x.marks.map(m => MARK[m])))] : [];
   const line = lineOf(key, null, span === 'days'), k = el('p', 'marks');
   if (line) { const one = el('span', 'mline', line.name); one.prepend(el('i')); k.append(one); }          // here and not on the line, where a day's mark can stand
-  if (marks.length) k.append(...Object.keys(KEY).filter(m => marks.includes(m)).map(m => { const one = el('span', '', KEY[m]); one.prepend(el('b', '', m)); return one; }));
+  if (marks.length) k.append(...Object.keys(KEY[key]).filter(m => marks.includes(m)).map(m => { const one = el('span', '', KEY[key][m]); one.prepend(el('b', '', m)); return one; }));
   if (k.children.length) p.append(k);
   if (span === 'days') p.append(cut(every));
   return bars(p, { id: 'peaks', list, line: line && { ...line, told: true }, axis: steps, told: said, hint, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
@@ -198,7 +198,7 @@ function dayPeaks(v, key) {
     return p;
   }
   return bars(p, { id: 'day-' + key, list, line: lineOf(key, v.warned), axis: steps, told: x => x.v == null ? `${x.name}: no reading.` : `${x.name}: ${amount(key, x.v)} at most.`,
-    hint: `Highest: ${amount(key, top.peak)} at ${L.clock(top.at)}.${largest(key, top.by)}${v.gone[key] ? ' That reading itself is gone; the highest was kept.' : ''}`, label: `${MEASURE[key]} on this day. Highest: ${amount(key, top.peak)}`, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
+    hint: `Highest: ${amount(key, top.peak)} at ${L.clock(top.at)}${key === 'memory' ? v.over : ''}.${largest(key, top.by)}${v.gone[key] ? ' That reading itself is gone; the highest was kept.' : ''}`, label: `${MEASURE[key]} on this day. Highest: ${amount(key, top.peak)}`, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
     under: ['00:00', '12:00', '24:00'] });
 }
 

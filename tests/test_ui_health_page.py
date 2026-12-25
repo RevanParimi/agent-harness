@@ -115,7 +115,7 @@ class Now(Page):
     def test_every_day_from_the_first_with_a_reading(self):
         got = self.view()["series"]
         self.assertEqual([(d["name"], d["v"], d["marks"]) for d in got["memory"]["days"]], [("Fri 5 Mar", 2157, []), ("Sat 6 Mar", None, []), ("Sun 7 Mar", None, ["restart"]),
-                         ("Mon 8 Mar", 1300, ["memory"]), ("Tue 9 Mar", 1500, ["killed", "full"]), ("Today, so far", 1600, [])])
+                         ("Mon 8 Mar", 1300, ["memory"]), ("Tue 9 Mar", 1500, ["killed"]), ("Today, so far", 1600, [])])
         self.assertEqual(got["tasks"]["days"][0]["name"], "Mon 8 Mar")
         self.assertEqual([d["also"] for d in got["memory"]["days"][-3:]], ["Also that day: memory passed the warning line (10:30).", "Also that day: a process was ended for want of memory (11:30) and close to the process limit (13:43).", ""])
 
@@ -148,26 +148,46 @@ class Now(Page):
         self.assertEqual(memory["text"], "4,100 MB in use; the line was at 4,000 MB.")
         self.assertEqual(restart["text"], "800 MB were in use 45 seconds before. The machine’s log does not say why.")
 
+    OVER = event("over", "2027-03-09T12:13:05Z", memory=4151, line=4000, monitor=3962, monitor_day=3962, within_s=60)
+
     def test_over_the_warning_line_with_no_warning(self):
         """25 Dec: a bar stood over the line, no mark stood on it, and the page counted no warning. Both logs were right."""
-        one = event("over", "2027-03-09T12:13:05Z", memory=4151, line=4000, monitor=3962)
-        got = self.quiet(events=[one])
-        self.assertEqual(got["headline"], "The machine is all right now. In the last 24 hours it went over its memory warning line once, with no warning.")
-        self.assertEqual((got["events"][0]["title"], got["events"][0]["text"], got["events"][0]["fault"], got["holds"]), ("Memory went over the warning line, with no warning",
-                         "The guard read 4,151 MB; the line was at 4,000 MB. The monitor, which gives the warning, looks once a minute and missed it: it saw 3,962 MB at most around then.", True, []))
+        got = self.quiet(events=[self.OVER])
+        self.assertEqual(got["headline"], "The machine is all right now. In the last 24 hours it went over its memory warning line once (no warning was given).")
+        self.assertEqual((got["events"][0]["title"], got["events"][0]["text"], got["events"][0]["fault"], got["holds"]), ("Memory went over the warning line; no warning was given",
+                         "4,151 MB, over the line of 4,000 MB for less than a minute. The check that gives warnings runs once a minute and saw 3,962 MB at most. The autopilot was not held.", True, []))
         self.assertEqual((got["counts"]["over"], got["counts"]["memory"]), (1, 0))
-        day = got["series"]["memory"]["days"][-2]
-        self.assertEqual((day["marks"], day["also"]), (["over"], "Also that day: memory went over the warning line, with no warning (17:43)."))
-        got = self.quiet("2027-03-09", events=[one])
-        self.assertEqual((got["headline"], got["warned"]), ("Tue 9 Mar: the machine went over its memory warning line once, with no warning.", 4000))
-        text = lambda monitor: self.quiet(events=[{**one, "monitor": monitor}])["events"][0]["text"]  # noqa: E731
-        self.assertEqual(text(None), "The guard read 4,151 MB; the line was at 4,000 MB. The monitor, which gives the warning, has no reading of that time on record.")
-        self.assertEqual(text(4100), "4,151 MB in use; the line was at 4,000 MB. The monitor saw it too; it warns at most once in ten minutes, and gave none then.")
+        got = self.quiet("2027-03-09", events=[self.OVER])
+        self.assertEqual((got["headline"], got["warned"]), ("Tue 9 Mar: the machine went over its memory warning line once (no warning was given).", 4000))
 
-    def test_it_is_the_last_of_what_happened(self):
-        got = self.quiet(events=[event(k, "2027-03-09T12:13:05Z", memory=4151, line=4000, monitor=1) for k in ("over", "memory", "full")])
-        self.assertEqual(got["headline"], "The machine is all right now. In the last 24 hours it came close to its process limit once, passed its memory warning once and went over its memory warning line once, with no warning.")
-        self.assertEqual(got["series"]["memory"]["days"][-2]["marks"], ["full", "memory", "over"])
+    def test_what_is_said_of_it_when_less_is_known(self):
+        text = lambda **more: self.quiet(events=[{**self.OVER, **more}])["events"][0]["text"].removesuffix(" The autopilot was not held.")  # noqa: E731
+        rest = " The check that gives warnings runs once a minute and saw 3,962 MB at most."
+        self.assertEqual([text(within_s=n) for n in (61, 180, None, 3601)], [f"4,151 MB, over the line of 4,000 MB{how}.{rest}" for how in (" for less than 2 minutes", " for less than 3 minutes", "", "")])
+        begin = "4,151 MB, over the line of 4,000 MB for less than a minute."
+        self.assertEqual(text(monitor=None), f"{begin} The check that gives warnings saw 3,962 MB at most on that day.")
+        self.assertEqual(text(monitor=None, monitor_day=None), f"{begin} What the check that gives warnings saw then is no longer kept.")
+        self.assertEqual(text(monitor=4100), f"{begin} The check that gives warnings saw it too, and gave none.")
+        self.assertEqual(text(monitor=None, monitor_day=4100), f"{begin} What the check that gives warnings saw then is no longer kept.")
+
+    def test_the_days_highest_and_the_event_are_told_as_one(self):
+        d = copy.deepcopy(self.data["days"])
+        day = next(x for x in d if x["day"] == "2027-03-09")
+        day["memory"] = {"peak": 4151, "at": "2027-03-09T12:13:05Z", "by": []}
+        full = event("full", "2027-03-09T08:13:38Z", tasks=700)
+        told = lambda *events, key="memory": {k: self.quiet(events=list(events), days=d)["series"][key]["days"][-2][k] for k in ("over", "also")}  # noqa: E731
+        self.assertEqual(told(self.OVER), {"over": ", over the warning line; no warning was given", "also": ""})
+        self.assertEqual(told(self.OVER, full)["also"], "Also that day: close to the process limit (13:43).")
+        self.assertEqual(told(self.OVER, key="tasks"), {"over": "", "also": "Also that day: memory went over the warning line; no warning was given (17:43)."})
+        self.assertEqual(told({**self.OVER, "at": "2027-03-09T10:00:00Z"}), {"over": "", "also": "Also that day: memory went over the warning line; no warning was given (15:30)."})      # another reading than the highest
+        self.assertEqual((self.quiet("2027-03-09", events=[self.OVER], days=d)["over"], self.quiet("2027-03-09", events=[], days=d)["over"]), (", over the warning line; no warning was given", ""))
+
+    def test_each_chart_has_the_marks_of_its_own_measure(self):
+        """A mark for processes on a bar of memory looked like a warning of memory far below its line."""
+        events = [event(k, "2027-03-09T12:13:05Z", memory=4151, line=4000, monitor=1, refused=1) for k in ("over", "memory", "full", "limit", "killed", "stopped", "restart", "link")]
+        got = self.quiet(events=events)
+        self.assertEqual([got["series"][key]["days"][-2]["marks"] for key in ("memory", "tasks")], [["killed", "restart", "memory", "over"], ["limit", "stopped", "restart", "full"]])
+        self.assertTrue(got["headline"].endswith("passed its memory warning once and went over its memory warning line once (no warning was given)."))
 
     def test_since_when_a_reading_over_the_line_can_be_known(self):
         got = self.quiet(events=[event("limit", "2027-03-07T01:33:00Z", refused=4)])          # an older event of the process limit says nothing of the memory
