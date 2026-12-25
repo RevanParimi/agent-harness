@@ -274,6 +274,13 @@ function face(q) {
   if (!q.in) e.append(icon(WAIT));
   return e;
 }
+/* what was changed, the newest first; six, and the rest at a tap */
+function acts(s) {
+  const rows = [...s.acts].reverse().map(a => ['done', a.text, a.day]), more = rows.slice(6), both = document.createDocumentFragment();
+  both.append(list(rows.slice(0, 6)));
+  if (more.length) both.append(add(el('details', 'gone rest'), add(el('summary'), el('span', '', `Show ${more.length} more`), icon('M6 9.5l6 6 6-6', 'more')), list(more)));
+  return both;
+}
 /* one role of several: the band is as wide as what it allows */
 function roles(some, current) {
   const box = el('div', 'picks');
@@ -398,10 +405,10 @@ const screens = {
   account: s => ({
     title: 'Your account',
     body: [facts([s.by === 'email' ? ['Signed in', s.mail || J.MAIL, 'With a link by email. We keep this address and nothing else about you.'] : ['Signed in', 'With GitHub', 'We keep your name and email address, and nothing else about you.'],
-      ['It may now', J.ready(s) || s.cloud ? 'Read only' : 'Nothing', [J.ready(s) && s.repo + ' at GitHub', s.cloud && 'one project at Railway'].filter(Boolean).join(', ') || 'Nothing is connected.']]),
+      ['It may now', J.mayNow(s).account, [J.ready(s) && s.repo + ' at GitHub', s.cloud && 'one project at Railway'].filter(Boolean).join(', ') || 'Nothing is connected.']]),
       quiet('Sign out', 'out'),
       add(el('details', 'gone'), add(el('summary'), el('span', '', 'Delete my account'), icon('M6 9.5l6 6 6-6', 'more')),
-        p('', J.goneSays(s)), button('delete', 'Delete it now', go('gone')))],
+        ...(J.mayGo(s) ? [p('', J.goneSays(s)), button('delete', 'Delete it now', go('gone'))] : [p('', 'It is watching a change that just went live. You can delete your account once it has stopped, in 30 minutes at most: until then it must be able to put the old version back.')]))],
     foot: [main(s.back === 'settings' ? 'Back to settings' : 'Back to your app', 'back')],
   }),
 
@@ -651,7 +658,7 @@ const screens = {
     return {
       title: says.title,
       body: [add(el('div', 'picks'), opens(icon(PEOPLE), 'People', says.people, 'people'), opens(icon(PLUG), 'Connections', says.links, 'links'), opens(icon(GAUGE), 'Limits and use', says.usage, 'usage'), opens(icon(PERSON), 'Your account', says.account, 'account'))],
-      side: [block('What was changed here', s.acts.length ? list(s.acts.slice(-6).reverse().map(a => ['done', a.text, a.day])) : p('', 'Nothing yet. Who changes a role, a connection or a limit stands here afterwards.'))],
+      side: [block('What was changed here', s.acts.length ? acts(s) : p('', 'Nothing yet. Who changes a role, a connection or a limit stands here afterwards.'))],
       foot: [main('Back to your app', 'home')],
     };
   },
@@ -708,42 +715,43 @@ const screens = {
       body: [!q.in && p('lead', q.old ? 'They did not open it in time. Send a new one, or leave it.' : `We sent the link on ${q.sent}. It works once, for 7 days, and only for this address.`),
         !q.in && !q.old && add(el('div', 'row'), quiet('Send it again', 'again')),
         block('What may they do? Each includes what stands below it.', roles(J.ROLES.filter(r => q.in || r.id !== 'own'), wish)),
-        wish === 'own' && q.role !== 'own' && p('told', 'An owner may do all that you may: also disconnect your app, change what you may do, and take away your access.'),
         wish === 'decide' && p('fine', GITHUB_ASKS),
         add(el('details', 'gone'), add(el('summary'), el('span', '', q.in ? 'Take away their access' : 'Take the invitation back'), icon('M6 9.5l6 6 6-6', 'more')),
           p('', q.in ? 'They are out at once. Goals they gave stay on your list, and what they started goes on. What they may do at GitHub or Railway themselves is not changed by this.' : 'The link stops working at once.'), button('delete', q.in ? 'Take it away now' : 'Take it back now', go('remove'))),
         (can || (!q.in && !q.old)) && orElse([can ? ['suggest', 'they suggest a goal'] : ['old', 'they do not open it for 7 days']])],
-      foot: s.wish ? [main(J.roleOf(s.wish).let, 'save'), quiet('Leave it as it is', 'role', q.role)] : q.in ? [main('Back to people', 'back')] : [q.old ? main('Send a new link', 'again') : example('they open the link', 'accept'), quiet('Back to people', 'back')],
+      foot: s.wish ? [s.wish === 'own' && p('fine next', 'They can then also change what you may do, and take away your access.'), main(J.roleOf(s.wish).let, 'save'), quiet('Leave it as it is', 'role', q.role)].filter(Boolean) : q.in ? [main('Back to people', 'back')] : [q.old ? main('Send a new link', 'again') : example('they open the link', 'accept'), quiet('Back to people', 'back')],
     };
   },
 
   links: s => {
     const seen = J.ready(s), watched = s.stands === 'watching', off = (name, text, way) => watched ? null : add(el('details', 'gone'), add(el('summary'), el('span', '', name), icon('M6 9.5l6 6 6-6', 'more')), p('', text), button('delete', 'Disconnect it now', go(way)));
-    const code = !seen ? link('GitHub', 'Your code', s.cut ? 'You disconnected it. What it had read is deleted.' : 'It cannot read your code.', '')
+    const waits = s.code === 'asked' ? 'Waits for its owner, whom GitHub has asked.' : s.code === 'all' && 'GitHub lets it into all of them. Which one is your app?';
+    const code = !seen ? link('GitHub', 'Your code', waits || (s.cut ? 'You disconnected it. What it had read is deleted.' : 'It cannot read your code.'), waits ? 'waits' : '')
       : link('GitHub', s.repo, s.code === 'all' ? 'Your code. GitHub would also let it into your other repositories.' : 'Your code, this one repository', 'on', add(el('div'), s.code === 'all' && quiet('Let it into one only', 'narrow'), off('Disconnect GitHub', J.cutSays(s), 'offCode')));
     const cloud = s.cloud ? link('Railway', J.REPOS[0], 'Your live app, this one project', 'on', off('Disconnect Railway', 'It can no longer see what fails in your live app, and what it had read there is deleted at once. It can still read the code and work on goals. Nothing goes live until you connect it again: nobody would notice if something breaks.', 'offCloud'))
       : s.lost ? link('Railway', 'Your live app', `Since ${s.lost} Railway no longer lets it in. Somebody may have taken the right back there. What it knew stays, but it sees nothing new.`, 'waits', null, 'Ended')
       : link('Railway', 'Your live app', 'What fails while it runs. Without it nothing can go live.', '');
     return {
-      title: !seen ? 'It cannot see your code' : watched ? 'Right now it may change your app, for one change' : s.lost ? 'Railway no longer lets it in' : s.cloud ? 'It can read your app, and change nothing' : 'It can read your code, and nothing else',
+      title: J.mayNow(s).links,
       body: [add(el('div', 'links'), code, cloud), watched && p('told', 'You can disconnect once it has stopped watching, in 30 minutes at most. Until then it must be able to put the old version back. At GitHub and at Railway you can take back a right at any time.'),
         s.cloud && !watched && orElse([['lost', 'Railway ends it without a word']])],
       side: [rightsOf(s)],
-      foot: !seen ? [main('Connect GitHub again', 'code'), quiet('Back to settings', 'back')] : !s.cloud ? [main(s.lost ? 'Connect Railway again' : 'Connect Railway', 'cloud'), quiet('Back to settings', 'back')] : [main('Back to settings', 'back')],
+      foot: !seen ? [main(waits ? 'See how it stands' : 'Connect GitHub again', 'code'), quiet('Back to settings', 'back')] : !s.cloud ? [main(s.lost ? 'Connect Railway again' : 'Connect Railway', 'cloud'), quiet('Back to settings', 'back')] : [main('Back to settings', 'back')],
     };
   },
 
   usage: s => {
     const pick = s.wish || s.month, rows = J.where(s), went = el('ul', 'went');
     const seg = segmented(Object.fromEntries(J.months(s).map(([n]) => [n, J.tokens(n)])), String(pick), n => { stay('pick', +n); $(`#screen [data-k="Limit for a month:${n}"]`).focus({ preventScroll: true }); }, 'Limit for a month');
-    for (const [n, ok] of J.months(s)) seg.querySelector(`[data-k$=":${n}"]`).disabled = !ok;
+    seg.classList.add('priced');
+    for (const [n, ok] of J.months(s)) { const b = seg.querySelector(`[data-k$=":${n}"]`); b.disabled = !ok; b.append(el('small', '', J.dollars(n))); }
     for (const r of rows) {
       const bar = el('i');
       bar.style.width = r.n / s.month * 100 + '%';          // against the month, as the bar above
       went.append(add(el('li'), add(el('div'), el('span', '', r.words), el('b', '', J.tokens(r.n))), add(el('div', 'track'), bar)));
     }
     return {
-      title: `${J.tokens(J.left(s))} tokens are left this month`,
+      title: `At most ${J.tokens(s.month)} tokens a month, ${J.dollars(s.month)}`,
       body: [month(s), block('The most it may use in a month', seg, p('told', J.usageSays(s))),
         block('What always holds', list([['yes', 'Each goal has a limit of its own, and stops there to ask'], ['yes', 'No goal starts that the month has no room for'], ['yes', `Every owner gets an email at ${J.tokens(s.month * .8)}, and when nothing more can start`]]))],
       side: [block('Where it went this month', rows.length ? went : p('', 'Nothing used yet. The first reading cost you nothing.'))],
@@ -755,9 +763,10 @@ const screens = {
 /* home while GitHub is disconnected: what it knew is gone, so it says only what it did */
 const blind = s => ({
   title: J.homeSays(s).title,
-  body: [p('lead', 'GitHub is disconnected, and what it had read is deleted. Your app runs as before.'), s.kept.length > 0 && p('', `${s.kept.length === 1 ? 'One goal waits' : s.kept.length + ' goals wait'} until it can read your code again.`)],
+  body: [p('lead', J.ready(s) ? 'It reads it once, in about 6 minutes, and then goes on here. Your app runs as before.' : s.code ? 'It is not connected yet: GitHub waits for an answer. Your app runs as before.' : 'GitHub is disconnected, and what it had read is deleted. Your app runs as before.'),
+    s.kept.length > 0 && block('Waits until it can read your code again', list(s.kept.map(k => ['now', J.wordsOf(k), k.asker && 'Suggested by ' + k.asker])))],
   side: [thisMonth(s), didBlock(s)],
-  foot: [main(J.ready(s) ? 'Let it read your app' : 'Connect GitHub again', 'connect')],
+  foot: [main(J.ready(s) ? 'Let it read your app' : s.code ? 'See how it stands' : 'Connect GitHub again', 'connect')],
 });
 const thisMonth = s => block('This month', month(s), J.monthSays(s) && p('told', J.monthSays(s)), quiet('Change the limit', 'usage'));
 const didBlock = s => block('What it did', s.log.length ? add(el('div', 'did'), ...s.log.map((e, i) => opens(icon(END[e.end][0], e.end), J.wordsOf(e), `${END[e.end][1]}, ${e.day}. ${e.paid ? `${J.tokens(e.used - e.paid)} tokens more, ${J.tokens(e.used)} in all` : `${J.tokens(e.used)} tokens`}`, 'look', i)).reverse()) : p('', J.didSays(s)));
@@ -793,7 +802,7 @@ function month(s, ahead) {
   const n = J.monthUsed(s), m = el('div', 'meter'), bar = el('div', 'track'), part = (cls, v) => { const i = el('i', cls); i.style.width = Math.min(100, v / s.month * 100) + '%'; return i; };
   bar.append(part('', n));
   if (ahead) bar.append(part('may', ahead.most - n));
-  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(s.month)} tokens used`, ahead ? `, up to ${J.tokens(ahead.most)} with ${ahead.both ? 'both goals' : 'this goal'}` : ''), bar);
+  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(s.month)} tokens used`, ahead ? `, up to ${J.tokens(ahead.most)} with ${ahead.both ? 'both goals' : 'this goal'}` : `, ${J.costSays(s)}`), bar);
 }
 
 /* tokens used against the limit, one bar */
@@ -961,7 +970,10 @@ function read() {
     history.replaceState({ state: now.state, era }, '', address(now.step));
     return;
   }
-  now = J.opened(step, kept) || { step: null, state: J.opened('signin', kept).state };
+  // before the page was read there is nothing newer to keep
+  const was = now.step && kept && J.returned(step || 'home', kept, now.step, now.state);
+  now = was && was.state !== kept ? J.opened(step ? was.step : null, was.state) || { step: null, state: was.state } : J.opened(step, kept) || { step: null, state: J.opened('signin', kept).state };
+  if (was && was.state !== kept) history.replaceState({ ...history.state, state: now.state }, '', address(now.step));
   adding = null;
 }
 

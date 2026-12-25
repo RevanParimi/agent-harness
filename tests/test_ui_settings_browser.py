@@ -21,7 +21,7 @@ from test_ui_browser import MODULES, playwright_here  # noqa: E402
 INES, LONG = "ines@crumb.example", "a.rather.long.name.of.a.person@the-bakery-on-the-corner.crumb.example"
 PEOPLE = ["Settings", "People"]
 ASK = [*PEOPLE, "Invite someone"]
-TWO = {"settings", "links", "usage", "home"}          # with two columns on a computer
+TWO = {"settings", "links", "usage", "home", "budget"}          # with two columns on a computer
 
 
 def here(mail, role):
@@ -57,6 +57,11 @@ STATES = {
     "limits, another one chosen": ("home", ["Settings", "Limits", "90M"]),
     "limits with a goal at work": ("home", [*BACKUP, "Home", "Settings", "Limits"]),
     "limits from the budget": ("home", ["There is no backup", "See what", "Change it"]),
+    "limits, a goal that no longer fits": ("home", ["There is no backup", "See what", "Change it", "30M", "Set it to", "Back to this goal"]),
+    "github is back, not read yet": ("home", [*PEOPLE, *here(LONG, "Can suggest"), LONG, "~", "suggest a goal", "Settings", "Connections", "~", "Disconnect it now", "Connect GitHub again", "Choose a repository", "you pick", "Home"]),
+    "the owner of the repository is asked": ("home", ["Settings", "Connections", "~", "Disconnect it now", "Connect GitHub again", "Choose a repository", "~", "you are not the owner", "Home"]),
+    "many changes": ("home", [*PEOPLE, *here(INES, "Can look"), *here("noor@crumb.example", "Can suggest"), *here("mo@crumb.example", "Can look"), *here("lea@crumb.example", "Can look"), "Back to settings", "~"]),
+    "the account while it watches": ("home", [*BACKUP, "later", "Put it live", "you allow it", "Home", "Settings", "Your account", "~"]),
     "the account, with a team": ("home", [*TEAM, "Back to settings", "Your account"]),
 }
 
@@ -146,6 +151,20 @@ const out = { asked: [] }, errors = [];
   // 9. the account goes with its team in mind; Connect leads home again
   await fresh('home', 'gone'); await tap(p, ...states['the account, with a team'][1], '~'); out.lit = [await p.locator('#path li.on .open').innerText(), await text(p, '#walk')]; out.gone = await text(p, '.gone'); await tap(p, 'Back to settings'); out.back = [await step(p)];
   await tap(p, 'Home'); await p.locator('.open[data-step=connect]').click(); out.back.push(await text(p, '.top .me')); await tap(p, 'Home'); out.back.push(await step(p));
+  // 9b. Back changes the screen, never what was done; a new load keeps that
+  await fresh('home', 'back'); await tap(p, ...states['somebody who decides'][1], 'Owner', 'Make them an owner'); await p.locator('.gone summary').click(); await tap(p, 'Take it away now');
+  await p.goBack(); out.gone2 = [await step(p), await p.locator('.someone').count()]; await p.reload(); await p.waitForSelector('#page[aria-busy=false]'); out.gone2.push(await p.locator('.someone').count());
+  await fresh('home', 'backcut'); await tap(p, ...states['connections, a goal at work'][1]); await p.locator('.gone summary').first().click(); await tap(p, 'Disconnect it now');
+  out.backCut = []; for (let i = 0; i < 4; i++) { await p.goBack(); out.backCut.push([await step(p), await text(p, '#screen h2')]); }
+  await p.goForward(); out.backCut.push([await step(p), await text(p, '#screen h2')]);
+  await fresh('home', 'backmonth'); await tap(p, ...states['limits, a goal that no longer fits'][1].slice(0, -1)); await p.goBack();
+  out.backMonth = [await step(p), await text(p, '#screen .in')];
+  await fresh('home', 'less'); await tap(p, ...states['limits, a goal that no longer fits'][1]); out.less = [await text(p, '.told-once'), await p.locator('.foot .main').isDisabled()];
+  // 9c. one answer to "what may it do now", and no way out while a change is watched
+  await fresh('home', 'now'); await tap(p, ...states['the account while it watches'][1]); out.watched = [await text(p, '.facts'), await p.locator('.delete').count(), await text(p, '.gone')];
+  await fresh('home', 'blind'); await tap(p, ...states['github is back, not read yet'][1]); out.unread = [await text(p, '#screen .in'), await text(p, '.foot')];
+  await fresh('home', 'asked'); await tap(p, ...states['the owner of the repository is asked'][1]); out.askedOwner = await text(p, '#screen .in');
+  await fresh('home', 'many'); await tap(p, ...states['many changes'][1].slice(0, -1)); out.many = [await p.locator('#screen .b > .block > .marks li').count(), await text(p, '.rest summary')];
   await p.context().close();
 
   // 10. at the size of a computer, in pages of its own
@@ -217,7 +236,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["me"], "Settings")
         step, title, rows, changed, lit = self.got["settings"]
         self.assertEqual((step, title, lit), ("settings", "Only you decide, and it can only read", "Home"))
-        self.assertEqual([r.split("\n") for r in rows], [["People", "Only you"], ["Connections", "GitHub and Railway"], ["Limits and use", "13.2M of 60M tokens used this month"], ["Your account", "Signed in with GitHub"]])
+        self.assertEqual([r.split("\n") for r in rows], [["People", "Only you"], ["Connections", "GitHub and Railway"], ["Limits and use", "13.2M of 60M tokens used this month, about $6 of $26"], ["Your account", "Signed in with GitHub"]])
         self.assertIn("Nothing yet", changed)
 
     def test_a_wrong_address_is_said_at_the_field_and_stays_there(self):
@@ -263,14 +282,14 @@ class Browser(unittest.TestCase):
 
     def test_the_months_limit_is_changed_where_it_is_needed(self):
         title, words, foot = self.got["usage"]
-        self.assertEqual(title, "46.8M tokens are left this month")
+        self.assertEqual(title, "At most 60M tokens a month, about $26")
         self.assertIn("48M", words)
         self.assertEqual(foot, "Back to this goal")
         self.assertIn("$13 more than now", self.got["wish"][0])
         self.assertEqual(self.got["wish"][1].split("\n"), ["Set it to 90M", "Leave it at 60M"])
         self.assertEqual(self.got["wish"][2], "Limit for a month:90")
         self.assertIn("90M", self.got["month"][0])
-        self.assertEqual(self.got["month"][1:], ["76.8M tokens are left this month", "13.2M of 90M tokens used"])
+        self.assertEqual(self.got["month"][1:], ["At most 90M tokens a month, about $39", "13.2M of 90M tokens used, about $6 of $39"])
         self.assertEqual(self.got["budget"][0], "budget")
         self.assertIn("13.2M of 90M tokens used, up to 33.2M with this goal", self.got["budget"][1])
 
@@ -283,7 +302,7 @@ class Browser(unittest.TestCase):
 
     def test_disconnecting_says_what_goes_with_it_first(self):
         title, shown, words = self.got["links"]
-        self.assertEqual((title, shown), ("It can read your app, and change nothing", False))
+        self.assertEqual((title, shown), ("It can read your app, and change only its own copy", False))
         self.assertIn("the goal that is under way (6.8M tokens)", words)
         step, title, told, foot = self.got["cut"]
         self.assertEqual((step, title), ("links", "It cannot see your code"))
@@ -314,6 +333,33 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["lit"][0], "Home")
         self.assertNotIn("Screen 2", self.got["lit"][1])
         self.assertEqual(self.got["back"], ["settings", "Home", "home"])
+
+    def test_back_changes_the_screen_and_never_what_was_done(self):
+        self.assertEqual(self.got["gone2"], ["people", 1, 1])
+        self.assertEqual(self.got["backCut"][:3], [["settings", "Only you decide, and it cannot see your code"], ["home", "It can no longer see your app."], ["home", "It can no longer see your app."]])
+        self.assertTrue(all("no longer" in title or "cannot see" in title for _, title in self.got["backCut"]), self.got["backCut"])
+        self.assertEqual(self.got["backMonth"][0], "budget")
+        self.assertIn("of 30M tokens used", self.got["backMonth"][1])
+
+    def test_a_goal_that_no_longer_fits_the_month_gets_a_limit_that_does(self):
+        self.assertEqual(self.got["less"], ["Your limit for this goal is now 10M, as 16.8M are left this month.", False])
+
+    def test_the_account_says_what_it_may_do_now_and_stays_while_it_watches(self):
+        facts, delete, words = self.got["watched"]
+        self.assertIn("Put one change live", facts)
+        self.assertEqual(delete, 0)
+        self.assertIn("30 minutes at most", words)
+
+    def test_connected_and_not_read_yet_is_not_called_disconnected(self):
+        words, foot = self.got["unread"]
+        self.assertIn("GitHub is connected again", words)
+        self.assertNotIn("is disconnected", words)
+        self.assertIn("Suggested by " + LONG, words)
+        self.assertEqual(foot, "Let it read your app")
+        self.assertIn("GitHub waits for an answer", self.got["askedOwner"])
+
+    def test_a_long_list_of_changes_says_that_there_are_more(self):
+        self.assertEqual(self.got["many"], [6, "Show 2 more"])
 
     def test_at_the_size_of_a_computer(self):
         self.assertEqual(len(self.got["full"]), 2 * len(STATES))

@@ -56,14 +56,14 @@ class Settings(unittest.TestCase):
         self.assertEqual(says(self.team((INES, "decide"))), "Two people decide, and it can only read")
         busy = self.walk(self.home(), "home", *BACKUP, "home")[1]
         self.assertEqual(says(busy), "Only you decide, and it changes only its own copy")
-        self.assertEqual(says({**busy, "stands": "watching"}), "Only you decide, and one change is being put live")
+        self.assertEqual(says({**busy, "stands": "watching"}), "Only you decide, and one change is live and being watched")
         self.assertEqual(says(self.walk(self.home(), "links", "offCode")[1]), "Only you decide, and it cannot see your code")
 
     def test_each_row_says_how_it_stands(self):
         rows = self.call("settingsSays", self.home())
-        self.assertEqual((rows["people"], rows["links"], rows["usage"]), ("Only you", "GitHub and Railway", "13.2M of 60M tokens used this month"))
+        self.assertEqual((rows["people"], rows["links"], rows["usage"]), ("Only you", "GitHub and Railway", "13.2M of 60M tokens used this month, about $6 of $26"))
         rows = self.call("settingsSays", self.team((INES, "look"), (NOOR, "decide", "waits"), month=90))
-        self.assertEqual((rows["people"], rows["usage"]), ("You and one other. One invitation is not answered", "13.2M of 90M tokens used this month"))
+        self.assertEqual((rows["people"], rows["usage"]), ("You and one other. One invitation is not answered", "13.2M of 90M tokens used this month, about $6 of $39"))
         self.assertEqual(self.call("settingsSays", self.team((INES, "look", "waits")))["people"], "Only you. One invitation is not answered")
         self.assertEqual(self.call("settingsSays", self.home(cloud=False))["links"], "GitHub. Railway is not connected")
         self.assertEqual(self.call("settingsSays", self.home(cloud=False, lost="Wednesday"))["links"], "GitHub. Railway no longer lets it in")
@@ -161,6 +161,11 @@ class Settings(unittest.TestCase):
         self.assertEqual((step, end["log"][-1]["asker"], end["asker"]), ("home", INES, None))
         self.assertIsNone(self.walk(end, "home", ["pick", "speed"])[1]["asker"])
 
+    def test_a_goal_suggested_while_it_is_blind_says_when_it_can_start(self):
+        _, cut = self.walk(self.team((INES, "suggest")), "links", "offCode")
+        _, state = self.walk(cut, "people", ["open", INES], "suggest")
+        self.assertIn("once it can read your code again", self.call("toldOf", state))
+
     def test_only_who_may_can_suggest(self):
         for role, waits, count in (("look", (), 0), ("suggest", ("waits",), 0), ("suggest", (), 1), ("decide", (), 1), ("own", (), 1)):
             _, state = self.walk(self.team((INES, role, *waits)), "people", ["open", INES], "suggest")
@@ -179,6 +184,7 @@ class Settings(unittest.TestCase):
         step, state = self.walk(self.home(), "home", "settings", "usage", ["pick", 90])
         self.assertEqual((state["month"], self.call("left", state)), (60, 46.8))
         self.assertIn("$39", self.call("usageSays", state))
+        self.assertEqual(self.call("usageSays", self.home()), "It counts from 0 again on the 1st.")          # the price stands in the headline
         self.assertIn("$13 more than now", self.call("usageSays", state))
         step, saved = self.walk(state, step, "save")
         self.assertEqual((step, saved["month"], saved["wish"], self.call("left", saved), saved["told"]), ("usage", 90, None, 76.8, "month"))
@@ -227,6 +233,17 @@ class Settings(unittest.TestCase):
         self.assertEqual((step, state["stands"], self.call("raised", state)), ("limit", None, 20))
         self.assertEqual(self.walk(state, step, "more")[0], "working")
         self.assertEqual(self.walk(there, "usage", "home")[1]["stands"], "limit")
+
+    def test_a_lower_month_lowers_the_goals_limit_and_says_so(self):
+        _, budget = self.walk(self.home(), "home", ["pick", "backup"], "next")
+        self.assertEqual(budget["limit"], 20)
+        step, state = self.walk(budget, "budget", "usage", ["pick", 30], "save", "back")
+        self.assertEqual((step, state["limit"], self.call("fits", state), state["told"]), ("budget", 10, True, "less"))
+        self.assertEqual(self.call("toldOf", state), "Your limit for this goal is now 10M, as 16.8M are left this month.")
+        # with room for it, or with room for none, it is left as it is
+        self.assertEqual([self.walk(budget, "budget", "usage", "back")[1][k] for k in ("limit", "told")], [20, None])
+        none = {**budget, "month": 60, "log": [{**budget["log"][0], "used": 55}]}
+        self.assertEqual([self.walk(none, "budget", "usage", "back")[1][k] for k in ("limit", "told")], [20, None])
 
     def test_where_it_went_adds_up_to_what_was_used(self):
         _, state = self.walk(self.home(), "home", *BACKUP, "home")
@@ -288,6 +305,7 @@ class Settings(unittest.TestCase):
         self.assertEqual(self.call("opened", "home", cut), {"step": "home", "state": cut})          # a new load gives nothing back
         step, state = self.walk(cut, "home", "connect", "code", "yes")
         self.assertEqual((step, state["cut"]), ("connect", True))          # connected, but not read again yet
+        self.assertEqual(self.call("homeSays", state)["title"], "GitHub is connected again. It has not read your app yet.")
         step, state = self.walk(state, step, "read", "later", "home")
         self.assertEqual((step, state["cut"], state["code"], state["done"], state["people"]), ("home", False, "one", ["mail"], []))
         # a step chosen on the path is shown in a state that can be
@@ -356,6 +374,15 @@ class Settings(unittest.TestCase):
         self.assertEqual(self.walk(alone, "account", "gone")[1]["told"], "gone")
         self.assertEqual(self.walk(both, "account", "gone")[1]["told"], "gone-only")
         self.assertIn("both connections", self.call("goneSays", self.home()))
+        # paid work goes with it, and it says so
+        _, busy = self.walk(self.home(), "home", *BACKUP, "home")
+        self.assertIn("the goal that is under way (6.8M tokens)", self.call("goneSays", busy))
+        # while a change is watched somebody must be able to put the old version back
+        watched = {**busy, "stands": "watching"}
+        self.assertEqual(self.call("mayGo", watched), False)
+        self.assertEqual(self.walk(watched, "account", "gone"), ("account", watched))
+        owned = {**both, **{k: watched[k] for k in ("stands", "goal")}}
+        self.assertEqual((self.call("mayGo", owned), self.walk(owned, "account", "gone")[0]), (True, "signin"))
         self.assertNotIn("other", self.call("goneSays", self.home()))
 
     # ---- what was changed ----
@@ -372,6 +399,115 @@ class Settings(unittest.TestCase):
         # looking and choosing writes nothing
         _, looked = self.walk(self.home(), "settings", "people", "invite", ["typing", "a"], ["role", "decide"], "back", ["open", None], "back", "back", "usage", ["pick", 90], "leave", "back", "links", "back")
         self.assertEqual(looked["acts"], [])
+
+    def test_every_way_a_connection_changes_is_written_down(self):
+        last = lambda state: state["acts"][-1]["text"]
+        _, cut = self.walk(self.home(), "links", "offCode")
+        for way, words in (("yes", "You connected GitHub again"), ("all", "You connected GitHub again, with all your repositories")):
+            _, state = self.walk(cut, "connect", "code", way)
+            self.assertEqual((last(state), len(state["acts"])), (words, 2))
+        _, state = self.walk(cut, "connect", "code", "asked")
+        self.assertEqual(len(state["acts"]), 1)          # not before the owner says yes
+        self.assertEqual(last(self.walk(state, "connect", "owner")[1]), "You connected GitHub again")
+        _, state = self.walk(self.home(code="all"), "links", "narrow", "yes")
+        self.assertEqual([a["text"] for a in state["acts"]], ["You let it into one repository only"])
+        _, state = self.walk(self.home(), "links", "lost")
+        self.assertEqual(last(state), "Railway no longer lets it in")
+        self.assertEqual(last(self.walk(state, "links", "cloud", "yes")[1]), "You connected Railway again")
+        self.assertEqual(last(self.walk(self.home(), "links", "offCloud", "cloud", "yes")[1]), "You connected Railway again")
+        self.assertEqual(last(self.walk(self.home(cloud=False), "links", "cloud", "yes")[1]), "You connected Railway")
+        # before the first reading there are no settings yet, and nothing is written
+        self.assertEqual(self.walk(self.call("start"), "connect", "code", "yes", "cloud", "yes")[1]["acts"], [])
+
+    # ---- one answer on every screen ----
+
+    def test_what_it_may_do_now_is_the_same_everywhere(self):
+        _, busy = self.walk(self.home(), "home", *BACKUP, "home")
+        says = lambda state: [self.call("mayNow", state)[k] for k in ("settings", "account", "links")]
+        self.assertEqual(says(self.home()), ["it can only read", "Read only", "It can read your app, and change nothing"])
+        self.assertEqual(says(busy), ["it changes only its own copy", "Change its own copy", "It can read your app, and change only its own copy"])
+        self.assertEqual(says({**busy, "stands": "watching"}), ["one change is live and being watched", "Put one change live", "Right now it may change your app, for one change"])
+        self.assertEqual(says(self.home(cloud=False))[2], "It can read your code, and change nothing")
+        self.assertEqual(says(self.home(cloud=False, lost="Wednesday"))[2], "Railway no longer lets it in")
+        self.assertEqual(says(self.home(code=None, repo=None))[1:], ["Read only", "It cannot see your code"])
+        self.assertEqual(says(self.home(code=None, repo=None, cloud=False))[1], "Nothing")
+
+    # ---- Back changes the screen, never what was done ----
+
+    def back(self, to, kept, at, now):
+        got = self.call("returned", to, kept, at, now)
+        return got["step"], got["state"]
+
+    def test_back_brings_nobody_in_again(self):
+        team = self.team((INES, "own"))
+        person = {**team, "who": INES}
+        _, after = self.walk(person, "person", "remove")
+        step, state = self.back("person", person, "people", after)
+        self.assertEqual((step, state["people"], len(state["acts"])), ("people", [], len(after["acts"])))
+        step, state = self.back("settings", team, "people", after)
+        self.assertEqual((step, state["people"]), ("settings", []))
+        # a role that was saved, and an invitation that was sent
+        _, less = self.walk(person, "person", ["role", "look"], "save")
+        self.assertEqual(self.role(self.back("people", team, "person", less)[1], INES), "look")
+        _, sent = self.walk(self.home(), "invite", ["typing", INES], ["send", INES])
+        step, state = self.back("invite", self.home(guest={"mail": INES, "role": "look"}), "people", sent)
+        self.assertEqual((step, len(state["people"]), state["guest"]["mail"]), ("invite", 1, ""))
+
+    def test_back_connects_nothing_again_and_deleted_work_stays_deleted(self):
+        _, busy = self.walk(self.home(), "home", *BACKUP, "home")
+        _, cut = self.walk(busy, "links", "offCode")
+        for to in ("settings", "links", "home"):
+            step, state = self.back(to, busy, "links", cut)
+            self.assertEqual((step, state["code"], state["stands"], state["log"], state["told"]), (to, None, None, cut["log"], None))
+        # a screen of the work itself is no longer there
+        step, state = self.back("working", {**busy, "stands": None}, "links", cut)
+        self.assertEqual((step, state["cut"], state["stands"]), ("home", True, None))
+        _, off = self.walk(busy, "links", "offCloud")
+        step, state = self.back("home", busy, "links", off)
+        self.assertEqual((state["cloud"], state["stands"], state["goal"]), (False, "working", "backup"))
+        # connected again: Back from there does not disconnect it
+        _, again = self.walk(cut, "connect", "code", "yes")
+        step, state = self.back("github-code", cut, "connect", again)
+        self.assertEqual((step, state["code"], state["cut"]), ("home", "one", True))
+
+    def test_back_from_a_connection_keeps_the_goal_that_is_under_way(self):
+        _, busy = self.walk(self.home(), "home", *BACKUP, "home")
+        _, off = self.walk(busy, "links", "offCloud")
+        # Railway is connected again and it reads: the goal at work lies under that, and comes back
+        at, state = self.walk(off, "links", "cloud", "yes")
+        self.assertEqual((at, state["stands"]), ("reading", None))
+        step, state = self.back("links", off, at, state)
+        self.assertEqual((step, state["cloud"], state["stands"], state["goal"], state["under"]), ("links", True, "working", "backup", None))
+        # and from the work itself, opened after the change
+        at, state = self.walk(off, "home", "open")
+        step, state = self.back("home", busy, at, state)
+        self.assertEqual((step, state["cloud"], state["stands"], state["goal"]), ("home", False, "working", "backup"))
+        # let into one repository only: an entry from before does not open the others again
+        every = self.home(code="all")
+        _, one = self.walk(every, "links", "narrow", "yes")
+        self.assertEqual(self.back("links", every, "links", one)[1]["code"], "one")
+        # a page that led to a goal which is gone leads to the settings
+        _, cut = self.walk(busy, "links", "offCode")
+        self.assertIsNone(self.back("usage", {**busy, "back": "budget"}, "links", cut)[1]["back"])
+
+    def test_back_keeps_the_months_limit_and_the_goal_that_was_written(self):
+        _, budget = self.walk(self.home(), "home", ["pick", "backup"], ["words", "Copy every order"], "next")
+        _, saved = self.walk(budget, "budget", "usage", ["pick", 90], "save")
+        step, state = self.back("budget", budget, "usage", saved)
+        self.assertEqual((step, state["month"], state["words"], state["back"]), ("budget", 90, "Copy every order", None))
+        _, lower = self.walk(budget, "budget", "usage", ["pick", 30], "save")
+        self.assertEqual([self.back("budget", budget, "usage", lower)[1][k] for k in ("month", "limit", "told")], [30, 10, "less"])
+        step, state = self.back("goal", budget, "budget", state)
+        self.assertEqual((step, state["month"], state["words"]), ("goal", 90, "Copy every order"))
+
+    def test_back_still_takes_back_a_choice_that_is_no_setting(self):
+        _, budget = self.walk(self.home(), "home", ["pick", "backup"], "next")
+        self.assertEqual(self.back("home", self.home(), "budget", budget), ("home", self.home()))
+        chosen = {**self.team((INES, "look")), "who": INES, "wish": "decide"}          # nothing was saved in between: it is as it was left
+        self.assertEqual(self.back("person", chosen, "home", {**chosen, "wish": None}), ("person", chosen))
+        # and after "start again" an older life is left as it was
+        team = self.team((INES, "look"))
+        self.assertEqual(self.back("people", team, "signin", self.call("start")), ("people", team))
 
     # ---- all of it ----
 

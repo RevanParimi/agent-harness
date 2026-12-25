@@ -292,6 +292,10 @@ details[open] .more{transform:rotate(180deg)}
 .role.r-look>i{width:3px}
 .marks .done .ic{color:var(--ink2)}
 .seg+.told{margin-top:10px}
+.priced button{padding:5px 0 6px;line-height:1.2}
+.priced small{display:block;font-size:13px;font-weight:400;color:var(--ink2)}
+.rest{margin-top:10px}
+.rest .marks{padding-bottom:12px}
 .went{display:grid;gap:14px}
 .went li>div:first-child{display:flex;justify-content:space-between;gap:14px;line-height:1.32}
 .went span{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}

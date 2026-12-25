@@ -104,7 +104,7 @@ const subs = {
 /* Who may do what: four steps, the highest first. Each may do all that the ones below it may. */
 const ROLES = [
   { id: 'own', name: 'Owner', can: 'Also invites people, connects and disconnects, and sets the limit for a month.', says: 'owns this app too', let: 'Make them an owner too' },
-  { id: 'decide', name: 'Can decide', can: 'Also starts goals, puts changes live, sends them back and undoes them, within your limits.', says: 'can decide', let: 'Let them decide' },
+  { id: 'decide', name: 'Can decide', can: 'Also starts goals, puts changes live, sends them back and undoes them. May use up the whole limit for a month.', says: 'can decide', let: 'Let them decide' },
   { id: 'suggest', name: 'Can suggest', can: 'Also writes goals. They wait until somebody who decides starts them.', says: 'can suggest goals', let: 'Let them suggest goals' },
   { id: 'look', name: 'Can look', can: 'Sees your app, every goal and receipt, and what was used. Changes nothing.', says: 'can look', let: 'Let them only look' },
 ];
@@ -246,7 +246,8 @@ const SAYS = {
   role: s => `Saved. ${s.who} ${roleOf(personOf(s).role).says} from now on.`,
   removed: s => `${s.who} can no longer open anything here.`,
   'taken-back': s => `The invitation is taken back. The link we sent to ${s.who} no longer works.`,
-  suggested: s => `${s.kept.at(-1).asker} suggests a goal. It waits on this page until you start it.`,
+  suggested: s => `${s.kept.at(-1).asker} suggests a goal. ${s.cut ? 'You can start it once it can read your code again.' : 'It waits on this page until you start it.'}`,
+  less: s => `Your limit for this goal is now ${tokens(s.limit)}, as ${tokens(left(s))} are left this month.`,
   month: s => `Saved. From now on it may use ${tokens(s.month)} tokens a month, ${dollars(s.month)}.`,
 };
 const toldOf = state => SAYS[state.told] ? SAYS[state.told](state) : state.told === 'proved' ? `Done, and it works. ${goals.find(g => g.id === state.log.at(-1).goal).proof}.`
@@ -414,7 +415,7 @@ function where(state) {
 /* what the chosen limit for a month means */
 function usageSays(state) {
   const n = state.wish || state.month, least = months(state).filter(([, ok]) => !ok).at(-1), cost = m => Math.round(m * RATE), diff = Math.abs(cost(n) - cost(state.month));
-  return `${dollars(n).replace('about', 'About')} a month at the very most${diff ? `, $${diff} ${n > state.month ? 'more' : 'less'} than now` : ''}. It counts from 0 again on the 1st.`
+  return `${diff ? `${dollars(n).replace('about', 'About')} a month at the very most, $${diff} ${n > state.month ? 'more' : 'less'} than now. ` : ''}It counts from 0 again on the 1st.`
     + (least ? ` ${tokens(least[0])} is not possible now: ${rest(state) + (state.under ? rest(state.under) : 0) ? `with what the goal at work may still take, it comes to ${tokens(floor(state))}` : `${tokens(monthUsed(state))} are used already`}.` : '');
 }
 
@@ -425,6 +426,11 @@ const firstLimit = state => {
   return can.find(n => n >= goalOf(state).guess[1]) || can.at(-1) || LIMITS[0];
 };
 const fits = state => state.limit <= left(state);
+/* the month went down: a goal's limit that no longer fits goes down with it, where the month has room for one at all */
+function fitted(state) {
+  const most = LIMITS.filter(n => n <= left(state)).at(-1);
+  return fits(state) || !most ? state : { ...state, limit: most, told: 'less' };
+}
 /* at the limit: how far it can go up */
 const raised = state => Math.max(state.limit, Math.min(state.limit + 10, Math.floor(left(state) + state.paid)));
 
@@ -487,7 +493,7 @@ const COUNT = ['No', 'One', 'Two', 'Three'];
 function homeSays(state) {
   if (state.stands === 'approve') return { asks: state.sent ? state.said.at(-1).it ? 'Put right. It waits for you.' : 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.', title: wordsOf(state) };
   if (state.stands === 'limit') return { asks: `It stopped at your limit, ${tokens(state.limit)}`, title: 'May it go on?' };
-  if (state.cut) return { title: 'It can no longer see your app.' };
+  if (state.cut) return { title: ready(state) ? 'GitHub is connected again. It has not read your app yet.' : 'It can no longer see your app.' };
   if (state.lost && !state.stands) return { asks: 'Railway no longer lets it in', title: 'Connect it again?' };
   const all = open(state), n = all.length, still = all.some(g => g.id === 'mail') && 'Order emails still do not go out. ';
   if (state.stands === 'working') return { title: still ? still + 'It is working on another goal.' : 'It is working on your goal' };
@@ -521,6 +527,9 @@ const today = state => DAYS[Math.max(0, state.log.length - (state.stands || !sta
 const did = (state, text) => ({ ...state, acts: [...state.acts, { text, day: today(state) }] });
 const roleOf = id => ROLES.find(r => r.id === id);
 const mine = state => (state.by === 'email' && state.mail) || MAIL;
+/* a connection that comes back, once there are settings */
+const gotCode = (state, how = '') => state.cut ? did(state, 'You connected GitHub again' + how) : state;
+const gotCloud = state => state.scanned ? did(state, `You connected Railway${state.lost || state.acts.some(a => a.text.includes('Railway')) ? ' again' : ''}`) : state;
 /* everybody, you first */
 const team = state => [{ mail: mine(state), role: 'own', in: true, you: true }, ...state.people];
 const personOf = state => state.people.find(p => p.mail === state.who) || null;
@@ -533,14 +542,24 @@ function peopleSays(state) {
   const here = team(state).filter(p => p.in).length, some = team(state).filter(mayDecide).length;
   return (some === 1 ? 'Only you decide' : some < here ? `${Word(some)} of ${number(here)} people decide` : some === 2 ? 'Both of you decide' : `All ${number(some)} of you decide`) + ' what goes live';
 }
+/* what it may do at this moment, for every screen that says it */
+function mayNow(state) {
+  if (!ready(state)) return { settings: state.cloud ? 'it cannot see your code' : 'it cannot see your app', account: state.cloud ? 'Read only' : 'Nothing', links: 'It cannot see your code' };
+  if (state.stands === 'watching') return { settings: 'one change is live and being watched', account: 'Put one change live', links: 'Right now it may change your app, for one change' };
+  const copy = !!state.stands;
+  return { settings: copy ? 'it changes only its own copy' : 'it can only read', account: copy ? 'Change its own copy' : 'Read only',
+    links: state.lost ? 'Railway no longer lets it in' : `It can read your ${state.cloud ? 'app' : 'code'}, and change ${copy ? 'only its own copy' : 'nothing'}` };
+}
+/* the month in dollars, beside the tokens and after them */
+const costSays = state => `about $${Math.round(monthUsed(state) * RATE)} of $${Math.round(state.month * RATE)}`;
 /* the settings on one page: a sentence, and how each part of them stands */
 function settingsSays(state) {
   const some = team(state).filter(mayDecide).length, others = state.people.filter(p => p.in).length, wait = state.people.length - others;
   return {
-    title: `${some === 1 ? 'Only you' : Word(some) + ' people'} decide, and ${!ready(state) ? 'it cannot see your code' : state.stands === 'watching' ? 'one change is being put live' : state.stands ? 'it changes only its own copy' : 'it can only read'}`,
+    title: `${some === 1 ? 'Only you' : Word(some) + ' people'} decide, and ${mayNow(state).settings}`,
     people: (others ? `You and ${number(others)} other${others > 1 ? 's' : ''}` : 'Only you') + (wait ? `. ${Word(wait)} invitation${wait > 1 ? 's are' : ' is'} not answered` : ''),
     links: ready(state) ? state.cloud ? 'GitHub and Railway' : `GitHub. Railway ${state.lost ? 'no longer lets it in' : 'is not connected'}` : state.cloud ? 'Railway. GitHub is not connected' : 'Nothing is connected',
-    usage: `${tokens(monthUsed(state))} of ${tokens(state.month)} tokens used this month`,
+    usage: `${tokens(monthUsed(state))} of ${tokens(state.month)} tokens used this month, ${costSays(state)}`,
     account: state.by === 'email' ? `Signed in as ${mine(state)}` : 'Signed in with GitHub',
   };
 }
@@ -569,17 +588,24 @@ function cutCode(state) {
   const next = { ...state, log, kept: state.kept.filter(k => !kept.includes(k)), stands: null, code: null, repo: null, cut: true, told: 'off-code' };
   return did(clear(next), 'You disconnected GitHub');
 }
-function cutSays(state) {
+/* what was paid for and goes with it, in words */
+function lostWork(state) {
   const { now, kept } = madeOf(state), gone = [now && `the goal that is under way (${tokens(spent(state, state.stands) + state.paid)} tokens)`, kept.length > 0 && `the kept work of ${kept.length === 1 ? 'one goal' : number(kept.length) + ' goals'}`].filter(Boolean);
+  return gone.length ? `${gone.join(' and ')}. The tokens stay used.` : null;
+}
+function cutSays(state) {
+  const { kept } = madeOf(state), work = lostWork(state);
   return 'It can no longer read your code, and what it had read is deleted at once. Your app runs as before, and what is live stays live.'
-    + (gone.length ? ` Deleted with it, as it was made from your code: ${gone.join(' and ')}. The tokens stay used.` : '') + (state.kept.length > kept.length ? ' Goals that have not started stay on your list.' : '');
+    + (work ? ` Deleted with it, as it was made from your code: ${work}` : '') + (state.kept.length > kept.length ? ' Goals that have not started stay on your list.' : '');
 }
 /* deleting an account: the app goes with its last owner */
+/* the last one cannot go while a change is watched: nobody could put the old version back */
+const mayGo = state => state.stands !== 'watching' || heirs(state).length > 0;
 const heirs = state => state.people.filter(p => p.in && p.role === 'own');
 function goneSays(state) {
   const heir = heirs(state)[0], n = state.people.length;
   if (heir) return `This deletes your name and email address. The app stays with ${heir.mail}, who owns it too, with both connections. It cannot be taken back.`;
-  return `This deletes your name and email address, both connections and everything it has read. Your app stays as it is. It cannot be taken back.` + (n ? ` ${n === 1 ? 'One other person loses' : Word(n) + ' other people lose'} their way in: to leave it to one of them, make them an owner first.` : '');
+  return `This deletes your name and email address, both connections and everything it has read. Your app stays as it is. It cannot be taken back.` + (lostWork(state) ? ` Deleted with it: ${lostWork(state)}` : '') + (n ? ` ${n === 1 ? 'One other person loses' : Word(n) + ' other people lose'} their way in: to leave it to one of them, make them an owner first.` : '');
 }
 
 /* who signs in again and has something here comes home */
@@ -599,7 +625,7 @@ const ways = {
   connect: {
     code: s => ['github-code', s],
     repo: (s, repo) => ['connect', s.code !== 'all' ? s : repo === REPO ? { ...s, repo } : { ...s, told: 'other' }],          // the example knows one app
-    owner: s => ['connect', s.code === 'asked' ? { ...s, code: 'one', told: 'owner' } : s],
+    owner: s => ['connect', s.code === 'asked' ? gotCode({ ...s, code: 'one', told: 'owner' }) : s],
     cloud: s => ['railway', { ...s, back: null }],
     account: s => ['account', s],
     // once there is a home, what goes with a connection is said in the settings
@@ -611,16 +637,16 @@ const ways = {
   account: {
     back: s => [s.back || 'connect', { ...s, back: null }],
     out: s => ['signin', { ...s, by: null, back: null, told: 'out' }],
-    gone: s => ['signin', { ...start(), told: heirs(s).length ? 'gone-only' : 'gone' }],
+    gone: s => mayGo(s) ? ['signin', { ...start(), told: heirs(s).length ? 'gone-only' : 'gone' }] : ['account', s],
   },
   'github-code': {
-    yes: s => [s.back || 'connect', { ...s, code: 'one', repo: REPO, back: null }],
-    all: s => ['connect', { ...s, code: 'all', repo: null, back: null }],
+    yes: s => [s.back || 'connect', { ...(s.scanned && s.code === 'all' ? did(s, 'You let it into one repository only') : s.code ? s : gotCode(s)), code: 'one', repo: REPO, back: null }],
+    all: s => ['connect', { ...(s.code ? s : gotCode(s, ', with all your repositories')), code: 'all', repo: null, back: null }],
     asked: s => ['connect', { ...s, code: 'asked', repo: REPO, back: null }],
     no: s => [s.back || 'connect', { ...s, told: 'no-code', back: null }],
   },
   railway: {
-    yes: s => [['scan', 'home', 'links'].includes(s.back) ? 'reading' : s.back || 'connect', { ...s, cloud: true, lost: null, back: null }],
+    yes: s => [['scan', 'home', 'links'].includes(s.back) ? 'reading' : s.back || 'connect', { ...gotCloud(s), cloud: true, lost: null, back: null }],
     no: s => [s.back || 'connect', { ...(['home', 'links'].includes(s.back) ? restored(s) : s), told: 'no-cloud', back: null }],
   },
   reading: { later: s => ['scan', { ...chosen(s), scanned: true, cut: false }] },
@@ -764,7 +790,7 @@ const ways = {
     // while a change is watched it must be able to put the old version back
     offCode: s => ['links', ready(s) && s.stands !== 'watching' ? cutCode(s) : s],
     offCloud: s => ['links', s.cloud && s.stands !== 'watching' ? did({ ...s, cloud: false, told: 'off-cloud' }, 'You disconnected Railway') : s],
-    lost: s => ['links', s.cloud && s.stands !== 'watching' ? { ...s, cloud: false, lost: today(s) } : s],
+    lost: s => ['links', s.cloud && s.stands !== 'watching' ? did({ ...s, cloud: false, lost: today(s) }, 'Railway no longer lets it in') : s],
     back: s => ['settings', s],
     home: s => ['home', s],
   },
@@ -772,7 +798,10 @@ const ways = {
     pick: (s, n) => ['usage', months(s).some(([m, ok]) => ok && m === n) ? { ...s, wish: n === s.month ? null : n } : s],
     save: s => ['usage', s.wish ? did({ ...s, month: s.wish, wish: null, told: 'month' }, `You changed the month’s limit from ${tokens(s.month)} to ${tokens(s.wish)}`) : s],
     leave: s => ['usage', { ...s, wish: null }],
-    back: s => [s.back || 'settings', { ...s, stands: s.back === 'limit' ? null : s.stands, back: null, wish: null }],
+    back: s => {
+      const next = { ...s, stands: s.back === 'limit' ? null : s.stands, back: null, wish: null };
+      return [s.back || 'settings', s.back === 'budget' ? fitted(next) : next];
+    },
     home: s => { const next = { ...s, back: null, wish: null }; return ['home', s.back === 'budget' ? away(next) : next]; },
   },
 };
@@ -815,7 +844,19 @@ function opened(step, kept) {
   return { step, state };
 }
 
-const api = { ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
+/* Back changes the screen, never what was done in the settings: an entry of the history from before such a change gets what is true now.
+   People, the month and the list of changes stand beside every goal; a connection takes work with it, so there the goals are today's too. */
+function returned(step, kept, at, state) {
+  if (!kept || kept.acts.length >= state.acts.length) return { step, state: kept };
+  const inside = stepOf(step) === HOME, same = ['code', 'repo', 'cloud', 'lost', 'cut'].every(k => kept[k] === state[k]);
+  const now = { ...(same ? kept : leads(at, 'home') ? ways[at].home(state)[1] : restoredAt(state)), people: state.people, month: state.month, acts: state.acts, guest: GUEST, wish: null, told: null, taken: null };
+  if (same || inside) Object.assign(now, { who: kept.who, back: same ? kept.back : null });
+  const to = same || inside ? step : 'home';
+  return { step: to === 'person' && kept.who && !personOf(now) ? 'people' : to, state: to === 'budget' ? fitted(now) : now };
+}
+const restoredAt = state => state.under ? restored(state) : state;
+
+const api = { returned, mayNow, mayGo, costSays, ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);
