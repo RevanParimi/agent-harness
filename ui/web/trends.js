@@ -69,7 +69,7 @@ function chart(p, { value, parts, figure, told, hint, label, top }) {
   plot.append(bars);
 
   const under = el('p', weeks.length <= 7 ? 'each' : 'ends'), n = weeks.length;
-  under.append(...(n <= 7 ? weeks : [weeks[0], weeks[n >> 1], weeks[n - 1]]).map(w => el('span', '', w.going ? 'This week' : short(w.key))));
+  under.append(...(n <= 7 ? weeks : [weeks[0], weeks[n >> 1], weeks[n - 1]]).map(w => el('span', '', (w.going ? 'This week' : short(w.key)).replace(' ', '\n'))));
   const said = el('p', 'told'), foot = el('div', 'tell');
   said.setAttribute('aria-live', 'polite');
   const open = keyed('open:' + p.id, button('rest', 'See this week', () => Shell.visit(addressOf(weeks[picked].key))));
@@ -92,7 +92,8 @@ function chart(p, { value, parts, figure, told, hint, label, top }) {
     picked = picked === i ? null : i;
     all(picked, true);
   };
-  foot.append(said, open);
+  Parts.slides(bars, at, i => { picked = i; all(i, true); });
+  foot.append(said, ...(p.id === 'per' ? [Parts.slideHint()] : []), open);
   p.append(plot, under, foot);
   show(null, false);
   return p;
@@ -136,31 +137,35 @@ const CHANGE = { less: 'Fewer', more: 'More', same: 'No clear change', few: 'Too
 const reads2 = (c, side) => c[side] == null ? '–' : c.key === 'tokens' ? tokens(c[side]) : c.key === 'each' ? c[side].toFixed(1) : c.key === 'finished' ? String(c[side]) : percent(c[side]);
 
 function against(v) {
-  const p = panel('against', 'The last two weeks against the two before'), table = el('table'), head = el('tr');
-  head.append(el('td'));
-  for (const s of v.spans) { const th = el('th', '', s.replace(/([A-Z][a-z]{2})[a-z]+/g, '$1')); th.scope = 'col'; head.append(th); }
+  const p = panel('against', 'The last two weeks against the two before'), table = el('table'), head = el('tr'), short3 = s => s.replace(/([A-Z][a-z]{2})[a-z]+/g, '$1');
+  // on a phone each line is a card (page.css); the roles keep it a table for a screen reader
+  const as = (e, role) => { e.setAttribute('role', role); return e; };
+  as(table, 'table');
+  as(head, 'row');
+  head.append(as(el('td'), 'cell'));
+  for (const s of v.spans) { const th = as(el('th', '', short3(s)), 'columnheader'); th.scope = 'col'; head.append(th); }
   table.append(head);
   for (const c of v.compare) {
-    const row = el('tr'), name = el('th', '', MEASURE[c.key]), moved = c.change === 'less' || c.change === 'more';
+    const row = as(el('tr'), 'row'), name = as(el('th', '', MEASURE[c.key]), 'rowheader'), moved = c.change === 'less' || c.change === 'more';
     const alike = v.fair && moved && v.fair[c.key], sure = moved && (!alike || alike.change === c.change) && !(c.key === 'tokens' && v.doubt);     // moved by another mix of work: said, not stressed
     name.scope = 'row';
     const word = c.key === 'tokens' && moved ? `${L.howFar(c.by)} ${c.change}` : c.key === 'finished' ? 'This week is not over' : c.key === 'handed' && moved ? `${CHANGE[c.change]}, no fault by itself` : CHANGE[c.change];
     if (word) name.append(el('small', sure ? 'sure' : '', word));
     row.append(name);
     ['before', 'now'].forEach((side, i) => {
-      const cell = el('td', '', reads2(c, side));
+      const cell = as(el('td', side, reads2(c, side)), 'cell');
       if (c.counts) cell.append(el('small', '', `${c.counts[i].n} of ${c.counts[i].of}`));
       row.append(cell);
     });
     table.append(row);
     if (!alike) continue;
-    const rest = el('tr', 'rest1'), what = el('th', '', `Without ${v.fair.said}`);
+    const rest = as(el('tr', 'rest1'), 'row'), what = as(el('th', '', `Without ${v.fair.said}`), 'rowheader');
     what.scope = 'row';
     what.append(el('small', '', alike.change === c.change ? `Still ${alike.change === 'less' ? 'fewer' : 'more'}` : CHANGE[alike.change]));
-    rest.append(what, el('td', '', reads2({ ...alike, key: c.key }, 'before')), el('td', '', reads2({ ...alike, key: c.key }, 'now')));
+    rest.append(what, ...['before', 'now'].map(side => as(el('td', side, reads2({ ...alike, key: c.key }, side)), 'cell')));
     table.append(rest);
   }
-  p.append(table, el('p', 'mut foot', 'A change is named only when chance would make it less than once in twenty times.'));
+  p.append(el('p', 'mut spans', `Before: ${short3(v.spans[0])}. Now: ${short3(v.spans[1])}.`), table, el('p', 'mut foot', 'A change is named only when chance would make it less than once in twenty times.'));
   return p;
 }
 
@@ -216,6 +221,7 @@ function kinds(v) {
       const bar = el('i', x == null ? 'nil' : '');
       if (x != null) bar.style.height = Math.max(4, x / top * 100) + '%';
       const box = el('span');
+      if (x != null && k.weeks.length <= NAMED) { const said = el('b', '', million(x)); said.style.bottom = bar.style.height; box.append(said); }       // a phone has no pointer to ask with
       box.append(bar);
       box.onpointermove = e => { if (e.pointerType === 'mouse') tip(weekName(v.weeks[i]), x == null ? `No ${k.key} task finished` : `${count(k.each[i], 'task')}, a typical one with ${tokens(x)}`, e.clientX, e.clientY); };
       box.onpointerleave = () => tip(null);
@@ -223,7 +229,10 @@ function kinds(v) {
     });
     const side = (value, n, cls) => { const s = el('span', 'fig ' + cls, value == null ? '–' : tokens(value)); s.append(el('small', '', n ? count(n, 'task') : 'none')); return s; };
     const sure = k.change === 'less' || k.change === 'more';
-    row.append(name, mini, side(k.before, k.counts[0], 'was'), side(k.now, k.counts[1], 'is'), el('span', 'word' + (sure ? ' sure' : ''), sure ? `${percent(Math.abs(k.by))} ${k.change}` : CHANGE[k.change]));
+    const from = el('span', 'from2');
+    from.setAttribute('aria-hidden', 'true');
+    from.append(el('span', '', short(v.weeks[0].key)), ' ', el('span', '', v.weeks.at(-1).going ? 'This week' : short(v.weeks.at(-1).key)));
+    row.append(name, mini, from, side(k.before, k.counts[0], 'was'), side(k.now, k.counts[1], 'is'), el('span', 'word' + (sure ? ' sure' : ''), sure ? `${percent(Math.abs(k.by))} ${k.change}` : CHANGE[k.change]));
     p.append(row);
   }
   if (v.otherKinds) p.append(el('p', 'mut foot', `${count(v.otherKinds, 'more finished task')} of kinds with fewer than ${L.LEAST}.`));

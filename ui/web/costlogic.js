@@ -100,21 +100,21 @@
   }
 
   /* every bar of the time, also one with nothing; they stay in their place whatever the filter */
-  function frame(f, day, first, now) {
+  function frame(f, day, first, now, most) {
     const today = dayOf(now), from = since(f.when[0], now);
     if (day || f.when[0] === 'd1') {
       const start = day ? day + 'T00' : from;
       return { unit: 'hour', keys: Array.from({ length: 24 }, (_, i) => hourPlus(start, i)), of: hour => hour };
     }
     const start = from > first ? from : first, days = Math.round((utc(today) - utc(start)) / DAY) + 1;
-    if (days <= WEEKS_FROM) return { unit: 'day', keys: Array.from({ length: Math.max(1, days) }, (_, i) => plus(start, i)), of: hour => hour.slice(0, 10) };
+    if (days <= most) return { unit: 'day', keys: Array.from({ length: Math.max(1, days) }, (_, i) => plus(start, i)), of: hour => hour.slice(0, 10) };
     const keys = [];
     for (let k = monday(start); k <= today; k = plus(k, 7)) keys.push(k);
     return { unit: 'week', keys, of: hour => monday(hour.slice(0, 10)) };
   }
 
-  /* `day`: only that day of the owner's clock, null for the whole log; `split`: the bars by model or by work */
-  function view(data, chosen, day, split) {
+  /* `most`: more days than this are drawn by the week. `day`: only that day of the owner's clock, null for the whole log; `split`: the bars by model or by work */
+  function view(data, chosen, day, split, most = WEEKS_FROM) {
     const f = filterOf(chosen, day), { sessions, rows } = rowsOf(data);
     const time = { day, from: since(f.when[0], data.now) };
     const timed = rows.filter(r => inTime(r.hour, time));
@@ -166,7 +166,7 @@
         share: sum(mine, r => r.tokens) / all, usd: costOf(mine), ...more(mine) }));
     };
 
-    const { unit, keys, of } = frame(f, day, days[0] || dayOf(data.now), data.now);
+    const { unit, keys, of } = frame(f, day, days[0] || dayOf(data.now), data.now, most);
     const boxes = by(seen, r => of(r.hour)), sides = split === 'work' ? r => r.s.work : r => r.model;
     const bars = keys.map(key => {
       const mine = boxes.get(key) || [], sorts = by(mine, sides);

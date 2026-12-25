@@ -29,7 +29,7 @@ const big = name => name[0].toUpperCase() + name.slice(1);
 const words = (cls, text) => el('span', cls, text);
 const meta = (r, ...more) => [r.id, r.priority, r.lane !== 'unknown' && nameOf('lane', r.lane), ...more].filter(Boolean).join(' · ');
 const finished = r => r.state === 'doing' ? 'Not finished' : r.at ? `Finished ${L.date(r.at, got.now)}` : 'No day on record';
-const spent = r => r.tokens == null ? null : `${tokens(r.tokens)} tokens`;
+const spent = r => r.tokens == null ? null : `${tokens(r.tokens)}\u00a0tokens`;
 
 /* ---------- the page ---------- */
 

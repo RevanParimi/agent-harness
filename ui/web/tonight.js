@@ -6,9 +6,10 @@ const { hm, dur, barOf, BUDGET } = Logic;
 const { $, el, svg, button, badge, spark, tile, stepFor, money, count, ist, RESULT, MARK, NAMES, colour, nameOf, paint } = Parts;
 const { filters } = Shell, { filter } = filters;       // the filter is the whole app's
 const NAMED = 6;                           // task names listed under the headline, per group
+const NAMED_PHONE = 2;                     // more than these are one line on a phone, which opens them
 
 /* what the viewer chose; it survives the reload every minute */
-const chosen = { measure: 'ctx', by: 'work', sort: 'late', allSessions: false, allQuestions: false, open: null };
+const chosen = { measure: 'ctx', by: 'work', sort: 'late', allSessions: false, allQuestions: false, allNames: false, open: null };
 let data = null, view = null, drawChart = null, opener = null;
 
 const taskName = s => s.story || 'Task not recorded';
@@ -52,6 +53,7 @@ function openSession(id, from) {
 function closeSession() {
   chosen.open = null;
   if (Shell.phone()) chosen.allQuestions = false;        // there the questions lie in the same sheet
+  chosen.allNames = false;
   render();
   const again = opener && document.querySelector(`[data-k="${CSS.escape(opener)}"]`);
   if (again) again.focus({ preventScroll: true });
@@ -65,21 +67,24 @@ function stepSession(k) {
 
 function detail() {
   const root = $('#detail'), s = view.all.find(x => x.id === chosen.open);
-  const asks = !s && chosen.allQuestions && view.questions.length && Shell.phone(), id = s ? s.id : asks ? 'asks' : '';
+  const asks = !s && chosen.allQuestions && view.questions.length && Shell.phone(), tasks = !s && !asks && chosen.allNames && Shell.phone() && namesInFull();
+  const id = s ? s.id : asks ? 'asks' : tasks ? 'tasks' : '';
   const same = root.dataset.id === id, scrolled = root.scrollTop;
   root.textContent = '';
   root.hidden = !id;
   Shell.over(id && closeSession);
   root.dataset.id = id;
-  root.setAttribute('aria-label', asks ? 'Questions' : 'Session');
+  root.classList.toggle('whole', !!s);                   // on a phone one session fills the screen; a few questions or names are a sheet
+  root.setAttribute('aria-label', asks ? 'Questions' : tasks ? 'Tasks' : 'Session');
   if (!s) chosen.open = null;
+  if (!tasks) chosen.allNames = false;
   if (!id) return;
   const top = el('div', 'dtop');
   const back = button('dx', 'Back to the night', closeSession);
-  if (asks) {
+  if (asks || tasks) {
     back.dataset.k = 'd:back';
     top.append(back);
-    root.append(top, el('h2', '', 'Needs you'), ...questionsInFull().children);
+    root.append(top, el('h2', '', asks ? 'Needs you' : count(view.done.length + view.notDone.length, 'task')), ...(asks ? [...questionsInFull().children] : tasks));
     root.scrollTop = same ? scrolled : 0;
     return;
   }
@@ -540,15 +545,42 @@ function sessionList() {
 }
 
 /* which tasks, by name: each one shows its sessions */
+const groups = () => [['Finished', view.done], ['Not finished', view.notDone]];
+const onlyTask = story => { filters.clear(); filter.story = story; chosen.allSessions = true; };
+
+/* every task of the night, for a phone's sheet: a tap shows its sessions. null: there is none */
+function namesInFull() {
+  const all = [];
+  for (const [title, list] of groups()) {
+    if (!list.length) continue;
+    all.push(el('h3', '', title));
+    for (const story of list) {
+      const own = view.all.filter(s => s.story === story), b = button('tk', null, () => { onlyTask(story); closeSession(); });
+      b.dataset.k = 'task:' + story;
+      b.append(el('span', 'name', story), el('span', 'sub', `${count(own.length, 'session')}, ${dur(own.reduce((a, s) => a + s.ran, 0))} of work`));
+      all.push(b);
+    }
+  }
+  return all.length ? all : null;
+}
+
 function names() {
-  const box = $('#names');
+  const box = $('#names'), n = view.done.length + view.notDone.length;
   box.textContent = '';
-  for (const [title, list] of [['Finished', view.done], ['Not finished', view.notDone]]) {
+  box.classList.toggle('many', n > NAMED_PHONE);
+  if (n > NAMED_PHONE) {                                 // on a phone one line opens them; the computer lists them (page.css shows the one or the other)
+    const say = !view.notDone.length ? `${n} finished tasks` : !view.done.length ? `${n} tasks, none finished` : `${n} tasks: ${view.done.length} finished, ${view.notDone.length} not`;
+    const all = button('nall', say, () => { chosen.allNames = true; opener = 'names'; render(); const back = $('#detail .dx'); if (back) back.focus({ preventScroll: true }); });
+    all.dataset.k = 'names';
+    all.setAttribute('aria-haspopup', 'dialog');
+    box.append(all);
+  }
+  for (const [title, list] of groups()) {
     if (!list.length) continue;
     const group = el('span', 'ng');
     group.append(title + ': ');
     list.slice(0, NAMED).forEach((story, i) => {
-      const b = button('', story, () => { filters.clear(); filter.story = story; chosen.allSessions = true; render(); });
+      const b = button('', story, () => { onlyTask(story); render(); });
       b.dataset.k = 'name:' + story;
       const one = el('span', 'nn');                      // the comma stays on the line of its name
       one.append(b, i < Math.min(list.length, NAMED) - 1 ? ',' : '');
@@ -622,7 +654,7 @@ function drawLostNight() {
 /* what belongs to one night only */
 function forgetNight() {
   chosen.open = null;
-  chosen.allSessions = chosen.allQuestions = false;
+  chosen.allSessions = chosen.allQuestions = chosen.allNames = false;
   filter.story = null;                    // a task of one night is seldom in the next
 }
 

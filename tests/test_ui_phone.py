@@ -178,18 +178,19 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
       // the open filter at its fullest: no word in it breaks, and the hours can still be set
       let bar = null;
       if (layout && !at) {
-        await p.locator('#names button').first().click();
+        await p.locator('#names .nall').click();
+        await p.locator('#detail .tk').first().click();
         await p.locator('.pf').click();
         await p.locator('.facet .opt:enabled').first().click();
         bar = await p.evaluate(() => ({ tall: Math.max(...[...document.querySelectorAll('.froll button')].filter(b => b.checkVisibility()).map(b => b.offsetHeight)),
           track: document.querySelector('.rt').offsetWidth, over: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
       }
-      // a session's sheet holds a phone's screen: a tap outside shuts it, and nothing behind it takes a tap
+      // a session holds a phone's screen: nothing behind it takes a tap, and its way back shuts it
       let held = null;
       if (at.startsWith('?')) {
         await p.locator('#late .open').first().click();
         const inert = await p.evaluate(() => document.querySelector('#main').inert);
-        await p.touchscreen.tap(size[0] / 2, 8);
+        if (layout) await p.locator('#detail .dx').tap(); else await p.touchscreen.tap(size[0] / 2, 8);
         held = [inert, await p.evaluate(() => [document.querySelector('#detail').hidden, document.querySelector('#main').inert])];
       }
       out.pages.push({ size, at, got, after, gaps, layout, commas, rings, held, busy, bar });
@@ -232,6 +233,31 @@ const run = '(' + fs.readFileSync(check, 'utf8') + ')()';
 """
 
 
+@contextlib.contextmanager
+def every_page(folder: Path):
+    """The real server with an invented log, plan, box, triage and estimator, so that every page is full. Gives its address."""
+    path = full_log(folder)
+    with contextlib.closing(sqlite3.connect(path)) as db:            # a second and a third task that used tokens, for the Cost page's lists
+        for sid, n in (("s9-1", 400_000), ("s9-2", 90_000)):
+            db.execute("INSERT INTO calls(session_id, call_id, n, ts, model, input, cache_read, output) VALUES(?, 'c1', 1, '2025-03-09T14:00:00Z',"
+                       " 'claude-sonnet-5-6', 2, ?, 900)", (sid, n))
+        # decisions, open questions and an old one, short and long, for the Decisions page
+        for i in range(9):
+            db.execute("INSERT INTO summaries(id, ts, title, story, run_id, body) VALUES(?, ?, ?, ?, NULL, ?)", (
+                f"d{i}", f"2025-03-0{i + 1}T14:00:00Z", f"WEB-{i % 7} · implement, a part with a rather long name · light · done", f"WEB-{i % 7}",
+                "**Decisions I took**\n" + "- Kept `a/long/path/that/has/no/space/in/it/anywhere/at_all.py` as it is: nobody asked for more.\n" * (i + 1)
+                + "**Needs you**\n- Which one of the two should it be, and by when?\n- Optional: read a/long/path/that/has/no/space/in/it/anywhere.md\n"))
+        db.commit()
+    httpd = server.make_server(0, db=path, font=server.FONT, plan_file=invented_plan(folder), places=full_logs(folder / "box"), estimator=Compared.beside(full_track(folder / "est")))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with mock.patch.object(health, "health_data", functools.partial(health.health_data, now=NOW)), full_triage(), full_rules():       # its logs are of that day
+            yield f"http://127.0.0.1:{httpd.server_address[1]}/"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
 class Written(unittest.TestCase):
     def test_the_written_check_names_four_widths_upright_and_sideways(self):
         got = sizes()
@@ -252,30 +278,12 @@ class Browser(unittest.TestCase):
     def setUpClass(cls):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
-        path = full_log(Path(tmp.name))
-        with contextlib.closing(sqlite3.connect(path)) as db:            # a second and a third task that used tokens, for the Cost page's lists
-            for sid, n in (("s9-1", 400_000), ("s9-2", 90_000)):
-                db.execute("INSERT INTO calls(session_id, call_id, n, ts, model, input, cache_read, output) VALUES(?, 'c1', 1, '2025-03-09T14:00:00Z',"
-                           " 'claude-sonnet-5-6', 2, ?, 900)", (sid, n))
-            # decisions, open questions and an old one, short and long, for the Decisions page
-            for i in range(9):
-                db.execute("INSERT INTO summaries(id, ts, title, story, run_id, body) VALUES(?, ?, ?, ?, NULL, ?)", (
-                    f"d{i}", f"2025-03-0{i + 1}T14:00:00Z", f"WEB-{i % 7} · implement, a part with a rather long name · light · done", f"WEB-{i % 7}",
-                    "**Decisions I took**\n" + "- Kept `a/long/path/that/has/no/space/in/it/anywhere/at_all.py` as it is: nobody asked for more.\n" * (i + 1)
-                    + "**Needs you**\n- Which one of the two should it be, and by when?\n- Optional: read a/long/path/that/has/no/space/in/it/anywhere.md\n"))
-            db.commit()
-        httpd = server.make_server(0, db=path, font=server.FONT, plan_file=invented_plan(Path(tmp.name)), places=full_logs(Path(tmp.name) / "box"), estimator=Compared.beside(full_track(Path(tmp.name) / "est")))
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": sizes(),
+        given = {"check": str(CHECK), "sizes": sizes(),
                  "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "tasks", "proof", "health", "health?day=2027-03-08", "alerts", "alerts?day=2027-03-10", "points", "estimate", "models", "record", "sessions", "sessions?session=big"],
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
-        try:
-            with mock.patch.object(health, "health_data", functools.partial(health.health_data, now=NOW)), full_triage(), full_rules():       # its logs are of that day
-                run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True,
-                                     timeout=420, env={**os.environ, "NODE_PATH": str(MODULES)})
-        finally:
-            httpd.shutdown()
-            httpd.server_close()
+        with every_page(Path(tmp.name)) as base:
+            run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps({"base": base, **given}), capture_output=True, text=True,
+                                 timeout=420, env={**os.environ, "NODE_PATH": str(MODULES)})
         if run.returncode:
             raise AssertionError(run.stderr[-2000:])
         cls.got = json.loads(run.stdout)
@@ -352,7 +360,7 @@ class Browser(unittest.TestCase):
                 self.assertGreaterEqual(inside, 0, one["size"])
                 self.assertGreaterEqual(width, 80, one["size"])
 
-    def test_an_open_session_holds_a_phones_screen_and_a_tap_outside_shuts_it(self):
+    def test_an_open_session_holds_a_phones_screen_and_its_way_back_shuts_it(self):
         for one in self.got["pages"]:
             if one["held"]:
                 self.assertEqual(one["held"], [True, [True, False]] if one["layout"] else [False, [False, False]], one["size"])

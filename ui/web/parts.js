@@ -29,6 +29,18 @@ const COLOUR = {
   result: { done: '#12A594', you: '#EDB11E', failed: '#D2334C', back: '#4D4670', handed: '#8E86A8', running: '#655F80' },
   model: { opus: '#3A2670', sonnet: '#A08BE0', haiku: '#B5762A' },
 };
+/* A finger that slides along the bars reads them one after another; up and down still moves the page (touch-action: pan-y).
+   `at(event)` is the bar under it, `read(bar)` says it. A tap stays a tap: that is the click's. */
+function slides(bars, at, read) {
+  let last = null;
+  bars.addEventListener('pointerdown', () => { last = null; });
+  bars.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse') return;
+    const i = at(e);
+    if (i !== last) read(last = i);
+  });
+}
+const slideHint = () => el('p', 'mut slide', 'Slide a finger along the bars to read each one.');       // on a phone, under a page's first chart
 const colour = (group, key) => (COLOUR[group] || {})[key] || GREY;
 const nameOf = (group, key) => NAMES[group][key] || key;
 const STRIPES = 'repeating-linear-gradient(45deg,#655F80 0 2px,#fff 2px 5px)';
@@ -342,6 +354,6 @@ function filterBar(root, changed, phone) {
   return { filter, clear, closeMenus, draw, hide, place };
 }
 
-root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, keyed,
+root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, keyed, slides, slideHint,
   RESULT, MARK, NAMES, colour, nameOf, paint };
 })(this);

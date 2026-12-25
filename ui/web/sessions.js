@@ -266,11 +266,12 @@ function growthPanel(v) {
     bars.classList.toggle('picked', i != null);
     said.textContent = i == null ? hint : L.told(data, v.bars[i]);
   };
-  const top = v.bars.reduce((a, b) => b.size > a.size ? b : a), hint = `${Shell.phone() ? 'Tap' : 'Point at'} a bar to see what came in. Highest: ${L.tokens(top.size)} at ${at(top.at)}.`;
+  const top = v.bars.reduce((a, b) => b.size > a.size ? b : a), hint = `${Shell.phone() ? 'Tap a bar, or slide along them,' : 'Point at a bar'} to see what came in. Highest: ${L.tokens(top.size)} at ${at(top.at)}.`;
   const under = e => { const r = bars.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n))); };
   bars.onpointermove = e => { if (e.pointerType === 'mouse') show(under(e)); };
   bars.onpointerleave = e => { if (e.pointerType === 'mouse') show(null); };
   bars.onclick = e => show(under(e));
+  Parts.slides(bars, under, show);
   p.append(plot, ends, said);
   show(null);
   for (const c of data.cuts) p.append(el('p', 'mut', `At ${at(c.at)} it was cut back from ${L.tokens(c.from)} to ${L.tokens(c.to)}.`));

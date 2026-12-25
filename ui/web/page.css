@@ -44,7 +44,8 @@ h1:focus{outline:none}
 #sub{color:var(--ink2);font-size:16px;margin-top:8px}
 #names{display:flex;flex-wrap:wrap;column-gap:22px;font-size:15px;margin:2px 0 -8px}
 #names .nn{white-space:nowrap}
-#names button{display:inline-block;min-width:40px;min-height:40px;padding:0;text-decoration:underline;text-underline-offset:4px;font-weight:500}
+#names .nall,.slide,.like .mini b,.like .from2,#against .spans{display:none}      /* a phone's own */
+#names button:not(.nall){display:inline-block;min-width:40px;min-height:40px;padding:0;text-decoration:underline;text-underline-offset:4px;font-weight:500}
 #when{display:flex;gap:8px;align-items:center}
 #today{min-height:42px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;font-weight:500}
 @media(min-width:1121px){#app:has(#bar:not([hidden])) h1:not(.bare){min-height:2.28em}}      /* the filters below stay put when the headline shortens */
@@ -979,6 +980,10 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   header{grid-template-columns:1fr;background:linear-gradient(180deg,rgba(226,232,252,.12),rgba(226,232,252,.58) 45%);padding:20px calc(18px + var(--beside)) 40px;margin-bottom:-22px;min-height:180px;align-content:end}
   #when{display:none}                     /* the arrows are at the foot, and the Tonight tab leads to tonight */
   #names{margin:0}
+  #names.many .ng{display:none}
+  #names .nall{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:500;text-decoration:underline;text-underline-offset:4px}
+  .slide{display:block;margin-top:2px;font-size:14px}
+  .p:has(.bars.picked) .slide{display:none}
   h1{font-size:30px;font-weight:560}
   #sub{color:#2E2557;margin-top:5px}
 
@@ -1012,6 +1017,9 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 
   /* one session: its way back and the arrows stay at the foot of the sheet */
   #detail:not([hidden]){display:flex;flex-direction:column;top:auto;left:0;width:auto;max-height:86vh;max-height:calc(100dvh - 60px);border-radius:22px 22px 0 0;padding:20px calc(20px + var(--beside)) 0}
+  /* one session, one receipt, one record: the whole screen. A list to choose from stays a sheet */
+  #detail.whole:not([hidden]),#detail.slip:not([hidden]){top:0;height:100vh;height:100dvh;max-height:none;border-radius:0;padding-top:calc(20px + env(safe-area-inset-top,0px))}
+  #detail.whole>.dtop,#detail.slip>.dtop{margin-top:auto}
   .dtop{order:9;position:sticky;bottom:0;z-index:1;margin:20px -20px 0;padding:8px 16px calc(8px + var(--under)) 20px;background:#fff;border-top:1px solid var(--line)}
   .dx{min-height:46px}
   .dn{width:46px;height:46px}
@@ -1028,7 +1036,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .ses,.dated .ses{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:14px 2px 14px 16px}
   .ses::before{left:2px}
   .ses .when,.ses .sum{grid-row:1;display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
-  .ses .sum{grid-column:2;text-align:left}
+  .ses .sum{grid-column:2;text-align:left;width:auto;min-height:0;margin:0;padding:0;background:none}      /* Proof has a .sum too */
   .ses h3,.ses .who,.ses .note,.ses .size{grid-column:1/-1;grid-row:auto}
   .ses .size{margin-top:3px}
   .plot{height:190px}
@@ -1052,6 +1060,33 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .fewer,.fewer:last-child{grid-template-columns:minmax(0,1fr)}
   #per .plot{flex:none;height:210px;min-height:0}
   .rate .plot{height:104px}
+  #days .each span{white-space:pre-line}
+  /* one call of a session: its words have the whole width, its size stands at the right */
+  #steps li{grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}
+  #steps li strong{grid-column:2;grid-row:1}
+  #steps li>div{grid-row:1/span 2;grid-column:1/-1}
+  #steps li>div>p:first-child{padding-right:64px}
+  .weeks~.each span{padding:0;white-space:pre-line}      /* the day over the month, in every week alike */
+  /* the comparison: a card a line, its two figures side by side under its name */
+  #against .spans{display:block;margin-top:4px}
+  #against table,#against tbody{display:block}
+  #against tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 16px;padding:12px 0}
+  #against tr:has(th[scope=col]){display:none}
+  #against tr:has(th[scope=col])+tr{border-top:0}
+  #against tr.rest1{padding:0 0 12px 12px}
+  #against th,#against .rest1 th{grid-column:1/-1;padding:0 0 6px}
+  #against th{font-size:16px;font-weight:500}
+  #against td,#against td:last-child{padding:0;text-align:left;font-size:18px}
+  #against .rest1 td,#against .rest1 td:last-child{font-size:16px}
+  #against td::before{margin-right:7px;font-size:14px;font-weight:400;color:var(--ink2)}
+  #against .before::before{content:'Before'}
+  #against .now::before{content:'Now'}
+  /* one kind of task: its figures on the bars, its weeks under them */
+  .like .mini{position:relative;height:74px;padding-top:20px;box-sizing:border-box}
+  .mini span{position:relative}
+  .like .mini b{display:block;position:absolute;font-size:13px;line-height:18px;font-weight:500;white-space:nowrap}
+  .like .from2{display:flex;justify-content:space-between;grid-column:1/-1;grid-row:3;margin-top:-2px;font-size:13px;color:var(--ink2)}
+  .like .word{grid-row:4}
   .wk b{font-size:14px}
   #when1,#by{padding:16px 16px 14px}
   #now,#ready,#noted,#mine,#live,#waiting,.plain{padding:16px 16px 12px}
@@ -1442,10 +1477,11 @@ button.tr-row>*{border-top:1px solid #EEEBF5}
 @media(max-width:600px){
   .tr-cells,.first .tr-runs{grid-template-columns:minmax(0,1fr)}
   .tr-row{grid-template-columns:minmax(0,1fr) auto}
-  .tr-row .what{padding:12px 14px 4px 0}
-  .tr-row>.tr-strip,.tr-row>.tr-scale{grid-column:1/-1;grid-row:2;height:44px;padding:0 9px;border-top:0}
+  .tr-row .what{grid-column:1/-1;padding:12px 0 2px}
+  .tr-row .name{display:block}
+  .tr-row .fig{grid-column:1/-1;grid-row:2;display:flex;align-items:baseline;gap:8px;padding:4px 0 0;border-top:0;text-align:left}
+  .tr-row>.tr-strip,.tr-row>.tr-scale{grid-column:1/-1;grid-row:3;height:44px;padding:0 9px;border-top:0}
   .tr-row .tr-scale{grid-row:2;height:20px}
-  .tr-row .fig{max-width:132px}
 }
 /* the Models page: a bar for the range and one line through every row where the base model is; the tries of a task as dots on one scale */
 #md-jobs{grid-column:1/-1;padding:22px 24px 20px}
@@ -1531,6 +1567,7 @@ button.tr-row>*{border-top:1px solid #EEEBF5}
   .md-row{grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:start}
   .md-row .md-plot{grid-column:1/-1;grid-row:2;min-height:40px;margin-top:4px}
   .md-row.base .md-plot{display:none}
+  .md-row.base .fig{max-width:124px}               /* its long words leave room for the tokens beside them */
   .md-facts span{display:block}
   .md-facts .sep{display:none}
   .md-row .fig .sub{display:block;margin:0}

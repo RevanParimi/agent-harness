@@ -4,8 +4,9 @@
 (function () {
 'use strict';
 const L = CostLogic;
-const { $, el, button, tip, ist, colour, nameOf, nameFor, keyed, count } = Parts;
+const { $, el, button, tip, ist, colour, nameOf, nameFor, keyed, count, slides, slideHint } = Parts;
 const { filters } = Shell, { filter } = filters;
+const DAYS = 45;                           // on a phone more days than this are drawn by the week: thinner bars cannot be told apart
 const FEW = 8, MORE = 20;                  // tasks or sessions shown before "more"
 const { tokens, dollars, percent } = L;
 
@@ -48,7 +49,8 @@ const meter = (parts, cls) => {
 function underBars(v) {
   const n = v.bars.length, name = b => v.unit === 'hour' ? b.key.slice(11) + ':00' : short(b.key);
   const foot = el('p', n <= 7 ? 'each' : 'ends');
-  foot.append(...(n <= 7 ? v.bars : [v.bars[0], v.bars[n >> 1], v.bars[n - 1]]).map(b => el('span', '', name(b))));
+  const lines = n <= 7 && v.unit !== 'hour' ? name => name.replace(' ', '\n') : name => name;       // on a phone the day over the month
+  foot.append(...(n <= 7 ? v.bars : [v.bars[0], v.bars[n >> 1], v.bars[n - 1]]).map(b => el('span', '', lines(name(b)))));
   return foot;
 }
 
@@ -110,7 +112,8 @@ function chart(v) {
     picked = picked === i ? null : i;
     show(picked);
   };
-  foot.append(said, open);
+  slides(bars, under, i => { picked = i; show(i); });
+  foot.append(said, slideHint(), open);
   p.append(head, plot, underBars(v), key, foot);
   show(picked);
   return p;
@@ -243,7 +246,7 @@ function most(v) {
 
 function draw() {
   const d = day();
-  view = L.view(log, filter, d, chosen.split);
+  view = L.view(log, filter, d, chosen.split, Shell.phone() ? DAYS : undefined);
   Shell.headline(view.headline, view.subLine);
   Shell.behind(view.behind);
   ways = { earlier: view.earlier, later: view.later || (d && 'every') };       // after the newest day comes every day

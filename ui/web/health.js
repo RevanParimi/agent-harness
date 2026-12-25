@@ -147,7 +147,8 @@ function bars(p, { id, list, line, axis, told, hint, label, open, under, tall = 
     picked[id] = picked[id] === i ? null : i;
     show(kept());
   };
-  foot.append(said, ...(go ? [go] : []));
+  Parts.slides(box, place, i => { picked[id] = i; show(i); });
+  foot.append(said, ...(id === 'peaks' ? [Parts.slideHint()] : []), ...(go ? [go] : []));
   p.append(plot, ends, foot);
   show(kept());
   return p;
@@ -158,13 +159,18 @@ const lineOf = (key, warned, many) => { const now = log[key]; if (key === 'memor
 const steps = top => CostLogic.axis(top).map(({ at: a }) => ({ at: a, text: num(a) }));
 const largest = (key, by) => by && by.length ? ` Largest then: ${L.and(by.map(b => `${b.name.replace(/^(A|The) /, w => w.toLowerCase())} (${num(b.n)}${key === 'memory' ? ' MB' : ''})`))}.` : '';
 
+/* the days a phone can show, the newest; and a line that says so */
+const DAYS = 45;
+const fits = list => Shell.phone() ? list.slice(-DAYS) : list;
+const cut = list => list.length > fits(list).length ? nil(`The last ${DAYS} of ${list.length} days. A wider screen shows them all.`) : '';
+
 function peaks(v) {
   const p = panel('peaks'), key = chosen.measure, span = chosen.span, head = el('div', 'ph'), both = el('div', 'segs2');
   const pick = (name, value) => { chosen[name] = value; picked = {}; render(); };
   both.append(Parts.segmented(MEASURE, key, k => pick('measure', k), 'Measure'), Parts.segmented(SPAN, span, k => pick('span', k), 'Time'));
   head.append(el('h2', '', span === 'days' ? `${MEASURE[key]}, the highest of each day` : `${MEASURE[key]}, the last 24 hours`), both);
   p.append(head);
-  const list = v.series[key][span], known = list.filter(x => x.v != null);
+  const every = v.series[key][span], list = span === 'days' ? fits(every) : every, known = list.filter(x => x.v != null);
   if (!known.length) { p.append(nil('No reading of it is on record.')); return p; }
   const high = known.reduce((a, x) => x.v > a.v ? x : a);
   const most = x => `${largest(key, x.by)}${x.also ? ` ${x.also}` : ''}`;
@@ -175,6 +181,7 @@ function peaks(v) {
   if (line) { const one = el('span', 'mline', line.name); one.prepend(el('i')); k.append(one); }          // here and not on the line, where a day's mark can stand
   if (marks.length) k.append(...Object.keys(KEY).filter(m => marks.includes(m)).map(m => { const one = el('span', '', KEY[m]); one.prepend(el('b', '', m)); return one; }));
   if (k.children.length) p.append(k);
+  if (span === 'days') p.append(cut(every));
   return bars(p, { id: 'peaks', list, line: line && { ...line, told: true }, axis: steps, told: said, hint, tall: key === 'tasks' ? log.tasks && log.tasks.act : 0,
     label: `${p.querySelector('h2').textContent}. ${hint}`, open: span === 'days' ? x => Shell.visit(addressOf(x.day)) : null,
     under: span === 'days' ? ends(list) : [0, 48, 95].map(i => L.when(list[i].from, v.now)) });
@@ -223,8 +230,10 @@ function pauses(v) {
   if (!v.day && v.paused.length) {
     const all = v.paused.reduce((a, x) => a + x.v, 0), days = v.paused.filter(x => x.v).length;
     p.append(el('p', 'mut', all ? `${dur(all)} in all since ${v.paused[0].name}, on ${some(days, 'day')}.` : `None since ${v.paused[0].name}.`));
-    if (all) bars(p, { id: 'pauses', list: v.paused, axis: top => CostLogic.axis(top / 60).map(({ at: a }) => ({ at: a * 60, text: a + 'h' })), told: x => `${x.name}: ${x.v ? dur(x.v) : 'none'}.`,
-      hint: 'How long the usage limit held the autopilot each day.', label: `Time lost to the usage limit, by day. ${dur(all)} in all`, open: x => Shell.visit(addressOf(x.day)), under: ends(v.paused) });
+    const list = fits(v.paused);
+    if (all) p.append(cut(v.paused));
+    if (all) bars(p, { id: 'pauses', list, axis: top => CostLogic.axis(top / 60).map(({ at: a }) => ({ at: a * 60, text: a + 'h' })), told: x => `${x.name}: ${x.v ? dur(x.v) : 'none'}.`,
+      hint: 'How long the usage limit held the autopilot each day.', label: `Time lost to the usage limit, by day. ${dur(all)} in all`, open: x => Shell.visit(addressOf(x.day)), under: ends(list) });
   }
   if (!v.pauses.length) { if (v.day) p.append(nil('None on this day.')); return p; }
   return some1(p, v.pauses, 'pauses', x => {
