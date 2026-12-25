@@ -10,6 +10,7 @@ What cannot be found is None, and the page says so.
 from __future__ import annotations
 
 import argparse
+import bisect
 import collections
 import functools
 import json
@@ -17,6 +18,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -34,9 +36,11 @@ WEEK = 7
 LATELY_D = 7
 PUSHES_D = 14
 COMPARE_D = 35             # the two copies of the push hours are compared over a whole month: the 1st and the Mondays are in it
-STEP = 5                   # minutes; every hour of the rule is a multiple of it
+AHEAD_D = 9                # to the next change of the hours: the page looks 8 days ahead
 DAY_MIN = 24 * 60
 TRY_S = 20
+HOURS_S = 40               # the script reads the app's whole job timetable: 3 seconds on 26 Dec 2026
+NOT_CODE = ("docs", "tests")   # of the product: not copied to ask it its hours, and no reason to ask again
 
 # what each guard is asked: an invented command. Nothing of it is ever run.
 TRIES = {
@@ -71,6 +75,27 @@ for name, one in given.items():
     except BaseException as exc:
         out[name] = [None, type(exc).__name__]
 json.dump(out, sys.stdout)
+"""
+
+# asks the product's own script, in its place in a copy, of every minute from a day on: [the minutes at which the hours open or shut]
+ASK_HOURS = """
+import contextlib, importlib.util, json, os, sys
+from datetime import datetime, timedelta
+script, first, days = os.path.abspath(sys.argv[1]), datetime.fromisoformat(sys.argv[2]), int(sys.argv[3])
+sys.path[0] = os.path.dirname(script)
+with contextlib.redirect_stdout(sys.stderr):
+    spec = importlib.util.spec_from_file_location("push_window", script)
+    asked = sys.modules["push_window"] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(asked)
+    changes, was = [], False
+    for m in range(days * 1440):
+        shut = asked.closed_because(first + timedelta(minutes=m))
+        if shut and "cannot be read" in shut:
+            sys.exit(shut)
+        if (shut is None) != was:
+            was = not was
+            changes.append(m)
+print(json.dumps(changes))
 """
 
 # rules that nothing but the owner's instructions holds: the words that tell where they stand
@@ -183,9 +208,8 @@ def runners(text: str):
     return is_open
 
 
-def settings_hours(text: str):
-    """The hours in the product's harness.toml, where the runner takes them since HARNESS-10: (when) -> may it push. What is not written as expected raises."""
-    push = tomllib.loads(text)["push"]
+def settings_hours(push: dict):
+    """The hours in [push] of the product's harness.toml, where HARNESS-10 put them: (when) -> may it push. What is not written as expected raises."""
     [(first, last)], never = minutes(push["window"]), push["never_day_of_month"]
     but = []
     for one in push["blackout"]:
@@ -199,25 +223,54 @@ def settings_hours(text: str):
     return is_open
 
 
+def of_script(places: Places, name: str, python: str, first: date, days: int):
+    """The hours as the product's script tells them: (when) -> may the app go out, for so many days from the first. Main's script, with main's timetable.
+
+    It is run in a copy of main's code that is thrown away, without this process's environment: the script of HARNESS-34 builds the app's job timetable, and what is checked out may be another branch."""
+    code = [line for line in of_main_list(places.product) if line[1] not in NOT_CODE and not line[1].endswith(".md")]
+    changes = ask_script(places.product, tuple(code), name, python, first, days)
+    start = datetime(first.year, first.month, first.day, tzinfo=IST)
+
+    def is_open(t: datetime) -> bool:
+        m = (t - start) // timedelta(minutes=1)
+        if not 0 <= m < days * DAY_MIN:
+            raise ValueError("the script was not asked about that day")
+        return bisect.bisect_right(changes, m) % 2 == 1
+    return is_open
+
+
+def of_main_list(repo: Path) -> list[tuple[str, str]]:
+    """What lies at the top of main: [(its content's id, its name)]."""
+    return [(line.split()[2], line.split("\t")[1]) for line in receipts.git(repo, "ls-tree", "main").splitlines()]
+
+
 @functools.lru_cache(maxsize=4)
-def scripts(text: str):
-    """The hours of push_window.py, asked of its own function. It is the owner's code, reads nothing and imports only the standard library."""
-    space: dict = {"__name__": "push_window"}
-    exec(compile(text, "push_window.py", "exec"), space)  # noqa: S102
-    shut = space["closed_because"]
-    return lambda t: shut(t) is None
+def ask_script(product: Path, code: tuple, name: str, python: str, first: date, days: int) -> tuple[int, ...]:
+    """Kept until the code or the day changes. A script that fails, or knows no open minute at all, has told no hours."""
+    program = str(product / python) if "/" in python else python
+    with tempfile.TemporaryDirectory(prefix="rules-hours-") as copy:
+        packed = subprocess.run(["git", "-C", str(product), "archive", "main", "--", *(n for _, n in code)], capture_output=True, timeout=HOURS_S, check=True).stdout
+        subprocess.run(["tar", "-x", "-C", copy], input=packed, capture_output=True, timeout=HOURS_S, check=True)
+        run = subprocess.run([program, "-B", "-c", ASK_HOURS, name, f"{first}T00:00:00+05:30", str(days)], cwd=copy, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=HOURS_S,
+                             env={"PATH": os.environ.get("PATH", os.defpath), "HOME": copy, "LANG": "C.UTF-8"})
+    if run.returncode:
+        raise OSError(f"{name} did not tell its hours: {run.stderr.strip()[-200:]}")
+    changes = tuple(json.loads(run.stdout))
+    if not changes:
+        raise ValueError(f"{name} knows no open minute in {days} days")
+    return changes
 
 
 def spans(is_open, day: date) -> list[list[int]]:
     """[[from, until]] in minutes of the IST day."""
     found: list[list[int]] = []
     start = datetime(day.year, day.month, day.day, tzinfo=IST)
-    for m in range(0, DAY_MIN, STEP):
+    for m in range(DAY_MIN):
         if is_open(start + timedelta(minutes=m)):
             if found and found[-1][1] == m:
-                found[-1][1] = m + STEP
+                found[-1][1] = m + 1
             else:
-                found.append([m, m + STEP])
+                found.append([m, m + 1])
     return found
 
 
@@ -244,27 +297,32 @@ def written_hours(text: str):
 
 
 def window_of(places: Places, runner: str, words: str | None, now: datetime) -> dict:
-    here = now.astimezone(IST)
-    try:
-        script = scripts(of_main(places.product, "scripts/ci/push_window.py"))
-        script(here)
-    except Exception:  # noqa: BLE001  whatever is wrong with it: then only the runner's own is known
-        script = None
-    own, kept = runners(runner), "autopilot.sh, in_window"
-    body = IN_WINDOW.search(runner)
+    here, body = now.astimezone(IST), IN_WINDOW.search(runner)
+    own, kept, script, python = runners(runner), "autopilot.sh, in_window", "scripts/ci/push_window.py", sys.executable
+    asks = own is None and body and "push_window.py" in body[1]
     if body and "CFG_PUSH_FROM" in body[1]:
-        own, kept = settings_hours(of_main(places.product, "harness.toml")), "harness.toml, [push]"
-    if own is None and not (script and body and "push_window.py" in body[1]):
+        push = tomllib.loads(of_main(places.product, "harness.toml"))["push"]
+        if check := push.get("check"):                                    # HARNESS-34: the runner asks a script, by this command
+            asks, python, script = True, check[0], next(part for part in check[1:] if part.endswith(".py"))
+        else:
+            own, kept = settings_hours(push), "harness.toml, [push]"
+    if own is None and not asks:
         raise ValueError("the runner's push hours are not numbers any more")
-    kept = kept if own else "scripts/ci/push_window.py"
-    is_open, agreed = own or script, written_hours(words or "")
+    told, first = None, here.date() - timedelta(days=PUSHES_D + 1)
+    try:
+        told = of_script(places, script, python, first, PUSHES_D + 1 + (COMPARE_D if own else AHEAD_D))
+    except Exception as exc:  # noqa: BLE001  whatever is wrong with it: the runner's own hours still count, if it has some
+        if own is None:
+            raise
+        print(f"rules: {script}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+    kept, is_open, agreed = kept if own else script, own or told, written_hours(words or "")
     days = [here.date() + timedelta(days=n) for n in range(COMPARE_D)]
     change, t = None, here.replace(second=0, microsecond=0)
-    for n in range(1, 8 * DAY_MIN):
+    for n in range(1, (AHEAD_D - 1) * DAY_MIN):
         if is_open(t + timedelta(minutes=n)) != is_open(here):
             change = t + timedelta(minutes=n)
             break
-    return {"open": is_open(here), "next": change and night.stamp(change), "agree": all(spans(own, d) == spans(script, d) for d in days) if own and script else None,
+    return {"open": is_open(here), "next": change and night.stamp(change), "agree": all(spans(own, d) == spans(told, d) for d in days) if own and told else None,
             "week": [{"day": d.isoformat(), "open": spans(is_open, d), "written": spans(agreed, d) if agreed else None} for d in days[:WEEK]], "kept": kept, "pushes": None}, is_open
 
 

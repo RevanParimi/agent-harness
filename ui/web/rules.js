@@ -80,7 +80,7 @@ function hours() {
   p.append(now);
   const key = el('p', 'skey'), one = (cls, text) => { const s = words('', text); s.prepend(el('i', cls)); key.append(s); };
   one('seen', 'Open');
-  if (h.other) one('noted', 'In your instructions, not built');
+  if (h.other) one('noted', 'In your instructions only');
   one('out', 'Now');
   const week = el('div', 'week'), axis = el('div', 'hx');
   axis.setAttribute('aria-hidden', 'true');

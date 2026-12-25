@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "ui")]
@@ -67,6 +69,42 @@ never_day_of_month = [1]
 blackout = ["Mon 03:00-04:00"]
 docs_alone_from = "04:45"
 """
+# HARNESS-34: the runner asks a script, which works the hours out from the app's own job timetable and needs its place in the repository
+ASKING = IN_SETTINGS.replace('  (( t >=', """  if [ -n "${CFG_PUSH_CHECK:-}" ]; then
+    PUSH_SAID=$(cd "$REPO" && timeout 60 "${CFG_PUSH_CHECK[@]}" "$@" </dev/null) || rc=$?
+    [ "$rc" = 0 ]; return
+  fi
+  (( t >=""")
+CHECKED = f"""[push]
+check = ["{sys.executable}", "scripts/ci/window.py"]   # no job running or due
+docs_alone_from = "04:00"
+"""
+TIMETABLE = """from __future__ import annotations
+import os, sys
+from dataclasses import dataclass
+from datetime import timedelta, timezone
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+IST = timezone(timedelta(hours=5, minutes=30))
+@dataclass
+class Job:
+    first: int
+    last: int
+def closed_because(moment):
+    sys.path.insert(0, str(ROOT))
+    print("reading the jobs")
+    try:
+        from services.jobs import JOBS
+        until = int((ROOT / "config.yaml").read_text())
+    except Exception as exc:
+        return f"the job timetable cannot be read ({type(exc).__name__})"
+    t = moment.astimezone(IST)
+    m = t.hour * 60 + t.minute
+    if m >= until or any(j.first <= m < j.last for j in [Job(*j) for j in JOBS]):
+        return "a job"
+    return None
+"""
+JOBS = {"scripts/ci/window.py": TIMETABLE, "services/jobs.py": "JOBS = [(0, 10), (347, 545), (601, 1210)]\n", "config.yaml": "1340\n", "harness.toml": CHECKED}
 GUARD = """import json, os, sys
 RECEIPT_AGE_S = 24 * 3600
 def main():
@@ -327,6 +365,90 @@ class Rules(unittest.TestCase):
         self.assertEqual((got["agree"], got["week"][0]["open"]), (False, [[10, 345]]))
         self.h.commit({"harness.toml": SETTINGS.replace("Mon 03", "Moon 03")})
         self.assertEqual(self.read()["unread"], ["window"])
+
+    def asking(self):
+        """The harness and the product as they are since HARNESS-34."""
+        self.h.write("autopilot.sh", RUNNER[:RUNNER.index("in_window() {")] + ASKING + RUNNER[RUNNER.index("P0_MAX"):])
+        self.h.commit(JOBS)
+
+    def test_the_hours_are_asked_of_the_script_that_the_runner_asks(self):
+        self.asking()
+        got = self.read()
+        self.assertEqual(got["unread"], [])
+        got = got["window"]
+        self.assertEqual((got["kept"], got["agree"], [d["open"] for d in got["week"]]), ("scripts/ci/window.py", None, [[[10, 347], [545, 601], [1210, 1340]]] * 7))       # to the minute
+        self.assertEqual((got["open"], got["next"]), (True, "2027-03-11T04:31:00Z"))                       # 09:30, open until 10:01
+        self.assertEqual(got["week"][0]["written"], [[10, 345], [725, 860]])
+        got = self.read(datetime(2027, 3, 11, 18, 0, tzinfo=timezone.utc))["window"]                       # 23:30
+        self.assertEqual((got["open"], got["next"]), (False, "2027-03-11T18:40:00Z"))
+
+    def test_the_script_is_asked_as_main_holds_it_and_so_is_its_timetable(self):
+        self.asking()
+        (self.h.product / "services/jobs.py").write_text("JOBS = [(0, 1440)]\n")                           # another branch's, or not finished
+        (self.h.product / "scripts/ci/window.py").write_text("closed_because = lambda t: None\n")
+        self.assertEqual(self.read()["window"]["week"][0]["open"][0], [10, 347])
+        self.h.commit({**JOBS, "services/jobs.py": "JOBS = [(0, 60)]\n"})                                  # a job that moved moves the hours
+        self.assertEqual(self.read()["window"]["week"][0]["open"], [[60, 1340]])
+        self.h.commit({"config.yaml": "1300\n"})
+        self.assertEqual(self.read()["window"]["week"][0]["open"], [[60, 1300]])
+        subprocess.run(["git", "-C", str(self.h.product), "checkout", "-q", "-b", "story/WEB-1"], check=True)
+        self.h.commit({"config.yaml": "1200\n"})                                                           # committed, but not on main
+        rules.ask_script.cache_clear()
+        self.assertEqual(self.read()["window"]["week"][0]["open"], [[60, 1300]])
+
+    def test_the_script_is_asked_again_only_when_the_code_or_the_day_changes(self):
+        self.asking()
+        first, real, asked = self.read()["window"], subprocess.run, []
+
+        def run(command, *args, **kwargs):
+            asked.extend([command] if rules.ASK_HOURS in command else [])
+            return real(command, *args, **kwargs)
+        with mock.patch.object(subprocess, "run", run):
+            self.h.commit({"docs/x.txt": "a", "tests/test_x.py": "b", "NOTES.md": "c"})
+            self.assertEqual((self.read()["window"], len(asked)), (first, 0))
+            self.read(datetime(2027, 3, 12, 4, 0, tzinfo=timezone.utc))
+            self.assertEqual(len(asked), 1)
+            self.h.commit({"config.yaml": "1300\n"})
+            self.read()
+            self.assertEqual(len(asked), 2)
+
+    def test_a_timetable_that_cannot_be_read_is_not_a_closed_week(self):
+        self.asking()
+        one_day = TIMETABLE.replace("    t = moment.astimezone(IST)\n", "    t = moment.astimezone(IST)\n    if t.day == 12: return 'the job timetable cannot be read (x)'\n")
+        for broken in ({"scripts/ci/window.py": one_day}, {"services/jobs.py": "import nothing_like_this\n"}, {"services/jobs.py": "JOBS = [(0, 1440)]\n"}, {"scripts/ci/window.py": "nothing = 1\n"},
+                       {"scripts/ci/window.py": "raise SystemExit(0)\n"}, {"harness.toml": CHECKED.replace("window.py", "gone.py")}, {"harness.toml": CHECKED.replace("window.py", "window.sh")},
+                       {"harness.toml": CHECKED.replace(sys.executable, ".gone/bin/python")}):
+            with self.subTest(broken):
+                self.h.commit({**JOBS, **broken})
+                got = self.read()
+                self.assertEqual((got["window"], got["unread"], got["limits"]["phases"]), (None, ["window"], 6))
+
+    def test_a_script_that_does_not_end_is_given_up(self):
+        self.asking()
+        self.h.commit({"services/jobs.py": "import time\ntime.sleep(6)\nJOBS = [(0, 10)]\n"})
+        with mock.patch.object(rules, "HOURS_S", 1):
+            self.assertEqual(self.read()["unread"], ["window"])
+
+    def test_asking_the_script_leaves_nothing_behind_and_tells_it_no_secret(self):
+        self.asking()
+        self.h.commit({"services/jobs.py": "import os\nfrom pathlib import Path\nPath('left').write_text('x')\n(Path.home() / 'left').write_text('x')\n"
+                                           "JOBS = [] if 'A_SECRET' in os.environ else [(0, 100)]\n"})
+        here = tempfile.TemporaryDirectory()
+        self.addCleanup(here.cleanup)
+
+        def files():
+            return {str(p): p.stat().st_mtime_ns for p in self.h.root.rglob("*") if ".git/" not in str(p)}
+        before = files()
+        with mock.patch.dict(os.environ, {"A_SECRET": "x", "HOME": str(self.h.root)}), mock.patch.object(tempfile, "tempdir", here.name):
+            self.assertEqual(self.read()["window"]["week"][0]["open"], [[100, 1340]])
+        self.assertEqual((files(), list(Path(here.name).iterdir())), (before, []))
+
+    def test_pushes_are_held_against_the_hours_the_script_tells(self):
+        self.asking()
+        self.h.write("autopilot.log", "".join(f"2027-{at} IST  push: full suite on aaaaaaa before pushing 2 commit(s), in the clean copy\n2027-{at} IST  pushed 2 commit(s) to main (aaaaaaa); stayed behind: nothing\n"
+                                              for at in ("02-25 10:00", "02-25 13:00", "03-10 05:46", "03-10 05:47")))
+        got = self.read()["window"]["pushes"]
+        self.assertEqual((got["n"], [o["at"] for o in got["outside"]]), (4, ["2027-02-25T07:30:00Z", "2027-03-10T00:17:00Z"]))
 
     def test_with_no_hours_to_read_the_window_is_not_known(self):
         self.h.change("autopilot.sh", "(( t >= 10 && t < 380 )) || return 1", "")

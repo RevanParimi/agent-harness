@@ -66,7 +66,7 @@
     if (!p) return null;
     if (!p.n) return `No push in the last ${p.days} days.`;
     const out = p.outside.length;
-    return `${some(p.n, 'push').replace('pushs', 'pushes')} in the last ${p.days} days, ${!out ? (p.n === 1 ? 'inside these hours' : 'all inside these hours') : `${out} outside these hours`}.`;
+    return `${some(p.n, 'push').replace('pushs', 'pushes')} in the last ${p.days} days, ${!out ? (p.n === 1 ? 'inside these hours' : 'all inside these hours') : `${out} outside the hours as they are today`}.`;
   }
 
   function rule(r, d) {
@@ -85,7 +85,7 @@
     return {
       open: w.open, state: w.open ? 'Open now' : 'Closed now', next: !at ? (w.open ? 'It does not close in the next 8 days.' : 'It does not open in the next 8 days.') : w.open ? `Until ${dayOf(w.next) === dayOf(d.now) ? '' : dayWord(w.next, d.now) + ' '}${at}.` : `Opens ${dayWord(w.next, d.now)} at ${at}.`,
       week: w.week.map((x, i) => ({ day: x.day, name: i ? dayName(x.day).replace(/ \w+$/, '') : 'Today', says: x.open.length ? x.open.map(([a, b]) => `${hm(a)} to ${hm(b)}`).join(', ') : 'closed all day', open: cut(x.open), written: other ? cut(x.written) : [], now: i ? null : (now % DAY) / DAY * 100 })),
-      other, note: w.agree === false ? 'The runner and the script that tells sessions the hours do not hold the same hours. The runner’s are drawn: it does the pushing.' : other ? 'Your instructions list other hours (the thin grey bars). They are not built yet: only what the code holds counts.' : null,
+      other, note: w.agree === false ? 'The runner and the script that tells sessions the hours do not hold the same hours. The runner’s are drawn: it does the pushing.' : other ? 'Your instructions list other hours (the thin grey bars). Only the hours that the code holds count.' : null,
       pushes: pushed(d), outside: w.pushes ? w.pushes.outside.map(o => `${dayName(dayOf(o.at), dayOf(d.now))} ${clock(o.at)}, sent by ${o.by === 'session' ? 'a session' : 'the runner'}`) : [],
     };
   }

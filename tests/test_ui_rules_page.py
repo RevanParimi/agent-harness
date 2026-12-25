@@ -126,13 +126,13 @@ class Page(unittest.TestCase):
         self.assertEqual((h["state"], h["next"], h["other"]), ("Closed now", "Opens tomorrow at 00:10.", True))
         self.assertEqual([(d["name"], d["says"]) for d in h["week"]][:2] + [(h["week"][4]["name"], h["week"][4]["says"])], [("Today", "00:10 to 06:20"), ("Fri 12", "00:10 to 06:20"), ("Mon 15", "00:10 to 03:00, 04:00 to 06:20")])
         self.assertEqual((round(h["week"][0]["open"][0]["left"], 2), round(h["week"][0]["open"][0]["width"], 2), round(h["week"][0]["now"], 2)), (0.69, 25.69, 39.58))
-        self.assertIn("not built yet", h["note"])
+        self.assertEqual(h["note"], "Your instructions list other hours (the thin grey bars). Only the hours that the code holds count.")
 
         def built(d):
             for x in d["window"]["week"]:
                 x["open"] = x["written"]
         h = self.view(built)["hours"]
-        self.assertEqual((h["other"], h["note"], h["week"][0]["written"]), (False, None, []))               # once built, nothing is told of it
+        self.assertEqual((h["other"], h["note"], h["week"][0]["written"]), (False, None, []))               # the same hours: nothing is told of it
         self.assertIn("do not hold the same hours", self.view(lambda d: d["window"].update(agree=False))["hours"]["note"])
 
     def test_pushes_against_the_hours(self):
@@ -142,7 +142,7 @@ class Page(unittest.TestCase):
         self.assertEqual(pushes(1)["pushes"], "1 push in the last 14 days, inside these hours.")
         self.assertEqual(pushes(3)["pushes"], "3 pushes in the last 14 days, all inside these hours.")
         got = pushes(3, ("2027-03-09T07:30:00Z", "session"))
-        self.assertEqual((got["pushes"], got["outside"]), ("3 pushes in the last 14 days, 1 outside these hours.", ["Tue 9 Mar 13:00, sent by a session"]))
+        self.assertEqual((got["pushes"], got["outside"]), ("3 pushes in the last 14 days, 1 outside the hours as they are today.", ["Tue 9 Mar 13:00, sent by a session"]))
 
     def test_the_models_with_what_really_ran(self):
         m = self.view()["models"]
