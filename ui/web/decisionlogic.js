@@ -126,9 +126,10 @@
     v.unit = n > WEEKS_FROM ? 'week' : 'night';
     const start = v.unit === 'week' ? monday(first) : first, step = v.unit === 'week' ? 7 : 1;
     v.bars = [];
-    for (let k = start; n && k <= last; k = plus(k, step)) {
-      const inside = held.filter(e => e.night >= k && e.night < plus(k, step));
-      v.bars.push({ key: k, count: sum(inside, mine), on: !!night && night >= k && night < plus(k, step) });
+    for (let k = start, next; n && k <= last; k = next) {
+      next = plus(k, step);                // once for a bar: asked for every summary it was the larger part of a tap on a slow phone
+      const inside = held.filter(e => e.night >= k && e.night < next);
+      v.bars.push({ key: k, count: sum(inside, mine), on: !!night && night >= k && night < next });
     }
 
     const l = nights.filter(n => every.some(e => e.night === n && e.took.length && !e.draft)).pop() || null;

@@ -262,7 +262,7 @@ class Checks(Page):
 
     def test_what_a_task_of_yours_waits_for_and_is_done_is_said(self):
         of = lambda one, two: self.call("ready_for_you", self.view(state(task("A-1", "blocked", blocked_reason="Waits for the owner's word; B-1 and B-2 come first."), task("B-1", one), task("B-2", two)))["all"], "A-1")  # noqa: E731
-        self.assertEqual((of("done", "done"), of("done", "todo"), of("todo", "todo")), ("B-1 and B-2 are done.", "B-1 is done.", ""))
+        self.assertEqual((of("done", "done"), of("done", "todo"), of("todo", "todo")), ("Both are done.", "B-1 is done.", ""))
 
     def test_the_active_task_stands_first_of_those_in_progress(self):
         got = self.view(state(task("A-1", "in_progress"), task("A-2", "in_progress"), active_task="A-2"))

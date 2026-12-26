@@ -200,7 +200,8 @@
   function ready_for_you(all, id) {
     const t = all.find(x => x.id === id), named = new Set((t.reason || '').match(/\b[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+\b/g) || []);
     const done = all.filter(x => x.id !== id && named.has(x.id) && x.state === 'done').map(x => x.id);
-    return done.length ? `${and(done)} ${done.length > 1 ? 'are' : 'is'} done.` : '';
+    const known = all.filter(x => x.id !== id && named.has(x.id)).length;
+    return !done.length ? '' : done.length === 2 && known === 2 ? 'Both are done.' : `${and(done)} ${done.length > 1 ? 'are' : 'is'} done.`;
   }
 
   const api = { view, ready_for_you, why, way, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };

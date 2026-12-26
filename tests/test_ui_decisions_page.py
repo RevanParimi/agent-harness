@@ -115,6 +115,14 @@ class Asked(Page):
         self.assertEqual(self.call("asking", ["run.sh again?"]), "run.sh again?")
 
 
+class Speed(Page):
+    def test_a_long_log_is_summed_in_a_moment(self):
+        many = log(*(entry(f"e{i}", night=f"2027-{1 + i % 56 // 28:02}-{1 + i % 28:02}", took=["A."]) for i in range(3000)))
+        run = "const fs=require('fs'),[of,d]=[require(process.argv[1]),JSON.parse(fs.readFileSync(0,'utf8'))];of.view(d,{},null,'took','all');const t=performance.now();for(let i=0;i<5;i++)of.view(d,{},null,'took','all');console.log((performance.now()-t)/5)"
+        took = float(subprocess.run(["node", "-e", run, str(LOGIC)], input=json.dumps(many), capture_output=True, text=True, timeout=30, check=True).stdout)
+        self.assertLess(took, 60)                   # about 10 ms; 96 when each summary works out each bar's days
+
+
 class Drafts(Page):
     DATA = log(entry("x", took=["A.", "B."], draft=True, remark="nothing is decided"), entry("y", took=["C.", "D.", "E."]))
 
