@@ -261,8 +261,11 @@ class Checks(Page):
         self.assertNotIn("branch", said(None))
 
     def test_what_a_task_of_yours_waits_for_and_is_done_is_said(self):
-        of = lambda one, two: self.call("ready_for_you", self.view(state(task("A-1", "blocked", blocked_reason="Waits for the owner's word; B-1 and B-2 come first."), task("B-1", one), task("B-2", two)))["all"], "A-1")  # noqa: E731
-        self.assertEqual((of("done", "done"), of("done", "todo"), of("todo", "todo")), ("Both are done.", "B-1 is done.", ""))
+        def told(one, two):
+            all = self.view(state(task("A-1", "blocked", blocked_reason="Waits for the owner's word."), task("B-1", one), task("B-2", two)))["all"]
+            return self.call("with_done", "Look first; B-1 and B-2 come first, B-2-W1 and B-11 later, A-1 last.", all, "A-1")
+        self.assertEqual(told("done", "done"), "Look first; B-1 (done) and B-2 (done) come first, B-2-W1 and B-11 later, A-1 last.")
+        self.assertEqual(told("done", "todo"), "Look first; B-1 (done) and B-2 come first, B-2-W1 and B-11 later, A-1 last.")
 
     def test_the_active_task_stands_first_of_those_in_progress(self):
         got = self.view(state(task("A-1", "in_progress"), task("A-2", "in_progress"), active_task="A-2"))

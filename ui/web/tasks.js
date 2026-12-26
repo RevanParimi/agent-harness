@@ -71,7 +71,7 @@ function shut(all) {
 function yours() {
   const p = panel('word', null), feet = el('div', 'wfeet'), mine = view.checks.yours, late = mine.filter(c => c.when === 'past').length;
   p.append(el('h2', 't' + (view.filtered ? '' : ' heard'), 'Needs you'));         // without a filter the headline has just said it
-  for (const t of view.yours) feet.append(row(t, 'yours', 'pill', words('name', t.title), words('asks', [L.why(t, view.all, view.now), L.ready_for_you(view.all, t.id)].filter(Boolean).join(' ')), words('sub', t.id)));
+  for (const t of view.yours) feet.append(row(t, 'yours', 'pill', words('name', t.title), words('asks', L.with_done(L.why(t, view.all, view.now), view.all, t.id)), words('sub', t.id)));
   if (mine.length) feet.append(opens('mine', 'tk op pill short', words('name', `${count(mine.length, 'live check')} for you`), !late && Shell.phone() ? '' : words('asks', late ? `${late} past ${late > 1 ? 'their' : 'its'} last day` : 'None is past its last day')));
   p.append(feet);
   return p;

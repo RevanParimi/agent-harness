@@ -196,15 +196,13 @@
     return v;
   }
 
-  /* what the words of a task that waits for the owner name, and is done: the file's words do not say it, its list does */
-  function ready_for_you(all, id) {
-    const t = all.find(x => x.id === id), named = new Set((t.reason || '').match(/\b[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+\b/g) || []);
-    const done = all.filter(x => x.id !== id && named.has(x.id) && x.state === 'done').map(x => x.id);
-    const known = all.filter(x => x.id !== id && named.has(x.id)).length;
-    return !done.length ? '' : done.length === 2 && known === 2 ? 'Both are done.' : `${and(done)} ${done.length > 1 ? 'are' : 'is'} done.`;
+  /* the words of a task that waits for the owner, with "(done)" after each task they name that is: the file's words do not say it, its list does */
+  function with_done(text, all, id) {
+    const done = new Set(all.filter(t => t.id !== id && t.state === 'done').map(t => t.id));
+    return text.replace(/(?<![\w-])[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+(?![\w]|-\w)/g, name => done.has(name) ? name + ' (done)' : name);
   }
 
-  const api = { view, ready_for_you, why, way, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };
+  const api = { view, with_done, why, way, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskLogic = api;
 })(this);
