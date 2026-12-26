@@ -149,7 +149,7 @@ function summary(root) {
 /* beside the page, on a phone in a sheet: a summary, or every open question; `y`: how far the questions were read before the summary */
 function sheet(y) {
   const root = $('#detail'), asks = !reading && all && view.open.length + view.others.length > 0, on = !!reading || asks;
-  if (!on && !Shell.phone() && root.hidden) return;
+  if (!on && root.hidden) return;                // nothing is open and nothing was: on a phone the rest would measure the page
   const what = reading ? reading.id : 'asks', same = !root.hidden && root.dataset.id === what, scrolled = root.scrollTop;
   root.dataset.id = on ? what : '';
   root.textContent = '';
