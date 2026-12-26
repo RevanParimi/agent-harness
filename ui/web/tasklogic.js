@@ -107,7 +107,8 @@
       walk(t, 0, [], rows);
       groups.get(kind).push(...drawn(rows));
     }
-    return KINDS.filter(k => groups.has(k)).map(kind => { const rows = groups.get(kind); return { kind, rows, first: rows[0].task.title + (rows.length > 1 ? `, and ${rows.length - 1} more` : '') }; });
+    return KINDS.filter(k => groups.has(k)).map(kind => { const rows = groups.get(kind), own = rows.filter(r => (r.task.why.kind === 'past' ? 'date' : r.task.why.kind) === kind).length, tail = rows.length - own;
+      return { kind, rows, own, first: rows[0].task.title + (own > 1 ? `, and ${own - 1} more` : '') + (tail ? `; ${tail} ${tail > 1 ? 'wait' : 'waits'} behind ${own > 1 ? 'them' : 'it'}` : '') }; });
   }
 
   function headline(v, f, all) {
@@ -143,8 +144,11 @@
     // a check whose last day is over is not "to come"
     for (const t of all) {
       const past = data.checks.filter(k => k.task === t.id && k.last && k.last < dayOf(data.now)).map(k => k.last).sort()[0];
-      t.live_says = live(t.live) === TO_COME && past ? `Live check not made by its last day, ${dayName(past, dayOf(data.now))}` : live(t.live);
+      const card = t.card && of.get(t.card);        // the card that took it over, done and seen working: no alarm any more
+      t.repaired = !!card && card.state === 'done' && ['verified', 'passed'].includes(card.live);
+      t.live_says = t.repaired ? `Live check failed, then repaired by ${t.card}` : live(t.live) === TO_COME && past ? `Live check not made by its last day, ${dayName(past, dayOf(data.now))}` : live(t.live);
     }
+    const broken = t => t.state === 'done' && t.live === 'failed' && !t.repaired;
     const text = t => [t.id, t.title, t.reason, t.note].join(' ').toLowerCase();
     const fits = (t, skip) => GROUPS.every(g => g === skip || !f[g].length || f[g].includes(t[g])) && (!f.story || t.id === f.story)
       && (!f.words.length || f.words.every(w => text(t).includes(w)));
@@ -161,11 +165,11 @@
     const next = seen.filter(t => t.state === 'next'), waiting = seen.filter(t => t.state === 'waits');
     const v = {
       now: data.now, what, all, facets, filtered: f.on, narrowed: false, words: f.words, said: data.said, expected, named: !!data.next && data.next.named,
-      doing: seen.filter(t => t.state === 'doing'), next, comes: next.find(t => t.id === expected) || null, others: next.filter(t => t.id !== expected),
+      active: data.active || null, doing: [...seen.filter(t => t.state === 'doing' && t.id === data.active), ...seen.filter(t => t.state === 'doing' && t.id !== data.active)], next, comes: next.find(t => t.id === expected) || null, others: next.filter(t => t.id !== expected),
       waiting: waiting.length, groups: hang(waiting, of, data.now, data.checks, f.on),
-      failed: all.filter(t => t.state === 'done' && t.live === 'failed'),         // follows no filter either
+      failed: all.filter(broken), failedHere: seen.filter(broken).length, repaired: all.filter(t => t.state === 'done' && t.repaired),         // follows no filter either
       yours: all.filter(t => t.state === 'waits' && t.why.kind === 'you'),       // follows no filter: it is said on every view
-      open: at('plan'), done: [...at('done').filter(t => t.live === 'failed'), ...at('done').filter(t => t.live !== 'failed')],
+      open: at('plan'), done: [...at('done').filter(broken), ...at('done').filter(t => !broken(t))],
       aside: [...new Set([...Object.keys(SCOPES), ...at('aside').map(t => t.scope)])].map(s => ({ name: scopeName(s), tasks: at('aside').filter(t => t.scope === s) })).filter(g => g.tasks.length),
       counts: Object.fromEntries(['plan', 'aside', 'done'].map(p => [p, at(p).length])),
     };

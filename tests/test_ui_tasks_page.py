@@ -226,7 +226,9 @@ class Lists(Page):
 
     def test_a_group_that_waits_is_named_by_its_first_task(self):
         got = {g["kind"]: g["first"] for g in self.view()["groups"]}
-        self.assertEqual((got["date"], got["you"]), ("Title of WEB-4, and 4 more", "Title of API-9"))
+        self.assertEqual((got["date"], got["you"]), ("Title of WEB-4; 4 wait behind it", "Title of API-9"))
+        two = state(task("A-1", "blocked", blocked_reason="Odd."), task("A-2", "blocked", blocked_reason="Odd."), task("A-3", needs=["A-1"]))
+        self.assertEqual(self.view(two)["groups"][0]["first"], "Title of A-1, and 1 more; 1 waits behind them")
 
 
 class Checks(Page):
@@ -237,6 +239,24 @@ class Checks(Page):
             self.assertEqual((self.ids(got["failed"]), got["subLine"].split(" 4 tasks.")[0]), (["B-0", "B-2"], "2 finished tasks failed their check in the live app."))
         self.assertTrue(self.view(state(task("B", "done", production_verification={"status": "failed"})))["subLine"].startswith("1 finished task failed its check in the live app. 1 task."))
         self.assertEqual(self.view()["failed"], [])
+
+    def test_what_a_later_card_repaired_is_no_alarm(self):
+        def of(status, live):
+            return state(task("B-1", "done", production_verification={"status": "failed", "evidence": "Never limited: card B-2."}), task("B-2", status, production_verification={"status": live}))
+        got = self.view(of("done", "verified"))
+        self.assertEqual((got["failed"], self.ids(got["repaired"]), got["repaired"][0]["live_says"]), ([], ["B-1"], "Live check failed, then repaired by B-2"))
+        self.assertTrue(got["subLine"].startswith("2 tasks."))
+        for status, live in (("in_progress", None), ("done", "pending_deployment"), ("done", "failed")):
+            got = self.view(of(status, live))
+            self.assertEqual((got["failed"][0]["id"], got["repaired"], got["failed"][0]["live_says"]), ("B-1", [], "Live check failed"))
+
+    def test_how_many_of_the_failed_ones_match(self):
+        of = state(task("A-1", "done", production_verification={"status": "failed"}), task("B-1", "done", production_verification={"status": "failed"}))
+        self.assertEqual((self.view(of)["failedHere"], self.view(of, {"q": "a-1"})["failedHere"]), (2, 1))
+
+    def test_the_active_task_stands_first_of_those_in_progress(self):
+        got = self.view(state(task("A-1", "in_progress"), task("A-2", "in_progress"), active_task="A-2"))
+        self.assertEqual((self.ids(got["doing"]), got["active"]), (["A-2", "A-1"], "A-2"))
 
     def test_a_check_past_its_last_day_is_not_to_come(self):
         def says(status, *due):

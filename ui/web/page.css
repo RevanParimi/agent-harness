@@ -497,6 +497,9 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #word .tk{flex:1 1 260px;width:auto;min-width:0;max-width:100%;margin:0;padding:8px 14px;border-radius:9px;background:#fff;color:var(--ink);min-height:44px}
 #word .tk .name{font-size:15px}
 #word .tk.op{padding-inline-end:32px}
+#word .sub{white-space:nowrap}
+#detail .tk.op{padding-inline-end:30px}
+#detail .apart{margin:22px 0 4px}
 #word .asks{font-size:14px}          /* the words to say, whole */
 .tk .late{color:var(--ink);font-weight:500}
 #lists{grid-column:1/-1;display:flex;scroll-margin-top:16px}
@@ -864,7 +867,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .wt .ww{top:12px;border-radius:2px;background:#8E86A8}
 .wt .wn{width:2px;margin-left:-1px;top:-5px;bottom:-5px;border-radius:1px;background:var(--ink)}
 .hx{position:relative;height:18px;margin:0 0 3px 58px;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
-.hx span{position:absolute;transform:translateX(-50%)}
+.hx span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .hx span:first-child{transform:none}
 .hx span:last-child{transform:translateX(-100%)}
 #detail .skey .noted{height:6px;border-radius:2px;background:#8E86A8;box-shadow:none}

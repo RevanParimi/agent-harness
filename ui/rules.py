@@ -462,9 +462,10 @@ def grants_of(text: str, now: datetime) -> list[dict] | None:
 # --- what really happened ------------------------------------------------------------------------------
 
 def ran_of(places: Places, now: datetime) -> dict:
+    """The phases that asked for a model; a job in the background (a suite, a bench) asks for none."""
     db = night.connect(places.db)
     try:
-        rows = db.execute("SELECT p.model, p.effort, s.model, p.handed_over FROM phases p LEFT JOIN sessions s ON s.session_id = p.session_id WHERE p.started >= ? AND p.started <= ?",
+        rows = db.execute("SELECT p.model, p.effort, s.model, p.handed_over FROM phases p LEFT JOIN sessions s ON s.session_id = p.session_id WHERE p.model IS NOT NULL AND p.started >= ? AND p.started <= ?",
                           (night.stamp(now - timedelta(days=LATELY_D)), night.stamp(now))).fetchall()
     finally:
         db.close()

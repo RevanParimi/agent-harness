@@ -34,6 +34,12 @@ OWNERS = re.compile(r"^(?:(?:waits?|starts?|needs?|blocked)\b[^.()]*?\bthe owner
 # the owner put it off, so it asks nothing of them now
 PUT_OFF = re.compile(r"\bthe owner (?:deferred|put (?:it|this|them) off)\b|\bdo not ask again\b", re.I)
 LAST = re.compile(rf"(?:\bdeadline |^by )(?:[a-z]{{3}} )?{DAY}(?: (\d{{4}}))?", re.I)
+# a day that was put later: "deadline now 2027-01-15", "deadline 8 Jan 2027", "Extended to Thu 31 Dec 2026"
+LATER = re.compile(rf"(?:\bdeadline (?:now )?|\bextended to )(?:(\d{{4}})-(\d\d)-(\d\d)|(?:[a-z]{{3}} )?{DAY} (\d{{4}}))", re.I)
+# the autopilot's note may name a task by its number alone, "024", or a row of them, "076 to 090"
+NUMBER = re.compile(r"(?<![\w,.:-])(\d{3})(?: to (\d{3}))?(?![\w:-]|[.,]\d)")
+# the card that took over what a live check found
+CARD = re.compile(r"\bcard ([A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+)")
 # a check that begins with the owner is theirs to make: "Needs eyes, the owner: …", "The owner runs …", not "The owner's page shows …"
 THEIRS = re.compile(r"^(?:needs?\b[^.:;(]{0,20}\bthe owner|the owner)\b(?!['’])", re.I)
 
@@ -65,6 +71,20 @@ def last_day(due: str | None, today: date) -> str | None:
         return None
     found = [d for y in ([m[3]] if m[3] else [today.year - 1, today.year, today.year + 1]) if (d := day_of(m[1], m[2], y))]
     return min(found, key=lambda d: abs(d - today)).isoformat() if found else None
+
+
+def put_later(check: dict, last: str | None) -> str | None:
+    """The last day, moved to the newest one that the check's own record sets; never to an earlier one."""
+    days = [last] if last else []
+    for text in (check.get("extended"), check.get("progress_note")):
+        for m in LATER.finditer(text if isinstance(text, str) else ""):
+            try:
+                day = date(int(m[1]), int(m[2]), int(m[3])) if m[1] else day_of(m[4], m[5], m[6])
+            except ValueError:
+                day = None
+            if day:
+                days.append(day.isoformat())
+    return max(days, default=None)
 
 
 def run_until(task: dict, now: datetime) -> datetime | None:
@@ -160,17 +180,30 @@ def hang(places: dict[str, dict]) -> None:
             places[j]["behind"] += 1
 
 
+def named_first(ready: list[str], note: str) -> str | None:
+    """The task that can start and that the note names first, by its name or by its number alone; None: none, or it may be either of two."""
+    at = [(names(i, note), [i]) for i in ready if names(i, note) >= 0]
+    number = {i: int(m[1]) for i in ready if (m := re.search(r"-(\d+)$", i))}
+    for m in NUMBER.finditer(note):
+        low, high = int(m[1]), int(m[2] or m[1])
+        inside = sorted((i for i in number if low <= number[i] <= high), key=lambda i: number[i])
+        if inside:
+            at.append((m.start(), [i for i in inside if i.rsplit("-", 1)[0] != inside[0].rsplit("-", 1)[0]] and inside or inside[:1]))
+    first = min(at, key=lambda x: x[0], default=(0, []))[1]
+    return first[0] if len(first) == 1 else None
+
+
 def comes_next(state: dict, places: dict[str, dict]) -> dict | None:
     """The task that should start next: the one the autopilot's own hint or note names first, else the first in the file."""
     ready = [i for i, p in places.items() if p["state"] == "next"]
     note = state.get("next_phase") or ""
-    named = [state.get("next_task")] if state.get("next_task") in ready else sorted((i for i in ready if names(i, note) >= 0), key=lambda i: names(i, note))
-    return {"id": (named or ready)[0], "named": bool(named)} if ready else None
+    named = state.get("next_task") if state.get("next_task") in ready else named_first(ready, note)
+    return {"id": named or ready[0], "named": bool(named)} if ready else None
 
 
 def checks_of(state: dict, now: datetime) -> list[dict]:
     today = now.astimezone(IST).date()
-    rows = [{"id": c.get("id"), "task": c.get("story"), "last": last_day(c.get("due_ist"), today), "due": c.get("due_ist"), "check": c.get("check"),
+    rows = [{"id": c.get("id"), "task": c.get("story"), "last": put_later(c, last_day(c.get("due_ist"), today)), "due": c.get("due_ist"), "check": c.get("check"),
              "timed": bool(c.get("due_ist")), "yours": bool(THEIRS.match(c.get("check") or ""))}
             for c in state.get("pending_production_checks") or [] if c.get("status") == "pending"]
     return sorted(rows, key=lambda c: (c["last"] is None, c["last"] or ""))
@@ -200,6 +233,10 @@ def rows_of(state: dict, now: datetime) -> list[dict]:
                "lane": lane_of(t), "live": (t.get("production_verification") or {}).get("status"), **places[t["id"]]}
         if row["state"] != "done":
             row.update(reason=t.get("blocked_reason"), note=t.get("sequencing_note"))
+        if row["state"] == "done" and row["live"] == "failed":
+            seen = (t.get("production_verification") or {}).get("evidence")
+            card = CARD.search(seen) if isinstance(seen, str) else None
+            row.update(live_said=seen, card=card[1] if card and card[1] in places else None)
         if row["state"] == "doing":
             row["latest"] = next((h for h in told(state, t["id"]) if names(t["id"], h["text"]) == 0), None)
         out.append(row)
@@ -209,7 +246,7 @@ def rows_of(state: dict, now: datetime) -> list[dict]:
 def plan_of(state: dict, now: datetime) -> dict:
     tasks = rows_of(state, now)
     there = {t["id"] for t in tasks}
-    return {"said": state.get("next_phase") or None, "next": comes_next(state, {t["id"]: t for t in tasks}), "tasks": tasks,
+    return {"said": state.get("next_phase") or None, "active": state.get("active_task") or None, "next": comes_next(state, {t["id"]: t for t in tasks}), "tasks": tasks,
             # what to look at is read in the task; a check whose task is not in the file has no other place to say it
             "checks": [{k: v for k, v in c.items() if k != "due" and (k != "check" or c["task"] not in there)} for c in checks_of(state, now)]}
 

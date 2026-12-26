@@ -23,6 +23,19 @@ from test_ui_night import when  # noqa: E402
 from test_ui_sessions import NOW, Log  # noqa: E402
 
 
+class Remarks(unittest.TestCase):
+    def test_a_remark_in_brackets_is_no_decision_but_is_kept(self):
+        body = "**Decisions I took** (all proposals in a draft; nothing is decided)\n- Blue, not red.\n- (a) one page (b) not two\n**Next**\n- More.\n"
+        self.assertEqual(decisions.taken(body), ["Blue, not red.", "(a) one page (b) not two"])
+        self.assertEqual(decisions.remark(body), "all proposals in a draft; nothing is decided")
+        self.assertIsNone(decisions.remark("**Decisions I took**\n- Blue, not red.\n"))
+        self.assertIsNone(decisions.remark("**Next**\n- (more)\n"))
+
+    def test_a_question_of_a_chat_about_something_else_is_told_apart(self):
+        for title, beside in (("The seat map (owner's chat, not a StockAgent task) · done", True), ("The login · done", False), ("WEB-1 · not a small task · done", False)):
+            self.assertEqual(decisions.beside(title), beside, title)
+
+
 class Heads(unittest.TestCase):
     """The parts of a summary, in every way they are written (night.section)."""
     def test_a_heading_in_the_middle_of_a_line_is_one_and_ends_the_one_before(self):

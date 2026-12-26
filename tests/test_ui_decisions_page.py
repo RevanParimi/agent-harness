@@ -94,8 +94,18 @@ class Waiting(Page):
 
 
 class Asked(Page):
-    def test_a_question_in_one_line_keeps_a_lead_with_what_it_leads_to(self):
-        self.assertEqual(self.call("asking", ["when you read it, two choices:", "`Blue` or red", "now or later?"]), "When you read it, two choices: `Blue` or red · Now or later?")
+    def test_a_question_of_another_chat_is_counted_apart(self):
+        got = self.view(log(entry("x", asks=["1?"], beside=True), entry("y", asks=["2?"])))
+        self.assertEqual(([e["id"] for e in got["open"]], [e["id"] for e in got["others"]]), (["y"], ["x"]))
+        self.assertTrue(got["headline"].startswith("One recent question has") or got["headline"].startswith("1 recent question has"), got["headline"])
+
+    def test_a_question_in_one_row_is_the_first_thing_asked_whole_and_how_many_more(self):
+        for items, says in ((["when you read it, two choices at its top:", "Is it `blue`? Recommended: yes, as red is loud.", "now or later?"], "Is it `blue`? · and 1 more"),
+                            (["three choices, at the top of that page; nothing waits: one lock or two? Recommended: two."], "One lock or two?"),
+                            (["(optional, silence keeps it)", "delete the copies (5 MB)?"], "Delete the copies (5 MB)?"),
+                            (["start it again on Sat: it is ready."], "Start it again on Sat: it is ready."),            # no question mark: all of it
+                            (["see rules?rule=a and say yes"], "See rules?rule=a and say yes"), (["choose one:"], "Choose one:")):
+            self.assertEqual(self.call("asking", items), says)
         self.assertEqual(self.call("asking", ["run.sh again?"]), "run.sh again?")
 
 

@@ -117,8 +117,16 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '.dec:has-text("WEB-30") .rest');
   out.unfolded = await p.locator('.dec:has-text("WEB-30") li').count();
   out.shown = await p.locator('.dec').count();
+  await p.evaluate(() => { const first = document.querySelector('.dec'); first.dataset.same = 'yes'; window.wholeList = () => [...document.querySelectorAll('.dec h3')].map(e => e.innerText); });
   await click(p, '[data-k=more]');
   out.more = await p.locator('.dec').count();
+  // more of the list is put under it: nothing else is drawn again, and it reads as if it had been drawn at once
+  out.grown = [await p.locator('.dec[data-same]').count()];
+  const grown = await p.evaluate(() => [...document.querySelectorAll('#took .day')].map(d => d.innerText));
+  await p.evaluate(() => Shell.filters.filter && document.querySelector('[data-k="task:WEB-30"], [data-k^="task:"]').click()); await ready(p);
+  await p.evaluate(() => document.querySelector('[data-k^="task:"][aria-pressed=true]').click()); await ready(p);
+  while (await p.locator('.dec').count() < out.more) await click(p, '[data-k=more]');
+  out.grown.push(JSON.stringify(grown) === JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('#took .day')].map(d => d.innerText))));
 
   // 2. the bars are as high as their counts, and a click opens the night; Back brings the list as it was
   out.bars = await p.locator('#when1 .bars > i').evaluateAll(all => all.map(b => b.getBoundingClientRect().height));
@@ -224,6 +232,16 @@ const base = process.argv[1], out = {}, errors = [];
 
   // more than there is room for: six on a computer, three on a phone, and the heading says of how many
   const many = got => { const q = got.entries.find(e => e.asks && e.asks.state === 'open'); return { ...got, entries: [...got.entries, ...Array.from({ length: 9 }, (_, n) => ({ ...q, id: 'm' + n }))] }; };
+  p = await open('decisions', 390, 844, got => { got.entries.find(e => e.asks && e.asks.state === 'open').beside = true; return got; });
+  out.apart = [await text(p, '#waits h2'), await text(p, '[data-k=others]')];
+  await click(p, '[data-k=others]');
+  out.apart.push(await text(p, '#detail .apart'), await p.locator('#detail .ask1').count());
+  await click(p, '#detail .dx');
+  // a task chosen at the foot of a phone's page leads to its list
+  await p.locator('[data-k^="task:"]').nth(1).scrollIntoViewIfNeeded();
+  await click(p, '[data-k^="task:"] >> nth=1'); await ready(p);
+  out.led = await p.evaluate(() => { const y = document.querySelector('#took').getBoundingClientRect().top; return y > -5 && y < 200; });
+  await p.context().close();
   out.many = [];
   for (const [w, h] of [[1440, 900], [390, 844]]) {
     p = await open('decisions', w, h, many);
@@ -277,7 +295,7 @@ class Browser(unittest.TestCase):
 
     def test_the_open_questions_come_first_newest_first_and_as_text(self):
         self.assertEqual(self.got["head"], "3 recent questions have no answer on record. 8 decisions were taken for you since Sunday evening.")
-        self.assertEqual(self.got["rows"], ["May I sign in again? The login · Sun 30 Mar 20:30", "May <i>it</i> go live? · And when? WEB-28 · Fri 28 Mar 20:00", "Shall the blue one stay? WEB-27 · Thu 27 Mar 20:00"])
+        self.assertEqual(self.got["rows"], ["May I sign in again? The login · Sun 30 Mar 20:30", "May <i>it</i> go live? · and 1 more WEB-28 · Fri 28 Mar 20:00", "Shall the blue one stay? WEB-27 · Thu 27 Mar 20:00"])
         self.assertEqual((self.got["arrows"], self.got["over"]), (0, [[], []]))
         self.assertEqual(self.got["cards"], ["The login asked Sun 30 Mar 20:30 May I sign in again? Read the summary",
                                              "WEB-28 asked Fri 28 Mar 20:00 May <i>it</i> go live? And when? Open the session",
@@ -287,6 +305,12 @@ class Browser(unittest.TestCase):
 
     def test_a_question_opens_the_list_at_its_place_and_the_page_is_not_drawn_again(self):
         self.assertEqual(self.got["atOne"], [True, True, 3, True, "ask:x1", True, "q:t27", "yes"])
+
+    def test_a_question_of_another_chat_stands_apart(self):
+        self.assertEqual(self.got["apart"], ["2 recent questions with no answer on record", "1 question from your chats about other things", "From your chats about other things: 1", 3])
+
+    def test_more_of_the_list_is_put_under_it_and_a_task_leads_to_its_list_on_a_phone(self):
+        self.assertEqual((self.got["grown"], self.got["led"]), ([1, True], True))
 
     def test_the_day_stands_only_where_it_changes(self):
         self.assertEqual(self.got["days"], ["20:30 Sun 30 Mar", "20:00"])

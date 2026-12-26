@@ -27,8 +27,21 @@ NO_DECISION = re.compile(r"none\b|nothing(?: new)?\W*$", re.I)
 ASIDE = re.compile(r"\((?:nothing|none|neither)\b[^)]*\)\.?$|Tokens \(autopilot", re.I)     # beside the question, not part of it
 
 
+REMARK = re.compile(r"\([^()]*\)\.?")       # "(all proposals in a draft; nothing is decided)" is about the list, no decision of it
+BESIDE = re.compile(r"\bnot an? [A-Z]\w+ task\b")      # the owner's chat about something else says so in its title
+
+
+def beside(title: str) -> bool:
+    return bool(BESIDE.search(title or ""))
+
+
+def remark(body: str) -> str | None:
+    said = [d for d in night.bullets(night.section(body, "Decisions I took") or "") if REMARK.fullmatch(d) and not ASIDE.match(d)]
+    return " ".join(d.rstrip(".").strip("()") for d in said) or None
+
+
 def taken(body: str) -> list[str]:
-    return [d for d in night.bullets(night.section(body, "Decisions I took") or "") if not NO_DECISION.match(d) and not ASIDE.match(d)]
+    return [d for d in night.bullets(night.section(body, "Decisions I took") or "") if not NO_DECISION.match(d) and not ASIDE.match(d) and not REMARK.fullmatch(d)]
 
 
 def asked(body: str) -> list[str] | None:
@@ -105,6 +118,7 @@ def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
             "story": row["key"], "name": row["name"], "step": row["step"],
             "work": row["work"], "kind": row["kind"],
             "session": row["session"], "took": row["took"], "asks": question,
+            **({"remark": said} if (said := remark(row["body"])) else {}), **({"beside": True} if beside(row["title"]) else {}),
         })
     return sorted(out, key=lambda e: e["at"], reverse=True)
 

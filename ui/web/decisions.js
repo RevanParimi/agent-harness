@@ -117,6 +117,8 @@ function waits() {
     if (!folded) { const rows = el('div', 'asks2'); rows.append(...first.map(brief)); p.append(rows); }
     feet.append(keyed('waits', button('', folded ? (n > 1 ? 'Read them' : 'Read it') : n > 1 ? `Read all ${n} in full` : 'Read it in full', () => showAll({ from: 'waits' }))));
   }
+  const others = view.others;
+  if (others.length && !folded) feet.append(keyed('others', button('quiet', `${count(others.length, 'question')} from your chats about other things`, () => showAll({ from: 'others', at: others[0].id }))));
   if (view.old && !folded) feet.append(keyed('old', button('quiet', `${count(view.old, 'older one')} with no answer on record`, () => {
     // all of them, so no filter or night may hide some
     filters.clear();
@@ -145,7 +147,7 @@ function summary(root) {
 
 /* beside the page, on a phone in a sheet: a summary, or every open question; `y`: how far the questions were read before the summary */
 function sheet(y) {
-  const root = $('#detail'), asks = !reading && all && view.open.length > 0, on = !!reading || asks;
+  const root = $('#detail'), asks = !reading && all && view.open.length + view.others.length > 0, on = !!reading || asks;
   if (!on && !Shell.phone() && root.hidden) return;
   const what = reading ? reading.id : 'asks', same = !root.hidden && root.dataset.id === what, scrolled = root.scrollTop;
   root.dataset.id = on ? what : '';
@@ -157,7 +159,8 @@ function sheet(y) {
   if (reading) { summary(root); root.scrollTop = same ? scrolled : 0; return; }
   const top = el('div', 'dtop');
   top.append(keyed('d:back', button('dx', 'Back to the decisions', () => showAll(null))));
-  root.append(top, el('h2', '', title(view.open.length)), rule(), ...view.open.map(question));
+  root.append(top, el('h2', '', title(view.open.length)), rule(), ...view.open.map(question),
+    ...(view.others.length ? [el('h3', 'apart', `From your chats about other things: ${view.others.length}`), ...view.others.map(question)] : []));
   const at = !same && y == null && all.at && root.querySelector(`[data-id="${CSS.escape(all.at)}"]`);
   root.scrollTop = same ? scrolled : y || 0;
   if (at && at !== root.querySelector('.ask1')) at.scrollIntoView({ block: 'start' });
@@ -184,6 +187,7 @@ function row(e, day) {
   card.append(when, title, who);
   const ul = el('ul', 'points'), whole = chosen.whole[view.what + e.id] || view.words.length > 0, n = e.texts.length;      // what was searched for is never folded
   ul.append(...(whole ? e.texts : e.texts.slice(0, n > FEW + 1 ? FEW : n)).map(decided));
+  if (e.remark && view.what === 'took') card.append(el('p', 'mut', L.big(e.remark) + '.'));
   card.append(ul);
   if (n > FEW + 1 && !view.words.length) {
     const b = keyed('fold:' + e.id, button('rest', whole ? 'Show fewer' : `Show all ${n}`, () => { chosen.whole[view.what + e.id] = !whole; render(); }));
@@ -223,22 +227,37 @@ function list() {
     box.append(el('p', 'none', view.what === 'took' ? (view.asked ? 'No decision here. There are questions, one tap away.' : 'No decision here.')
       : view.took ? 'No question here. There are decisions, one tap away.' : 'No question here.'));
   }
+  summaries(box, 0);
+  return box;
+}
+/* the list from the `from`th on: more of it is put under what stands there, and the rest of the page is left as it is */
+function summaries(box, from) {
+  let at = 0;
   for (const group of L.nights(view, chosen.shown)) {
-    const part = el('div', 'day'), h = el('p', 'dayhead');
-    if (!view.night) {
+    const start = at, begun = start < from;
+    at += group.list.length;
+    if (at <= from) continue;
+    const part = begun ? box.querySelector('.day:last-of-type') : el('div', 'day'), h = el('p', 'dayhead');
+    if (!view.night && !begun) {
       h.append(el('strong', '', 'Night of ' + ist(group.night + 'T12:00:00+05:30', { weekday: 'short', day: 'numeric', month: 'short' })),
         el('span', 'mut', count(group.count, view.what === 'took' ? 'decision' : 'question')));
       part.append(h);
     }
     let said = null;                         // the day stands where it changes, not in every row
-    part.append(...group.list.map(e => { const day = ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' }), is = day !== said; said = day; return row(e, is && day); }));
-    box.append(part);
+    part.append(...group.list.map((e, i) => { const day = ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' }), is = day !== said; said = day; return start + i >= from && row(e, is && day); }).filter(Boolean));
+    if (!begun) box.append(part);
   }
   const left = view.list.length - chosen.shown;
   if (left > 0) {
-    box.append(keyed('more', button('all', `Show ${Math.min(20, left)} more of ${left} ${view.what === 'took' ? 'summaries' : 'questions'}`, () => { chosen.shown += 20; render(); })));
+    box.append(keyed('more', button('all', `Show ${Math.min(20, left)} more of ${left} ${view.what === 'took' ? 'summaries' : 'questions'}`, () => {
+      const from = chosen.shown;
+      chosen.shown += 20;
+      box.querySelector('[data-k=more]').remove();
+      summaries(box, from);
+      const next = box.querySelector('[data-k=more]');
+      if (next) next.focus({ preventScroll: true });
+    })));
   }
-  return box;
 }
 
 /* ---------- when, and for which tasks ---------- */
@@ -297,7 +316,7 @@ function tasks() {
   if (on && !shown.includes(on)) shown.push(on);
   const p = panel('by', `Tasks with the most ${LISTS[v.what].toLowerCase()}`, el('p', 'mut', 'Choose one to see only those.'));
   for (const t of shown) {
-    const b = keyed('task:' + t.story, button('part bare' + (t.on ? ' on' : ''), null, () => { filter.story = t.on ? null : t.story; changed(); }));
+    const b = keyed('task:' + t.story, button('part bare' + (t.on ? ' on' : ''), null, () => { filter.story = t.on ? null : t.story; changed(); if (Shell.phone()) $('#took').scrollIntoView({ block: 'start' }); }));
     b.setAttribute('aria-pressed', t.on);
     const meter = el('span', 'meter'), bar = el('i');
     meter.setAttribute('aria-hidden', 'true');

@@ -304,6 +304,9 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
   Before 5 Dec no summary had a run id: one that cannot be linked and does not say "manual" is "Not recorded".
 
 ## What the page says (`web/decisionlogic.js`, `web/decisions.js`; tests `tests/test_ui_decisions_page.py`, `tests/test_ui_decisions_browser.py`)
+- **A question's row** holds the first thing asked, whole, and how many more; a lead ("three choices at its top:") and a remark in brackets are left to the full text. Questions from the owner's chats about other
+  things ("not a StockAgent task" in the title) are counted and listed apart.
+- **A remark in brackets** at the head of the decisions ("nothing is decided") is shown above them and is not counted.
 - **The recent questions with no answer come first and follow no filter, night or search.** Six on a computer, three on a phone, newest first, a row each (two lines at most, three on a phone); a row, or "Read all", opens
   every one in full beside the page, at that one. With a filter, a search or a night chosen they are one line, so that what was asked for is in sight.
 - **The headline** says those, and what was decided since the newest night began; the whole log's sum is the grey line under it.
@@ -379,9 +382,12 @@ cannot be read is said, never shown as an empty plan. It is the file of the prod
   row that opens their list. A task they put off is not in it: it stands in what waits, under "You put it off".
 - **One card, from the top down** (EASE-2): in progress, what should come next, what can also start, what waits. Three tasks of a step at most, then "All 17 in progress". On a phone what should come next goes
   first, so that it is read without scrolling.
-- **What waits** is a row for each thing it waits for: how many, and the first by name ("Two runs must agree, and 4 more"). Under a filter with 8 or fewer they stand one by one, each with all that comes before it, in order (`way`).
+- **What should come next** is the ready task that the autopilot's note names first, by its name or by its number alone ("024", "076 to 090"). A number that fits two ready tasks names neither: then it is the first
+  in the file, and the page says so. The task the file calls active stands first of those in progress.
+- **What waits** is a row for each thing it waits for: how many, and the first by name ("Two runs must agree, and 4 more"). Those that only wait behind them are told apart ("and 1 more; 3 wait behind them"). Under a filter with 8 or fewer they stand one by one, each with all that comes before it, in order (`way`).
 - **The autopilot's own live checks** are three counts (past their last day, within 7 days, later or no day); each opens its list. One whose task is not in the file says what to look at in place of a name.
-  A check whose last day is over is said to be so, never "to come" (`live_says`). Finished tasks that failed theirs are said under the headline and stand first in that card, whatever the filter.
+  A check whose last day is over is said to be so, never "to come" (`live_says`). The last day is the newest one that the check's own record sets ("deadline now …", "extended to …"),
+  never an earlier one. A failure whose card (`card FIX-069` in its evidence) is done and seen working is "repaired": listed, no alarm. Finished tasks that failed theirs are said under the headline and stand first in that card, whatever the filter.
 - **Every row that opens has an arrow**, and what a list holds opens beside the page; from a task in it Back leads to its row. On a phone each is a level of its own.
 - **The line** down the left of a list of what waits: the way with the most behind it goes straight on, the others are set in. A chain of eight stays one line on a phone.
 - **Three lists**: open, set aside, done, each with its count under the filter. With nothing in the one on screen, the page names the one that has a match.
@@ -526,6 +532,8 @@ What the harness may do. All read-only, and **no rule is told from memory**: eac
 - **A guard that let something through, or is switched off, is the headline.** Else: whether it works without asking, and how many of its limits code holds whole (a guard still does not see what a script hides: each rule says so).
 - **Held by code, in part, or only written** is the page's main point. A lock is only for what code holds for every session it is meant for. "In part": the guard only asks (the budget), holds only when it is used (paid runs, tests), or holds one half (the evening's one session).
   Nothing stops a session that misses a written rule, and what it must ask the owner for is only written. Rights ("By itself") are not counted as limits.
+- **What really ran** counts phases that asked for a model; a suite or a bench in the background asks for none. Another version of the same model is said, and is no fault.
+- **What went out** at an hour that is closed today was perhaps allowed on its day: that is told with the week, never on the page alone.
 - **At first a few words, the rest beside the page** (EASE-2): each rule is its name and its condition (`short`); the whole sentence (`say`), the proof and the source open with it. Both are written in `rulelogic.js`:
   change them together. The week, the models, the waiting times and the decisions are named with what they hold and open as lists with an address (`rules?rule=week`).
 - **Four columns:** by itself, after asking you, within a limit, never. The marks are counted once, in their key; what it must ask for is counted there as only written.

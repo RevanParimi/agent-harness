@@ -22,7 +22,6 @@
   /* of guards that must refuse: held when each did, not held when one let it through */
   const refused = (d, ...names) => { const got = names.map(n => (d.tried[n] || {}).refused); return got.includes(false) ? 'gap' : got.every(x => x === true) ? 'code' : 'unknown'; };
   const known = (...values) => values.every(v => v != null) ? 'code' : 'unknown', part = (...values) => known(...values) === 'code' ? 'part' : 'unknown';
-  const reached = d => { const { ended, full, days } = d.stepped, n = ended + full; return n ? ` Reached ${times(n)} in the last ${days} days: ${!ended ? 'nothing was ended' : `${ended} ended`}.` : ''; };
   const said = (d, id, as) => !d.words ? 'unknown' : d.words[id] ? as : 'gone';
 
   /* Every rule: where it stands, its name, its condition in a few words (`short`, for the page) and in full (`say`, beside it: change both together),
@@ -49,7 +48,8 @@
     { id: 'suite', place: 'within', name: 'Run all the tests', short: d => 'One at a time, through the guard' + (let_by(d, 'tests') ? '; can be passed by' : ''), say: d => `Through the test guard: one run at a time, stopped over ${thousands(d.limits.suite_mb)} MB or after ${d.limits.suite_s / 60} minutes.` + (let_by(d, 'tests') ? ' Nothing stops a run without it.' : ''),
       state: d => part(d.limits.suite_mb, d.limits.suite_s), tries: ['tests'],
       lately: d => d.suites && `${some(d.suites.n, 'run')} since ${dayName(d.suites.from, dayOf(d.now))}: ${d.suites.memory ? d.suites.memory : 'none'} stopped for memory, ${d.suites.time || 'none'} for time.`, from: 'scripts/ci/guarded_suite.py' },
-    { id: 'tasks', place: 'within', name: 'Start programs', short: d => `At ${d.limits.tasks} processes a large command is ended`, say: d => `At ${d.limits.tasks} processes the largest command is ended, if that one holds ${d.limits.victim} or more.${reached(d)}`, state: d => known(d.limits.tasks, d.limits.victim),
+    { id: 'tasks', place: 'within', name: 'Start programs', short: d => `At ${d.limits.tasks} processes a command that holds ${d.limits.victim} or more is ended`, say: d => `At ${d.limits.tasks} processes the largest command is ended, if that one holds ${d.limits.victim} or more.`, state: d => part(d.limits.tasks, d.limits.victim),
+      but: d => `Many small ones together are not stopped: none of them holds ${d.limits.victim}.`,
       lately: d => d.stepped && (!d.stepped.ended && !d.stepped.full ? `Not reached in the last ${d.stepped.days} days.`
         : `In the last ${d.stepped.days} days: ${and([d.stepped.ended && `it ended a command ${times(d.stepped.ended)}`, d.stepped.full && `the line was reached ${times(d.stepped.full)} with no single large command to end`].filter(Boolean))}.`), from: 'taskguard.py' },
 
@@ -106,7 +106,7 @@
     const other = w.week.some(x => x.written && JSON.stringify(x.written) !== JSON.stringify(x.open));
     const now = (Date.parse(d.now) + IST) % DAY, says = list => list.map(([a, b]) => `${hm(a)} to ${hm(b)}`).join(', '), { state, next } = release(d);
     const note = w.agree === false ? 'The runner and the script that tells sessions the hours do not hold the same hours. The runner’s are drawn: it does the pushing.' : other ? 'Your instructions list other hours (the thin grey bars). Only the hours that the code holds count.' : null;
-    const out = ((w.pushes || {}).outside || []).length, behindIt = [note && 'a difference in the hours', out && `${out} ${out === 1 ? 'push' : 'pushes'} outside ${note ? 'them' : 'the hours'}`].filter(Boolean);
+    const behindIt = [note && 'a difference in the hours', w.pushes && w.pushes.n && 'what went out'].filter(Boolean);
     return {
       open: w.open, start: w.start.state, state, next,
       more: ['The whole week', ...behindIt].join(', ').replace(/, (?=[^,]*$)/, ', and '),
@@ -124,10 +124,11 @@
     if (!d.ran) return { rows, ran: null, more: 'Effort of each' };
     // a light story that waits for its review runs on the light model with the reviewer's effort: the runner's own rule
     const right = r => (r.asked === light.model && [light.effort, money.effort].includes(r.effort)) || (r.asked === money.model && r.effort === money.effort);
+    const pin = r => d.pins[r.asked] || '', other = d.ran.by.filter(r => r.model && /\d/.test(pin(r)) && modelName(r.model) !== modelName(pin(r))).reduce((n, r) => n + r.n, 0);
     const by = {}, off = d.ran.by.filter(r => !right(r)).reduce((n, r) => n + r.n, 0);
     for (const r of d.ran.by) { const f = by[family(r.model || r.asked)] = by[family(r.model || r.asked)] || { n: 0, of: {} }; f.n += r.n; const v = modelName(r.model || r.asked); f.of[v] = (f.of[v] || 0) + r.n; }
     const N = d.ran.n;
-    return { rows, more: 'Effort, and what really ran' + (off ? `: ${off} of ${N} not as set` : ''), ran: { n: N, days: d.ran.days, off, parts: ['opus', 'sonnet', 'haiku', 'unknown'].filter(f => by[f]).map(f => ({ family: f, n: by[f].n, says: Object.entries(by[f].of).sort((a, b) => b[1] - a[1]).map(([v, n]) => `${v}: ${n}`).join(', ') })),
+    return { rows, more: 'Effort, and what really ran' + (off ? `: ${off} of ${N} not as set` : ''), ran: { n: N, days: d.ran.days, off, other: other ? `${other} ran on another version than the one named here.` : null, parts: ['opus', 'sonnet', 'haiku', 'unknown'].filter(f => by[f]).map(f => ({ family: f, n: by[f].n, says: Object.entries(by[f].of).sort((a, b) => b[1] - a[1]).map(([v, n]) => `${v}: ${n}`).join(', ') })),
       says: !N ? `No phase ran in the last ${d.ran.days} days.` : `${some(N, 'phase')} in the last ${d.ran.days} days, ${!off ? (N === 1 ? 'on the model and effort set here' : 'all on the model and effort set here') : `${off} on a model or effort that is not set here`}.` } };
   }
 
@@ -179,7 +180,7 @@
     const lost = d.unread.map(k => LOST[k] || k), unsure = rules.filter(r => ['unknown', 'gone'].includes(r.state)).length;
     return {
       now: d.now, account: d.account, rules, bad, places: PLACES.map(([key, name]) => ({ key, name, list: rules.filter(r => r.place === key) })), asks, key, hours: h, models: models(d), waits: waiting, decisions: decisions(d),
-      headline: bad.length ? `${bad.length === 1 ? 'One guard does' : `${bad.length} guards do`} not hold: ${and(bad.map(r => low(r.name)))}.` : `${alone ? 'It works without asking you.' : 'Whether it works without asking you cannot be told.'} Code holds ${held} of its ${limits.length} limits.`,
+      headline: bad.length ? `${bad.length === 1 ? 'One guard does' : `${bad.length} guards do`} not hold: ${and(bad.map(r => low(r.name)))}.` : `${alone ? (n ? `It works by itself, and asks you for ${some(n, 'thing')}.` : 'It works without asking you.') : 'Whether it works without asking you cannot be told.'} Code holds ${held} of its ${limits.length} limits.`,
       subLine: [unsure && `${some(unsure, 'rule')} cannot be told.`, out].filter(Boolean).join(' '),
       warn: lost.length ? `${and(lost)[0].toUpperCase()}${and(lost).slice(1)} cannot be read, so a part of the page is missing.` : waiting.lost ? `${some(waiting.lost, 'number')} could not be found where ${waiting.lost === 1 ? 'it was' : 'they were'} kept, and ${waiting.lost === 1 ? 'is' : 'are'} left out.` : null,
       reach: d.chats ? 'The command guard holds the autopilot and your own chats.' : 'The command guard holds the autopilot’s sessions. A chat that you start yourself does not have it.',

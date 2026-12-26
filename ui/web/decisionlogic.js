@@ -91,7 +91,7 @@
       const there = new Set(all.map(e => e[g]));
       const keys = g === 'when' ? KEYS.when : [...new Set([...KEYS[g].filter(k => there.has(k)), ...f[g]])];
       const pool = all.filter(e => fits(e, f, g));
-      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), ...(g === 'kind' && key === 'manual' ? { name: OUTSIDE } : {}),
+      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), ...(g === 'kind' && key === 'manual' ? { name: OUTSIDE } : key === 'unknown' ? { name: 'Not recorded' } : {}),
         count: sum(pool.filter(e => g === 'when' ? e.age <= WHEN[key] : e[g] === key), mine) }));
     }
 
@@ -100,7 +100,8 @@
       took: sum(seen, e => size(e, 'took')), asked: asked.length,
       openHere: asked.filter(e => ['open', 'old'].includes(e.asks.state)).length,
       // these two never follow a filter: what waits is said first, on every view of the page
-      open: every.filter(e => e.asks && e.asks.state === 'open'),
+      open: every.filter(e => e.asks && e.asks.state === 'open' && !e.beside),
+      others: every.filter(e => e.asks && e.asks.state === 'open' && e.beside),      // the owner's chats about something else: told apart, counted apart
       old: every.filter(e => e.asks && e.asks.state === 'old').length,
       list: seen.filter(mine).map(e => { const texts = found(e, what, f.words); return { ...e, texts, left: what === 'took' ? e.took.length - texts.length : 0 }; }),
       states: ['all', ...STATES].map(key => ({ key, count: asked.filter(e => key === 'all' || e.asks.state === key).length })),
@@ -165,8 +166,13 @@
   /* the log's own words, begun with a capital; a name ("run.sh", "xhigh-2") stays as it is written */
   const begun = text => /^[a-z]+(?= |[,:;]\s)/.test(text) ? big(text) : text;
 
-  /* a question in one line: its lines one after the other, a lead ("three choices:") straight before what it leads to */
-  const asking = items => items.map(begun).reduce((a, b) => a + (/[:;,]$/.test(a) ? ' ' : ' · ') + b);
+  /* a question in one row: the first thing asked, whole, and how many more. A lead ("three choices at its top:") and a remark in brackets
+     ask nothing, so the row does not spend its words on them; all of it stands beside the page */
+  function asking(items) {
+    const asks = items.filter(t => !/^[^?]*:$/.test(t) && !/^\([^()]*\)\.?$/.test(t)), list = asks.length ? asks : items;
+    const first = list[0].replace(/^[^?:]*\b(?:choices?|questions?)\b[^?:]*:\s+(?=[^?]*\?)/i, ''), end = first.search(/\?(?=\s|$)/);
+    return begun(end > 0 ? first.slice(0, end + 1) : first) + (list.length > 1 ? ` · and ${list.length - 1} more` : '');
+  }
 
   /* the highest bar in words; null: nothing to draw */
   function most(v) {
@@ -196,7 +202,7 @@
     return state === 'old' ? 'No answer on record.' : `${state === 'again' ? 'Asked again' : then.named ? 'Settled' : 'Not asked again'} by ${then.name}, ${moment(then.at)}.`;
   }
 
-  const api = { view, nights, asking, told, most, begun, halves, marked, became, moment, weekday, STATES };
+  const api = { view, nights, asking, big, told, most, begun, halves, marked, became, moment, weekday, STATES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DecisionLogic = api;
 })(this);

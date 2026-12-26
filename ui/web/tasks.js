@@ -25,6 +25,7 @@ const panel = (id, title, ...more) => {
 };
 const words = (cls, text) => el('span', cls, text);
 const meta = (t, ...more) => [t.id, t.priority, ...more].filter(Boolean).join(' · ');
+const active = t => t.id === view.active && t.state === 'doing' && 'the active task';
 const behind = t => t.behind ? `${t.behind} ${t.behind > 1 ? 'wait' : 'waits'} behind it` : '';
 
 /* one task: the whole row opens it, and an arrow says so */
@@ -98,12 +99,12 @@ function queue() {
     : v.groups.map(g => opens('hold:' + g.kind, 'tk op num ' + g.kind, words('n', g.rows.length), words('name', FOR[g.kind]), words('sub', g.first)))));
   return p;
 }
-const plainly = where => t => row(t, where, 'plainrow', words('name', t.title), words('sub', meta(t, t.state === 'doing' && t.status !== 'in_progress' && L.stateName(t), behind(t))));
+const plainly = where => t => row(t, where, 'plainrow', words('name', t.title), words('sub', meta(t, active(t), t.state === 'doing' && t.status !== 'in_progress' && L.stateName(t), behind(t))));
 /* one in progress, with the newest line of the record about it */
 function working(t, cls) {
   const latest = t.latest && el('span', 'said2');
   if (latest) latest.append(el('strong', '', L.dayName(t.latest.date, L.dayOf(view.now)) + ' '), words('', L.gist(t.latest.text, t.id)));
-  return row(t, 'now', cls, words('name', t.title), words('sub', meta(t, t.status !== 'in_progress' ? L.stateName(t) : t.lane !== 'unknown' && nameOf('lane', t.lane), behind(t))), latest);
+  return row(t, 'now', cls, words('name', t.title), words('sub', meta(t, active(t), t.status !== 'in_progress' ? L.stateName(t) : t.lane !== 'unknown' && nameOf('lane', t.lane), behind(t))), latest);
 }
 
 /* a line down the left joins each task to the one it waits for */
@@ -137,7 +138,7 @@ const check = c => {
 /* the live app: what is done and failed there first, then how many checks the autopilot still has to make, by their last day */
 function checks() {
   const { groups, count: n } = view.checks, bad = view.failed.length, p = panel('live', 'Checks in the live app'), bar = el('div', 'meter tall');
-  if (bad) p.append(opens('failed', 'tk op num failed1', words('n', bad), words('name', `finished ${bad > 1 ? 'tasks' : 'task'} failed ${bad > 1 ? 'theirs' : 'its own'}`)));
+  if (bad) p.append(opens('failed', 'tk op num failed1', words('n', bad), words('name', `finished ${bad > 1 ? 'tasks' : 'task'} failed ${bad > 1 ? 'theirs' : 'its own'}`), ...(view.filtered ? [words('sub', view.failedHere === bad ? 'All of them match' : `${view.failedHere || 'None'} of them ${view.failedHere > 1 ? 'match' : 'matches'}`)] : [])));
   if (!n) return p;
   p.append(el('p', 'mut', `The autopilot still has to make ${n}${view.filtered ? ' of those that match' : ''}.`));
   bar.setAttribute('aria-hidden', 'true');
@@ -147,7 +148,8 @@ function checks() {
   return p;
 }
 
-const finished = where => t => row(t, where, 'flat', words('name', t.title), words('sub', meta(t, t.live === 'failed' ? '' : t.live_says)), t.live === 'failed' && words('bd failed', t.live_says));
+const alarm = t => t.live === 'failed' && !t.repaired;
+const finished = where => t => row(t, where, 'flat', words('name', t.title), words('sub', meta(t, alarm(t) ? '' : t.live_says)), alarm(t) && words('bd failed', t.live_says), where === 'failed' && t.live_said && words('why clamp3', begun(L.plain(t.live_said))));
 
 /* a list beside the page: its name and what stands in it; null when it has nothing (any more) */
 function listed(id) {
@@ -157,8 +159,9 @@ function listed(id) {
   if (id === 'doing') return v.doing.length ? ['In progress', note(count(v.doing.length, 'task')), ...v.doing.map(t => working(t, 'flat'))] : null;
   if (id === 'others') return v.others.length ? ['Can also start', note('In the planning file’s order. A new request of yours can go before them.'),
     ...v.others.map(t => row(t, 'next', 'flat', words('name', t.title), words('sub', meta(t, behind(t))), (t.reason || t.note) && words('why clamp3', begun(L.plain(t.reason || t.note)))))] : null;
-  if (id === 'failed') return v.failed.length ? ['Finished, but failed in the live app', note('The check in the live app failed after the task was done.'), ...v.failed.map(finished('failed'))] : null;
-  if (kind === 'hold') { const g = v.groups.find(g => g.kind === key); return g ? ['Waits for: ' + FOR[key][0].toLowerCase() + FOR[key].slice(1), note(count(g.rows.length, 'task')), ...g.rows.map(link)] : null; }
+  if (id === 'failed') return v.failed.length ? ['Finished, but failed in the live app', note('The check in the live app failed after the task was done.'), ...v.failed.map(finished('failed')),
+    ...(v.repaired.length ? [el('h3', '', 'Repaired since'), ...v.repaired.map(finished('failed'))] : [])] : null;
+  if (kind === 'hold') { const g = v.groups.find(g => g.kind === key); return g ? ['Waits for: ' + FOR[key][0].toLowerCase() + FOR[key].slice(1), note(count(g.own, 'task') + (g.rows.length > g.own ? `, and ${g.rows.length - g.own} behind ${g.own > 1 ? 'them' : 'it'}` : '')), ...g.rows.map(link)] : null; }
   const g = v.checks.groups.find(g => g.key === key);
   return g ? ['Checks ' + BY[key][0].toLowerCase() + BY[key].slice(1), note(`${count(g.list.length, 'check')} the autopilot still has to make in the live app`), ...g.list.map(check)] : null;
 }
@@ -178,7 +181,7 @@ function aside() {
 function done() {
   const p = panel('', 'Done'), left = view.done.length - chosen.done;
   p.className = 'p plain wide';
-  const failed = view.done.some(t => t.live === 'failed');
+  const failed = view.done.some(alarm);
   p.append(el('p', 'mut', (failed ? 'First those whose check in the live app failed, then the' : 'The') + ' planning file’s order, which is not the order they were finished in.'));
   const two = el('div', 'two');
   two.append(...view.done.slice(0, chosen.done).map(finished('done')));
@@ -229,7 +232,7 @@ function sheet() {
   root.append(el('span', 'bd ' + ({ done: 'done', doing: 'running' }[t.state] || (t.why && t.why.kind === 'you' ? 'you' : '')), L.stateName(t)), el('h2', '', L.plain(t.title)), facts);
   root.append(...t.checks.filter(c => c.yours).flatMap(toCheck));            // what the owner is to do stands first
   if (t.live === 'failed') {
-    root.append(el('span', 'bd failed', mine.live_says || L.live(t.live)));
+    root.append(el('span', mine.repaired ? 'bd' : 'bd failed', mine.live_says || L.live(t.live)));
     if (t.live_said) root.append(el('p', 'words', L.plain(t.live_said)));
   } else if (mine.live_says) root.append(el('p', 'mut', mine.live_says + '.'));
   if (mine.state === 'waits') {

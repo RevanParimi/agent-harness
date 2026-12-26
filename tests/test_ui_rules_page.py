@@ -50,7 +50,7 @@ class Page(unittest.TestCase):
 
     def test_the_first_line_says_whether_it_asks_and_when_the_app_goes_out(self):
         v = self.view()
-        self.assertEqual(v["headline"], "It works without asking you. Code holds 6 of its 12 limits.")
+        self.assertEqual(v["headline"], "It works by itself, and asks you for 4 things. Code holds 5 of its 12 limits.")
         self.assertEqual(v["subLine"], "The app can next go out tomorrow at 00:10.")
         self.assertIsNone(v["warn"])
 
@@ -64,7 +64,7 @@ class Page(unittest.TestCase):
     def test_the_marks_are_counted_once_and_what_it_must_ask_is_counted_with_them(self):
         def told(change=None):
             return [(k["mark"], k["says"]) for k in self.view(change)["key"]]
-        self.assertEqual(told(), [("lock", "6 held by code"), ("half", "4 held in part"), ("note", "Only written: 2 limits, and all 4 things it must ask you")])
+        self.assertEqual(told(), [("lock", "5 held by code"), ("half", "5 held in part"), ("note", "Only written: 2 limits, and all 4 things it must ask you")])
         self.assertEqual(told(lambda d: d.update(asks=None))[-1], ("note", "Only written: 2 limits"))
         self.assertEqual(told(lambda d: d.update(asks=["anything"]))[-1], ("note", "Only written: 2 limits, and the 1 thing it must ask you"))
         self.assertEqual(told(lambda d: d["words"].update(account=None, login=None))[2:], [("note", "Only written: all 4 things it must ask you"), ("thin", "2 cannot be told")])
@@ -133,8 +133,9 @@ class Page(unittest.TestCase):
         self.assertEqual(self.rule("suite")["say"], "Through the test guard: one run at a time, stopped over 2,400 MB or after 90 minutes. Nothing stops a run without it.")
         self.assertNotIn("Nothing stops", self.rule("suite", lambda d: d["tried"]["tests"].update(refused=True))["say"])
         self.assertEqual(self.rule("tasks")["say"], "At 700 processes the largest command is ended, if that one holds 300 or more.")
-        self.assertTrue(self.rule("tasks", lambda d: d["stepped"].update(full=2))["say"].endswith(" Reached twice in the last 7 days: nothing was ended."))
-        self.assertTrue(self.rule("tasks", lambda d: d["stepped"].update(full=2, ended=1))["say"].endswith(" Reached 3 times in the last 7 days: 1 ended."))
+        self.assertEqual((self.rule("tasks")["word"], self.rule("tasks")["short"]), ("Held in part", "At 700 processes a command that holds 300 or more is ended"))
+        self.assertIn("Many small ones", self.rule("tasks")["but"])
+        self.assertNotIn("Reached", self.rule("tasks", lambda d: d["stepped"].update(full=2, ended=1))["say"])                    # said under "Lately"
         self.assertEqual(self.rule("tasks")["lately"], "Not reached in the last 7 days.")
         self.assertEqual(self.rule("tasks", lambda d: d["stepped"].update(ended=1, full=2))["lately"],
                          "In the last 7 days: it ended a command once and the line was reached twice with no single large command to end.")
@@ -147,7 +148,7 @@ class Page(unittest.TestCase):
 
     def test_a_lock_is_only_for_what_code_holds_whole(self):
         rules = {r["id"]: r["word"] for r in self.view()["rules"]}
-        self.assertEqual({k for k, w in rules.items() if w == "Held by code"}, {"push", "production", "delete", "tasks", "force", "scan"})
+        self.assertEqual({k for k, w in rules.items() if w == "Held by code"}, {"push", "production", "delete", "force", "scan"})
         self.assertEqual({k for k, w in rules.items() if w == "Held in part"}, {"context", "spend", "suite", "fixes"})
         self.assertEqual(self.rule("fixes", lambda d: d["on"].update(one_phase=False))["word"], "Only written")
 
@@ -220,8 +221,8 @@ class Page(unittest.TestCase):
             d["window"].update(pushes=None)
         self.assertEqual(link(same), "The whole week")
         self.assertEqual(link(lambda d: d["window"].update(pushes=None)), "The whole week, and a difference in the hours")
-        self.assertEqual(link(lambda d: (same(d), d["window"].update(pushes={"days": 14, "n": 3, "outside": out}))), "The whole week, and 1 push outside the hours")
-        self.assertEqual(link(lambda d: d["window"].update(pushes={"days": 14, "n": 3, "outside": out * 2})), "The whole week, a difference in the hours, and 2 pushes outside them")
+        self.assertEqual(link(lambda d: (same(d), d["window"].update(pushes={"days": 14, "n": 3, "outside": out}))), "The whole week, and what went out")
+        self.assertEqual(link(lambda d: d["window"].update(pushes={"days": 14, "n": 3, "outside": out * 2})), "The whole week, a difference in the hours, and what went out")
 
     def test_which_waiting_times_reach_the_phone(self):
         w = self.view()["waits"]
@@ -255,6 +256,7 @@ class Page(unittest.TestCase):
         self.assertEqual(self.view(ran)["models"]["ran"]["says"], "3 phases in the last 7 days, 1 on a model or effort that is not set here.")
         self.assertEqual(self.view(ran)["models"]["more"], "Effort, and what really ran: 1 of 3 not as set")
         self.assertEqual(self.view(lambda d: d.update(ran=None))["models"]["more"], "Effort of each")
+        self.assertEqual(self.view()["models"]["ran"]["other"], "1 ran on another version than the one named here.")
 
     def test_decisions_by_how_long_they_hold(self):
         d = self.view()["decisions"]

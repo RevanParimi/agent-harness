@@ -205,6 +205,10 @@ const base = process.argv[1], out = {}, errors = [];
   for (const s of ['#word', '#lists', '#next', '#now', '#ready', '#waiting', '#live']) out.order.push(await top(p, s));
   out.over.push(await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return [...r.getClientRects()]; }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
     return all.flat().some(r => r.right > end) || all.some((a, i) => all.slice(i + 1).flat().some(o => a.some(r => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6))); }).map(b => b.dataset.k); }));
+  // in the list of what is in progress no text lies under the arrow
+  await click(p, '[data-k="hold:date"]');
+  out.under = await p.evaluate(() => [...document.querySelectorAll('#detail .tk.op')].filter(b => { const end = b.getBoundingClientRect().right - 24; return [...b.querySelectorAll('.name,.sub,.why,.said2')].some(n => { const r = document.createRange(); r.selectNodeContents(n); return [...r.getClientRects()].some(x => x.right > end); }); }).length);
+  await click(p, '#detail .dx');
   const seenTitle = p => p.locator('#word .t').evaluate(e => e.offsetWidth > 1);
   out.title = await seenTitle(p);
   await click(p, '[data-k="next:API-3"]');
@@ -312,6 +316,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["first"], ["Should come next", "Title of API-3", "API-3 · P1 · named in the autopilot’s note"])
         self.assertEqual(self.got["others"], ["Can also start", ["A blue button for the first page"]])
         self.assertEqual(self.got["many"], [3, "All 5 in progress", 5])
+        self.assertEqual(self.got["under"], 0)
         self.assertEqual((self.got["arrows"], self.got["over"]), (0, [[], []]))
         self.assertEqual((self.got["html"], self.got["taskHtml"]), (0, 0))
         self.assertTrue(min(self.got["fold"]) >= 0, self.got["fold"])           # how far above the bar of a phone it ends, in pixels
@@ -336,7 +341,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["title"], [False, True])            # a phone says "Needs you" when the headline does not
 
     def test_what_waits_stands_by_what_it_waits_for_and_a_set_day_says_why(self):
-        self.assertEqual(self.got["kinds"], ["1 Your word Which blue it is", "5 A set day Title of WEB-4, and 4 more", "1 Its turn, in your order Title of WEB-15", "1 A task that was set aside Title of WEB-13",
+        self.assertEqual(self.got["kinds"], ["1 Your word Which blue it is", "5 A set day Title of WEB-4; 4 wait behind it", "1 Its turn, in your order Title of WEB-15", "1 A task that was set aside Title of WEB-13",
                                              "1 Another reason Title of WEB-14", "1 You put it off A darker blue"])
         self.assertIn("Keeps a/long/path", self.got["held"])
 

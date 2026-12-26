@@ -129,6 +129,9 @@ const base = process.argv[1], out = {}, errors = [];
 
   p = await open('rules', 390, 844);
   out.phone = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, small: [...document.querySelectorAll('#page button')].filter(b => b.offsetHeight < 40).length }));
+  await p.locator('[data-k="rule:week"]').tap();
+  out.scale = await p.locator('#detail .hx span').evaluateAll(all => all.map(e => [e.innerText, e.getBoundingClientRect().height < 24]));
+  await p.goBack(); await p.waitForTimeout(200);
   out.over.push(await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return r.getBoundingClientRect(); }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
     return all.some(r => r.right > end) || all.some((r, i) => all.slice(i + 1).some(o => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6)); }).map(b => b.dataset.k); }));
   await p.locator('[data-k="rule:yours"]').tap();
@@ -177,11 +180,12 @@ class Browser(unittest.TestCase):
 
     def test_the_page_opens_from_the_menu_with_every_rule_in_its_place(self):
         g = self.got
-        self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works without asking you. Code holds 6 of its 12 limits.", "Rules", False, False))
+        self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works by itself, and asks you for 4 things. Code holds 5 of its 12 limits.", "Rules", False, False))
         self.assertEqual(g["columns"], [["By itself", 4], ["After asking you", 4], ["Within a limit", 7], ["Never", 5]])
         self.assertEqual(g["asks"], [["What only you can do", "Your mailbox, a login"], ["Jobs, messages to users"], ["Scope you set", "A story, changing their targets"], ["Anything that cannot be undone"]])
         self.assertEqual(g["key"], ["6 held by code", "4 held in part", "Only written: 2 limits, and all 4 things it must ask you"])
         self.assertEqual(g["redrawn"], ["yes", ["rule:push"], "yes", 0])
+        self.assertEqual(g["scale"], [[x, True] for x in ("00", "06", "12", "18", "24")])
         self.assertEqual((g["over"], g["level"]), ([[], []], [1, True]))
         self.assertEqual((g["arrows"], g["cut"]), (0, 0))                 # every row that opens says so, and none of its words is cut
 

@@ -145,19 +145,19 @@ function modelsFull(root) {
     }
     root.append(bar, list);
   }
-  root.append(el('p', 'words', m.ran.says));
+  root.append(el('p', 'words', [m.ran.says, m.ran.other].filter(Boolean).join(' ')));
 }
 
 /* ---------- waiting, and the owner's decisions ---------- */
 
 const pairs = (cls, list) => { const dl = el('dl', cls); for (const [value, text] of list) { const one = el('div'); one.append(el('dt', '', value), el('dd', '', text)); dl.append(one); } return dl; };
 function waits() {
-  const w = view.waits, calls = w.list.filter(x => x.calls), p = panel('halts', 'When your phone gets a message');
+  const w = view.waits, calls = w.list.filter(x => x.calls), p = panel('halts', 'When a stuck session calls you');
   p.append(calls.length ? pairs('', calls.map(x => [x.value, x.calls])) : el('p', 'mut', 'These numbers could not be found.'));
   if (w.rest) p.append(more('halts', w.rest));
   return p;
 }
-const waitsFull = root => root.append(el('h2', '', 'How long it goes on, and when it calls you'), pairs('halts1', view.waits.list.map(x => [x.value, x.text])));
+const waitsFull = root => root.append(el('h2', '', 'How long it goes on, and when a stuck session calls you'), pairs('halts1', view.waits.list.map(x => [x.value, x.text])));
 
 /* a decision is never its title alone: "Not now" says nothing */
 const decision = (x, inner) => { const what = words('what'); what.append(words('name', x.name), words('sub', [x.day, x.says].filter(Boolean).join(' · ')), words('sub gist', x.text)); return row(x.id, [what], { inner }); };

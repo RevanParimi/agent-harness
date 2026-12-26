@@ -116,6 +116,31 @@ class Rules(unittest.TestCase):
         self.read(task("WEB-1", "blocked"))
         self.assertIsNone(self.got["next"])
 
+    def test_the_note_may_name_a_task_by_its_number_alone(self):
+        def said(note, *more):
+            self.read(task("FIX-075", "in_progress"), task("SA-028"), task("PR-024"), task("PR-021"), *more, next_phase=note)
+            return self.got["next"]["id"], self.got["next"]["named"]
+        note = "FIX-075: its tests. Then 076 to 090 in order (088 light). Then 024, 021, SA-028."
+        self.assertEqual(said(note), ("PR-024", True))
+        self.assertEqual(said(note, task("FIX-080"), task("FIX-078")), ("FIX-078", True))                       # inside "076 to 090"
+        self.assertEqual(said(note, task("FIX-024")), ("SA-028", False))                                         # 024 may be either: nothing is claimed
+        self.assertEqual(said("6,024 tests, 024-B, a024, 0.024 and 2027-024 are no task. Then 021."), ("PR-021", True))
+
+    def test_the_task_the_file_calls_active_is_told(self):
+        self.read(task("WEB-1", "in_progress"), active_task="WEB-1")
+        self.assertEqual(self.got["active"], "WEB-1")
+        self.read(task("WEB-1", "in_progress"))
+        self.assertIsNone(self.got["active"])
+
+    def test_a_failed_live_check_says_what_was_seen_and_which_card_took_it(self):
+        failed = lambda words: task("WEB-1", "done", production_verification={"status": "failed", "evidence": words})  # noqa: E731
+        self.read(failed("Signing in was never limited: card WEB-2."), task("WEB-2", "done", production_verification={"status": "verified"}))
+        got = self.got["tasks"]
+        self.assertEqual((got[0]["live_said"], got[0]["card"]), ("Signing in was never limited: card WEB-2.", "WEB-2"))
+        self.assertEqual((got[1].get("live_said"), got[1].get("card")), (None, None))
+        self.read(failed("See card WEB-9, and WEB-2."), task("WEB-2"))
+        self.assertIsNone(self.got["tasks"][0]["card"])                                                          # not in the file
+
     def test_what_waits_hangs_under_what_it_waits_for_and_is_counted_once(self):
         got = self.read(task("WEB-1", "blocked"), task("WEB-2", needs=["WEB-1"]), task("WEB-3", needs=["WEB-1", "WEB-2"]),
                         task("WEB-4", needs=["WEB-1"]), task("WEB-5"), task("WEB-6", needs=["WEB-5"]), task("WEB-7", needs=["WEB-9"]),
@@ -155,6 +180,16 @@ class Checks(unittest.TestCase):
                          ("after it, deadline 15 sessions after the deploy (Tue 9 Mar if so)", None), ("any morning", None),
                          ("by Sat 13 Mar 2027 (8 weeks after it); any time from now", "2027-03-13"), ("By Mon 15 Mar", "2027-03-15"), ("read by Sat 13 Mar 2027", None), ("deadline Mon 31 Feb 2027", None), (None, None)):
             self.assertEqual(self.last(due), day, due)
+
+    def test_a_day_that_was_put_later_is_the_last_one(self):
+        def last(**more):
+            got = plan.plan_of(state(task("WEB-1", "done"), pending_production_checks=[{"id": "w", "story": "WEB-1", "status": "pending", "due_ist": "any time; deadline Mon 1 Mar 2027", **more}]), NOW)
+            return got["checks"][0]["last"]
+        self.assertEqual(last(extended="25 Feb 2027: no new word; deadline now 2027-04-15."), "2027-04-15")
+        self.assertEqual(last(progress_note="Still not to be seen: read it from 31 Mar; deadline 8 Apr 2027. If not, more."), "2027-04-08")
+        self.assertEqual(last(extended="Past its 20 Feb deadline. Extended to Thu 11 Mar 2027; the rule is the same."), "2027-03-11")
+        self.assertEqual(last(extended="deadline now 2027-02-01."), "2027-03-01")                                 # never earlier
+        self.assertEqual(last(extended={"odd": 1}, progress_note=None), "2027-03-01")
 
     def test_a_check_is_the_owners_only_when_it_begins_with_them(self):
         for text, yours in (("Needs eyes, the owner: guide 1 on a phone.", True), ("The owner runs, from their laptop: a script.", True), ("Needs the owner first: an account.", True),
