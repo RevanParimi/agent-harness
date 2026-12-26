@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,8 +43,10 @@ const { base, walks, sizes, folded, fields } = JSON.parse(fs.readFileSync(0, 'ut
 const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {} }, errors = [], pause = ms => new Promise(done => setTimeout(done, ms));
 (async () => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
-  const open = async (path, [width, height], touch = true) => {
-    const c = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', ...(touch ? { isMobile: true, hasTouch: true, deviceScaleFactor: 1 } : {}) }), p = await c.newPage();
+  const opener = mine => async (path, [width, height], touch = true) => {
+    const c = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', ...(touch ? { isMobile: true, hasTouch: true, deviceScaleFactor: 1 } : {}) });
+    mine.push(c);
+    const p = await c.newPage();
     p.setDefaultTimeout(10000);
     p.setDefaultNavigationTimeout(30000);
     p.on('pageerror', e => errors.push(String(e)));
@@ -81,7 +84,7 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
   const jobs = [];
 
   // 1. from the first tap to the receipt
-  for (const [name, way] of Object.entries(walks)) for (const size of sizes) jobs.push(async () => {
+  for (const [name, way] of Object.entries(walks)) for (const size of sizes) jobs.push(async open => {
     const p = await open('customer?step=signin', size), got = { steps: [], wrong: [] };
     for (const words of way) {
       if (words[0] === '=') {
@@ -103,11 +106,10 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     }
     got.kinds = await p.evaluate(() => [...new Set(kinds)]);
     out.walks[name + ' ' + size[0]] = got;
-    await p.context().close();
   });
 
   // 2. every folded part, brought just above the foot and opened there: its first words are seen, and its own name still is
-  for (const s of folded) for (const size of [sizes[0], sizes[2]]) jobs.push(async () => {
+  for (const s of folded) for (const size of [sizes[0], sizes[2]]) jobs.push(async open => {
     const p = await open('customer?step=' + s, size), n = await p.locator('#screen summary').count(), wrong = [];
     for (let i = 0; i < n; i++) {
       const what = p.locator('#screen summary').nth(i), { x, y, wrong: hidden } = await reach(p, what);
@@ -122,11 +124,10 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
       await what.evaluate(e => { e.parentElement.open = false; });
     }
     out.folded[s + ' ' + size[0]] = { n, wrong };
-    await p.context().close();
   });
 
   // 3. two quick taps in one place go one screen, on every button of the way; a slow second one counts
-  jobs.push(async () => {
+  jobs.push(async open => {
     const p = await open('customer?step=signin', sizes[0]);
     out.twice.touch = [];
     for (const words of walks.github) {
@@ -138,9 +139,8 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
       await pause(60);
       out.twice.touch.push(await step(p));
     }
-    await p.context().close();
   });
-  jobs.push(async () => {
+  jobs.push(async open => {
     // a slow phone: the second finger is down before the next screen is drawn
     const p = await open('customer?step=connect', sizes[0]), { x, y } = await reach(p, find(p, 'Choose a repository'));
     await pause(560);
@@ -154,9 +154,8 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     await p.locator('#walk button').last().tap();
     await p.evaluate(() => document.querySelector('#screen .foot button').click());
     out.twice.key = await step(p);
-    await p.context().close();
   });
-  jobs.push(async () => {
+  jobs.push(async open => {
     // a tap that stays on its screen and changes the button under the finger: "Leave it at 60M" becomes "Back to settings"
     const p = await open('customer?step=usage', sizes[0]);
     await p.locator('#screen .seg button', { hasText: '90M' }).tap();
@@ -168,9 +167,8 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     await p.touchscreen.tap(x, y);
     await pause(60);
     out.quick.at = await step(p);
-    await p.context().close();
   });
-  jobs.push(async () => {
+  jobs.push(async open => {
     // with a mouse: a double click goes one screen, two clicks one after the other go two
     const p = await open('customer?step=connect', [1440, 900], false), b = await find(p, 'Choose a repository').boundingBox(), here = [b.x + b.width / 2, b.y + b.height / 2];
     await p.mouse.dblclick(...here);
@@ -178,11 +176,10 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     out.mouse.under = await p.evaluate(([x, y]) => document.elementFromPoint(x, y).textContent, here);
     await p.mouse.click(...here);
     out.mouse.single = await step(p);
-    await p.context().close();
   });
 
   // 4. typing: the window gets lower as on Android, and the field and its button are both still there
-  for (const [s, field] of Object.entries(fields)) for (const [[w, h], keys] of [[sizes[0], 380], [sizes[1], 380], [sizes[2], 210]]) jobs.push(async () => {
+  for (const [s, field] of Object.entries(fields)) for (const [[w, h], keys] of [[sizes[0], 380], [sizes[1], 380], [sizes[2], 210]]) jobs.push(async open => {
     const p = await open('customer?step=' + s, [w, h]), what = p.locator(field), { x, y, wrong } = await reach(p, what);
     await pause(560);
     await p.touchscreen.tap(x, y);
@@ -193,16 +190,42 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
       const r = e.getBoundingClientRect(), b = document.querySelector('#screen .foot button').getBoundingClientRect(), f = document.querySelector('#screen .foot'), stays = getComputedStyle(f).position === 'sticky';
       return { wrong, on: document.activeElement === e, top: r.top, over: r.bottom - (stays ? f.getBoundingClientRect().top : innerHeight), button: stays ? b.bottom <= innerHeight && b.height >= 40 : null, key: e.enterKeyHint, tall: innerHeight };
     }, wrong);
-    await p.context().close();
   });
-  jobs.push(async () => { const p = await open('customer', sizes[0]); out.meta = await p.locator('meta[name=viewport]').getAttribute('content'); await p.context().close(); });
+  jobs.push(async open => { const p = await open('customer', sizes[0]); out.meta = await p.locator('meta[name=viewport]').getAttribute('content'); });
 
-  const lane = async () => { while (jobs.length) await jobs.shift()().catch(e => errors.push(String(e.stack).slice(0, 600))); };          // one that stops does not hide the others
+  /* one that stops does not hide the others, and closes its page like the rest: pages left open took 587 of the box's 1,000 tasks */
+  const run = async job => {
+    const mine = [];
+    try { await job(opener(mine)); } catch (e) { errors.push(String(e.stack).slice(0, 600)); } finally { for (const c of mine) await c.close().catch(e => errors.push(String(e))); }
+  };
+  const lane = async () => { while (jobs.length) await run(jobs.shift()); };
   await Promise.all([lane(), lane(), lane(), lane()]);          // pages of one browser: the box allows no second
   await browser.close();
   process.stdout.write(JSON.stringify({ ...out, errors }));
 })().catch(e => { console.error(e); process.exit(1); });
 """
+
+
+# a stand-in for Playwright whose every page fails as it loads; it counts how many stay open
+NO_PAGE = """
+let open = 0, most = 0;
+const page = () => ({ setDefaultTimeout() {}, setDefaultNavigationTimeout() {}, on() {}, addInitScript: async () => {}, goto: async () => { throw new Error('planted'); } });
+const context = async () => { most = Math.max(most, ++open); return { newPage: async () => page(), close: async () => { open--; } }; };
+exports.chromium = { launch: async () => ({ newContext: context, close: async () => console.error(JSON.stringify({ most, left: open })) }) };
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class NothingStaysOpen(unittest.TestCase):
+    def test_a_case_that_fails_still_closes_its_page(self):
+        """26 Dec 2026: failed cases left their pages open, 587 tasks of the box's 1,000, and the task guard ended the run. No browser is needed here."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "playwright.js").write_text(NO_PAGE)
+            given = {"base": "http://127.0.0.1:9/", "walks": WALKS, "sizes": SIZES, "folded": FOLDED, "fields": FIELDS}
+            r = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True, timeout=60, env={**os.environ, "NODE_PATH": tmp})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertGreater(len(json.loads(r.stdout)["errors"]), 40)          # every case failed, and each is told
+        self.assertEqual(json.loads(r.stderr), {"most": 4, "left": 0})
 
 
 @unittest.skipUnless(playwright_here(), "Playwright is not installed")
