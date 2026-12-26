@@ -422,7 +422,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .dec .points strong{font-weight:500}
 .dec .points li:only-child{list-style:none;margin-left:-18px}
 .dec .rest{justify-self:start;margin:2px 0 -6px}
-.lanehead{padding:12px 0 8px;font-size:15px;color:var(--ink2)}
+.lanehead{scroll-margin-top:8px;padding:12px 0 8px;font-size:15px;color:var(--ink2)}
 .dayhead+.jumps{margin:0 0 6px}
 .lanehead:focus{outline:0}
 .dec.line{padding-block:4px}
@@ -1194,6 +1194,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .dec.line{grid-template-columns:78px minmax(0,1fr);gap:0 10px}
   .dec.line .one{grid-column:2;min-height:44px;padding-block:4px}
   .dec.line .when{flex-wrap:wrap}
+  .jumps .chip1{min-height:44px}
   .one .sub{display:block}
   .one .dot{display:none}
   .dec>*,.dec .when{grid-column:1;grid-row:auto}
