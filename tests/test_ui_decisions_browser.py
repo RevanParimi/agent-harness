@@ -135,6 +135,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.goBack();
   await ready(p);
   out.back = [at(p), await p.locator('.dec').count()];
+  await click(p, '.dec:has-text("WEB-30") .rest');            // folded again first: the search is to unfold it
 
   // 3. the search marks what it found, in both lists
   await p.fill('.find', 'kept small');

@@ -374,6 +374,8 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .ask1 .mut{margin-top:2px}
 .said1{margin-top:8px;font-size:16px;line-height:1.42}
 .said1 p+p{margin-top:8px}
+/* a link that leads on, on every page */
+.go{color:inherit;align-self:flex-start;display:inline-flex;align-items:center;min-height:40px;margin-top:auto;font-size:15px;font-weight:500;text-decoration:underline;text-underline-offset:4px}
 #detail .ask1{padding:16px 0;border-radius:0;scroll-margin-top:12px}
 #detail .ask1+.ask1{border-top:1px solid var(--line)}
 #detail .ask1 h3{margin:0}
@@ -1123,8 +1125,10 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .wk b{font-size:14px}
   #when1,#by{padding:16px 16px 14px}
   #live,.plain{padding:16px 16px 12px}
-  #queue{padding:4px 16px 10px}
+  #queue{padding:0 16px 10px}
   .step{grid-template-columns:minmax(0,1fr);padding:12px 0}
+  .step:first-child{padding-top:10px}
+  .step>h2+.big1{padding-top:3px}
   .step>*,.step>h2{grid-column:1;grid-row:auto}
   .step>h2{padding-top:0}
   .step>.rest{min-height:44px}
@@ -1164,7 +1168,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #word .short .asks{color:var(--ink2)}
   #word .tk:not(.short)>:is(.asks,.sub){display:inline}      /* the task's number ends the words: a line less above what comes next */
   #word .tk:not(.short)>.sub{margin-inline-start:7px}
-  #word .wfeet{flex-basis:100%}
+  #word .wfeet{flex-basis:100%;gap:8px}
   #word .tk{flex-basis:100%}
   #lists .seg{flex:1}
   #lists .seg button{flex:1;text-align:center;padding:0 6px;white-space:nowrap}
