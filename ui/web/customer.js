@@ -66,6 +66,7 @@ const go = (name, given) => () => {
    then GitHub's yes. What came at a tap takes none for half a second. With a mouse only a double click is held back. */
 const UNREAD = 500;
 let came = -UNREAD, down = null;                             // when the screen last changed at a tap; the pointer that went down last
+let brought = 0;                                             // until when a scroll is the page's own, not the finger's
 const fresh = () => { came = performance.now(); };
 function guard(e) {
   const by = down;
@@ -74,12 +75,14 @@ function guard(e) {
   e.preventDefault();
   e.stopPropagation();
 }
-/* a folded part that opens near the foot would open behind it: it is brought up as far as its own name stays on the screen */
+/* a folded part that opens near the foot would open behind it: it is brought up as far as its own name stays on the screen.
+   Its button ("Delete the change") can then lie under the finger that opened it, so it is unread until half a second after it stands still. */
 function reveal(part) {
   if (!part.open) return;
   const box = $('#screen .in'), own = !NARROW.matches && !full, edge = box.getBoundingClientRect();          // beside the path the screen scrolls by itself
   const end = own ? edge.bottom : Math.min(innerHeight, NARROW.matches ? $('#screen .foot').getBoundingClientRect().top : innerHeight), r = part.getBoundingClientRect();
   const by = Math.min(r.bottom + 10 - end, r.top - (own ? edge.top : 0) - 10);
+  brought = performance.now() + 1000;
   if (by > 0) (own ? box : window).scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
 }
 /* the keyboard came up and the window is lower: what is typed into is not left behind the foot (Android; an iPhone brings it up itself) */
@@ -1025,7 +1028,8 @@ function start() {
   addEventListener('pointerdown', e => { down = { at: e.timeStamp, type: e.pointerType }; }, true);
   addEventListener('pointercancel', () => { down = null; }, true);          // it was a swipe
   addEventListener('click', guard, true);
-  $('#screen').addEventListener('click', e => { const s = e.target.closest('summary'); if (s) requestAnimationFrame(() => reveal(s.parentElement)); });
+  $('#screen').addEventListener('click', e => { const s = e.target.closest('summary'); if (s) { fresh(); requestAnimationFrame(() => reveal(s.parentElement)); } });
+  addEventListener('scroll', () => { if (performance.now() < brought) fresh(); }, true);
   addEventListener('resize', typing);
   addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; clearTimeout(again); again = setTimeout(Glass.glass, 250); } });
   document.fonts.load('500 14px F').catch(() => {}).then(() => requestAnimationFrame(() => setTimeout(Glass.glass, 0)));

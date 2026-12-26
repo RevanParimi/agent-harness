@@ -34,13 +34,14 @@ BACK = ["Send it back", "=Please keep the old words in the email", "#You get a m
 WALKS = {"github": [*GITHUB, *ON, *LIVE, "Choose what is next"], "email, sent back": [*EMAIL, *ON, *BACK, *LIVE]}
 SIZES = [[390, 844], [360, 800], [800, 360]]
 FOLDED = ["github-in", "mailed", "connect", "github-code", "railway", "account", "approve", "sendback", "github-live", "watching", "undoing", "github-undo", "home", "links"]
+ENDS = ["sendback", "account", "links"]          # a folded part there holds a button that deletes or disconnects
 FIELDS = {"email": "#words", "home": "#words", "goal": "#words", "sendback": "#words", "invite": "#words", "own": "#words"}
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
 const fs = require('fs');
-const { base, walks, sizes, folded, fields } = JSON.parse(fs.readFileSync(0, 'utf8'));
-const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {} }, errors = [], pause = ms => new Promise(done => setTimeout(done, ms));
+const { base, walks, sizes, folded, fields, ends } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}, ends: {}, yes: {} }, errors = [], pause = ms => new Promise(done => setTimeout(done, ms));
 (async () => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
   const opener = mine => async (path, [width, height], touch = true) => {
@@ -50,7 +51,7 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     p.setDefaultTimeout(10000);
     p.setDefaultNavigationTimeout(30000);
     p.on('pageerror', e => errors.push(String(e)));
-    await p.addInitScript(() => { window.kinds = []; addEventListener('pointerdown', e => kinds.push(e.pointerType), true); });
+    await p.addInitScript(() => { window.kinds = []; window.downs = []; addEventListener('pointerdown', e => { kinds.push(e.pointerType); downs.push(e.timeStamp); }, true); });
     await p.goto(base + path);
     await p.waitForSelector('#page[aria-busy=false]');
     p.cdp = await c.newCDPSession(p);
@@ -113,6 +114,7 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     const p = await open('customer?step=' + s, size), n = await p.locator('#screen summary').count(), wrong = [];
     for (let i = 0; i < n; i++) {
       const what = p.locator('#screen summary').nth(i), { x, y, wrong: hidden } = await reach(p, what);
+      await pause(560);
       if (hidden) wrong.push([await what.innerText(), hidden]);
       await p.touchscreen.tap(x, y);
       await still(p);
@@ -178,6 +180,68 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     out.mouse.single = await step(p);
   });
 
+  // 3b. a folded part that is opened may be brought up, and its button ("Delete the change") then lies under the same finger: a second tap presses nothing
+  for (const s of ends) for (const size of sizes) jobs.push(async open => {
+    const got = { tries: 0, under: 0, pressed: [], shut: [], slow: 0 }, p = await open('customer?step=' + s, size), sees = () => p.evaluate(() => JSON.stringify([document.querySelector('#screen .in').dataset.step, history.state.state]));
+    const n = await p.locator('#screen details:has(button) summary').count();
+    for (let i = 0; i < n; i++) for (const wait of [120, 250, 400]) for (const above of [2, 60, 120]) {
+      await p.goto(`${base}customer?try=${got.tries}&step=${s}`);          // an address of its own: a reload would keep what a try before it pressed
+      await p.waitForSelector('#page[aria-busy=false]');
+      const what = p.locator('#screen details:has(button) summary').nth(i);
+      // its name stands so far above the foot, or as near to that as the page goes
+      await what.evaluate((e, above) => scrollBy({ top: e.getBoundingClientRect().bottom + above - document.querySelector('#screen .foot').getBoundingClientRect().top, behavior: 'instant' }), above);
+      await still(p);
+      const r = await what.boundingBox(), x = r.x + 60, y = r.y + r.height / 2, was = await sees();
+      await p.touchscreen.tap(x, y);
+      await pause(wait);
+      got.tries++;
+      got.under += await p.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('details button'), [x, y]);
+      await p.touchscreen.tap(x, y);
+      await pause(120);
+      // on a busy box the second finger can come later than asked for: after half a second it may count
+      const gap = await p.evaluate(() => Math.round(downs.at(-1) - downs.at(-2)));
+      if (gap > 480) got.slow++;
+      else if (await sees() !== was) got.pressed.push([i, wait, above, gap]);
+      else if (!await what.evaluate(e => e.parentElement.open)) got.shut.push([i, wait, above, gap]);
+    }
+    out.ends[s + ' ' + size[0]] = got;
+  });
+  jobs.push(async open => {
+    // a tap a little later than half a second, when what was brought up has only just come to a stand: still unread
+    for (let n = 0; n < 8 && !out.ends.just; n++) {
+      const p = await open('customer?step=sendback', sizes[1]), r = await p.locator('#screen .gone summary').boundingBox(), x = r.x + 60, y = r.y + 10;          // on its words, where a finger goes
+      await p.touchscreen.tap(x, y);
+      await pause(530);
+      const under = await p.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('details button'), [x, y]);
+      await p.touchscreen.tap(x, y);
+      await pause(120);
+      const gap = await p.evaluate(() => downs.at(-1) - downs.at(-2));
+      if (gap > 510 && gap < 680) out.ends.just = { under, step: await step(p) };
+      await p.context().close();
+    }
+    // and after a look it can be pressed as ever
+    const p = await open('customer?step=sendback', sizes[1]);
+    await p.locator('#screen .gone summary').tap();
+    await pause(1700);
+    await p.locator('#screen .gone button').tap();
+    await pause(100);
+    out.ends.later = await step(p);
+  });
+
+  // 3c. held sideways, what a yes is given for stands above the foot as Approve opens: the whole of "After your yes", and the word for the risk
+  jobs.push(async open => {
+    const p = await open('customer?step=approve', sizes[2]);
+    for (const goal of ['mail', 'backup', 'speed', 'pickup']) {
+      await p.evaluate(goal => { const s = Journey.opened('approve', null).state; history.replaceState({ state: { ...s, goal } }, ''); }, goal);
+      await p.reload();
+      await p.waitForSelector('#page[aria-busy=false]');
+      out.yes[goal] = await p.evaluate(() => {
+        const foot = document.querySelector('#screen .foot').getBoundingClientRect(), low = s => Math.round(foot.top - document.querySelector('#screen ' + s).getBoundingClientRect().bottom), line = document.querySelector('#screen .foot .next').getBoundingClientRect(), b = document.querySelector('#screen .foot button').getBoundingClientRect();
+        return { yes: low('.turn .after p'), risk: low('.facts .level'), line: Math.round(line.top + line.height / 2 - b.top - b.height / 2) };
+      });
+    }
+  });
+
   // 4. typing: the window gets lower as on Android, and the field and its button are both still there
   for (const [s, field] of Object.entries(fields)) for (const [[w, h], keys] of [[sizes[0], 380], [sizes[1], 380], [sizes[2], 210]]) jobs.push(async open => {
     const p = await open('customer?step=' + s, [w, h]), what = p.locator(field), { x, y, wrong } = await reach(p, what);
@@ -221,7 +285,7 @@ class NothingStaysOpen(unittest.TestCase):
         """26 Dec 2026: failed cases left their pages open, 587 tasks of the box's 1,000, and the task guard ended the run. No browser is needed here."""
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "playwright.js").write_text(NO_PAGE)
-            given = {"base": "http://127.0.0.1:9/", "walks": WALKS, "sizes": SIZES, "folded": FOLDED, "fields": FIELDS}
+            given = {"base": "http://127.0.0.1:9/", "walks": WALKS, "sizes": SIZES, "folded": FOLDED, "fields": FIELDS, "ends": ENDS}
             r = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True, timeout=60, env={**os.environ, "NODE_PATH": tmp})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertGreater(len(json.loads(r.stdout)["errors"]), 40)          # every case failed, and each is told
@@ -236,7 +300,7 @@ class ByTouch(unittest.TestCase):
             httpd = server.make_server(0, db=Path(tmp) / "none.db", font=server.FONT, plan_file=Path(tmp) / "none.json")
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             try:
-                given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "walks": WALKS, "sizes": SIZES, "folded": FOLDED, "fields": FIELDS}
+                given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "walks": WALKS, "sizes": SIZES, "folded": FOLDED, "fields": FIELDS, "ends": ENDS}
                 r = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True, timeout=300, env={**os.environ, "NODE_PATH": str(MODULES)})
             finally:
                 httpd.shutdown()
@@ -264,6 +328,28 @@ class ByTouch(unittest.TestCase):
     def test_two_quick_taps_go_one_screen(self):
         self.assertEqual(self.got["twice"]["touch"], self.got["walks"]["github 390"]["steps"])
         self.assertEqual(self.got["twice"]["slow"], "github-code")
+
+    def test_a_second_quick_tap_on_a_folded_part_deletes_and_disconnects_nothing(self):
+        """The reviewer's find of 26 Dec 2026: "Or drop this change" was brought up as it opened, and the second tap deleted paid work unread."""
+        ends = dict(self.got["ends"])
+        later, just = ends.pop("later", None), ends.pop("just", None)
+        self.assertEqual(len(ends), len(ENDS) * len(SIZES))
+        for name, got in ends.items():
+            with self.subTest(name):
+                self.assertGreaterEqual(got["tries"] - got["slow"], 6)          # most were as quick as asked for
+                self.assertEqual(got["pressed"], [])
+                self.assertEqual(got["shut"], [])          # nor does it shut what the first one opened
+        self.assertGreater(sum(got["under"] for got in ends.values()), 0)          # the button did come under the finger
+        self.assertEqual(just, {"under": True, "step": "sendback"})          # counted from when it stands still, not from the first tap
+        self.assertEqual(later, "home")
+
+    def test_held_sideways_a_yes_is_read_before_it_is_given(self):
+        self.assertEqual(len(self.got["yes"]), 4)
+        for goal, got in self.got["yes"].items():
+            with self.subTest(goal):
+                self.assertGreaterEqual(got["yes"], 0)
+                self.assertGreaterEqual(got["risk"], 0)
+                self.assertLessEqual(abs(got["line"]), 2)          # beside the buttons, not above one of them
 
     def test_a_press_without_a_finger_always_counts(self):
         self.assertEqual(self.got["twice"]["key"], "scan")

@@ -453,6 +453,17 @@ textarea:focus{outline:2px solid var(--violet);outline-offset:0}
   input[type=email]{height:44px}
   #note{max-width:680px;order:0;padding-bottom:8px}
   html{scroll-padding-bottom:124px}
+  /* what a yes is given for stands above the foot before the first swipe: today beside after, a lower panel, the line beside the buttons */
+  .foot .next{align-self:center;text-align:left}
+  [data-on=approve] .a{gap:9px}
+  [data-on=approve] .asks{padding:8px 16px 10px}
+  [data-on=approve] .asks p{margin-bottom:1px}
+  [data-on=approve] .asks h2{font-size:19px}
+  [data-on=approve] .turn{display:grid;grid-template-columns:1fr 1fr}
+  [data-on=approve] .turn>div:only-of-type{grid-column:1/-1}
+  [data-on=approve] .turn>div{padding:8px 26px 9px 16px}
+  [data-on=approve] .turn .ic+.after{padding:8px 16px 9px 26px;font-size:16px}
+  [data-on=approve] .turn .ic{right:auto;left:50%;top:50%;margin:-16px 0 0 -16px;transform:rotate(-90deg)}
 }
 /* the keyboard is up on a phone held sideways: the little that is left is for what is typed, and the button comes with a swipe */
 @media (max-height:260px) and (max-width:1000px){
