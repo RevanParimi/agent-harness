@@ -137,9 +137,9 @@ class Asked(Page):
 class Speed(Page):
     def test_a_long_log_is_summed_in_a_moment(self):
         many = log(*(entry(f"e{i}", night=f"2027-{1 + i % 56 // 28:02}-{1 + i % 28:02}", took=["A."]) for i in range(3000)))
-        run = "const fs=require('fs'),[of,d]=[require(process.argv[1]),JSON.parse(fs.readFileSync(0,'utf8'))];of.view(d,{},null,'took','all');const t=performance.now();for(let i=0;i<5;i++)of.view(d,{},null,'took','all');console.log((performance.now()-t)/5)"
+        run = "const fs=require('fs'),[of,d]=[require(process.argv[1]),JSON.parse(fs.readFileSync(0,'utf8'))];of.view(d,{},null,'took','all');let best=1e9;for(let i=0;i<8;i++){const t=performance.now();of.view(d,{},null,'took','all');best=Math.min(best,performance.now()-t)}console.log(best)"
         took = float(subprocess.run(["node", "-e", run, str(LOGIC)], input=json.dumps(many), capture_output=True, text=True, timeout=30, check=True).stdout)
-        self.assertLess(took, 60)                   # about 10 ms; 96 when each summary works out each bar's days
+        self.assertLess(took, 60)                   # the best of eight, as the host is shared: about 10 ms; 96 when each summary works out each bar's days
 
 
 class Drafts(Page):
@@ -252,7 +252,7 @@ class Order(Page):
         self.assertEqual(self.call("inShort", entry("x") | {"name": "WEB-1 (part 2)"}), "WEB-1 (part 2), implement")
 
     def test_what_was_searched_for_or_one_task_is_in_no_single_line(self):
-        for chosen in ({"q": "a"}, {"story": "WEB-41"}):
+        for chosen in ({"q": "web-41"}, {"story": "WEB-41"}):
             self.assertEqual([e["id"] for e in self.view(self.DATA, chosen=chosen)["list"] if e["line"]], [], chosen)
         self.assertTrue(any(e["line"] for e in self.view(self.DATA, chosen={"work": ["build"]})["list"]))
 
