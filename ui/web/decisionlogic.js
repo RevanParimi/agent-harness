@@ -8,7 +8,7 @@
   const GROUPS = ['work', 'kind', 'when'];
   const WHEN = { d1: DAY, d7: 7 * DAY, d30: 30 * DAY };
   const LAST = { d1: 'the last 24 hours', d7: 'the last 7 days', d30: 'the last 30 days' };
-  const STATES = ['open', 'old', 'again', 'settled'];
+  const STATES = ['open', 'beside', 'old', 'again', 'settled'];        // beside: asked in a chat about something else, and no answer either
   const WEEKS_FROM = 62;                   // more nights than this are drawn by the week
   const OUTSIDE = 'Outside the autopilot'; // chats and other sessions: their summaries do not say which
   const WORD = { took: 'decision', asks: 'question' };
@@ -58,6 +58,7 @@
     const { took, asked } = v, both = `${some(took, 'decision')} and ${some(asked, 'question')}`;
     if (!all.length) return 'The log holds no decision and no question yet.';
     const on = v.night ? ` on the night of ${date(v.night)}` : '';
+    if (f.on && !took && !asked && v.drafted) return `No decision matches, but ${some(v.drafted, 'proposal')} ${v.drafted > 1 ? 'do' : 'does'}${on}.`;
     if (f.on && !took && !asked) return 'Nothing matches. Change the search or a filter to see the decisions again.';
     const last = f.when.length ? ` in ${LAST[f.when[0]]}` : '';
     if (f.picks) return f.story && !f.words.length && !f.work.length && !f.kind.length ? `${f.story}: ${both}${on || last}.` : `${big(both)} match${on || last}.`;
@@ -69,19 +70,25 @@
       return `${n ? `${some(n, 'recent question')} ${NONE(n)}` : 'No recent question waits for an answer'}. `
         + (!l.took ? 'No decision was recorded yet.' : `${big(some(l.took, 'decision'))} ${l.took > 1 ? 'were' : 'was'} taken for you ${l.night === going(v.now) ? `since ${LONG[weekday(l.night)]} evening` : `on the night of ${date(l.night)}`}.`);
     }
-    const open = v.openHere, was = asked > 1 ? 'were' : 'was';
-    return `${taken}${on}. ` + (!asked ? 'No question was asked.' : `${big(some(asked, 'question'))} ${was} asked, ${asked === 1 ? (open ? `and ${NONE(1)}` : 'and is no longer asked') : open ? `${open} ${NONE(open)}` : 'none is asked any more'}.`);
+    const open = v.openHere, beside = v.besideHere, were = n => n > 1 ? 'were' : 'was', chats = 'from your chats about other things';
+    const rest = !beside ? '' : ` ${beside} more ${beside > 1 ? 'are' : 'is'} ${chats}.`;
+    return `${taken}${on}. ` + (!asked ? 'No question was asked.' : `${big(some(asked, 'question'))} ${were(asked)} asked, ` + (beside === asked ? `${chats}.`
+      : asked === 1 ? (open ? `and ${NONE(1)}.` : 'and is no longer asked.') : (open ? `${open} ${NONE(open)}.` : beside ? 'and no other waits for an answer.' : 'none is asked any more.') + rest));
   }
 
   /* `night`: only what belongs to it and the day after it, null for all; `what`: the list, 'took' or 'asks'; `state`: of the questions */
   function view(data, chosen, night, what, state) {
     const now = Date.parse(data.now), f = filterOf(chosen, night);
-    const every = data.entries.map(e => ({ ...e, work: e.work || 'unknown', kind: e.kind || 'unknown', age: now - Date.parse(e.at) }))
+    const every = data.entries.map(e => ({ ...e, work: e.work || 'unknown', kind: e.kind || 'unknown', age: now - Date.parse(e.at),
+      ...(e.beside && e.asks && ['open', 'old'].includes(e.asks.state) ? { asks: { ...e.asks, state: 'beside' } } : {}) }))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     const all = night ? every.filter(e => e.night === night) : every;
     const size = (e, w) => { const n = found(e, w, f.words).length; return w === 'took' ? n : n && 1; };
+    // proposals are shown with the decisions, and are not summed with them
+    const taken = e => e.draft ? 0 : size(e, 'took');
+    const listed = e => what === 'asks' && state !== 'all' && (!e.asks || e.asks.state !== state) ? 0 : size(e, what);
     // how many of the list on screen: a question counts only in the chosen state
-    const mine = e => what === 'asks' && state !== 'all' && (!e.asks || e.asks.state !== state) ? 0 : size(e, what);
+    const mine = e => what === 'took' ? taken(e) : what === 'asks' && state !== 'all' && (!e.asks || e.asks.state !== state) ? 0 : size(e, what);
     const sum = (list, of) => list.reduce((a, e) => a + of(e), 0);
     const seen = all.filter(e => fits(e, f)), asked = seen.filter(e => size(e, 'asks'));
 
@@ -97,13 +104,14 @@
 
     const v = {
       now: data.now, night: night || null, what, state, all, facets, filtered: f.on, narrowed: false, words: f.words,
-      took: sum(seen, e => size(e, 'took')), asked: asked.length,
+      took: sum(seen, taken), drafted: sum(seen, e => e.draft ? size(e, 'took') : 0), asked: asked.length,
+      besideHere: asked.filter(e => e.asks.state === 'beside').length,
       openHere: asked.filter(e => ['open', 'old'].includes(e.asks.state)).length,
       // these two never follow a filter: what waits is said first, on every view of the page
-      open: every.filter(e => e.asks && e.asks.state === 'open' && !e.beside),
-      others: every.filter(e => e.asks && e.asks.state === 'open' && e.beside),      // the owner's chats about something else: told apart, counted apart
+      open: every.filter(e => e.asks && e.asks.state === 'open'),
+      others: every.filter(e => e.asks && e.asks.state === 'beside'),      // the owner's chats about something else: told apart, counted apart
       old: every.filter(e => e.asks && e.asks.state === 'old').length,
-      list: seen.filter(mine).map(e => { const texts = found(e, what, f.words); return { ...e, texts, left: what === 'took' ? e.took.length - texts.length : 0 }; }),
+      list: seen.filter(listed).map(e => { const texts = found(e, what, f.words); return { ...e, texts, left: what === 'took' ? e.took.length - texts.length : 0 }; }),
       states: ['all', ...STATES].map(key => ({ key, count: asked.filter(e => key === 'all' || e.asks.state === key).length })),
     };
     v.sessions = v.list;                   // what the filter bar asks for
@@ -123,8 +131,8 @@
       v.bars.push({ key: k, count: sum(inside, mine), on: !!night && night >= k && night < plus(k, step) });
     }
 
-    const l = nights.filter(n => every.some(e => e.night === n && e.took.length)).pop() || null;
-    v.latest = { night: l, took: sum(every.filter(e => e.night === l), e => e.took.length) };
+    const l = nights.filter(n => every.some(e => e.night === n && e.took.length && !e.draft)).pop() || null;
+    v.latest = { night: l, took: sum(every.filter(e => e.night === l && !e.draft), e => e.took.length) };
 
     const tasks = new Map();
     for (const e of all.filter(e => e.story && fits(e, f, 'story'))) { const c = mine(e); if (c) tasks.set(e.story, (tasks.get(e.story) || 0) + c); }
@@ -136,7 +144,7 @@
     v.find = 'Task or word';
     v.show = count ? `Show ${some(count, WORD[what])}` : 'Nothing matches';
     v.headline = headline(v, f, every);
-    const whole = sum(every, e => e.took.length);
+    const whole = sum(every, e => e.draft ? 0 : e.took.length);
     v.subLine = (night ? 'The night and the day after it, until 18:00.' : every.length ? `${big(some(whole, 'decision'))} since ${date(S.dayOf(every[every.length - 1].at))}, read from the summaries the sessions wrote.` : 'Read from the summaries the sessions wrote.')
       + (data.collected_at ? ` Log read ${weekday(S.dayOf(data.collected_at))} ${clock(data.collected_at)}.` : '');
     v.behind = data.collected_at && now - Date.parse(data.collected_at) > HOUR ? data.collected_at : null;
@@ -149,7 +157,8 @@
     for (const e of v.list.slice(0, most)) {
       if (!out.length || out[out.length - 1].night !== e.night) {
         const whole = v.list.filter(x => x.night === e.night);
-        out.push({ night: e.night, count: whole.reduce((a, x) => a + (v.what === 'took' ? x.texts.length : 1), 0), list: [] });
+        const of = list => list.reduce((a, x) => a + (v.what === 'took' ? x.texts.length : 1), 0), drafts = v.what === 'took' ? whole.filter(x => x.draft) : [];
+        out.push({ night: e.night, count: of(whole) - of(drafts), drafted: of(drafts), list: [] });
       }
       out[out.length - 1].list.push(e);
     }
@@ -171,7 +180,7 @@
   function asking(items) {
     const asks = items.filter(t => !/^[^?]*:$/.test(t) && !/^\([^()]*\)\.?$/.test(t)), list = asks.length ? asks : items;
     const first = list[0].replace(/^[^?:]*\b(?:choices?|questions?)\b[^?:]*:\s+(?=[^?]*\?)/i, ''), end = first.search(/\?(?=\s|$)/);
-    return begun(end > 0 ? first.slice(0, end + 1) : first) + (list.length > 1 ? ` · and ${list.length - 1} more` : '');
+    return begun(end > 0 ? first.slice(0, end + 1) : first) + (list.length > 1 ? ` ·\u00a0and\u00a0${list.length - 1}\u00a0more` : '');
   }
 
   /* the highest bar in words; null: nothing to draw */
@@ -198,7 +207,7 @@
 
   function became(e) {
     const { state, then } = e.asks;
-    if (state === 'open') return null;
+    if (state === 'open' || state === 'beside') return null;
     return state === 'old' ? 'No answer on record.' : `${state === 'again' ? 'Asked again' : then.named ? 'Settled' : 'Not asked again'} by ${then.name}, ${moment(then.at)}.`;
   }
 

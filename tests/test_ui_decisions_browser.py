@@ -237,6 +237,9 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '[data-k=others]');
   out.apart.push(await text(p, '#detail .apart'), await p.locator('#detail .ask1').count());
   await click(p, '#detail .dx');
+  out.ten = [await text(p, '[data-k=more]'), await p.locator('.dec').count()];
+  await click(p, '[data-k=more]');
+  out.ten.push(await p.locator('.dec').count());
   // a task chosen at the foot of a phone's page leads to its list
   await p.locator('[data-k^="task:"]').nth(1).scrollIntoViewIfNeeded();
   await click(p, '[data-k^="task:"] >> nth=1'); await ready(p);
@@ -310,6 +313,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["apart"], ["2 recent questions with no answer on record", "1 question from your chats about other things", "From your chats about other things: 1", 3])
 
     def test_more_of_the_list_is_put_under_it_and_a_task_leads_to_its_list_on_a_phone(self):
+        self.assertEqual(self.got["ten"][1:], [6, 16])
+        self.assertTrue(self.got["ten"][0].startswith("Show 10 more of "))
         self.assertEqual((self.got["grown"], self.got["toList"]), ([1, True], True))
 
     def test_the_day_stands_only_where_it_changes(self):

@@ -31,6 +31,10 @@ class Remarks(unittest.TestCase):
         self.assertIsNone(decisions.remark("**Decisions I took**\n- Blue, not red.\n"))
         self.assertIsNone(decisions.remark("**Next**\n- (more)\n"))
 
+    def test_a_list_of_proposals_is_told_from_one_of_decisions(self):
+        for said, is_draft in (("all proposals in a draft; nothing is decided", True), ("all proposals until you say yes", True), ("the owner: you decide it", False), (None, False)):
+            self.assertEqual(decisions.is_draft(said), is_draft, said)
+
     def test_a_question_of_a_chat_about_something_else_is_told_apart(self):
         for title, beside in (("The seat map (owner's chat, not a StockAgent task) · done", True), ("The login · done", False), ("WEB-1 · not a small task · done", False)):
             self.assertEqual(decisions.beside(title), beside, title)

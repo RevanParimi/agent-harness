@@ -306,7 +306,7 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
 ## What the page says (`web/decisionlogic.js`, `web/decisions.js`; tests `tests/test_ui_decisions_page.py`, `tests/test_ui_decisions_browser.py`)
 - **A question's row** holds the first thing asked, whole, and how many more; a lead ("three choices at its top:") and a remark in brackets are left to the full text. Questions from the owner's chats about other
   things ("not a StockAgent task" in the title) are counted and listed apart.
-- **A remark in brackets** at the head of the decisions ("nothing is decided") is shown above them and is not counted.
+- **A remark in brackets** at the head of the decisions ("nothing is decided") is shown above them and is not counted. Where it says that nothing is decided, or that all are proposals, what stands under it is listed, and named and summed as proposals. Those from other chats have a state of their own in the list of questions.
 - **The recent questions with no answer come first and follow no filter, night or search.** Six on a computer, three on a phone, newest first, a row each (two lines at most, three on a phone); a row, or "Read all", opens
   every one in full beside the page, at that one. With a filter, a search or a night chosen they are one line, so that what was asked for is in sight.
 - **The headline** says those, and what was decided since the newest night began; the whole log's sum is the grey line under it.
@@ -359,7 +359,7 @@ It reads the Sessions page's list (`sessions.json`) and has no reading of its ow
     python3 ui/plan.py --id WEB-41    # one task
 
 It reads the product's planning file (STATE.json, `--plan`) and nothing else: no log. A file being written is read once more a moment later; one that
-cannot be read is said, never shown as an empty plan. It is the file of the product's checkout, so on a story's branch it is that branch's copy.
+cannot be read is said, never shown as an empty plan. It is main's copy, read from git, with the time of its last commit: a story's branch holds the plan as it was when the story began. While main is checked out the file itself counts, also what is not committed yet. When main cannot be read, the page names the branch it shows.
 - **Every task is in one place** (`state`), by the autopilot's own rule (AGENTS.md step 2, `phase_brief.py`): **in progress** (in progress, sent back, or
   waiting for its review), **can start** (todo, planned, all it needs is done, its turn has come), **waits**, **set aside** (its scope is not "planned":
   paused, stretch, dropped), **done**. On 61 earlier versions of the file (30 Nov to 23 Dec) both lists were the same as `phase_brief.py`'s, but for one
@@ -384,7 +384,7 @@ cannot be read is said, never shown as an empty plan. It is the file of the prod
   first, so that it is read without scrolling.
 - **What should come next** is the ready task that the autopilot's note names first, by its name or by its number alone ("024", "076 to 090"). A number that fits two ready tasks names neither: then it is the first
   in the file, and the page says so. The task the file calls active stands first of those in progress.
-- **What waits** is a row for each thing it waits for: how many, and the first by name ("Two runs must agree, and 4 more"). Those that only wait behind them are told apart ("and 1 more; 3 wait behind them"). Under a filter with 8 or fewer they stand one by one, each with all that comes before it, in order (`way`).
+- **What waits** is a row for each thing it waits for: how many, and the first by name ("Two runs must agree, and 4 more"). The large number is of those only; what waits behind them is told apart ("and 1 more; 3 wait behind them"). Under a filter with 8 or fewer they stand one by one, each with all that comes before it, in order (`way`).
 - **The autopilot's own live checks** are three counts (past their last day, within 7 days, later or no day); each opens its list. One whose task is not in the file says what to look at in place of a name.
   A check whose last day is over is said to be so, never "to come" (`live_says`). The last day is the newest one that the check's own record sets ("deadline now …", "extended to …"),
   never an earlier one. A failure whose card (`card FIX-069` in its evidence) is done and seen working is "repaired": listed, no alarm. Finished tasks that failed theirs are said under the headline and stand first in that card, whatever the filter.

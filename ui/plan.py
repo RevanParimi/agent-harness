@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -203,9 +205,14 @@ def comes_next(state: dict, places: dict[str, dict]) -> dict | None:
 
 def checks_of(state: dict, now: datetime) -> list[dict]:
     today = now.astimezone(IST).date()
-    rows = [{"id": c.get("id"), "task": c.get("story"), "last": put_later(c, last_day(c.get("due_ist"), today)), "due": c.get("due_ist"), "check": c.get("check"),
-             "timed": bool(c.get("due_ist")), "yours": bool(THEIRS.match(c.get("check") or ""))}
-            for c in state.get("pending_production_checks") or [] if c.get("status") == "pending"]
+    rows = []
+    for c in state.get("pending_production_checks") or []:
+        if c.get("status") != "pending":
+            continue
+        first = last_day(c.get("due_ist"), today)
+        last = put_later(c, first)
+        rows.append({"id": c.get("id"), "task": c.get("story"), "last": last, "moved": last != first, "due": c.get("due_ist"), "check": c.get("check"),
+                     "timed": bool(c.get("due_ist")), "yours": bool(THEIRS.match(c.get("check") or ""))})
     return sorted(rows, key=lambda c: (c["last"] is None, c["last"] or ""))
 
 
@@ -251,14 +258,54 @@ def plan_of(state: dict, now: datetime) -> dict:
             "checks": [{k: v for k, v in c.items() if k != "due" and (k != "check" or c["task"] not in there)} for c in checks_of(state, now)]}
 
 
+_main: dict[Path, tuple[str, dict, float]] = {}        # the last copy of main that was read, by the name git gives its content
+
+
+def git(folder: Path, *args: str) -> str | None:
+    """What git says; None when it cannot: no repository, no such branch."""
+    try:
+        run = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=10, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
+        return run.stdout if run.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def whole(text: str) -> dict:
+    state = json.loads(text)
+    if not (isinstance(state, dict) and isinstance(state.get("tasks"), list)):
+        raise ValueError("no list of tasks")
+    return state
+
+
+def current(path: Path) -> tuple[dict, float, str | None]:
+    """The plan, when it changed, and the branch it is of when that is not main. A story's branch holds the plan as it was when the
+    story began, so while one is checked out main's copy is read from git; on main the file itself is, also what is not committed yet."""
+    branch = (git(path.parent, "symbolic-ref", "--short", "-q", "HEAD") or "").strip() or (git(path.parent, "rev-parse", "--short", "HEAD") or "").strip()
+    if branch in ("", "main"):
+        return *read_file(path), None
+    of = (git(path.parent, "rev-parse", "--verify", "-q", f"main:./{path.name}") or "").strip()
+    if of:
+        kept = _main.get(path)
+        if kept and kept[0] == of:
+            return kept[1], kept[2], None
+        text, at = git(path.parent, "cat-file", "blob", of), (git(path.parent, "log", "-1", "--format=%ct", "main", "--", path.name) or "").strip()
+        try:
+            _main[path] = (of, whole(text or ""), float(at))
+            return *_main[path][1:], None
+        except ValueError:
+            pass
+    return *read_file(path), branch
+
+
 def read(path: Path) -> tuple[dict, float]:
+    return current(path)[:2]
+
+
+def read_file(path: Path) -> tuple[dict, float]:
     for last in (False, True):
         changed = path.stat().st_mtime
         try:
-            state = json.loads(path.read_text(encoding="utf-8"))
-            if not (isinstance(state, dict) and isinstance(state.get("tasks"), list)):
-                raise ValueError("no list of tasks")
-            return state, changed
+            return whole(path.read_text(encoding="utf-8")), changed
         except ValueError:
             if last:
                 raise
@@ -269,11 +316,11 @@ def read(path: Path) -> tuple[dict, float]:
 def plan_data(path: Path = STATE, seen: str | None = None, now: datetime | None = None) -> dict:
     """`seen` is what the page already has: when that is still so, only that is said."""
     now = now or datetime.now(timezone.utc)
-    state, changed = read(path)
+    state, changed, branch = current(path)
     got = plan_of(state, now)
     # of what it says, not of the file: a date can come while the file stays as it is
     mark = hashlib.sha256(json.dumps(got).encode()).hexdigest()[:16]
-    head = {"now": stamp(now), "changed_at": stamp(datetime.fromtimestamp(changed, timezone.utc)), "seen": mark}
+    head = {"now": stamp(now), "changed_at": stamp(datetime.fromtimestamp(changed, timezone.utc)), "seen": mark, "branch": branch}
     return {**head, "same": True} if seen == mark else {**head, **got}
 
 

@@ -97,16 +97,38 @@ class Asked(Page):
     def test_a_question_of_another_chat_is_counted_apart(self):
         got = self.view(log(entry("x", asks=["1?"], beside=True), entry("y", asks=["2?"])))
         self.assertEqual(([e["id"] for e in got["open"]], [e["id"] for e in got["others"]]), (["y"], ["x"]))
+        # with a night chosen the counts agree with it, and say whose the others are
+        night = self.view(log(entry("x", asks=["1?"], beside=True), entry("y", asks=["2?"]), entry("z", asks=["3?"], state="settled")), night="2027-03-10", what="asks")
+        self.assertIn("3 questions were asked, 1 has no answer on record. 1 more is from your chats about other things.", night["headline"])
+        self.assertEqual({s["key"]: s["count"] for s in night["states"]}, {"all": 3, "open": 1, "beside": 1, "old": 0, "again": 0, "settled": 1})
+        only = self.view(log(entry("x", asks=["1?"], beside=True)), night="2027-03-10")
+        self.assertIn("1 question was asked, from your chats about other things.", only["headline"])
         self.assertTrue(got["headline"].startswith("One recent question has") or got["headline"].startswith("1 recent question has"), got["headline"])
 
     def test_a_question_in_one_row_is_the_first_thing_asked_whole_and_how_many_more(self):
-        for items, says in ((["when you read it, two choices at its top:", "Is it `blue`? Recommended: yes, as red is loud.", "now or later?"], "Is it `blue`? · and 1 more"),
+        for items, says in ((["when you read it, two choices at its top:", "Is it `blue`? Recommended: yes, as red is loud.", "now or later?"], "Is it `blue`? ·\u00a0and\u00a01\u00a0more"),
                             (["three choices, at the top of that page; nothing waits: one lock or two? Recommended: two."], "One lock or two?"),
                             (["(optional, silence keeps it)", "delete the copies (5 MB)?"], "Delete the copies (5 MB)?"),
                             (["start it again on Sat: it is ready."], "Start it again on Sat: it is ready."),            # no question mark: all of it
                             (["see rules?rule=a and say yes"], "See rules?rule=a and say yes"), (["choose one:"], "Choose one:")):
             self.assertEqual(self.call("asking", items), says)
         self.assertEqual(self.call("asking", ["run.sh again?"]), "run.sh again?")
+
+
+class Drafts(Page):
+    DATA = log(entry("x", took=["A.", "B."], draft=True, remark="nothing is decided"), entry("y", took=["C.", "D.", "E."]))
+
+    def test_proposals_are_listed_but_not_counted_as_decisions(self):
+        got = self.view(self.DATA)
+        self.assertEqual((got["took"], got["drafted"], [e["id"] for e in got["list"]], got["latest"]["took"]), (3, 2, ["x", "y"], 3))
+        self.assertIn("3 decisions were taken for you", got["headline"])
+        self.assertTrue(got["subLine"].startswith("3 decisions since"))
+        self.assertEqual((sum(b["count"] for b in got["bars"]), got["tasks"][0]["count"]), (3, 3))
+        self.assertEqual([(n["count"], n["drafted"]) for n in self.call("nights", got, 20)], [(3, 2)])
+
+    def test_a_search_that_finds_only_proposals_says_so(self):
+        got = self.view(self.DATA, chosen={"q": "b."})
+        self.assertEqual(got["headline"], "No decision matches, but 1 proposal does.")
 
 
 class Listed(Page):
@@ -119,9 +141,9 @@ class Listed(Page):
     def test_a_question_by_what_became_of_it(self):
         got = self.view(what="asks", state="old")
         self.assertEqual([e["id"] for e in got["list"]], ["c"])
-        self.assertEqual(got["states"], [{"key": "all", "count": 3}, {"key": "open", "count": 1}, {"key": "old", "count": 1},
+        self.assertEqual(got["states"], [{"key": "all", "count": 3}, {"key": "open", "count": 1}, {"key": "beside", "count": 0}, {"key": "old", "count": 1},
                                          {"key": "again", "count": 0}, {"key": "settled", "count": 1}])
-        self.assertEqual([s["count"] for s in self.view(what="asks", state="old", chosen={"work": ["build"]})["states"]], [2, 1, 0, 0, 1])
+        self.assertEqual([s["count"] for s in self.view(what="asks", state="old", chosen={"work": ["build"]})["states"]], [2, 1, 0, 0, 0, 1])
         self.assertEqual(self.view(what="took", state="old")["took"], 4, "it narrows the questions only")
 
     def test_a_search_finds_all_its_words_in_the_text_or_the_task(self):

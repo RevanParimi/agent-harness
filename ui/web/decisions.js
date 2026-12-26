@@ -6,10 +6,11 @@
 const L = DecisionLogic;
 const { $, el, button, tip, ist, count, nameOf, colour, keyed } = Parts;
 const { filters } = Shell, { filter } = filters;
+const step = () => Shell.phone() ? 10 : 20;   // and how many more at a press: a slow phone draws ten in time
 const page = () => Shell.phone() ? 6 : 20;   // summaries before "more"; few on a phone, where the bars and the tasks come after them
 const FEW = 4, TASKS = 6;                  // shown before "more": decisions of one summary, tasks
 const FIRST = () => Shell.phone() ? 3 : 6; // open questions on the page itself
-const STATE = { open: 'No answer on record', old: 'Older, no answer', again: 'Asked again', settled: 'No longer asked' };
+const STATE = { open: 'No answer on record', beside: 'From other chats', old: 'Older, no answer', again: 'Asked again', settled: 'No longer asked' };
 const LISTS = { took: 'Decisions', asks: 'Questions' };
 
 const chosen = { what: 'took', state: 'all', shown: page(), whole: {}, tasks: false };         // Back brings it again
@@ -240,7 +241,7 @@ function summaries(box, from) {
     const part = begun ? box.querySelector('.day:last-of-type') : el('div', 'day'), h = el('p', 'dayhead');
     if (!view.night && !begun) {
       h.append(el('strong', '', 'Night of ' + ist(group.night + 'T12:00:00+05:30', { weekday: 'short', day: 'numeric', month: 'short' })),
-        el('span', 'mut', count(group.count, view.what === 'took' ? 'decision' : 'question')));
+        el('span', 'mut', [(group.count || !group.drafted) && count(group.count, view.what === 'took' ? 'decision' : 'question'), group.drafted && count(group.drafted, 'proposal')].filter(Boolean).join(' and ')));
       part.append(h);
     }
     let said = null;                         // the day stands where it changes, not in every row
@@ -249,9 +250,9 @@ function summaries(box, from) {
   }
   const left = view.list.length - chosen.shown;
   if (left > 0) {
-    box.append(keyed('more', button('all', `Show ${Math.min(20, left)} more of ${left} ${view.what === 'took' ? 'summaries' : 'questions'}`, () => {
+    box.append(keyed('more', button('all', `Show ${Math.min(step(), left)} more of ${left} ${view.what === 'took' ? 'summaries' : 'questions'}`, () => {
       const from = chosen.shown;
-      chosen.shown += 20;
+      chosen.shown += step();
       box.querySelector('[data-k=more]').remove();
       summaries(box, from);
       const next = box.querySelector('[data-k=more]');

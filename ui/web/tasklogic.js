@@ -192,11 +192,18 @@
 
     v.headline = headline(v, f, all);
     const bad = v.failed.length;
-    v.subLine = (bad ? `${some(bad, 'finished task')} failed ${bad > 1 ? 'their' : 'its'} check in the live app. ` : '') + (all.length ? `${some(all.length, 'task')}. ` : '') + `Planning file changed ${weekday(dayOf(data.changed_at))} ${clock(data.changed_at)}.`;
+    v.subLine = (bad ? `${some(bad, 'finished task')} failed ${bad > 1 ? 'their' : 'its'} check in the live app. ` : '') + (all.length ? `${some(all.length, 'task')}. ` : '') + `Planning file changed ${weekday(dayOf(data.changed_at))} ${clock(data.changed_at)}.` + (data.branch ? ` It is the copy of the branch ${data.branch}: main cannot be read.` : '');
     return v;
   }
 
-  const api = { view, why, way, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };
+  /* what the words of a task that waits for the owner name, and is done: the file's words do not say it, its list does */
+  function ready_for_you(all, id) {
+    const t = all.find(x => x.id === id), named = new Set((t.reason || '').match(/\b[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+\b/g) || []);
+    const done = all.filter(x => x.id !== id && named.has(x.id) && x.state === 'done').map(x => x.id);
+    return done.length ? `${and(done)} ${done.length > 1 ? 'are' : 'is'} done.` : '';
+  }
+
+  const api = { view, ready_for_you, why, way, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskLogic = api;
 })(this);

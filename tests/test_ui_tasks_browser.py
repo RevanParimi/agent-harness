@@ -341,7 +341,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["title"], [False, True])            # a phone says "Needs you" when the headline does not
 
     def test_what_waits_stands_by_what_it_waits_for_and_a_set_day_says_why(self):
-        self.assertEqual(self.got["kinds"], ["1 Your word Which blue it is", "5 A set day Title of WEB-4; 4 wait behind it", "1 Its turn, in your order Title of WEB-15", "1 A task that was set aside Title of WEB-13",
+        self.assertEqual(self.got["kinds"], ["1 Your word Which blue it is", "1 A set day Title of WEB-4; 4 wait behind it", "1 Its turn, in your order Title of WEB-15", "1 A task that was set aside Title of WEB-13",
                                              "1 Another reason Title of WEB-14", "1 You put it off A darker blue"])
         self.assertIn("Keeps a/long/path", self.got["held"])
 

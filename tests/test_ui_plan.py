@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -189,6 +191,8 @@ class Checks(unittest.TestCase):
         self.assertEqual(last(progress_note="Still not to be seen: read it from 31 Mar; deadline 8 Apr 2027. If not, more."), "2027-04-08")
         self.assertEqual(last(extended="Past its 20 Feb deadline. Extended to Thu 11 Mar 2027; the rule is the same."), "2027-03-11")
         self.assertEqual(last(extended="deadline now 2027-02-01."), "2027-03-01")                                 # never earlier
+        moved = lambda **more: plan.plan_of(state(task("WEB-1", "done"), pending_production_checks=[{"id": "w", "story": "WEB-1", "status": "pending", "due_ist": "deadline Mon 1 Mar 2027", **more}]), NOW)["checks"][0]["moved"]  # noqa: E731
+        self.assertEqual((moved(), moved(extended="deadline now 2027-04-15")), (False, True))
         self.assertEqual(last(extended={"odd": 1}, progress_note=None), "2027-03-01")
 
     def test_a_check_is_the_owners_only_when_it_begins_with_them(self):
@@ -207,6 +211,52 @@ class Checks(unittest.TestCase):
                 (("a", "any time", "pending"), ("b", "deadline Mon 15 Mar 2027", "pending"), ("c", "deadline Mon 1 Mar 2027", "pending"), ("d", "deadline Mon 1 Feb 2027", "passed"))]
         got = plan.plan_of(state(task("WEB-1", "done"), pending_production_checks=rows), NOW)["checks"]
         self.assertEqual([c["id"] for c in got], ["c", "b", "a"])
+
+
+class Branches(unittest.TestCase):
+    """The product's checkout often stands on a story's branch, whose copy of the plan is older than main's."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name).resolve() / "repo"
+        self.file = self.repo / "docs" / "STATE.json"
+        self.file.parent.mkdir(parents=True)
+        self.git("init", "-q", "-b", "main")
+        self.put("WEB-1", "1 Mar 2027 10:00 +0000")
+        self.git("checkout", "-q", "-b", "story/WEB-1")
+
+    def git(self, *args, at="1 Mar 2027 10:00 +0000"):
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=x", "-c", "user.email=x@example.com", "-c", "core.hooksPath=/dev/null", *args], check=True,
+                       env={**os.environ, "GIT_COMMITTER_DATE": at, "GIT_AUTHOR_DATE": at})
+
+    def put(self, ident, at):
+        self.file.write_text(json.dumps(state(task(ident))))
+        self.git("add", "-A")
+        self.git("commit", "-qm", ident, at=at)
+
+    def seen(self):
+        got = plan.plan_data(self.file, now=NOW)
+        return [t["id"] for t in got["tasks"]], got["changed_at"], got["branch"]
+
+    def test_a_branchs_copy_is_not_the_plan(self):
+        self.git("checkout", "-q", "main")
+        self.put("WEB-2", "2 Mar 2027 11:00 +0000")
+        self.git("checkout", "-q", "story/WEB-1")
+        self.assertEqual(self.seen(), (["WEB-2"], "2027-03-02T11:00:00Z", None))
+        self.assertEqual(plan.task_data(self.file, "WEB-2", NOW)["id"], "WEB-2")
+        self.git("checkout", "-q", "main")
+        self.put("WEB-3", "3 Mar 2027 11:00 +0000")                          # main went on: not the kept one
+        self.git("checkout", "-q", "story/WEB-1")
+        self.assertEqual(self.seen()[0], ["WEB-3"])
+
+    def test_on_main_the_file_as_it_stands_counts(self):
+        self.git("checkout", "-q", "main")
+        self.file.write_text(json.dumps(state(task("WEB-9"))))                # written, not committed yet
+        self.assertEqual((self.seen()[0], self.seen()[2]), (["WEB-9"], None))
+
+    def test_when_main_cannot_be_read_the_branch_is_named(self):
+        self.git("branch", "-m", "main", "trunk")
+        self.assertEqual((self.seen()[0], self.seen()[2]), (["WEB-1"], "story/WEB-1"))
 
 
 class File(unittest.TestCase):
@@ -245,7 +295,7 @@ class File(unittest.TestCase):
 
     def test_a_file_that_did_not_change_is_not_sent_again_but_its_clock_goes_on(self):
         got = plan.plan_data(self.path, now=NOW)
-        self.assertEqual(plan.plan_data(self.path, got["seen"], NOW), {"now": "2027-03-10T06:00:00Z", "changed_at": got["changed_at"], "seen": got["seen"], "same": True})
+        self.assertEqual(plan.plan_data(self.path, got["seen"], NOW), {"now": "2027-03-10T06:00:00Z", "changed_at": got["changed_at"], "seen": got["seen"], "branch": None, "same": True})
         self.write(state(task("WEB-1")))
         self.assertNotIn("same", plan.plan_data(self.path, got["seen"], NOW))
         # a date can come while the file stays as it is

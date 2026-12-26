@@ -71,7 +71,7 @@ function shut(all) {
 function yours() {
   const p = panel('word', null), feet = el('div', 'wfeet'), mine = view.checks.yours, late = mine.filter(c => c.when === 'past').length;
   p.append(el('h2', 't' + (view.filtered ? '' : ' heard'), 'Needs you'));         // without a filter the headline has just said it
-  for (const t of view.yours) feet.append(row(t, 'yours', 'pill', words('name', t.title), words('asks', L.why(t, view.all, view.now)), words('sub', t.id)));
+  for (const t of view.yours) feet.append(row(t, 'yours', 'pill', words('name', t.title), words('asks', [L.why(t, view.all, view.now), L.ready_for_you(view.all, t.id)].filter(Boolean).join(' ')), words('sub', t.id)));
   if (mine.length) feet.append(opens('mine', 'tk op pill short', words('name', `${count(mine.length, 'live check')} for you`), words('asks', late ? `${late} past ${late > 1 ? 'their' : 'its'} last day` : 'None is past its last day')));
   p.append(feet);
   return p;
@@ -96,7 +96,7 @@ function queue() {
   if (v.others.length) step('ready', v.filtered ? 'Can start' : 'Can also start', ...some(v.others, FEW, 'others', n => `All ${n} that can start as well`, plainly('next')));
   if (v.waiting) step('waiting', `${count(v.waiting, 'task')} ${v.waiting > 1 ? 'wait' : 'waits'}`, ...(v.filtered && v.waiting <= MATCHES
     ? v.groups.flatMap(g => [el('h3', 'for ' + g.kind, FOR[g.kind]), ...g.rows.map(link)])
-    : v.groups.map(g => opens('hold:' + g.kind, 'tk op num ' + g.kind, words('n', g.rows.length), words('name', FOR[g.kind]), words('sub', g.first)))));
+    : v.groups.map(g => opens('hold:' + g.kind, 'tk op num ' + g.kind, words('n', g.own), words('name', FOR[g.kind]), words('sub', g.first)))));
   return p;
 }
 const plainly = where => t => row(t, where, 'plainrow', words('name', t.title), words('sub', meta(t, active(t), t.state === 'doing' && t.status !== 'in_progress' && L.stateName(t), behind(t))));
@@ -205,7 +205,7 @@ function others(title, list) {
 }
 
 const toCheck = c => [el('h3', c.yours ? 'open-ask' : '', c.yours ? `Your check, ${c.id}` : `Live check ${c.id}`),
-  el('p', 'words', c.check ? begun(L.plain(c.check)) : 'What to look at is not recorded.'), el('p', 'mut', c.due ? 'When: ' + L.plain(c.due) : 'When is not recorded.')];
+  el('p', 'words', c.check ? begun(L.plain(c.check)) : 'What to look at is not recorded.'), el('p', 'mut', c.due ? 'When: ' + L.plain(c.due) : 'When is not recorded.'), ...(c.moved && c.last ? [el('p', 'words', `Its last day was moved to ${L.dayName(c.last, L.dayOf(view.now))}.`)] : [])];
 
 function sheet() {
   const root = $('#detail'), on = !!reading;

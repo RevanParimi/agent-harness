@@ -40,6 +40,14 @@ def remark(body: str) -> str | None:
     return " ".join(d.rstrip(".").strip("()") for d in said) or None
 
 
+DRAFT = re.compile(r"\bnothing is decided\b|\ball proposals\b", re.I)
+
+
+def is_draft(said: str | None) -> bool:
+    """What such a remark stands above is proposed, not decided."""
+    return bool(DRAFT.search(said or ""))
+
+
 def taken(body: str) -> list[str]:
     return [d for d in night.bullets(night.section(body, "Decisions I took") or "") if not NO_DECISION.match(d) and not ASIDE.match(d) and not REMARK.fullmatch(d)]
 
@@ -118,7 +126,7 @@ def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
             "story": row["key"], "name": row["name"], "step": row["step"],
             "work": row["work"], "kind": row["kind"],
             "session": row["session"], "took": row["took"], "asks": question,
-            **({"remark": said} if (said := remark(row["body"])) else {}), **({"beside": True} if beside(row["title"]) else {}),
+            **({"remark": said, "draft": is_draft(said)} if (said := remark(row["body"])) else {}), **({"beside": True} if beside(row["title"]) else {}),
         })
     return sorted(out, key=lambda e: e["at"], reverse=True)
 
