@@ -304,15 +304,16 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
   Before 5 Dec no summary had a run id: one that cannot be linked and does not say "manual" is "Not recorded".
 
 ## What the page says (`web/decisionlogic.js`, `web/decisions.js`; tests `tests/test_ui_decisions_page.py`, `tests/test_ui_decisions_browser.py`)
-- **The recent questions with no answer come first and follow no filter, night or search.** Three on a computer, two on a tablet, one on a phone, newest first; all of them
-  unfold there, on a phone in a sheet. With a filter, a search or a night chosen they are one line, so that what was asked for is in sight.
+- **The recent questions with no answer come first and follow no filter, night or search.** Eight on a computer, three on a phone, newest first, a row each (three lines at most); a row, or "Read all", opens
+  every one in full beside the page, at that one. With a filter, a search or a night chosen they are one line, so that what was asked for is in sight.
 - **The headline** says those, and what was decided since the newest night began; the whole log's sum is the grey line under it.
 - **Decisions and Questions** are two lists of the same summaries, by night. Every count in the menus, the bars and the tasks is of the list on screen.
-- **The search** wants every word, in the text or in the task's name and step, and marks them. A summary shows only the decisions that match and says how many do not.
+- **The search** wants every word, in the text or in the task's name and step, and marks them. A summary shows all the decisions that match, none folded, and says how many do not.
+- **The day** stands in the first row of each day of a night, not in every row. **What opens beside the page does not draw the page again** (`sheet`, not `render`): a tap answers at once on a slow phone.
 - **A decision written "choice: why"** has its choice in a heavier letter. A text begins with a capital; a name like `run.sh` stays as it is written.
 - **The bars** are nights (weeks past 62), each in its place whatever the filter; a click opens the night, a finger's tap says what it is and offers it.
   With no match there is no chart, and a tie is said as one.
-- **A phone's panel does not repeat the headline**: "Newest of 16 recent questions"; how a question closes is said in the sheet.
+- **How a question closes** is said in the list beside the page; the panel says only that some may be answered already.
 - **On a phone** six summaries are shown before "more", as the bars and the tasks come after them. "Show 5 decisions" in the filter's sheet leads to the list (`to`).
 - A page gives the filter bar its own words with `show` (the sheet's button) and `find` (the search field).
 - **On a phone the filter's sheet has a least height**, so that its search field stays above the keyboard also with two groups of choices.
@@ -374,11 +375,15 @@ cannot be read is said, never shown as an empty plan. It is the file of the prod
 
 ## What the page says (`web/tasklogic.js`, `web/tasks.js`; tests `tests/test_ui_tasks_page.py`, `tests/test_ui_tasks_browser.py`)
 - **"In progress" is the file's word, not "running"**: whether a session works on it this minute is the line at the foot of the menu, from the log.
-- **What needs the owner stands above all, whatever the filter**: each task that waits for their word with what it asks, and the live checks only they can make as one
-  line that leads to a panel of their own (last on the page under a filter, as it is not part of what matches). A task they put off is not in it: it stands in what waits, under "You put it off".
-- **The two names the page is for** stand side by side at one size, in progress and what should come next; on a phone both are read without scrolling.
-- **The autopilot's own live checks** stand in three groups with their counts: past their last day, within 7 days, later or no day. One whose task is not in the file says what to look at in place of a name.
-- **The line** down the left of what waits: the way with the most behind it goes straight on, the others are set in. A chain of eight stays one line on a phone.
+- **What needs the owner stands above all, whatever the filter**, with every word of what they are asked, cut nowhere: each task that waits for their word, and the live checks only they can make as one
+  row that opens their list. A task they put off is not in it: it stands in what waits, under "You put it off".
+- **One card, from the top down** (EASE-2): in progress, what should come next, what can also start, what waits. Three tasks of a step at most, then "All 17 in progress". On a phone what should come next goes
+  first, so that it is read without scrolling.
+- **What waits** is a row for each thing it waits for: how many, and the first by name ("Two runs must agree, and 4 more"). Under a filter with 8 or fewer they stand one by one, each with all that comes before it, in order (`way`).
+- **The autopilot's own live checks** are three counts (past their last day, within 7 days, later or no day); each opens its list. One whose task is not in the file says what to look at in place of a name.
+  A check whose last day is over is said to be so, never "to come" (`live_says`). Finished tasks that failed theirs are said under the headline and stand first in that card, whatever the filter.
+- **Every row that opens has an arrow**, and what a list holds opens beside the page; from a task in it Back leads to its row. On a phone each is a level of its own.
+- **The line** down the left of a list of what waits: the way with the most behind it goes straight on, the others are set in. A chain of eight stays one line on a phone.
 - **Three lists**: open, set aside, done, each with its count under the filter. With nothing in the one on screen, the page names the one that has a match.
 - **The filter** is the shared bar with two groups of its own (Priority, Lane), which no other page offers. A task chosen on another page comes along, to the list it is in.
 - **Done** has first what failed its check in the live app, then the file's order: the file does not say when each was finished in a form that can be sorted. Trends does, from the log.
@@ -521,8 +526,14 @@ What the harness may do. All read-only, and **no rule is told from memory**: eac
 - **A guard that let something through, or is switched off, is the headline.** Else: whether it works without asking, and how many of its limits code holds whole (a guard still does not see what a script hides: each rule says so).
 - **Held by code, in part, or only written** is the page's main point. A lock is only for what code holds for every session it is meant for. "In part": the guard only asks (the budget), holds only when it is used (paid runs, tests), or holds one half (the evening's one session).
   Nothing stops a session that misses a written rule, and what it must ask the owner for is only written. Rights ("By itself") are not counted as limits.
-- **The hours:** the panel's big words and the line under the headline say whether a release can begin: "Open now", "Being tested", "Already used", "Too late to start" or "Closed now", and when the next one can. Under them stands what is left of today; a day under the mouse, or tapped, tells its own times there. The room for them is kept, so that the rows do not move from under the mouse.
+- **At first a few words, the rest beside the page** (EASE-2): each rule is its name and its condition (`short`); the whole sentence (`say`), the proof and the source open with it. Both are written in `rulelogic.js`:
+  change them together. The week, the models, the waiting times and the decisions are named with what they hold and open as lists with an address (`rules?rule=week`).
+- **Four columns:** by itself, after asking you, within a limit, never. The marks are counted once, in their key; what it must ask for is counted there as only written.
+- **The hours:** the panel's big words and the line under the headline say whether a release can begin: "Open now", "Being tested", "Already used", "Too late to start" or "Closed now", and when the next one can.
+  Every day has its hours in figures under its bar.
 - **What it must ask for** is the instructions' own list, said to the owner ("your mailbox"); a pointer into the file is left out. Of each thing only its first sentence: what follows tells what a session need not ask for.
+- **A decision is never its title alone** ("Not now" says nothing): two lines of its text stand with it. From one in the list Back leads to its row.
+- **Each command the guard was tried with** has its own answer under it.
 - **What a guard cannot do** is said with it: it reads the command, so it does not see what a script deletes once it runs.
 - **One rule or decision** has an address (`rules?rule=push`). **No filter**: none of the shared groups fits a rule.
 - **Left:** how often a command guard refused something is in no log. The product's own rules (`AGENTS.md`) are not here. Nothing can be changed on this page.

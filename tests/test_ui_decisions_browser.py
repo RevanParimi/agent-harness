@@ -84,13 +84,25 @@ const base = process.argv[1], out = {}, errors = [];
   // 1. a computer: what waits comes first
   let p = await open('decisions');
   out.head = await text(p, 'h1');
-  out.cards = await texts(p, '.ask1');
+  out.rows = await texts(p, '#waits .asks2 .tk');
+  out.arrows = await p.evaluate(() => [...document.querySelectorAll('#waits .asks2 .tk')].filter(b => getComputedStyle(b, '::after').content !== '"›"').length);
   out.html = await p.locator('#page i:not([style]):not(.past), #took .points b').count();
   await click(p, '[data-k=waits]');
-  out.allCards = await p.locator('.ask1').count();
+  out.cards = await texts(p, '#detail .ask1');
+  out.redrawn = await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; return true; });
+  await p.keyboard.press('Escape');
   out.focus = await p.evaluate(() => document.activeElement.dataset.k);
-  await click(p, '[data-k=waits]');
-  out.fewCards = await p.locator('.ask1').count();
+  // a row opens them at that one; a summary read from there leads back to them; and none of it draws the page again
+  await p.setViewportSize({ width: 1440, height: 420 });
+  await click(p, '[data-k="q:t27"]');
+  out.atOne = await p.evaluate(() => { const d = document.querySelector('#detail'), last = d.querySelector('[data-id="t27"]').getBoundingClientRect(); return [d.scrollTop > 0, last.top >= 0 && last.bottom <= innerHeight + 1]; });
+  await click(p, '#detail [data-k="ask:x1"]');
+  await p.waitForSelector('#detail h3.open-ask');
+  await click(p, '#detail .dx');
+  out.atOne.push(await p.locator('#detail .ask1').count(), await p.evaluate(() => document.querySelector('#detail').scrollTop > 0), await p.evaluate(() => document.activeElement.dataset.k));
+  await click(p, '#detail .dx');
+  out.atOne.push(await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took').getAttribute('data-same'));
+  await p.setViewportSize({ width: 1440, height: 900 });
   // one written by hand has no session: its summary is read beside the page
   await click(p, '[data-k="open:x1"]');
   await p.waitForSelector('#detail h2');
@@ -98,6 +110,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.keyboard.press('Escape');
   out.summaryShut = [await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k)];
   out.row = await text(p, '.dec:has-text("WEB-30")');
+  out.days = await p.locator('.day').first().locator('.dec .when').evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ')));
   out.choice = await text(p, '.dec:has-text("WEB-30") .points strong');
   await click(p, '.dec:has-text("WEB-30") .rest');
   out.unfolded = await p.locator('.dec:has-text("WEB-30") li').count();
@@ -113,10 +126,10 @@ const base = process.argv[1], out = {}, errors = [];
   out.told = await text(p, '#when1 .told');
   await p.mouse.click(...spot);
   await ready(p);
-  out.night = [at(p), await text(p, 'h1'), await p.locator('.dec').count(), await text(p, '#waits h2'), await text(p, '#night'), await p.locator('.ask1').count()];
+  out.night = [at(p), await text(p, 'h1'), await p.locator('.dec').count(), await text(p, '#waits h2'), await text(p, '#night'), await p.locator('#waits .tk').count()];
   await click(p, '[data-k=waits]');
-  out.unfold = await p.locator('.ask1').count();
-  await click(p, '[data-k=waits]');
+  out.unfold = await p.locator('#detail .ask1').count();
+  await click(p, '#detail .dx');
   await p.goBack();
   await ready(p);
   out.back = [at(p), await p.locator('.dec').count()];
@@ -125,6 +138,9 @@ const base = process.argv[1], out = {}, errors = [];
   await p.fill('.find', 'kept small');
   await ready(p);
   out.search = [await text(p, 'h1'), await p.locator('.dec').first().locator('mark').allInnerTexts(), await text(p, '.dec .mut')];
+  await p.fill('.find', 'web-30');
+  await ready(p);
+  out.wholeFound = [await p.locator('.dec li').count(), await p.locator('.dec .rest').count()];
   await p.fill('.find', 'blue');
   await click(p, '[data-k="List:asks"]');
   out.asks = [await texts(p, '#took .seg button'), await texts(p, '.dec h3'), await text(p, '#waits h2')];
@@ -163,11 +179,11 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 7. a phone: the open questions in a sheet, shut by Back; the filter's button in this page's words
   p = await open('decisions', 390, 844);
-  out.phoneCards = await p.locator('#waits .ask1:visible').count();
+  out.phoneCards = await p.locator('#waits .asks2 .tk').count();
   out.phonePanel = [await text(p, '#waits h2'), await p.locator('#waits .mut', { hasText: 'closes it' }).count()];
   await click(p, '[data-k=waits]');
   out.sheetRule = [await text(p, '#detail h2'), await p.locator('#detail .mut', { hasText: 'closes it' }).count()];
-  out.sheet = [await p.locator('#detail .ask1').count(), await p.locator('#waits .ask1:visible').count(), await p.evaluate(() => document.querySelector('#main').inert)];
+  out.sheet = [await p.locator('#detail .ask1').count(), await p.locator('#waits .asks2 .tk').count(), await p.evaluate(() => document.querySelector('#main').inert)];
   // a summary read from there leads back to the questions, by the phone's Back too
   await click(p, '#detail [data-k="ask:x1"]');
   await p.waitForSelector('#detail h2');
@@ -198,8 +214,17 @@ const base = process.argv[1], out = {}, errors = [];
   await p.context().close();
 
   p = await open('decisions', 768, 1024);
-  out.tablet = await p.locator('#waits .ask1:visible').count();
+  out.tablet = await p.locator('#waits .asks2 .tk').evaluateAll(all => [all.length, new Set(all.map(e => e.getBoundingClientRect().left)).size]);
   await p.context().close();
+
+  // more than there is room for: eight on a computer, three on a phone, and the heading says of how many
+  const many = got => { const q = got.entries.find(e => e.asks && e.asks.state === 'open'); return { ...got, entries: [...got.entries, ...Array.from({ length: 9 }, (_, n) => ({ ...q, id: 'm' + n }))] }; };
+  out.many = [];
+  for (const [w, h] of [[1440, 900], [390, 844]]) {
+    p = await open('decisions', w, h, many);
+    out.many.push([await text(p, '#waits h2'), await p.locator('#waits .asks2 .tk').count(), await text(p, '[data-k=waits]')]);
+    await p.context().close();
+  }
 
   // 8. nothing waits; an empty log; a log that cannot be read
   p = await open('decisions', 1440, 900, got => ({ ...got, entries: got.entries.filter(e => !e.asks) }));
@@ -240,20 +265,29 @@ class Browser(unittest.TestCase):
             raise AssertionError(run.stderr[-2000:])
         cls.got = json.loads(run.stdout)
 
-    def test_a_phone_does_not_say_the_headline_twice_and_keeps_the_rule_for_the_sheet(self):
-        self.assertEqual(self.got["phonePanel"], ["Newest of 3 recent questions", 0])
+    def test_what_there_is_no_room_for_is_counted_and_the_rule_is_in_the_list(self):
+        self.assertEqual(self.got["phonePanel"], ["3 recent questions with no answer on record", 0])
         self.assertEqual(self.got["sheetRule"], ["3 recent questions with no answer on record", 1])
+        self.assertEqual(self.got["many"], [["The newest 8 of 12 recent questions", 8, "Read all 12 in full"], ["The newest 3 of 12 recent questions", 3, "Read all 12 in full"]])
 
     def test_the_open_questions_come_first_newest_first_and_as_text(self):
         self.assertEqual(self.got["head"], "3 recent questions have no answer on record. 8 decisions were taken for you since Sunday evening.")
+        self.assertEqual(self.got["rows"], ["May I sign in again? The login · Sun 30 Mar 20:30", "May <i>it</i> go live? · And when? WEB-28 · Fri 28 Mar 20:00", "Shall the blue one stay? WEB-27 · Thu 27 Mar 20:00"])
+        self.assertEqual(self.got["arrows"], 0)
         self.assertEqual(self.got["cards"], ["The login asked Sun 30 Mar 20:30 May I sign in again? Read the summary",
                                              "WEB-28 asked Fri 28 Mar 20:00 May <i>it</i> go live? And when? Open the session",
                                              "WEB-27 asked Thu 27 Mar 20:00 Shall the blue one stay? Open the session"])
         self.assertEqual(self.got["html"], 0)
-        self.assertEqual((self.got["allCards"], self.got["fewCards"], self.got["focus"]), (3, 3, "waits"))
+        self.assertEqual(self.got["focus"], "waits")
+
+    def test_a_question_opens_the_list_at_its_place_and_the_page_is_not_drawn_again(self):
+        self.assertEqual(self.got["atOne"], [True, True, 3, True, "ask:x1", True, "q:t27", "yes"])
+
+    def test_the_day_stands_only_where_it_changes(self):
+        self.assertEqual(self.got["days"], ["20:30 Sun 30 Mar", "20:00"])
 
     def test_a_summary_says_when_who_and_each_decision_with_its_choice_first(self):
-        self.assertIn("20:00 Sun 30 Mar WEB-30, review Autopilot · Review Kept <b>part 30</b> small: it is read often. One page, not two. Extra choice 1.",
+        self.assertIn("20:00 WEB-30, review Autopilot · Review Kept <b>part 30</b> small: it is read often. One page, not two. Extra choice 1.",
                       self.got["row"])
         self.assertIn("Show all 7", self.got["row"])
         self.assertEqual((self.got["choice"], self.got["unfolded"]), ("Kept <b>part 30</b> small:", 7))
@@ -285,6 +319,7 @@ class Browser(unittest.TestCase):
 
     def test_the_search_finds_and_marks(self):
         self.assertEqual(self.got["search"], ["30 decisions and no question match.", ["Kept", "small"], "6 more decisions of this summary do not match."])
+        self.assertEqual(self.got["wholeFound"], [7, 0])              # after a search every match, nothing folded
         self.assertEqual(self.got["asks"], [["0 decisions", "1 question"], ["WEB-27, build"], "3 recent questions with no answer on record"])
 
     def test_the_questions_by_what_became_of_them(self):
@@ -301,8 +336,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["carried"], "decisions?night=2025-03-28")
 
     def test_on_a_phone_the_open_questions_are_a_sheet_that_back_shuts(self):
-        self.assertEqual((self.got["phoneCards"], self.got["tablet"]), (1, 2))
-        self.assertEqual(self.got["sheet"], [3, 1, True])
+        self.assertEqual((self.got["phoneCards"], self.got["tablet"]), (3, [3, 2]))
+        self.assertEqual(self.got["sheet"], [3, 3, True])
         self.assertEqual(self.got["deep"], [2, 1, 0])               # a step for each level, and none added on the way back
         self.assertEqual((self.got["stillAsks"], self.got["led"][1]), (3, 6))
         self.assertTrue(0 <= self.got["led"][0] <= 60, self.got["led"])

@@ -330,7 +330,7 @@ async () => {
       { name: 'one task', open: () => press('#most .part'), shut: () => $('.clear').click() },
     ] },
     decisions: { full: () => shown($('#took .dec')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the open questions', 'one summary', 'the list of questions', 'a bar of the chart', 'one task'], open: [
-      { name: 'the open questions', ...(phone() ? { within: '#detail', sheet: true } : {}), open: () => press('[data-k=waits]'), shut: () => press(phone() ? '#detail .dx' : '[data-k=waits]') },
+      { name: 'the open questions', within: '#detail', sheet: true, open: () => press('[data-k=waits]'), shut: () => press('#detail .dx') },
       { name: 'one summary', within: '#detail', sheet: true, open: async () => { const b = $('#took button.open'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'the list of questions', open: () => press('[data-k="List:asks"]'), shut: () => press('[data-k="List:took"]') },
       { name: 'a bar of the chart', open: () => { const e = $('#when1 .bars'), all = [...e.children], i = all.findIndex(b => b.offsetHeight), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
@@ -341,10 +341,11 @@ async () => {
       { name: 'every gap', open: () => press('[data-k=gaps]'), shut: () => press('[data-k=gaps]') },
       { name: 'more receipts', open: () => press('[data-k=more]'), shut: () => {} },
     ] },
-    tasks: { full: () => shown($('#now .tk')), must: [...(phone() ? ['the filter'] : ['Priority menu', 'Lane menu']), 'a filter on', 'one task', 'what was set aside', 'what is done'], open: [
+    tasks: { full: () => shown($('#now .tk')), must: [...(phone() ? ['the filter'] : ['Priority menu', 'Lane menu']), 'a filter on', 'one task', 'the live checks of a time', 'what waits for one thing', 'what was set aside', 'what is done'], open: [
       { name: 'one task', within: '#detail', sheet: true, open: async () => { const b = $('#now .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
-      { name: 'the whole note', open: () => press('[data-k=note]'), shut: () => press('[data-k=note]') },
-      { name: 'every live check', open: () => press('[data-k=checks]'), shut: () => press('[data-k=checks]') },
+      { name: 'the whole note', within: '#detail', sheet: true, open: async () => { if (!press('[data-k=note]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'the live checks of a time', within: '#detail', sheet: true, open: async () => { if (!press('[data-k^="day:"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'what waits for one thing', within: '#detail', sheet: true, open: async () => { if (!press('[data-k^="hold:"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'what was set aside', open: () => press('[data-k="List:aside"]'), shut: () => press('[data-k="List:plan"]') },
       { name: 'what is done', open: () => press('[data-k="List:done"]'), shut: () => press('[data-k="List:plan"]') },
     ] },

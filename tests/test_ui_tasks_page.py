@@ -209,7 +209,46 @@ class Lists(Page):
         self.assertEqual(self.ids(got["done"]), ["A-1", "A-3", "A-0", "A-2"])
 
 
+    def test_a_search_for_one_task_says_everything_that_comes_before_it(self):
+        def way(ident, of=PLAN):
+            return self.call("way", self.view(of)["all"], ident)
+        self.assertEqual(way("WEB-7"), "Before it, in this order: WEB-4 (waits for its day), WEB-5 and WEB-6.")
+        self.assertIsNone(way("WEB-5"))                                         # its reason names the only one
+        self.assertIsNone(way("API-10"))
+        self.assertIsNone(way("WEB-13"))
+        both = state(task("A-1"), task("A-2", scope="paused"), task("A-3", needs=["A-1", "A-2"]), task("A-4", needs=["A-3"]), task("A-5", "in_progress"), task("A-6", needs=["A-4", "A-5"]))
+        self.assertEqual(way("A-6", both), "Before it, in this order: A-1 (can start now), A-2 (paused), A-3, A-4 and A-5 (in progress).")
+        ring = state(task("A-1", needs=["A-2"]), task("A-2", needs=["A-3"]), task("A-3", needs=["A-1"]))
+        self.assertEqual(way("A-1", ring), "Before it, in this order: A-3 and A-2.")
+        row = self.view(chosen={"q": "web-7"})["groups"][0]["rows"][0]
+        self.assertEqual(row["way"], way("WEB-7"))
+        self.assertEqual([r["way"] for g in self.view()["groups"] for r in g["rows"] if r["way"]], [])                # the drawn line shows it already
+
+    def test_a_group_that_waits_is_named_by_its_first_task(self):
+        got = {g["kind"]: g["first"] for g in self.view()["groups"]}
+        self.assertEqual((got["date"], got["you"]), ("Title of WEB-4, and 4 more", "Title of API-9"))
+
+
 class Checks(Page):
+    def test_what_is_done_and_failed_in_the_live_app_is_said_at_first(self):
+        of = state(task("A-1"), *(task(f"B-{i}", "done", production_verification={"status": s}) for i, s in enumerate(("failed", "verified", "failed"))))
+        for chosen in (None, {"q": "a-1"}):                                     # it follows no filter
+            got = self.view(of, chosen)
+            self.assertEqual((self.ids(got["failed"]), got["subLine"].split(" 4 tasks.")[0]), (["B-0", "B-2"], "2 finished tasks failed their check in the live app."))
+        self.assertTrue(self.view(state(task("B", "done", production_verification={"status": "failed"})))["subLine"].startswith("1 finished task failed its check in the live app. 1 task."))
+        self.assertEqual(self.view()["failed"], [])
+
+    def test_a_check_past_its_last_day_is_not_to_come(self):
+        def says(status, *due):
+            of = state(task("A-1", "done", production_verification={"status": status}), pending_production_checks=[{"id": f"w{i}", "story": "A-1", "status": "pending", "due_ist": d} for i, d in enumerate(due)])
+            return self.view(of)["all"][0]["live_says"]
+        self.assertEqual(says("pending_deployment", "deadline Mon 8 Mar 2027"), "Live check not made by its last day, Mon 8 Mar")
+        self.assertEqual(says("pending_deployment", "deadline Mon 15 Mar 2027", "deadline Tue 9 Mar 2027", "deadline Mon 8 Mar 2027"), "Live check not made by its last day, Mon 8 Mar")
+        self.assertEqual(says("pending_deployment", "deadline Wed 10 Mar 2027"), "Live check to come")                 # today is its last day
+        self.assertEqual(says("pending_deployment"), "Live check to come")
+        self.assertEqual(says("failed", "deadline Mon 8 Mar 2027"), "Live check failed")
+        self.assertIsNone(says("not_applicable", "any time"))
+
     def test_the_live_checks_by_their_last_day(self):
         got = self.view()["checks"]
         self.assertEqual([(g["key"], [(c["id"], c["says"]) for c in g["list"]]) for g in got["groups"]], [

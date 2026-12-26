@@ -365,15 +365,17 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 #waits{grid-column:1/-1;padding:20px 22px;color:#fff;border:0;background:linear-gradient(112deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%)}
 #waits .t{font-size:22px;font-weight:500;letter-spacing:-.01em;line-height:1.2}
 .whead .mut{color:#fff;margin-top:4px;line-height:1.4;max-width:90ch}
-.asks3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+.asks2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
+.pill.op{padding-inline-end:32px}
+.asks2 .tk{width:auto;margin:0;padding:9px 32px 9px 14px;border-radius:9px;background:#fff;color:var(--ink)}
+.asks2 .name{font-size:15px;line-height:1.35}
 .ask1{display:flex;flex-direction:column;min-width:0;padding:14px 16px;border-radius:12px;background:#fff;color:var(--ink);overflow-wrap:anywhere}
 .ask1 .mut{margin-top:2px}
 .said1{margin-top:8px;font-size:16px;line-height:1.42}
 .said1 p+p{margin-top:8px}
-.clamp4{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4}
-.clamp4 p{display:inline}
-.clamp4 p+p::before{content:' · '}
-.go{color:inherit;text-decoration:none;align-self:flex-start;display:inline-flex;align-items:center;min-height:40px;margin-top:auto;font-size:15px;font-weight:500;text-decoration:underline;text-underline-offset:4px}
+#detail .ask1{padding:16px 0;border-radius:0;scroll-margin-top:12px}
+#detail .ask1+.ask1{border-top:1px solid var(--line)}
+#detail .ask1 h3{margin:0}
 #waits.folded{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding:14px 22px}
 #waits.folded .t{font-size:18px}
 #waits.folded .wfeet{margin-top:0}
@@ -491,16 +493,44 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #word .wfeet{flex:1 1 420px;min-width:0;margin:0;gap:10px}
 #word .tk{flex:1 1 260px;width:auto;min-width:0;max-width:100%;margin:0;padding:8px 14px;border-radius:9px;background:#fff;color:var(--ink);min-height:44px}
 #word .tk .name{font-size:15px}
-#word .asks{font-size:14px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#word .asks{font-size:14px}          /* the words to say, whole */
 .tk .late{color:var(--ink);font-weight:500}
 #lists{grid-column:1/-1;display:flex;scroll-margin-top:16px}
 #lists .seg button{padding:0 16px;font-size:15px}
+/* two columns of panels (Health) */
 .plan8{grid-column:span 8;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
 .plan4{grid-column:span 4;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-content:start;min-width:0}
-.lone .plan8,.lone .plan4{grid-column:1/-1}
-#now,#ready,#noted,#mine,#live,#waiting,.plain{padding:18px 20px 14px}
-#now{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 32px}
-#now>div{min-width:0}
+/* Tasks' one card, from the top down: the name of the step on the left, its tasks beside it */
+#queue{grid-column:span 8;padding:4px 22px 10px;align-self:start}
+.lone #queue{grid-column:1/-1}
+.step{display:grid;grid-template-columns:150px minmax(0,1fr);gap:0 20px;padding:14px 0}
+.step+.step{border-top:1px solid var(--line)}
+.step>*{grid-column:2}
+.step>h2{grid-column:1;grid-row:1/span 40;padding-top:7px;line-height:1.3}
+.step>.tk{padding-block:7px}
+.step>.tk+.tk{border-top:1px solid #EEEBF5;border-radius:0}
+.step>.mut{padding-top:7px}
+.step>.rest{margin:0;justify-self:start}
+.step>h3{margin:10px 0 2px}
+.step>h2+h3{margin-top:7px}
+.step>.for.you{justify-self:start;padding:1px 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
+.plainrow .name{font-weight:400}
+.num{padding-inline-start:52px}
+.num .n{position:absolute;inset-inline-start:8px;top:7px;min-width:34px;font-size:20px;font-weight:500;letter-spacing:-.015em;line-height:1.25;font-variant-numeric:tabular-nums}
+.num.you .name{display:inline-block;margin-left:-9px;padding:0 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
+#live{grid-column:span 4;align-self:start}
+#live>.mut{margin-top:8px}
+#live .meter{margin:12px 0 6px}
+#live .num{padding-block:9px}
+#live .num .n{top:9px}
+#live .num .name{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:400}
+#live .name i{width:12px;height:12px;border-radius:3px;flex:none}
+.c-past{background:var(--ink)!important}
+.c-soon{background:var(--violet)!important}
+.c-later{background:#C9BDEB!important}
+#live .failed1{background:#FBE4E8;margin-top:8px}
+#live .failed1 .n,#live .failed1 .name{color:#8E1A30;font-weight:500}
+#live,.plain{padding:18px 20px 14px}
 .tk{position:relative;display:block;width:calc(100% + 16px);margin:0 -8px;padding:10px 8px;min-height:44px;border-radius:9px;overflow-wrap:anywhere;line-height:1.35}
 .tk>span{display:block}
 .tk .name{font-size:16px;font-weight:500}
@@ -515,20 +545,9 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .said2{margin-top:8px;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
 .big1 .said2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .said2 strong{font-weight:500}
-#now h2+.tk{margin-top:4px}
 .mut+.tk{margin-top:8px}
-#waiting,#live{grid-column:1/-1;padding-bottom:18px}
-.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:0 32px;margin-top:4px}
-.three .hold{min-width:0}
-.three h3+.tk,.mut+.flat{border-top-color:transparent}
-.hold.day-past h3{border-bottom:2px solid var(--ink)}
-#live .rest{margin:6px 0 0}
-#mine{scroll-margin-top:16px}
-.holds{columns:2;column-gap:36px;margin-top:4px}
-.hold{break-inside:avoid;padding-top:12px}
-.hold h3{padding-bottom:6px;border-bottom:1px solid var(--line);margin-bottom:4px}
-.hold h3 b,.plain h2 b{margin-left:8px;font-weight:400;color:var(--ink2)}
-.hold.you h3{border-bottom:2px solid #EDB11E}
+.mut+.flat{border-top-color:transparent}
+.plain h2 b{margin-left:8px;font-weight:400;color:var(--ink2)}
 /* the line that joins a task to the one it waits for: 22 px for each step to the side */
 .link{padding:7px 8px 7px calc(36px + var(--l)*22px)}
 .link .name{font-size:15px;font-weight:400}
@@ -543,11 +562,9 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .plain{grid-column:span 6;align-self:start}
 .plain.wide{grid-column:1/-1}
 .plain .all{width:100%;margin-top:12px}
-.grid>#mine{grid-column:1/-1}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:8px;align-items:start}
 .flat{border-top:1px solid #EEEBF5;border-radius:0}
 .flat .name{font-size:15px;font-weight:400}
-#ready .name{font-size:16px;font-weight:500}
 .tk .bd{display:inline-block;margin-top:5px}
 .none .rest{margin:0}
 #detail>.bd{align-self:flex-start}
@@ -559,6 +576,10 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #detail .near .tk{margin:0 -8px}
 #detail .near h3{margin-bottom:2px}
 #detail .go{margin-top:22px}
+#detail .ways{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:22px}
+#detail .ways .go{margin:0}
+#detail>.mut+.tk{margin-top:10px}
+#detail>.link{border:0;padding-inline-end:30px}
 
 /* ---------- Proof ---------- */
 #gaps,#checks4,#receipts{padding:18px 20px 14px}
@@ -910,7 +931,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .like .was::before{content:'Before';display:block;font-size:13px;color:var(--ink2)}
   .like .is::before{content:'Now';display:block;font-size:13px;font-weight:400;color:var(--ink2)}
   .side1{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
-  .plan8,.plan4{grid-column:1/-1}
+  .plan8,.plan4,#queue,#live{grid-column:1/-1}
   #edge,#peaks,#pushes,#events,#pauses{grid-column:1/-1}
   #since{grid-column:1/-1}
   #gaps,#checks4{grid-column:1/-1}
@@ -932,7 +953,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   h1:not(.bare){min-height:0}
 }
 /* beside the menu there is no room for a figure and its chart, two in a row */
-@media(max-width:920px){.four,.nogap .four{grid-template-columns:repeat(2,minmax(0,1fr))}.asks3{grid-template-columns:repeat(2,minmax(0,1fr))}.asks3.few>:nth-child(n+3){display:none}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
+@media(max-width:920px){.four,.nogap .four{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
@@ -1063,8 +1084,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .feet .all{width:100%}
   .grid{gap:12px}
   #waits,#waits.folded{padding:16px}
-  .asks3{grid-template-columns:minmax(0,1fr);margin-top:12px}
-  .asks3.few>:nth-child(n+2){display:none}
+  .asks2{grid-template-columns:minmax(0,1fr);margin-top:12px}
   .side1{grid-template-columns:minmax(0,1fr);gap:12px;order:1}
   #per,#against,#alike,.rate,#ended,.side2>.p{padding:16px 16px 14px}
   .side2,.fewer{gap:12px}
@@ -1100,10 +1120,13 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .like .word{grid-row:4}
   .wk b{font-size:14px}
   #when1,#by{padding:16px 16px 14px}
-  #now,#ready,#noted,#mine,#live,#waiting,.plain{padding:16px 16px 12px}
-  #now{grid-template-columns:minmax(0,1fr);gap:4px}
-  #now h2+.tk{margin-top:0;padding:6px 8px}
-  #now .said2{display:none}
+  #live,.plain{padding:16px 16px 12px}
+  #queue{padding:4px 16px 10px}
+  .step{grid-template-columns:minmax(0,1fr);padding:12px 0}
+  .step>*,.step>h2{grid-column:1;grid-row:auto}
+  .step>h2{padding-top:0}
+  .step>.rest{min-height:44px}
+  .step .said2{display:none}
   .plan8,.plan4{display:contents}
   .plan8>#pushes,.plan8:has(>#pushes)~.plan4>#pauses{order:1}
   #edge,#since,#peaks,#events,#pushes,#pauses,.daypeak{padding:16px 16px 14px}
@@ -1115,7 +1138,6 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .pu .bd{grid-column:1/-1}
   .pu .etext,.pu .dep{grid-column:1/-1}
   .grid>.plan8>*,.grid>.plan4>*{grid-column:1/-1}
-  #noted{order:1}
   .plain{grid-column:1/-1}
   #checks4,#receipts{padding:16px 16px 12px}
   #stand,#found,#problems,#nofault{padding:16px 16px 14px}
@@ -1134,14 +1156,12 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .four,.nogap .four,.tk.rc{grid-template-columns:repeat(2,minmax(0,1fr))}
   #checks4 .rest{margin:8px 0 0}
   .two{grid-template-columns:minmax(0,1fr)}
-  .holds{columns:1}
   #word{padding:12px}
   #word .t.heard{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}      /* the headline has just said it; what comes next is to be read without scrolling */
   #word .short{display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;gap:0 8px}
   #word .short .asks{color:var(--ink2)}
   #word .wfeet{flex-basis:100%}
   #word .tk{flex-basis:100%}
-  #word .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #lists .seg{flex:1}
   #lists .seg button{flex:1;text-align:center;padding:0 6px;white-space:nowrap}
   .big1 .name{font-size:21px}
@@ -1151,9 +1171,6 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .dec::before{left:2px}
   .dec>*,.dec .when{grid-column:1;grid-row:auto}
   .dec .when{display:flex;gap:0 8px;align-items:baseline}
-  #detail .ask1{padding:16px 0;border-radius:0}
-  #detail .ask1+.ask1{border-top:1px solid var(--line)}
-  #detail .ask1 h3{margin:0}
   #rings,.tile,#you,#bad,#line,#late{grid-column:1/-1;grid-row:auto}
   #asks{margin-bottom:12px}
   #you{order:-3}

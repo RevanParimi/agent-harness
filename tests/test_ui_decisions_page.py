@@ -93,6 +93,12 @@ class Waiting(Page):
         self.assertEqual([e["id"] for e in self.view(data)["open"]], ["y", "x"])
 
 
+class Asked(Page):
+    def test_a_question_in_one_line_keeps_a_lead_with_what_it_leads_to(self):
+        self.assertEqual(self.call("asking", ["when you read it, two choices:", "`Blue` or red", "now or later?"]), "When you read it, two choices: `Blue` or red · Now or later?")
+        self.assertEqual(self.call("asking", ["run.sh again?"]), "run.sh again?")
+
+
 class Listed(Page):
     def test_decisions_and_questions_are_two_lists(self):
         self.assertEqual(self.ids(), ["a", "b", "d"])

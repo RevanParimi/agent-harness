@@ -165,6 +165,9 @@
   /* the log's own words, begun with a capital; a name ("run.sh", "xhigh-2") stays as it is written */
   const begun = text => /^[a-z]+(?= |[,:;]\s)/.test(text) ? big(text) : text;
 
+  /* a question in one line: its lines one after the other, a lead ("three choices:") straight before what it leads to */
+  const asking = items => items.map(begun).reduce((a, b) => a + (/[:;,]$/.test(a) ? ' ' : ' · ') + b);
+
   /* the highest bar in words; null: nothing to draw */
   function most(v) {
     const top = Math.max(0, ...v.bars.map(b => b.count)), ties = v.bars.filter(b => b.count === top);
@@ -193,7 +196,7 @@
     return state === 'old' ? 'No answer on record.' : `${state === 'again' ? 'Asked again' : then.named ? 'Settled' : 'Not asked again'} by ${then.name}, ${moment(then.at)}.`;
   }
 
-  const api = { view, nights, told, most, begun, halves, marked, became, moment, weekday, STATES };
+  const api = { view, nights, asking, told, most, begun, halves, marked, became, moment, weekday, STATES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DecisionLogic = api;
 })(this);

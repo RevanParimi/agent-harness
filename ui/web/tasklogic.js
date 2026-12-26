@@ -36,8 +36,9 @@
   const scopeName = scope => SCOPES[scope] || 'Not planned';
   const stateName = t => t.state === 'doing' ? HAND[t.status] || HAND.in_progress : t.state === 'next' ? 'Can start now' : t.state === 'done' ? 'Done'
     : t.state === 'aside' ? scopeName(t.scope) : t.why ? WAITS[t.why.kind] : 'Waits';
-  const live = status => ({ verified: 'Seen working live', passed: 'Seen working live', failed: 'Live check failed', not_started: 'Live check to come' })[status]
-    || (/^pending/.test(status || '') ? 'Live check to come' : null);
+  const TO_COME = 'Live check to come';
+  const live = status => ({ verified: 'Seen working live', passed: 'Seen working live', failed: 'Live check failed', not_started: TO_COME })[status]
+    || (/^pending/.test(status || '') ? TO_COME : null);
 
   /* why a task waits, in a sentence */
   function why(t, all, now) {
@@ -56,6 +57,17 @@
     return t.reason ? begun(plain(t.reason)) : 'It is marked as blocked, with no reason recorded.';
   }
 
+  /* All that has to come before a task, the first to come first: said when its own reason names only a part of it. */
+  function way(all, id) {
+    const of = all instanceof Map ? all : new Map(all.map(t => [t.id, t])), before = i => { const t = of.get(i); return t && t.state === 'waits' ? [...t.needs, ...t.after] : []; };
+    const seen = new Set([id]), list = [];
+    const walk = i => { for (const n of before(i)) if (!seen.has(n)) { seen.add(n); walk(n); list.push(n); } };
+    walk(id);
+    if (list.length <= new Set(before(id)).size) return null;
+    const is = i => { const t = of.get(i), said = !t ? 'not in the file' : t.state === 'waits' && ['task', 'turn', 'stuck'].includes(t.why.kind) ? '' : stateName(t); return said ? `${i} (${said[0].toLowerCase()}${said.slice(1)})` : i; };
+    return `Before it, in this order: ${and(list.map(is))}.`;
+  }
+
   /* The line beside the rows of one root: `up` it comes from the row above, `down` it goes on below; `past` are the lines further out
      that go by this row, and `set` that it hangs from the nearest of them. */
   function drawn(rows) {
@@ -67,7 +79,7 @@
   }
 
   /* What waits, each under what it waits for. The way with the most behind it goes straight on; the others are set in, before it. */
-  function hang(waiting, of, now, checks) {
+  function hang(waiting, of, now, checks, filtered) {
     // what the sentence does not say: a set day's reason, the note on a place in the order, the check that is still to come
     const more = (t, first) => {
       const check = t.why.kind === 'said' && checks.find(c => c.task === t.id);
@@ -82,7 +94,7 @@
     const walk = (t, level, above, rows, set) => {
       const all = [...t.needs, ...t.after], shown = [...above, t.id];
       // a need that the line above it does not show; the first of a line says all of them in its sentence
-      rows.push({ task: t, level, first: !above.length, set: !!set, why: why(t, of, now), more: more(t, !above.length), also: above.length ? all.filter(i => !above.includes(i)) : [] });
+      rows.push({ task: t, level, first: !above.length, set: !!set, why: why(t, of, now), more: more(t, !above.length), way: filtered && !above.length ? way(of, t.id) : null, also: above.length ? all.filter(i => !above.includes(i)) : [] });
       const mine = kids.get(t.id) || [], most = Math.max(...mine.map(k => k.behind));
       const on = mine.filter(k => k.behind === most).length === 1 ? mine.find(k => k.behind === most) : null;
       for (const k of mine) if (k !== on) walk(k, level + 1, shown, rows, true);
@@ -95,7 +107,7 @@
       walk(t, 0, [], rows);
       groups.get(kind).push(...drawn(rows));
     }
-    return KINDS.filter(k => groups.has(k)).map(kind => ({ kind, rows: groups.get(kind) }));
+    return KINDS.filter(k => groups.has(k)).map(kind => { const rows = groups.get(kind); return { kind, rows, first: rows[0].task.title + (rows.length > 1 ? `, and ${rows.length - 1} more` : '') }; });
   }
 
   function headline(v, f, all) {
@@ -128,6 +140,11 @@
     for (const g of GROUPS) f[g] = c[g] || [];
     f.on = !!(f.story || f.words.length || GROUPS.some(g => f[g].length));
     const all = data.tasks.map(t => ({ ...t, title: plain(t.title), prio: t.priority || 'unknown', lane: t.lane || 'unknown' })), of = new Map(all.map(t => [t.id, t]));
+    // a check whose last day is over is not "to come"
+    for (const t of all) {
+      const past = data.checks.filter(k => k.task === t.id && k.last && k.last < dayOf(data.now)).map(k => k.last).sort()[0];
+      t.live_says = live(t.live) === TO_COME && past ? `Live check not made by its last day, ${dayName(past, dayOf(data.now))}` : live(t.live);
+    }
     const text = t => [t.id, t.title, t.reason, t.note].join(' ').toLowerCase();
     const fits = (t, skip) => GROUPS.every(g => g === skip || !f[g].length || f[g].includes(t[g])) && (!f.story || t.id === f.story)
       && (!f.words.length || f.words.every(w => text(t).includes(w)));
@@ -145,7 +162,8 @@
     const v = {
       now: data.now, what, all, facets, filtered: f.on, narrowed: false, words: f.words, said: data.said, expected, named: !!data.next && data.next.named,
       doing: seen.filter(t => t.state === 'doing'), next, comes: next.find(t => t.id === expected) || null, others: next.filter(t => t.id !== expected),
-      waiting: waiting.length, groups: hang(waiting, of, data.now, data.checks),
+      waiting: waiting.length, groups: hang(waiting, of, data.now, data.checks, f.on),
+      failed: all.filter(t => t.state === 'done' && t.live === 'failed'),         // follows no filter either
       yours: all.filter(t => t.state === 'waits' && t.why.kind === 'you'),       // follows no filter: it is said on every view
       open: at('plan'), done: [...at('done').filter(t => t.live === 'failed'), ...at('done').filter(t => t.live !== 'failed')],
       aside: [...new Set([...Object.keys(SCOPES), ...at('aside').map(t => t.scope)])].map(s => ({ name: scopeName(s), tasks: at('aside').filter(t => t.scope === s) })).filter(g => g.tasks.length),
@@ -169,11 +187,12 @@
     v.elsewhere = n ? null : ['plan', 'aside', 'done'].find(p => v.counts[p]) || null;
 
     v.headline = headline(v, f, all);
-    v.subLine = (all.length ? `${some(all.length, 'task')}. ` : '') + `Planning file changed ${weekday(dayOf(data.changed_at))} ${clock(data.changed_at)}.`;
+    const bad = v.failed.length;
+    v.subLine = (bad ? `${some(bad, 'finished task')} failed ${bad > 1 ? 'their' : 'its'} check in the live app. ` : '') + (all.length ? `${some(all.length, 'task')}. ` : '') + `Planning file changed ${weekday(dayOf(data.changed_at))} ${clock(data.changed_at)}.`;
     return v;
   }
 
-  const api = { view, why, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };
+  const api = { view, why, way, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskLogic = api;
 })(this);

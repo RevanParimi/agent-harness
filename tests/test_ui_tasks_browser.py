@@ -1,4 +1,4 @@
-"""The Tasks page driven in a browser (SCR-6): the plan, what waits as a line, one task, the three lists, the filter, a phone's sheet, and Back.
+"""The Tasks page driven in a browser (SCR-6): the plan in one card, what waits as a line, its lists beside the page, one task, the three lists, the filter, a phone's sheet, and Back.
 An invented plan and log, the real server, headless Chromium. Skipped where Playwright is not installed.
 """
 from __future__ import annotations
@@ -79,38 +79,56 @@ const base = process.argv[1], out = {}, errors = [];
   out.head = [await text(p, 'h1'), await text(p, '#sub')];
   out.lists = await texts(p, '#lists button');
   out.fits = [await fits(p)];
-  // the groups of checks stand side by side, each a plain list
-  out.groups = await p.locator('#live .hold').evaluateAll(all => [new Set(all.map(e => Math.round(e.getBoundingClientRect().top))).size, ...all.map(e => getComputedStyle(e).display + ' ' + getComputedStyle(e).backgroundColor)]);
   out.yours = [await text(p, '#word h2'), await texts(p, '#word .tk')];
   out.now = await texts(p, '#now .name');
   out.html = await p.locator('#page b:text("jumping"), #page i:text("done")').count();
-  out.first = await text(p, '#now [data-k^=next] .sub');
+  out.first = [await text(p, '#next h2'), await text(p, '#next .name'), await text(p, '#next .sub')];
   out.others = [await text(p, '#ready h2'), await texts(p, '#ready .name')];
-  out.same2 = await p.locator('#now .name').evaluateAll(all => new Set(all.map(e => getComputedStyle(e).fontSize)).size);
-  out.kinds = await texts(p, '#waiting .hold h3');
-  out.held = await text(p, '#waiting .hold.date .why:nth-of-type(2n)') || (await texts(p, '#waiting .hold.date .why'))[1];
-  out.mine = await texts(p, '#mine .tk');
+  out.arrows = await p.evaluate(() => [...document.querySelectorAll('#page .tk')].filter(b => getComputedStyle(b, '::after').content !== '"›"').length);
+  // no word of what the owner is asked is cut
+  out.whole = await p.evaluate(() => [...document.querySelectorAll('#word .tk span')].filter(e => getComputedStyle(e).overflow !== 'visible' || e.scrollWidth > e.clientWidth + 1).length);
+  out.same2 = await p.evaluate(() => new Set(['#now', '#next'].map(s => getComputedStyle(document.querySelector(s + ' .name')).fontSize)).size);
+  out.kinds = await texts(p, '#waiting .num');
   await click(p, '[data-k=mine]');
-  out.toMine = [await focus(p), await p.locator('#mine').evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; })];
+  out.mine = [await text(p, '#detail h2'), await texts(p, '#detail .tk')];
+  // from a task of the list Back leads to the list, at that row, and then to the page
+  await click(p, '#detail [data-k="check:EYES-1:OLD-20"]');
+  await p.waitForSelector('#detail .record, #detail h3');
+  out.inner = [await text(p, '#detail .dx'), await text(p, '#detail h2')];
+  await click(p, '#detail .dx');
+  out.inner.push(await text(p, '#detail h2'), await focus(p));
+  await click(p, '#detail .dx');
+  out.inner.push(await p.locator('#detail').isHidden(), await focus(p));
+  await click(p, '[data-k="hold:date"]');
+  out.held = (await texts(p, '#detail .why'))[1];
   // each task of the line stands on it: the dot of one set in is further right, and the line meets the next row without a gap
-  out.line = await p.locator('.hold.date .link').evaluateAll(all => all.map(r => {
+  out.line = await p.locator('#detail .link').evaluateAll(all => all.map(r => {
     const dot = r.querySelector('.dot').getBoundingClientRect(), box = r.getBoundingClientRect(), d = r.querySelector('.down');
     return [r.dataset.k, Math.round(dot.left), !d || Math.abs(d.getBoundingClientRect().bottom - box.bottom) < 1, Math.round(box.top), Math.round(box.bottom)];
   }));
-  out.checks = [await text(p, '#live .mut'), await texts(p, '#live h3'), await p.locator('#live .tk').count()];
-  await click(p, '[data-k=checks]');
-  out.allChecks = [await p.locator('#live .tk').count(), await focus(p)];
+  await p.keyboard.press('Escape');
+  out.checks = [await text(p, '#live .mut'), await texts(p, '#live .num')];
+  await click(p, '[data-k=failed]');
+  out.failed = await texts(p, '#detail .tk');
+  await p.keyboard.press('Escape');
+  await click(p, '[data-k=note]');
+  out.note = [await text(p, '#detail h2'), (await text(p, '#detail .words')).length];
+  await p.keyboard.press('Escape');
+  await click(p, '[data-k="day:later"]');
+  out.allChecks = [await text(p, '#detail h2'), await p.locator('#detail .tk').count()];
 
   const gone = p.locator('[data-k="check:GONE-1-W1"]'), high = () => gone.evaluate(e => e.offsetHeight), before = await high();
   await gone.click();
-  out.gone = [before < 110, await high() > before, await p.locator('#detail').isHidden()];
+  out.gone = [before < 110, await high() > before, await text(p, '#detail h2')];
+  await p.keyboard.press('Escape');
 
   // 2. one task beside the page, from it to another, and shut with the focus back where it was
   await click(p, '[data-k="now:WEB-1"]');
   await p.waitForSelector('#detail h2');
   // a mouse that opens a task gets no ring on the first button of what it opened
   out.ring = await p.evaluate(() => [document.activeElement.className, document.activeElement.matches(':focus-visible')]);
-  out.task = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await p.locator('#detail .record li').count(), await p.locator('#detail .go').evaluateAll(all => all.map(a => a.getAttribute('href')))];
+  out.task = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await p.locator('#detail .record li').count(), await p.locator('#detail .go').evaluateAll(all => all.map(a => a.getAttribute('href'))),
+    await p.locator('#detail .go').evaluateAll(all => { const [a, b] = all.map(e => e.getBoundingClientRect()); return b.left - a.right >= 16 || b.top >= a.bottom; })];
   out.taskHtml = await p.locator('#detail li i, #detail h2 b').count();
   await click(p, '#detail [data-k="near:WEB-15"]');
   await p.waitForSelector('#detail h2');
@@ -124,16 +142,19 @@ const base = process.argv[1], out = {}, errors = [];
   await p.goBack(); await ready(p);
   out.costBack = [at(p), await text(p, 'h1') === out.head[0]];
 
+  await click(p, '[data-k=mine]');
   await click(p, '[data-k="check:EYES-2:OLD-20"]');
-  await p.waitForSelector('#detail h2');
+  await p.waitForSelector('#detail h3');
   out.todo = await texts(p, '#detail h3');
+  await p.keyboard.press('Escape');
   await p.keyboard.press('Escape');
 
   // 3. the other lists, more of them, and Back brings the list that was open
   await click(p, '[data-k="List:done"]');
   out.done = [await p.locator('.plain .tk').count(), (await texts(p, '.plain .tk')).slice(0, 2), await texts(p, '.plain .bd')];
   await click(p, '[data-k=mine]');
-  out.mineFrom = [await p.locator('#lists [aria-pressed=true]').innerText(), await focus(p)];
+  out.mineFrom = [await p.locator('#lists [aria-pressed=true]').innerText(), await text(p, '#detail h2')];
+  await p.keyboard.press('Escape');
   await click(p, '[data-k="List:done"]');
   await click(p, '[data-k=more]');
   out.more = [await p.locator('.plain .tk').count(), await p.locator('[data-k=more]').count()];
@@ -149,15 +170,23 @@ const base = process.argv[1], out = {}, errors = [];
   await ready(p);
   out.elsewhere = [await text(p, 'h1'), await text(p, '.none'), await p.locator('#word').count()];
   await click(p, '[data-k=mine]');
-  out.mineStill = await focus(p);
+  out.mineStill = await text(p, '#detail h2');
+  await p.keyboard.press('Escape');
   await click(p, '[data-k=elsewhere]');
   out.there = await texts(p, '.plain .name');
   await click(p, '.clear');
   await click(p, '[data-k="List:plan"]');
   await p.locator('.fbtn', { hasText: 'Priority' }).click();
   await p.locator('.opt:visible', { hasText: 'P1' }).click(); await ready(p);
-  out.mineLast = await p.evaluate(() => document.querySelector('.grid').lastElementChild.id);
-  out.prio = [await text(p, 'h1'), await texts(p, '#now .name, #ready .name, #waiting .name')];
+  out.prio = [await text(p, 'h1'), await texts(p, '#queue .name')];
+  await click(p, '.clear');
+  await p.fill('.find', 'web-7');
+  await ready(p);
+  out.chain = [await texts(p, '#waiting h3'), await texts(p, '#waiting .tk')];
+  await click(p, '#waiting .tk');
+  await p.waitForSelector('#detail h3');
+  out.chain.push(await texts(p, '#detail .words'));
+  await p.keyboard.press('Escape');
   await click(p, '.clear');
   await p.context().close();
 
@@ -170,7 +199,7 @@ const base = process.argv[1], out = {}, errors = [];
   // 6. a phone: the order of the page; one task is a sheet that Back shuts
   p = await open('tasks', 390, 844);
   out.order = [];
-  for (const s of ['#word', '#lists', '#now', '#ready', '#mine', '#live', '#waiting', '#noted']) out.order.push(await top(p, s));
+  for (const s of ['#word', '#lists', '#next', '#now', '#ready', '#waiting', '#live']) out.order.push(await top(p, s));
   const seenTitle = p => p.locator('#word .t').evaluate(e => e.offsetWidth > 1);
   out.title = await seenTitle(p);
   await click(p, '[data-k="next:API-3"]');
@@ -178,6 +207,13 @@ const base = process.argv[1], out = {}, errors = [];
   out.sheet = [await text(p, '#detail h2'), await p.evaluate(() => document.querySelector('#main').inert)];
   await p.goBack(); await p.waitForTimeout(200);
   out.sheetShut = [await p.locator('#detail').isHidden(), at(p), await focus(p)];
+  await click(p, '[data-k=mine]');
+  await click(p, '#detail [data-k="check:EYES-1:OLD-20"]');
+  await p.waitForSelector('#detail h3');
+  await p.goBack(); await p.waitForTimeout(200);
+  out.levels = [await text(p, '#detail h2')];
+  await p.goBack(); await p.waitForTimeout(200);
+  out.levels.push(await p.locator('#detail').isHidden(), at(p));
   await click(p, '.pf');
   await p.fill('.find', 'blue');
   out.show = await text(p, '.fshow');
@@ -187,7 +223,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.fold = [];
   for (const [w, h] of [[390, 844], [360, 800]]) {
     p = await open('tasks', w, h);
-    out.fold.push(await p.locator('#now [data-k^=next] .name').evaluate(e => e.getBoundingClientRect().bottom <= document.querySelector('#dock').getBoundingClientRect().top));
+    out.fold.push(await p.locator('#next .name').evaluate(e => e.getBoundingClientRect().bottom <= document.querySelector('#dock').getBoundingClientRect().top));
     out.fits.push(await fits(p));
     await p.context().close();
   }
@@ -206,15 +242,22 @@ const base = process.argv[1], out = {}, errors = [];
   // 7. a minute later: nothing new is not drawn again; a new file is
   let asked = 0;
   p = await open('tasks', 1440, 900, async r => { asked++; await r.continue(); });
-  await p.evaluate(() => { document.querySelector('#now').dataset.same = 'yes'; dispatchEvent(new Event('online')); });
+  await p.evaluate(() => { document.querySelector('#queue').dataset.same = 'yes'; dispatchEvent(new Event('online')); });
   await p.waitForTimeout(400);
-  out.same = [asked, await p.locator('#now').getAttribute('data-same')];
+  out.same = [asked, await p.locator('#queue').getAttribute('data-same')];
   // then it cannot be read: what was read stays, and the page says of when it is
   await p.unroute('**/plan.json*');
   await p.route('**/plan.json*', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The planning file cannot be read."}' }));
   await p.evaluate(() => dispatchEvent(new Event('online')));
   await p.waitForTimeout(400);
-  out.stale = [await text(p, '#stale p'), await p.locator('#now').count()];
+  out.stale = [await text(p, '#stale p'), await p.locator('#queue').count()];
+  await p.context().close();
+
+  // many in progress: three, and the rest by one tap
+  p = await open('tasks', 1440, 900, async r => { const got = await r.fetch(), d = await got.json(), t = d.tasks.find(t => t.id === 'WEB-1'); d.tasks.push(...[1, 2, 3, 4].map(n => ({ ...t, id: 'MORE-' + n }))); await r.fulfill({ response: got, json: d }); });
+  out.many = [await p.locator('#now .tk').count(), await text(p, '#now .rest')];
+  await click(p, '#now .rest');
+  out.many.push(await p.locator('#detail .tk').count());
   await p.context().close();
 
   // 8. an empty plan, nothing in progress, and a file that cannot be read
@@ -256,32 +299,40 @@ class Browser(unittest.TestCase):
 
     def test_the_headline_and_the_three_lists(self):
         self.assertEqual(self.got["head"][0], "1 task is in progress and 2 can start. 1 waits for your word, and 2 live checks need you.")
-        self.assertTrue(self.got["head"][1].startswith("45 tasks. Planning file changed "))
+        self.assertTrue(self.got["head"][1].startswith("1 finished task failed its check in the live app. 45 tasks. Planning file changed "))
         self.assertEqual(self.got["lists"], ["13 open", "2 set aside", "30 done"])
 
-    def test_what_is_in_progress_and_what_comes_next_stand_side_by_side_as_text(self):
-        self.assertEqual((self.got["now"], self.got["same2"]), (["Keep the menu from <b>jumping</b>", "Title of API-3"], 1))
-        self.assertEqual(self.got["first"], "API-3 · P1 · named in the autopilot’s note")
+    def test_what_is_in_progress_and_what_comes_next_stand_one_under_the_other_as_text(self):
+        self.assertEqual((self.got["now"], self.got["same2"]), (["Keep the menu from <b>jumping</b>"], 1))
+        self.assertEqual(self.got["first"], ["Should come next", "Title of API-3", "API-3 · P1 · named in the autopilot’s note"])
         self.assertEqual(self.got["others"], ["Can also start", ["A blue button for the first page"]])
+        self.assertEqual(self.got["many"], [3, "All 5 in progress", 5])
+        self.assertEqual(self.got["arrows"], 0)
         self.assertEqual((self.got["html"], self.got["taskHtml"]), (0, 0))
         self.assertEqual(self.got["fold"], [True, True])
 
     def test_nothing_runs_out_over_its_panel(self):
         self.assertEqual(self.got["fits"], [[True]] * 3)
-        self.assertEqual(self.got["groups"], [1] + ["block rgba(0, 0, 0, 0)"] * 2)
 
     def test_what_only_the_owner_can_do_is_said_first(self):
-        self.assertEqual(self.got["yours"], ["Needs you", ["Which blue it is API-9 · Waits for the owner's word on blue. " + ("Keeps a/long/path/that/has/no/space/in/it/anywhere/at_all.py as it is: " * 3).strip(), "2 live checks for you 1 past its last day"]])
-        self.assertEqual(self.got["mine"], ["Finished part 20 EYES-2 · Last day was Thu 5 Mar 2020", "Finished part 20 EYES-1 · Last day Thu 5 Mar 2099"])
-        self.assertEqual(self.got["toMine"], ["check:EYES-2:OLD-20", True])
-        self.assertEqual((self.got["mineFrom"], self.got["mineStill"]), (["13 open", "check:EYES-2:OLD-20"], "check:EYES-2:OLD-20"))
+        self.assertEqual(self.got["yours"], ["Needs you", ["Which blue it is Waits for the owner's word on blue. " + ("Keeps a/long/path/that/has/no/space/in/it/anywhere/at_all.py as it is: " * 3).strip() + " API-9", "2 live checks for you 1 past its last day"]])
+        self.assertEqual(self.got["whole"], 0)
+        name = "Only you can make these checks"
+        self.assertEqual(self.got["mine"], [name, ["Finished part 20 EYES-2 · Last day was Thu 5 Mar 2020", "Finished part 20 EYES-1 · Last day Thu 5 Mar 2099"]])
+        self.assertEqual((self.got["mineFrom"], self.got["mineStill"]), (["30 done", name], name))
+
+    def test_a_task_opened_from_a_list_leads_back_to_its_row(self):
+        name = "Only you can make these checks"
+        self.assertEqual(self.got["inner"], ["Back to the list", "Finished part 20", name, "check:EYES-1:OLD-20", True, "mine"])
+        self.assertEqual(self.got["levels"], [name, True, "tasks"])             # a phone's Back goes the same way
 
     def test_the_owners_check_is_the_first_thing_in_its_task(self):
         self.assertEqual(self.got["todo"][0], "Your check, EYES-2")
         self.assertEqual(self.got["title"], [False, True])            # a phone says "Needs you" when the headline does not
 
     def test_what_waits_stands_by_what_it_waits_for_and_a_set_day_says_why(self):
-        self.assertEqual(self.got["kinds"], ["Your word", "A set day5", "Its turn, in your order", "A task that was set aside", "Another reason", "You put it off"])
+        self.assertEqual(self.got["kinds"], ["1 Your word Which blue it is", "5 A set day Title of WEB-4, and 4 more", "1 Its turn, in your order Title of WEB-15", "1 A task that was set aside Title of WEB-13",
+                                             "1 Another reason Title of WEB-14", "1 You put it off A darker blue"])
         self.assertIn("Keeps a/long/path", self.got["held"])
 
     def test_the_line_joins_what_waits_and_sets_the_side_way_in(self):
@@ -294,13 +345,17 @@ class Browser(unittest.TestCase):
             self.assertLessEqual(abs(a[4] - b[3]), 1)
 
     def test_the_live_checks_are_few_until_asked_for(self):
-        self.assertEqual(self.got["checks"], ["11 checks", ["Past their last day4", "Later, or no day7"], 9])
-        self.assertEqual(self.got["allChecks"], [11, "checks"])
-        self.assertEqual(self.got["gone"], [True, True, True])        # cut at three lines, whole after a press, and no task opens
+        self.assertEqual(self.got["checks"], ["The autopilot still has to make 11.", ["1 finished task failed its own", "4 Past their last day", "7 Later, or no day"]])
+        self.assertEqual(self.got["allChecks"], ["Checks later, or no day", 7])
+        self.assertEqual(self.got["failed"], ["Finished part 9 OLD-9 · P2 Live check failed"])
+        self.assertEqual(self.got["note"][0], "The autopilot’s own note")
+        self.assertGreater(self.got["note"][1], 300)
+        self.assertEqual(self.got["gone"], [True, True, "Checks later, or no day"])        # cut at three lines, whole after a press, and no task opens
 
     def test_one_task_is_read_beside_the_page_and_leads_to_the_next(self):
-        name, parts, record, ways = self.got["task"]
+        name, parts, record, ways, apart = self.got["task"]
         self.assertEqual((name, record, ways), ("Keep the menu from <b>jumping</b>", 8, ["proof?task=WEB-1", "cost?task=WEB-1"]))
+        self.assertTrue(apart)
         self.assertEqual(self.got["ring"], ["dx", False])
         self.assertEqual(parts, ["These wait for it", "Where it came from", "What you decided", "What the planning file recorded"])
         self.assertEqual(self.got["hop"], ["Title of WEB-15", "Comes after WEB-1 and API-3, while one of them can run.", ["Keep the menu from <b>jumping</b>", "Title of API-3"]])
@@ -316,7 +371,10 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["elsewhere"], ["No open task matches, but 1 that is done.", "No open task here. See the 1 done", 1])
         self.assertEqual(self.got["there"], ["Finished part 7"])
         self.assertEqual(self.got["prio"], ["2 open tasks match.", ["Keep the menu from <b>jumping</b>", "Title of API-3"]])
-        self.assertEqual(self.got["mineLast"], "mine")          # not part of what matches, but the panel above leads to it
+        kinds, rows, said = self.got["chain"]
+        way = "Before it, in this order: WEB-4 (waits for its day), WEB-5, WEB-6 and API-9 (waits for your word)."
+        self.assertEqual((kinds, rows), (["Another task"], [f"Title of WEB-7 WEB-7 · P2 Needs WEB-6 and API-9. {way}"]))
+        self.assertIn(way, said)
         self.assertEqual(self.got["carried"], ["OLD-7 is done.", ["Finished part 7"]])
 
     def test_a_phone_has_the_plan_in_order_and_one_task_in_a_sheet(self):

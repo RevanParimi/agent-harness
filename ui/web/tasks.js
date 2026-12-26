@@ -1,5 +1,5 @@
-/* The Tasks page: what is in progress, what can start, what waits and for what. It draws what tasklogic.js worked out from
-   plan.json. Everything from the planning file is put on the page as text, never as HTML. */
+/* The Tasks page: what is in progress, what can start, what waits and for what, in one card from the top down; each list opens
+   beside the page. It draws what tasklogic.js worked out from plan.json. Everything from the planning file is put on the page as text, never as HTML. */
 (function () {
 'use strict';
 const L = TaskLogic;
@@ -7,13 +7,13 @@ const { $, el, button, tip, count, nameOf, keyed } = Parts;
 const { begun } = DecisionLogic;
 const { filters } = Shell, { filter } = filters;
 const DONE = 20;                            // shown before "more"
-const FEW = () => Shell.phone() ? 3 : 5;   // live checks of a group, before all are asked for
+const FEW = 3, MATCHES = 8;                 // tasks of a step on the page, before all are asked for; matches that wait and are shown one by one
 const LISTS = { plan: 'open', aside: 'set aside', done: 'done' };
 const FOR = { you: 'Your word', date: 'A set day', turn: 'Its turn, in your order', run: 'A background run', task: 'Another task', stuck: 'A task that was set aside', said: 'Another reason', later: 'You put it off' };
 const BY = { past: 'Past their last day', soon: 'Within 7 days', later: 'Later, or no day' };
 
-const chosen = { what: 'plan', done: DONE, checks: false, note: false };        // Back brings it again
-let reading = null;                        // the task being read: { id, from, data or error }
+const chosen = { what: 'plan', done: DONE };        // Back brings it again
+let reading = null;                        // what is open beside the page: a task { id, from, up, data or error }, `up` the list there it was opened from; or a list { list, from, row, y }
 let plan = null, view = null;
 let reads = 0, lastRead = '', arrived = false;
 
@@ -27,27 +27,40 @@ const words = (cls, text) => el('span', cls, text);
 const meta = (t, ...more) => [t.id, t.priority, ...more].filter(Boolean).join(' · ');
 const behind = t => t.behind ? `${t.behind} ${t.behind > 1 ? 'wait' : 'waits'} behind it` : '';
 
-/* one task: the whole row opens it */
+/* one task: the whole row opens it, and an arrow says so */
 function row(t, where, cls, ...inside) {
-  const key = `${where}:${t.id}`, b = keyed(key, button('tk ' + cls, null, () => read(t.id, key)));
+  const key = `${where}:${t.id}`, b = keyed(key, button('tk op ' + cls, null, e => read(t.id, key, e.currentTarget.closest('#detail'))));
   b.append(...inside.filter(Boolean));
   if (reading && reading.id === t.id) b.classList.add('on');
   return b;
 }
+/* what opens a list beside the page */
+function opens(list, cls, ...inside) {
+  const b = keyed(list, button(cls, null, () => look(list)));
+  if (reading && (reading.list === list || (reading.up && reading.up.list === list))) b.classList.add('on');
+  b.append(...inside);
+  return b;
+}
 
-async function read(id, from) {
-  const mine = reading = { id, from: from || (reading && reading.from) };
+/* `inner`: from a row of the list that is open there, to which Back leads again */
+async function read(id, from, inner) {
+  const over = reading && (reading.list ? reading : reading.up), mine = reading = { id, from: from || (reading && reading.from), up: inner && over ? { ...over, row: from, y: $('#detail').scrollTop } : over };
   render();
   $('#detail .dx').focus({ preventScroll: true });
   try { mine.data = await Shell.read('task.json?id=' + encodeURIComponent(id)); } catch (error) { mine.error = error.message; }
   if (reading === mine) render();
 }
-
-function shut() {
-  const { from } = reading;
-  reading = null;
+function look(list) {
+  reading = { list, from: list };
   render();
-  const again = from && document.querySelector(`[data-k="${CSS.escape(from)}"]`);
+  $('#detail .dx').focus({ preventScroll: true });
+}
+
+function shut(all) {
+  const { from, up } = reading, to = all !== true && up;
+  reading = to || null;
+  render();
+  const key = to ? to.row : up ? up.from : from, again = key && document.querySelector(`${to ? '#detail' : '#page'} [data-k="${CSS.escape(key)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
 
@@ -57,46 +70,40 @@ function shut() {
 function yours() {
   const p = panel('word', null), feet = el('div', 'wfeet'), mine = view.checks.yours, late = mine.filter(c => c.when === 'past').length;
   p.append(el('h2', 't' + (view.filtered ? '' : ' heard'), 'Needs you'));         // without a filter the headline has just said it
-  for (const t of view.yours) feet.append(row(t, 'yours', 'pill', words('name', t.title), words('asks', `${t.id} · ${L.why(t, view.all, view.now)}`)));
-  if (mine.length) {
-    const b = keyed('mine', button('tk pill', null, () => {
-      if (chosen.what !== 'plan') show('plan');
-      $('#mine').scrollIntoView({ block: 'start' });
-      $('#mine .tk').focus({ preventScroll: true });
-    }));
-    b.append(words('name', `${count(mine.length, 'live check')} for you`), words('asks', late ? `${late} past ${late > 1 ? 'their' : 'its'} last day` : 'None is past its last day'));
-    b.classList.add('short');
-    feet.append(b);
-  }
+  for (const t of view.yours) feet.append(row(t, 'yours', 'pill', words('name', t.title), words('asks', L.why(t, view.all, view.now)), words('sub', t.id)));
+  if (mine.length) feet.append(opens('mine', 'tk op pill short', words('name', `${count(mine.length, 'live check')} for you`), words('asks', late ? `${late} past ${late > 1 ? 'their' : 'its'} last day` : 'None is past its last day')));
   p.append(feet);
   return p;
 }
 
-/* the two names the page is there for, side by side */
-function now() {
-  const v = view, p = panel('now', null), hand = el('div'), comes = el('div');
-  hand.append(el('h2', '', 'In progress'));
-  for (const t of v.doing) {
-    const latest = t.latest && el('span', 'said2');
-    if (latest) latest.append(el('strong', '', L.dayName(t.latest.date, L.dayOf(v.now)) + ' '), words('', L.gist(t.latest.text, t.id)));
-    hand.append(row(t, 'now', 'big1', words('name', t.title), words('sub', meta(t, t.status !== 'in_progress' ? L.stateName(t) : t.lane !== 'unknown' && nameOf('lane', t.lane), behind(t))), latest));
-  }
-  if (!v.doing.length) hand.append(el('p', 'mut', 'No task is in progress in the planning file.'));
-  comes.append(el('h2', '', 'Should come next'));
-  const t = v.comes, note = t && (t.reason || t.note);
-  if (t) comes.append(row(t, 'next', 'big1', words('name', t.title), words('sub', meta(t, v.named ? 'named in the autopilot’s note' : 'first in the planning file', behind(t))),
-    note && words('said2', begun(L.plain(note)))));
-  else comes.append(el('p', 'mut', 'Nothing can start now: every open task is in progress or waits.'));
-  if (v.doing.length || !v.filtered) p.append(hand);
-  if (t || !v.filtered) p.append(comes);
+/* the order of the work, from the top down: in progress, next, what can also start, then what waits and for what */
+function queue() {
+  const v = view, p = panel('queue', null), step = (id, name, ...rows) => {
+    const part = el('section', 'step');
+    part.id = id;
+    part.append(el('h2', '', name), ...rows.filter(Boolean));
+    p.append(part);
+  };
+  const some = (list, few, key, name, draw) => [...list.slice(0, few).map(draw), list.length > few && opens(key, 'rest', name(list.length))];
+  if (v.doing.length) step('now', 'In progress', ...some(v.doing, FEW, 'doing', n => `All ${n} in progress`, v.doing.length > FEW ? plainly('now') : t => working(t, 'big1')));
+  else if (!v.filtered) step('now', 'In progress', el('p', 'mut', 'No task is in progress in the planning file.'));
+  const t = v.comes;
+  if (t || !v.filtered) step('next', 'Should come next', t ? row(t, 'next', 'big1', words('name', t.title), words('sub', meta(t, v.named ? 'named in the autopilot’s note' : 'first in the planning file', behind(t))))
+    : el('p', 'mut', 'Nothing can start now: every open task is in progress or waits.'), v.said && !v.filtered && opens('note', 'rest', 'Read the autopilot’s note'));
+  // a phone's first screen holds one of the two: the one the page is there for
+  if (Shell.phone() && p.querySelector('#now') && p.querySelector('#next')) p.prepend(p.querySelector('#next'));
+  if (v.others.length) step('ready', v.filtered ? 'Can start' : 'Can also start', ...some(v.others, FEW, 'others', n => `All ${n} that can start as well`, plainly('next')));
+  if (v.waiting) step('waiting', `${count(v.waiting, 'task')} ${v.waiting > 1 ? 'wait' : 'waits'}`, ...(v.filtered && v.waiting <= MATCHES
+    ? v.groups.flatMap(g => [el('h3', 'for ' + g.kind, FOR[g.kind]), ...g.rows.map(link)])
+    : v.groups.map(g => opens('hold:' + g.kind, 'tk op num ' + g.kind, words('n', g.rows.length), words('name', FOR[g.kind]), words('sub', g.first)))));
   return p;
 }
-
-function ready() {
-  const p = panel('ready', view.filtered ? 'Can start' : 'Can also start');
-  p.append(el('p', 'mut', view.filtered ? 'Of those that match.' : 'In the planning file’s order. A new request of yours can go before them.'));
-  for (const t of view.others) p.append(row(t, 'next', 'flat', words('name', t.title), words('sub', meta(t, behind(t))), (t.reason || t.note) && words('why clamp', begun(L.plain(t.reason || t.note)))));
-  return p;
+const plainly = where => t => row(t, where, 'plainrow', words('name', t.title), words('sub', meta(t, t.state === 'doing' && t.status !== 'in_progress' && L.stateName(t), behind(t))));
+/* one in progress, with the newest line of the record about it */
+function working(t, cls) {
+  const latest = t.latest && el('span', 'said2');
+  if (latest) latest.append(el('strong', '', L.dayName(t.latest.date, L.dayOf(view.now)) + ' '), words('', L.gist(t.latest.text, t.id)));
+  return row(t, 'now', cls, words('name', t.title), words('sub', meta(t, t.status !== 'in_progress' ? L.stateName(t) : t.lane !== 'unknown' && nameOf('lane', t.lane), behind(t))), latest);
 }
 
 /* a line down the left joins each task to the one it waits for */
@@ -112,32 +119,8 @@ function link(r) {
   b.append(words('name', r.task.title), words('sub', meta(r.task, r.first ? behind(r.task) : '', r.also.length ? `also needs ${L.and(r.also)}` : '')));
   if (r.first) b.append(words('why clamp3', r.why));
   if (r.more) b.append(words('why clamp3', r.more));
+  if (r.way) b.append(words('why', r.way));
   return b;
-}
-
-function waiting() {
-  const p = panel('waiting', null), head = el('div', 'ph'), box = el('div', 'holds');
-  head.append(el('h2', '', `What waits, and for what`), el('span', 'mut', count(view.waiting, 'task')));
-  p.append(head);
-  for (const g of view.groups) {
-    const card = el('section', 'hold ' + g.kind), top = el('h3', '', FOR[g.kind]);
-    if (g.rows.length > 1) top.append(el('b', '', g.rows.length));
-    card.append(top, ...g.rows.map(link));
-    box.append(card);
-  }
-  p.append(box);
-  return p;
-}
-
-function noted() {
-  const p = panel('noted', 'The autopilot’s own note'), text = el('p', 'said2' + (chosen.note ? '' : ' clamp7'), begun(L.plain(view.said)));
-  p.append(text);
-  if (view.said.length > 260) {
-    const b = keyed('note', button('rest', chosen.note ? 'Show less' : 'Read all of it', () => { chosen.note = !chosen.note; render(); }));
-    b.setAttribute('aria-expanded', chosen.note);
-    p.append(b);
-  }
-  return p;
 }
 
 const check = c => {
@@ -151,30 +134,33 @@ const check = c => {
   return all;
 };
 
-function mine() {
-  const list = view.checks.yours, p = panel('mine', 'Only you can make these checks', el('p', 'mut', 'Open one to read what to do.'));
-  if (!view.filtered) p.append(...list.map(check));
-  else { const two = el('div', 'two'); two.append(...list.map(check)); p.append(two); }
+/* the live app: what is done and failed there first, then how many checks the autopilot still has to make, by their last day */
+function checks() {
+  const { groups, count: n } = view.checks, bad = view.failed.length, p = panel('live', 'Checks in the live app'), bar = el('div', 'meter tall');
+  if (bad) p.append(opens('failed', 'tk op num failed1', words('n', bad), words('name', `finished ${bad > 1 ? 'tasks' : 'task'} failed ${bad > 1 ? 'theirs' : 'its own'}`)));
+  if (!n) return p;
+  p.append(el('p', 'mut', `The autopilot still has to make ${n}${view.filtered ? ' of those that match' : ''}.`));
+  bar.setAttribute('aria-hidden', 'true');
+  for (const g of groups) { const i = el('i', 'c-' + g.key); i.style.flexGrow = g.list.length; bar.append(i); }
+  p.append(bar, ...groups.map(g => opens('day:' + g.key, 'tk op num', words('n', g.list.length), words('name', BY[g.key]))));
+  for (const [i, g] of groups.entries()) p.querySelectorAll('[data-k^="day:"]')[i].querySelector('.name').prepend(el('i', 'c-' + g.key));
   return p;
 }
 
-/* the machine's own, in three groups side by side; all of them at one touch */
-function checks() {
-  const { groups, count: n } = view.checks, p = panel('live', null), head = el('div', 'ph'), box = el('div', 'three'), few = FEW();
-  head.append(el('h2', '', 'Checks the autopilot still has to make in the live app'), el('span', 'mut', count(n, 'check')));
-  for (const g of groups) {
-    const part = el('section', 'hold day-' + g.key), top = el('h3', '', BY[g.key]);
-    top.append(el('b', '', g.list.length));
-    part.append(top, ...(chosen.checks ? g.list : g.list.slice(0, few)).map(check));
-    box.append(part);
-  }
-  p.append(head, box);
-  if (groups.some(g => g.list.length > few)) {
-    const b = keyed('checks', button('rest', chosen.checks ? 'Show fewer' : `Show all ${n}`, () => { chosen.checks = !chosen.checks; render(); }));
-    b.setAttribute('aria-expanded', chosen.checks);
-    p.append(b);
-  }
-  return p;
+const finished = where => t => row(t, where, 'flat', words('name', t.title), words('sub', meta(t, t.live === 'failed' ? '' : t.live_says)), t.live === 'failed' && words('bd failed', t.live_says));
+
+/* a list beside the page: its name and what stands in it; null when it has nothing (any more) */
+function listed(id) {
+  const [kind, key] = id.split(':'), v = view, note = text => el('p', 'mut', text);
+  if (id === 'note') return v.said ? ['The autopilot’s own note', el('p', 'words', begun(L.plain(v.said)))] : null;
+  if (id === 'mine') return v.checks.yours.length ? ['Only you can make these checks', note('Open one to read what to do.'), ...v.checks.yours.map(check)] : null;
+  if (id === 'doing') return v.doing.length ? ['In progress', note(count(v.doing.length, 'task')), ...v.doing.map(t => working(t, 'flat'))] : null;
+  if (id === 'others') return v.others.length ? ['Can also start', note('In the planning file’s order. A new request of yours can go before them.'),
+    ...v.others.map(t => row(t, 'next', 'flat', words('name', t.title), words('sub', meta(t, behind(t))), (t.reason || t.note) && words('why clamp3', begun(L.plain(t.reason || t.note)))))] : null;
+  if (id === 'failed') return v.failed.length ? ['Finished, but failed in the live app', note('The check in the live app failed after the task was done.'), ...v.failed.map(finished('failed'))] : null;
+  if (kind === 'hold') { const g = v.groups.find(g => g.kind === key); return g ? ['Waits for: ' + FOR[key][0].toLowerCase() + FOR[key].slice(1), note(count(g.rows.length, 'task')), ...g.rows.map(link)] : null; }
+  const g = v.checks.groups.find(g => g.key === key);
+  return g ? ['Checks ' + BY[key][0].toLowerCase() + BY[key].slice(1), note(`${count(g.list.length, 'check')} the autopilot still has to make in the live app`), ...g.list.map(check)] : null;
 }
 
 /* ---------- the other two lists ---------- */
@@ -195,8 +181,7 @@ function done() {
   const failed = view.done.some(t => t.live === 'failed');
   p.append(el('p', 'mut', (failed ? 'First those whose check in the live app failed, then the' : 'The') + ' planning file’s order, which is not the order they were finished in.'));
   const two = el('div', 'two');
-  for (const t of view.done.slice(0, chosen.done)) two.append(row(t, 'done', 'flat', words('name', t.title), words('sub', meta(t, t.live === 'failed' ? '' : L.live(t.live))),
-    t.live === 'failed' && words('bd failed', L.live(t.live))));
+  two.append(...view.done.slice(0, chosen.done).map(finished('done')));
   p.append(two);
   if (left > 0) p.append(keyed('more', button('all', `Show ${Math.min(40, left)} more of ${left}`, () => { chosen.done += 40; render(); })));
   return p;
@@ -208,7 +193,7 @@ function others(title, list) {
   const box = el('div', 'near');
   box.append(el('h3', '', title));
   for (const t of list) {
-    const b = keyed('near:' + t.id, button('tk flat', null, () => read(t.id)));
+    const b = keyed('near:' + t.id, button('tk flat' + (t.state ? ' op' : ''), null, () => read(t.id)));
     b.disabled = !t.state;
     b.append(words('name', t.title ? L.plain(t.title) : 'Not in the planning file'), words('sub', [t.id, t.state && (t.state === 'waits' ? 'Waits' : L.stateName(t))].filter(Boolean).join(' · ')));
     box.append(b);
@@ -222,29 +207,37 @@ const toCheck = c => [el('h3', c.yours ? 'open-ask' : '', c.yours ? `Your check,
 function sheet() {
   const root = $('#detail'), on = !!reading;
   if (!on && root.hidden) return;
-  const same = !root.hidden && root.dataset.id === (on ? reading.id : ''), scrolled = root.scrollTop;
-  root.dataset.id = on ? reading.id : '';
+  const is = on ? reading.id || reading.list : '', same = !root.hidden && root.dataset.id === is, scrolled = root.scrollTop;
+  root.dataset.id = is;
   root.textContent = '';
   root.hidden = !on;
-  Shell.over(on && shut);
+  Shell.over(on && shut, '', on && reading.up ? 2 : 1);
   if (!on) return;
-  root.setAttribute('aria-label', 'Task');
+  root.setAttribute('aria-label', reading.list ? 'List' : 'Task');
   const top = el('div', 'dtop'), { data: t, error } = reading;
-  top.append(keyed('d:back', button('dx', 'Back to the tasks', shut)));
+  top.append(keyed('d:back', button('dx', reading.up ? 'Back to the list' : 'Back to the tasks', () => shut())));
   root.append(top);
+  if (reading.list) {
+    const [name, ...rest] = listed(reading.list) || ['Nothing here any more', el('p', 'mut', 'The planning file changed, or the filter leaves none.')];
+    root.append(el('h2', '', name), ...rest);
+    root.scrollTop = same ? scrolled : reading.y || 0;
+    return;
+  }
   if (!t) { root.append(el('p', 'mut', error || 'Reading the task…')); return; }
   const mine = view.all.find(x => x.id === t.id) || t, text = (title, words) => words && root.append(el('h3', '', title), el('p', 'words', begun(L.plain(words))));
   const facts = el('p', 'mut', [t.id, t.priority, t.points && count(t.points, 'point'), t.lane && nameOf('lane', t.lane)].filter(Boolean).join(' · '));
   root.append(el('span', 'bd ' + ({ done: 'done', doing: 'running' }[t.state] || (t.why && t.why.kind === 'you' ? 'you' : '')), L.stateName(t)), el('h2', '', L.plain(t.title)), facts);
   root.append(...t.checks.filter(c => c.yours).flatMap(toCheck));            // what the owner is to do stands first
   if (t.live === 'failed') {
-    root.append(el('span', 'bd failed', L.live(t.live)));
+    root.append(el('span', 'bd failed', mine.live_says || L.live(t.live)));
     if (t.live_said) root.append(el('p', 'words', L.plain(t.live_said)));
-  } else if (L.live(t.live)) root.append(el('p', 'mut', L.live(t.live) + '.'));
+  } else if (mine.live_says) root.append(el('p', 'mut', mine.live_says + '.'));
   if (mine.state === 'waits') {
     const says = L.why(mine, view.all, view.now);
     text('Why it waits', says);
     if (t.reason && says !== begun(L.plain(t.reason))) root.append(el('p', 'words', begun(L.plain(t.reason))));
+    const way = L.way(view.all, t.id);
+    if (way) root.append(el('p', 'words', way));
   } else text('What is recorded about its start', mine.state === 'done' ? null : t.reason);
   if (t.waits_for.length) root.append(others(t.why && t.why.kind === 'turn' ? 'It comes after' : 'It needs', t.waits_for));
   text('Its place in the order', mine.state === 'done' ? null : t.note);
@@ -262,6 +255,7 @@ function sheet() {
     root.append(el('h3', '', 'What the planning file recorded'), ul);
     if (t.history.length > 8) root.append(el('p', 'mut', `The newest 8 of ${t.history.length}.`));
   }
+  const ways = el('p', 'ways');
   for (const [key, name, page, on] of [['proof', 'Its proof', 'proof', t.state === 'doing' || t.state === 'done'], ['cost', 'Its tokens and sessions', 'cost', t.state === 'doing' || t.state === 'done' || t.history.length]]) {
     if (!on) continue;
     const a = keyed('d:' + key, el('a', 'go', name));
@@ -271,8 +265,9 @@ function sheet() {
       e.preventDefault();
       Shell.visit(a.getAttribute('href'));
     });
-    root.append(a);
+    ways.append(a);
   }
+  if (ways.children.length) root.append(ways);
   root.scrollTop = same ? scrolled : 0;
 }
 
@@ -305,19 +300,9 @@ function draw() {
       const none = el('div', 'none', chosen.what === 'plan' ? 'No open task here.' : chosen.what === 'done' ? 'No finished task here.' : 'No task here was set aside.');
       if (v.elsewhere) none.append(' ', keyed('elsewhere', button('rest', `See the ${v.counts[v.elsewhere]} ${LISTS[v.elsewhere]}`, () => show(v.elsewhere))));
       grid.append(none);
-      if (chosen.what === 'plan' && v.checks.yours.length) grid.append(mine());       // the owner's own stay, as the panel above leads to them
     } else if (chosen.what === 'plan') {
-      const main = el('div', 'plan8'), side = el('div', 'plan4');
-      if (v.doing.length || v.comes || !v.filtered) main.append(now());
-      if (v.others.length) main.append(ready());
-      if (v.checks.yours.length && !v.filtered) side.append(mine());
-      grid.append(main, side);
-      if (v.checks.count) grid.append(checks());
-      if (v.waiting) grid.append(waiting());
-      if (v.checks.yours.length && v.filtered) grid.append(mine());              // not part of what matches, so last
-      if (v.said && !v.filtered) (v.checks.yours.length ? main : side).append(noted());
-      if (!main.children.length || !side.children.length) grid.classList.add('lone');
-      for (const part of [main, side]) if (!part.children.length) part.remove();
+      grid.append(queue());
+      if (v.checks.count || (v.failed.length && !v.filtered)) grid.append(checks()); else grid.classList.add('lone');
     } else if (chosen.what === 'aside') grid.append(...aside()); else grid.append(done());
   }
   $('#page').replaceChildren(grid);
@@ -343,7 +328,7 @@ function open(was) {
   leave();
   // the task that Cost chose when it was opened from here goes again
   if (was) { const { story, ...rest } = was; Object.assign(chosen, rest); filter.story = story; }
-  else Object.assign(chosen, { what: 'plan', done: DONE, checks: false, note: false });
+  else Object.assign(chosen, { what: 'plan', done: DONE });
   arrived = !!was;
   if (plan) render();
   else {
