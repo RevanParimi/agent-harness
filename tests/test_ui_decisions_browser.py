@@ -240,7 +240,7 @@ const base = process.argv[1], out = {}, errors = [];
   // a task chosen at the foot of a phone's page leads to its list
   await p.locator('[data-k^="task:"]').nth(1).scrollIntoViewIfNeeded();
   await click(p, '[data-k^="task:"] >> nth=1'); await ready(p);
-  out.led = await p.evaluate(() => { const y = document.querySelector('#took').getBoundingClientRect().top; return y > -5 && y < 200; });
+  out.toList = await p.evaluate(() => { const y = document.querySelector('#took').getBoundingClientRect().top; return y > -5 && y < 200; });
   await p.context().close();
   out.many = [];
   for (const [w, h] of [[1440, 900], [390, 844]]) {
@@ -310,7 +310,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["apart"], ["2 recent questions with no answer on record", "1 question from your chats about other things", "From your chats about other things: 1", 3])
 
     def test_more_of_the_list_is_put_under_it_and_a_task_leads_to_its_list_on_a_phone(self):
-        self.assertEqual((self.got["grown"], self.got["led"]), ([1, True], True))
+        self.assertEqual((self.got["grown"], self.got["toList"]), ([1, True], True))
 
     def test_the_day_stands_only_where_it_changes(self):
         self.assertEqual(self.got["days"], ["20:30 Sun 30 Mar", "20:00"])

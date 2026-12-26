@@ -183,7 +183,7 @@ class Browser(unittest.TestCase):
         self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works by itself, and asks you for 4 things. Code holds 5 of its 12 limits.", "Rules", False, False))
         self.assertEqual(g["columns"], [["By itself", 4], ["After asking you", 4], ["Within a limit", 7], ["Never", 5]])
         self.assertEqual(g["asks"], [["What only you can do", "Your mailbox, a login"], ["Jobs, messages to users"], ["Scope you set", "A story, changing their targets"], ["Anything that cannot be undone"]])
-        self.assertEqual(g["key"], ["6 held by code", "4 held in part", "Only written: 2 limits, and all 4 things it must ask you"])
+        self.assertEqual(g["key"], ["5 held by code", "5 held in part", "Only written: 2 limits, and all 4 things it must ask you"])
         self.assertEqual(g["redrawn"], ["yes", ["rule:push"], "yes", 0])
         self.assertEqual(g["scale"], [[x, True] for x in ("00", "06", "12", "18", "24")])
         self.assertEqual((g["over"], g["level"]), ([[], []], [1, True]))

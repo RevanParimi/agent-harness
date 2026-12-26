@@ -149,7 +149,7 @@ class Page(unittest.TestCase):
     def test_a_lock_is_only_for_what_code_holds_whole(self):
         rules = {r["id"]: r["word"] for r in self.view()["rules"]}
         self.assertEqual({k for k, w in rules.items() if w == "Held by code"}, {"push", "production", "delete", "force", "scan"})
-        self.assertEqual({k for k, w in rules.items() if w == "Held in part"}, {"context", "spend", "suite", "fixes"})
+        self.assertEqual({k for k, w in rules.items() if w == "Held in part"}, {"context", "spend", "suite", "fixes", "tasks"})
         self.assertEqual(self.rule("fixes", lambda d: d["on"].update(one_phase=False))["word"], "Only written")
 
     def test_what_gets_past_a_guard_is_said_with_it(self):

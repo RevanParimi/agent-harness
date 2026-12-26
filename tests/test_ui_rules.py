@@ -580,6 +580,7 @@ P0_MAX=3;""")
         self.h.phase("p1", "2027-03-05T03:00:00Z", handed=1)
         self.h.phase("p2", "2027-03-06T03:00:00Z", "opus", "xhigh", "claude-opus-5-6", handed=0)
         self.h.phase("p3", "2027-03-07T03:00:00Z", "opus", "xhigh", "claude-opus-5-5")
+        self.h.phase("a-suite", "2027-03-07T04:00:00Z", None, None, None)                      # a job in the background asked for no model
         self.assertEqual(self.read()["ran"], {"days": 7, "n": 3, "handed": 1, "by": [
             {"asked": "opus", "effort": "xhigh", "model": "claude-opus-5-5", "n": 1}, {"asked": "opus", "effort": "xhigh", "model": "claude-opus-5-6", "n": 1},
             {"asked": "sonnet", "effort": "high", "model": "claude-sonnet-5-6", "n": 1}]})
