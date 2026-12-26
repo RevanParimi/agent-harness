@@ -36,7 +36,7 @@
     { id: 'change', place: 'free', name: 'Change production’s data and settings', say: d => 'By the recommendation on the task’s card, for the time of the beta.' + (let_by(d, 'overwrite') ? ' No backup is asked for.' : ''), words: 'change', tries: ['overwrite'] },
 
     { id: 'push', place: 'within', name: 'Release the app', say: () => 'Only the runner does it: in the set hours, after every test, the proof of each fix and the secret scan.', tries: ['main', 'branch'],
-      state: d => d.window ? refused(d, 'main') : 'unknown', lately: d => pushed(d), from: d => d.window && d.window.kept, but: () => BLIND },
+      state: d => d.window ? refused(d, 'main') : 'unknown', lately: d => d.window && d.window.pushes ? [pushed(d), outside(d)].filter(Boolean).join(' ') : null, from: d => d.window && d.window.kept, but: () => BLIND },
     { id: 'production', place: 'within', name: 'Delete production data', say: d => d.limits.backup_h ? `Only after a backup, made in the last ${d.limits.backup_h} hours.` : 'Only after a backup.', tries: ['production', 'overwrite'], state: d => refused(d, 'production'), from: 'pretool_bash.py',
       but: d => (let_by(d, 'overwrite') ? 'Overwriting data is not a delete: it is let through without a backup. ' : '') + BLIND },
     { id: 'delete', place: 'within', name: 'Delete folders', say: () => 'Only its own scratch folders, and copies that programs make again.', tries: ['delete', 'scratch'], state: d => refused(d, 'delete'), from: 'pretool_bash.py', but: () => BLIND },
@@ -66,7 +66,27 @@
     if (!p) return null;
     if (!p.n) return `No push in the last ${p.days} days.`;
     const out = p.outside.length;
-    return `${some(p.n, 'push').replace('pushs', 'pushes')} in the last ${p.days} days, ${!out ? (p.n === 1 ? 'inside these hours' : 'all inside these hours') : `${out} outside the hours as they are today`}.`;
+    return `${some(p.n, 'push').replace('pushs', 'pushes')} in the last ${p.days} days${!out ? (p.n === 1 ? ', inside these hours.' : ', all inside these hours.') : `. ${out} ${out === 1 ? 'was at a time that is' : 'were at times that are'} closed under the present rule:`}`;
+  }
+  /* those outside, by when; who sent them once, if it was always the same */
+  function outside(d) {
+    const by = { session: 'a session', runner: 'the runner' }, list = ((d.window.pushes || {}).outside || []).map(o => ({ at: `${dayName(dayOf(o.at), dayOf(d.now))} ${clock(o.at)}`, by: by[o.by] })), one = list.every(o => o.by === (list[0] || {}).by);
+    return !list.length ? '' : one ? `${and(list.map(o => o.at))}, ${list.length > 1 ? 'all ' : ''}by ${list[0].by}.` : list.map(o => `${o.at}, by ${o.by}`).join(', and ') + '.';
+  }
+
+  /* can a release begin now, and if not, when: the panel's words, and the page's first line */
+  function release(d) {
+    const w = d.window, { state, went, next } = w.start, until = w.next && clock(w.next), at = next && `${dayWord(next, d.now)} at ${clock(next)}`, again = at ? `It can next go out ${at}.` : 'It does not go out again in the next 8 days.';
+    if (state === 'now') return { state: 'Open now', next: until ? `Until ${dayOf(w.next) === dayOf(d.now) ? '' : dayWord(w.next, d.now) + ' '}${until}.` : 'It does not close in the next 8 days.', line: `The app may go out now${until ? `, until ${until}` : ''}.` };
+    if (state === 'used') return { state: 'Already used', next: `${went ? `It went out at ${clock(went)}.` : 'These hours had their release.'} ${again}`, line: `${went ? `The app went out at ${clock(went)}.` : 'These hours had their release.'} ${again}` };
+    if (state === 'late') return { state: 'Too late to start', next: `The hours close at ${until}. ${again}`, line: `It is too late to start a release before ${until}. ${again}` };
+    return { state: 'Closed now', next: at ? `Opens ${at}.` : 'It does not open in the next 8 days.', line: at ? `The app can next go out ${at}.` : 'The app does not go out in the next 8 days.' };
+  }
+  function behind(d) {
+    const { need, once } = d.window.start, y = d.window.why;
+    return [y && `Closed while a job of the app runs or is due within ${y.due} minutes${y.review ? ', and ahead of its review' : ''}.`, y && y.gap && `A gap of less than ${y.gap} minutes stays closed.`,
+      y && y.first && d.window.week.some(x => x.day.endsWith('-01')) && 'On the 1st it opens only after the monthly jobs.',
+      need && `A release needs ${need} open minutes to start${once ? ', and there is one at most in each stretch of open hours' : ''}.`].filter(Boolean).join(' ');
   }
 
   function rule(r, d) {
@@ -79,14 +99,15 @@
   function hours(d) {
     const w = d.window;
     if (!w) return null;
-    const at = w.next && clock(w.next), cut = list => (list || []).map(([a, b]) => ({ left: a / FULL * 100, width: (b - a) / FULL * 100, name: `${hm(a)} to ${hm(b)}` }));
+    const cut = list => (list || []).map(([a, b]) => ({ left: a / FULL * 100, width: (b - a) / FULL * 100, name: `${hm(a)} to ${hm(b)}` }));
     const other = w.week.some(x => x.written && JSON.stringify(x.written) !== JSON.stringify(x.open));
-    const now = Date.parse(d.now) + IST;
+    const now = (Date.parse(d.now) + IST) % DAY, says = list => list.map(([a, b]) => `${hm(a)} to ${hm(b)}`).join(', '), { state, next } = release(d);
+    const later = says(w.week[0].open.filter(([a]) => a * 60000 > now));
     return {
-      open: w.open, state: w.open ? 'Open now' : 'Closed now', next: !at ? (w.open ? 'It does not close in the next 8 days.' : 'It does not open in the next 8 days.') : w.open ? `Until ${dayOf(w.next) === dayOf(d.now) ? '' : dayWord(w.next, d.now) + ' '}${at}.` : `Opens ${dayWord(w.next, d.now)} at ${at}.`,
-      week: w.week.map((x, i) => ({ day: x.day, name: i ? dayName(x.day).replace(/ \w+$/, '') : 'Today', says: x.open.length ? x.open.map(([a, b]) => `${hm(a)} to ${hm(b)}`).join(', ') : 'closed all day', open: cut(x.open), written: other ? cut(x.written) : [], now: i ? null : (now % DAY) / DAY * 100 })),
+      open: w.open, start: w.start.state, state, next, left: later ? `Later today: ${later}.` : 'No other open hours today.',
+      week: w.week.map((x, i) => { const name = i ? dayName(x.day).replace(/ \w+$/, '') : 'Today', told = x.open.length ? says(x.open) : 'closed all day'; return { day: x.day, name, says: told, line: `${name}: ${told}.`, open: cut(x.open), written: other ? cut(x.written) : [], now: i ? null : now / DAY * 100 }; }),
       other, note: w.agree === false ? 'The runner and the script that tells sessions the hours do not hold the same hours. The runner’s are drawn: it does the pushing.' : other ? 'Your instructions list other hours (the thin grey bars). Only the hours that the code holds count.' : null,
-      pushes: pushed(d), outside: w.pushes ? w.pushes.outside.map(o => `${dayName(dayOf(o.at), dayOf(d.now))} ${clock(o.at)}, sent by ${o.by === 'session' ? 'a session' : 'the runner'}`) : [],
+      rules: behind(d), pushes: pushed(d), outside: outside(d),
     };
   }
 
@@ -135,7 +156,7 @@
     const bad = of('gap', 'off'), held = limits.filter(r => r.state === 'code').length, only = limits.filter(r => r.state === 'words').length, h = hours(d), waiting = waits(d);
     const partly = limits.filter(r => r.state === 'part').length, rest = [partly && `${partly} ${partly === 1 ? 'is' : 'are'} held in part`, only && `${only} ${only === 1 ? 'is' : 'are'} only written`].filter(Boolean);
     const low = name => name[0].toLowerCase() + name.slice(1);
-    const out = !h ? 'When the app may go out cannot be read.' : d.window.open ? `The app may go out now, until ${clock(d.window.next || d.now)}.` : d.window.next ? `The app can next go out ${dayWord(d.window.next, d.now)} at ${clock(d.window.next)}.` : 'The app does not go out in the next 8 days.';
+    const out = h ? release(d).line : 'When the app may go out cannot be read.';
     const alone = d.on.bypass && rules[0].state === 'free';
     const lost = d.unread.map(k => LOST[k] || k), unsure = rules.filter(r => ['unknown', 'gone'].includes(r.state)).length;
     return {

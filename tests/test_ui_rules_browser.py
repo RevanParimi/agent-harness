@@ -66,6 +66,18 @@ const base = process.argv[1], out = {}, errors = [];
   out.week = await p.evaluate(() => [...document.querySelectorAll('.wd')].map(d => [d.querySelector('.wl').textContent, d.querySelectorAll('.wo').length, d.querySelectorAll('.ww').length, d.querySelectorAll('.wn').length]));
   out.marks = await p.evaluate(() => [...document.querySelectorAll('svg.rk')].map(m => { const r = m.getBoundingClientRect(), c = m.querySelector('circle').getBoundingClientRect(); return [m.getAttribute('class'), Math.round(r.width), Math.round(r.height), c.width > 17]; }));
   out.now = await p.evaluate(() => { const t = document.querySelector('.wt').getBoundingClientRect(), n = document.querySelector('.wn').getBoundingClientRect(); return (n.left + n.width / 2 - t.left) / t.width; });
+  const told = () => p.locator('#hours .told').innerText(), monday = p.locator('.wd').nth(4);
+  out.told = [await told()];
+  await monday.hover();
+  out.told.push(await told());
+  await p.locator('h1').hover();
+  out.told.push(await told());
+  await monday.click();
+  await p.locator('h1').hover();
+  out.told.push(await told(), await monday.getAttribute('aria-pressed'), await p.evaluate(() => document.activeElement.dataset.k.slice(0, 4)));
+  await monday.click();
+  await p.locator('h1').hover();
+  out.told.push(await told());
   out.bold = await p.locator('#yours b').count();
   await p.locator('[data-k="rule:force"]').click();
   out.rule = { at: p.url().split('/').pop(), text: await p.locator('#detail').innerText(), focus: await p.evaluate(() => document.activeElement.className) };
@@ -83,6 +95,7 @@ const base = process.argv[1], out = {}, errors = [];
 
   p = await open('rules?rule=push');
   out.direct = await p.locator('#detail h2').innerText();
+  out.when = await p.locator('#detail').innerText();
   await p.context().close();
   p = await open('rules?rule=nothing');
   out.nothing = await p.locator('#detail').innerText();
@@ -90,6 +103,8 @@ const base = process.argv[1], out = {}, errors = [];
 
   p = await open('rules', 390, 844);
   out.phone = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, small: [...document.querySelectorAll('#page button')].filter(b => b.offsetHeight < 40).length }));
+  await p.locator('.wd').nth(4).tap();
+  out.tapped = await p.locator('#hours .told').innerText();
   await p.locator('[data-k="rule:scan"]').tap();
   out.sheet = [await p.locator('#detail').isVisible(), await p.locator('#scrim').isVisible()];
   await p.goBack();
@@ -141,6 +156,15 @@ class Browser(unittest.TestCase):
         self.assertEqual([w[:3] for w in self.got["week"]], [["Today", 1, 2], ["Fri 12", 1, 2], ["Sat 13", 1, 1], ["Sun 14", 1, 1], ["Mon 15", 2, 3], ["Tue 16", 1, 2], ["Wed 17", 1, 2]])
         self.assertEqual([w[3] for w in self.got["week"]], [1, 0, 0, 0, 0, 0, 0])
         self.assertAlmostEqual(self.got["now"], 9.5 / 24, places=2)
+
+    def test_a_day_tells_its_times_under_the_mouse_and_when_it_is_tapped(self):
+        left, monday = "No other open hours today.", "Mon 15: 00:10 to 03:00, 04:00 to 06:20."
+        self.assertEqual(self.got["told"], [left, monday, left, monday, "true", "day:", left])
+        self.assertEqual(self.got["tapped"], monday)
+
+    def test_the_rule_of_the_release_says_when(self):
+        for words in ("The hours", "Closed now. Opens tomorrow at 00:10.", "Today: 00:10 to 06:20."):
+            self.assertIn(words, self.got["when"])
 
     def test_one_rule_shows_the_guards_answer_and_shuts_again(self):
         g = self.got

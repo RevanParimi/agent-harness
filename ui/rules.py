@@ -317,13 +317,40 @@ def window_of(places: Places, runner: str, words: str | None, now: datetime) -> 
         print(f"rules: {script}: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
     kept, is_open, agreed = kept if own else script, own or told, written_hours(words or "")
     days = [here.date() + timedelta(days=n) for n in range(COMPARE_D)]
-    change, t = None, here.replace(second=0, microsecond=0)
-    for n in range(1, (AHEAD_D - 1) * DAY_MIN):
-        if is_open(t + timedelta(minutes=n)) != is_open(here):
-            change = t + timedelta(minutes=n)
-            break
-    return {"open": is_open(here), "next": change and night.stamp(change), "agree": all(spans(own, d) == spans(told, d) for d in days) if own and told else None,
+    start, turn = start_of(places, runner, is_open, here)
+    return {"open": is_open(here), "next": turn, "start": start, "why": why_of(of_main(places.product, script)) if own is None else None, "agree": all(spans(own, d) == spans(told, d) for d in days) if own and told else None,
             "week": [{"day": d.isoformat(), "open": spans(is_open, d), "written": spans(agreed, d) if agreed else None} for d in days[:WEEK]], "kept": kept, "pushes": None}, is_open
+
+
+def start_of(places: Places, runner: str, is_open, here: datetime) -> tuple[dict, str | None]:
+    """Whether the runner could begin a push now: it asks for so many open minutes ahead, and sends one in a window (its flag keeps the last one's words). And when the hours turn."""
+    ask = re.search(r"\bin_window --for (\d+)", runner)
+    need, once, t = int(ask[1]) if ask else None, "$FLAGS/pushed_in" in runner, here.replace(second=0, microsecond=0)
+    opens = [is_open(t + timedelta(minutes=n)) for n in range((AHEAD_D - 1) * DAY_MIN)]
+    turns = [n for n in range(1, len(opens)) if opens[n] != opens[n - 1]]
+
+    def enough(n: int) -> bool:
+        return need is None or next((x for x in turns if x > n), len(opens)) - n > need
+    turn = t + timedelta(minutes=turns[0]) if turns else None
+    used = bool(once and opens[0] and turn and f"until {turn:%a %d %b %H:%M} IST" in read(places.harness / "flags" / "pushed_in"))
+    then = next((n for n in turns if opens[n] and enough(n)), None)
+    return {"need": need, "once": once, "state": "shut" if not opens[0] else "used" if used else "now" if enough(0) else "late", "went": went_out(places, is_open, t) if used else None,
+            "next": None if then is None else night.stamp(t + timedelta(minutes=then))}, turn and night.stamp(turn)
+
+
+def went_out(places: Places, is_open, t: datetime) -> str | None:
+    """When the runner last sent the app out, if that was in the hours that are open at t."""
+    sent = max((x["at"] for x in night.runs_of(health.runner_of(places.harness / "autopilot.log"))[0] if x["how"] == "out" and x["at"] and x["at"] <= t + timedelta(minutes=1)), default=None)
+    since = t
+    while sent and since > sent and is_open(since - timedelta(minutes=1)):
+        since -= timedelta(minutes=1)
+    return night.stamp(sent) if sent and since <= sent else None
+
+
+def why_of(script: str) -> dict | None:
+    """What closes the hours, by the names the script gives it. A script that has no such name tells nothing."""
+    due, gap = (re.search(rf"(?m)^{name} = timedelta\(minutes=(\d+)\)", script) for name in ("QUIET", "MIN_OPEN"))
+    return {"due": int(due[1]), "gap": int(gap[1]) if gap else None, "review": bool(re.search(r"(?m)^REVIEW_HELD = ", script)), "first": bool(re.search(r"(?m)^MONTHLY = ", script))} if due else None
 
 
 def pushes_of(places: Places, is_open, now: datetime) -> dict:
@@ -360,7 +387,7 @@ def quotes(text: str) -> dict[str, dict | None]:
 def to_owner(line: str) -> str:
     """A line about the owner, said to the owner; what only points into the file is left out. "Their" is changed only where it is the owner's."""
     line = re.sub(r"\s*\([^()]*\bsection \d+\)", "", line)
-    for was, now in (("they can do", "you can do"), ("their laptop", "your laptop"), ("their mailbox", "your mailbox"), ("the owner set", "you set")):
+    for was, now in (("they can do", "you can do"), ("their laptop", "your laptop"), ("their mailbox", "your mailbox"), ("the owner set", "you set"), ("stories they said", "stories you said")):
         line = line.replace(was, now)
     return line
 
@@ -391,9 +418,9 @@ def ends_at(title: str, now: datetime) -> str | None:
 
 
 def asks_of(text: str) -> list[str] | None:
-    """What the owner's instructions say it must ask for: their own list."""
+    """What the owner's instructions say it must ask for: their own list, of each thing its first sentence. What follows tells what it need not ask."""
     m = re.search(r"^Ask the owner only for:\n((?:- .*\n(?:  .*\n)*)+)", text, re.M)
-    return [to_owner(flat(part).removeprefix("- ").rstrip(";.")) for part in re.split(r"(?m)^(?=- )", m[1]) if part.strip()] if m else None
+    return [to_owner(re.split(r"\. (?=[A-Z])", flat(part).removeprefix("- "))[0].rstrip(";.")) for part in re.split(r"(?m)^(?=- )", m[1]) if part.strip()] if m else None
 
 
 def grants_of(text: str, now: datetime) -> list[dict] | None:

@@ -7,7 +7,7 @@ const L = RuleLogic;
 const { $, el, svg, button, keyed, colour } = Parts;
 const FEW = 6;                                         // decisions shown before "more"
 
-const chosen = { more: false };                        // Back brings it again
+const chosen = { more: false, day: null };             // Back brings the first again; the day whose times are told, null: what is left of today
 let got = null, view = null, reads = 0, reading = null;                        // reading: what is open beside the page, { id, from }
 
 const asked = () => new URLSearchParams(location.search).get('rule');
@@ -76,8 +76,10 @@ function hours() {
   const h = view.hours, p = panel('hours', 'When the app may go out');
   if (!h) { p.append(el('p', 'mut', 'The hours cannot be read.')); return p; }
   const now = el('p', 'state1');
-  now.append(el('strong', h.open ? 'is' : '', h.state), words('', h.next));
-  p.append(now);
+  now.append(el('strong', h.start === 'now' ? 'is' : '', h.state), words('', h.next));
+  const at = h.week.find(d => d.day === chosen.day), told = at ? at.line : h.left, times = el('p', 'told', told);
+  times.setAttribute('aria-live', 'polite');
+  p.append(now, times);
   const key = el('p', 'skey'), one = (cls, text) => { const s = words('', text); s.prepend(el('i', cls)); key.append(s); };
   one('seen', 'Open');
   if (h.other) one('noted', 'In your instructions only');
@@ -86,18 +88,22 @@ function hours() {
   axis.setAttribute('aria-hidden', 'true');
   for (const at of [0, 6, 12, 18, 24]) { const s = words('', String(at).padStart(2, '0')); s.style.left = at / 24 * 100 + '%'; axis.append(s); }
   for (const d of h.week) {
-    const line = el('div', 'wd'), track = words('wt' + (h.other ? ' both' : ''));
+    const line = keyed('day:' + d.day, button('wd' + (d === at ? ' on' : ''), null, () => { chosen.day = d === at ? null : d.day; render(); })), track = words('wt' + (h.other ? ' both' : ''));
     track.setAttribute('role', 'img');
     track.setAttribute('aria-label', `${d.name}: ${d.says}`);
     for (const [cls, list] of [['wo', d.open], ['ww', d.written]]) for (const x of list) { const i = el('i', cls); i.style.left = x.left + '%'; i.style.width = x.width + '%'; track.append(i); }
     if (d.now != null) { const i = el('i', 'wn'); i.style.left = d.now + '%'; track.append(i); }
+    line.setAttribute('aria-pressed', d === at);
+    line.onpointerenter = e => { if (e.pointerType === 'mouse') times.textContent = d.line; };
+    line.onpointerleave = () => { times.textContent = told; };
     line.append(words('wl', d.name), track);
     week.append(line);
   }
   week.append(axis);
   p.append(week, key);
   if (h.note) p.append(el('p', 'note1', h.note));
-  if (h.pushes) p.append(el('p', 'mut', h.pushes + (h.outside.length ? ` Outside: ${h.outside.join('; ')}.` : '')));
+  if (h.rules) p.append(el('p', 'mut why', h.rules));
+  if (h.pushes) p.append(el('p', 'mut why', [h.pushes, h.outside].filter(Boolean).join(' ')));
   return p;
 }
 
@@ -194,6 +200,7 @@ function sheet() {
     const is = el('p', 'held1');
     is.append(mark(r.mark), words('', r.word));
     root.append(is, el('h2', '', r.name), el('p', 'trust', r.say));
+    if (r.id === 'push' && view.hours) root.append(el('h3', '', 'The hours'), el('p', 'words', `${view.hours.state}. ${view.hours.next}`), el('p', 'words', view.hours.week[0].line));
     if (r.lately) root.append(el('h3', '', 'Lately'), el('p', 'words', r.lately));
     if (r.tries.length) {
       const ul = el('ul', 'tries');

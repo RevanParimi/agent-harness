@@ -1,6 +1,8 @@
 """The Rules page's data (SCR-10): ui/rules.py on an invented harness, its guards, the owner's instructions, a log and a product repository."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import sqlite3
@@ -382,6 +384,54 @@ class Rules(unittest.TestCase):
         got = self.read(datetime(2027, 3, 11, 18, 0, tzinfo=timezone.utc))["window"]                       # 23:30
         self.assertEqual((got["open"], got["next"]), (False, "2027-03-11T18:40:00Z"))
 
+    def starting(self):
+        """The runner as it pushes: with 45 minutes left, and once in a window."""
+        self.asking()
+        self.h.change("autopilot.sh", "P0_MAX=3;", """push() { if in_window --for 45 && [ "$(cat "$FLAGS/pushed_in" 2>/dev/null)" = "$PUSH_SAID" ]; then return; fi; in_window --for 45 --live; }
+P0_MAX=3;""")
+
+    def start(self, hour, minute):
+        got = self.read(datetime(2027, 3, 11, hour, minute, 30, tzinfo=rules.IST))
+        self.assertEqual(got["unread"], [])
+        return got["window"]["start"]
+
+    def test_a_release_can_start_only_with_the_minutes_the_runner_asks_for(self):
+        self.starting()
+        late = {"need": 45, "once": True, "state": "late", "went": None, "next": "2027-03-11T14:40:00Z"}
+        self.assertEqual(self.start(9, 15), {**late, "state": "now"})                                      # open until 10:01
+        self.assertEqual(self.start(9, 16), late)
+        self.assertEqual(self.start(10, 1), {**late, "state": "shut"})
+        self.h.commit({"services/jobs.py": "JOBS = [(0, 10), (347, 545), (601, 700), (745, 1210)]\n"})
+        self.assertEqual(self.start(10, 1)["next"], "2027-03-11T14:40:00Z")                                # 11:40 to 12:25 is a minute too short
+        self.h.commit({"services/jobs.py": "JOBS = [(0, 10), (347, 545), (601, 700), (746, 1210)]\n"})
+        self.assertEqual(self.start(10, 1)["next"], "2027-03-11T06:10:00Z")
+
+    def test_hours_that_had_their_release_are_used(self):
+        self.starting()
+        (self.h.path / "flags").mkdir(exist_ok=True)
+        self.h.write("flags/pushed_in", "push window: open until Thu 11 Mar 05:47 IST\n")
+        self.assertEqual(self.start(9, 10)["state"], "now")                                                # the last one was in the hours before
+        self.h.write("flags/pushed_in", "push window: open until Thu 11 Mar 10:01 IST\n")
+        self.assertEqual((self.start(9, 10)["state"], self.start(9, 10)["went"], self.start(9, 10)["next"]), ("used", None, "2027-03-11T14:40:00Z"))
+        log = "".join(f"2027-03-11 {at} IST  push: full suite on aaaaaaa before pushing 2 commit(s), in the clean copy\n2027-03-11 {at} IST  pushed 2 commit(s) to main (aaaaaaa); stayed behind: nothing\n" for at in ("05:20", "09:07"))
+        self.h.write("autopilot.log", log)
+        self.assertEqual(self.start(9, 10)["went"], "2027-03-11T03:37:00Z")
+        self.h.write("autopilot.log", log[:len(log) // 2])                                                 # only the one of the hours before: not told as this one's
+        self.assertIsNone(self.start(9, 10)["went"])
+        self.assertEqual(self.start(10, 1)["state"], "shut")
+
+    def test_a_runner_without_such_rules_has_none(self):
+        self.asking()
+        self.assertEqual(self.start(10, 0), {"need": None, "once": False, "state": "now", "went": None, "next": "2027-03-11T14:40:00Z"})
+
+    def test_why_it_is_closed_is_read_from_the_script(self):
+        self.asking()
+        self.assertIsNone(self.read()["window"]["why"])                                                    # this one does not say
+        self.h.commit({"scripts/ci/window.py": TIMETABLE + "QUIET = timedelta(minutes=35)   # soon\n"})
+        self.assertEqual(self.read()["window"]["why"], {"due": 35, "gap": None, "review": False, "first": False})
+        self.h.commit({"scripts/ci/window.py": TIMETABLE + "QUIET = timedelta(minutes=35)\nMIN_OPEN = timedelta(minutes=60)\nREVIEW_HELD = timedelta(minutes=90)\nMONTHLY = ('a',)\n"})
+        self.assertEqual(self.read()["window"]["why"], {"due": 35, "gap": 60, "review": True, "first": True})
+
     def test_the_script_is_asked_as_main_holds_it_and_so_is_its_timetable(self):
         self.asking()
         (self.h.product / "services/jobs.py").write_text("JOBS = [(0, 1440)]\n")                           # another branch's, or not finished
@@ -422,6 +472,13 @@ class Rules(unittest.TestCase):
                 self.h.commit({**JOBS, **broken})
                 got = self.read()
                 self.assertEqual((got["window"], got["unread"], got["limits"]["phases"]), (None, ["window"], 6))
+
+    def test_why_the_script_told_no_hours_is_in_the_servers_own_log(self):
+        self.asking()
+        self.h.commit({"services/jobs.py": "import nothing_like_this\n"})
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.read()
+        self.assertRegex(log.getvalue(), r"(?m)^rules: window: OSError: scripts/ci/window\.py did not tell its hours: [^:]*the job timetable cannot be read \(ModuleNotFoundError\)$")
 
     def test_a_script_that_does_not_end_is_given_up(self):
         self.asking()
@@ -479,6 +536,12 @@ class Rules(unittest.TestCase):
 
     def test_what_it_must_ask_for_is_the_files_own_list(self):
         self.assertEqual(self.read()["asks"], ["what only you can do: your mailbox, a login", "jobs, messages to users", "scope you set: a story, changing their targets", "anything that cannot be undone"])
+
+    def test_a_thing_it_must_ask_for_ends_with_its_first_sentence(self):
+        """What follows says what it need not ask for: the page would tell the opposite of its heading."""
+        self.h.change("../CLAUDE.md", "changing their targets;", """stories they said "not now" to, changing their
+  targets, v1.5 too. A paused one Claude checks itself (owner, 1 Mar 2027: "do not ask me. You review");""")
+        self.assertEqual(self.read()["asks"][2:], ['scope you set: a story, stories you said "not now" to, changing their targets, v1.5 too', "anything that cannot be undone"])
 
     def test_the_owners_decisions_with_how_long_they_hold(self):
         got = self.read()["grants"]

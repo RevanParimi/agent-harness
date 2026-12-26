@@ -55,6 +55,7 @@ class Page(unittest.TestCase):
 
         def now_open(d):
             d["window"].update(open=True, next="2027-03-11T04:50:00Z")
+            d["window"]["start"].update(state="now")
         self.assertTrue(self.view(now_open)["subLine"].endswith("The app may go out now, until 10:20."))
         self.assertTrue(self.view(lambda d: d["on"].update(bypass=False))["headline"].startswith("Whether it works without asking you cannot be told."))
         self.assertIn("When the app may go out cannot be read.", self.view(lambda d: d.update(window=None))["subLine"])
@@ -142,7 +143,46 @@ class Page(unittest.TestCase):
         self.assertEqual(pushes(1)["pushes"], "1 push in the last 14 days, inside these hours.")
         self.assertEqual(pushes(3)["pushes"], "3 pushes in the last 14 days, all inside these hours.")
         got = pushes(3, ("2027-03-09T07:30:00Z", "session"))
-        self.assertEqual((got["pushes"], got["outside"]), ("3 pushes in the last 14 days, 1 outside the hours as they are today.", ["Tue 9 Mar 13:00, sent by a session"]))
+        self.assertEqual((got["pushes"], got["outside"]), ("3 pushes in the last 14 days. 1 was at a time that is closed under the present rule:", "Tue 9 Mar 13:00, by a session."))
+        got = pushes(9, ("2027-03-09T07:30:00Z", "runner"), ("2027-03-10T07:30:00Z", "runner"))
+        self.assertEqual((got["pushes"], got["outside"]), ("9 pushes in the last 14 days. 2 were at times that are closed under the present rule:", "Tue 9 Mar 13:00 and Wed 10 Mar 13:00, all by the runner."))
+        self.assertEqual(pushes(9, ("2027-03-09T07:30:00Z", "runner"), ("2027-03-10T07:30:00Z", "session"))["outside"], "Tue 9 Mar 13:00, by the runner, and Wed 10 Mar 13:00, by a session.")
+
+    def test_whether_a_release_can_start_is_told_not_only_whether_the_hours_are_open(self):
+        def told(state, went=None, after="2027-03-11T14:40:00Z", until="2027-03-11T04:31:00Z"):
+            v = self.view(lambda d: d["window"].update(open=state != "shut", next=until, start={"need": 45, "once": True, "state": state, "went": went, "next": after}))
+            return v["hours"]["state"], v["hours"]["next"], v["subLine"].split("only written too. ")[1]
+        self.assertEqual(told("now"), ("Open now", "Until 10:01.", "The app may go out now, until 10:01."))
+        self.assertEqual(told("now", until=None), ("Open now", "It does not close in the next 8 days.", "The app may go out now."))
+        self.assertEqual(told("late"), ("Too late to start", "The hours close at 10:01. It can next go out today at 20:10.", "It is too late to start a release before 10:01. It can next go out today at 20:10."))
+        self.assertEqual(told("used", "2027-03-11T03:37:00Z"), ("Already used", "It went out at 09:07. It can next go out today at 20:10.", "The app went out at 09:07. It can next go out today at 20:10."))
+        self.assertEqual(told("used"), ("Already used", "These hours had their release. It can next go out today at 20:10.", "These hours had their release. It can next go out today at 20:10."))
+        self.assertEqual(told("shut"), ("Closed now", "Opens today at 20:10.", "The app can next go out today at 20:10."))
+        self.assertEqual(told("late", after=None)[2], "It is too late to start a release before 10:01. It does not go out again in the next 8 days.")
+        self.assertEqual(told("shut", after=None), ("Closed now", "It does not open in the next 8 days.", "The app does not go out in the next 8 days."))
+
+    def test_every_day_tells_its_times_and_today_what_is_left(self):
+        days = [[[10, 345], [485, 560], [890, 1025]], [], [[10, 345]]]
+
+        def three(d):
+            d["window"]["week"] = [{"day": f"2027-03-{11 + n}", "open": x, "written": None} for n, x in enumerate(days)]
+        self.assertEqual([x["line"] for x in self.view(three)["hours"]["week"]], ["Today: 00:10 to 05:45, 08:05 to 09:20, 14:50 to 17:05.", "Fri 12: closed all day.", "Sat 13: 00:10 to 05:45."])
+        self.assertEqual(self.view(three)["hours"]["left"], "Later today: 14:50 to 17:05.")                # it is 09:30
+        days[0] = [[10, 345], [570, 600]]                                                                  # opened this very minute: told by the big words
+        self.assertEqual(self.view(three)["hours"]["left"], "No other open hours today.")
+
+    def test_the_rules_behind_the_hours(self):
+        def rules(need, once, why, first="2027-03-11"):
+            def change(d):
+                d["window"]["start"].update(need=need, once=once)
+                d["window"].update(why=why)
+                d["window"]["week"][0]["day"] = first
+            return self.view(change)["hours"]["rules"]
+        self.assertEqual(rules(None, False, None), "")
+        self.assertEqual(rules(45, True, None), "A release needs 45 open minutes to start, and there is one at most in each stretch of open hours.")
+        self.assertEqual(rules(45, False, {"due": 40, "gap": None, "review": False, "first": True}), "Closed while a job of the app runs or is due within 40 minutes. A release needs 45 open minutes to start.")
+        self.assertEqual(rules(None, False, {"due": 40, "gap": 60, "review": True, "first": True}, "2027-04-01"),
+                         "Closed while a job of the app runs or is due within 40 minutes, and ahead of its review. A gap of less than 60 minutes stays closed. On the 1st it opens only after the monthly jobs.")
 
     def test_the_models_with_what_really_ran(self):
         m = self.view()["models"]
