@@ -209,7 +209,10 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
   jobs.push(async open => {
     // a tap a little later than half a second, when what was brought up has only just come to a stand: still unread
     for (let n = 0; n < 8 && !out.ends.just; n++) {
-      const p = await open('customer?step=sendback', sizes[1]), r = await p.locator('#screen .gone summary').boundingBox(), x = r.x + 60, y = r.y + 10;          // on its words, where a finger goes
+      const p = await open('customer?step=sendback', sizes[1]), what = p.locator('#screen .gone summary');
+      await what.evaluate(e => scrollBy({ top: e.getBoundingClientRect().bottom + 2 - document.querySelector('#screen .foot').getBoundingClientRect().top, behavior: 'instant' }));
+      await still(p);
+      const r = await what.boundingBox(), x = r.x + 60, y = r.y + r.height / 2;
       await p.touchscreen.tap(x, y);
       await pause(530);
       const under = await p.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('details button'), [x, y]);
@@ -240,6 +243,15 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
         return { yes: low('.turn .after p'), risk: low('.facts .level'), line: Math.round(line.top + line.height / 2 - b.top - b.height / 2) };
       });
     }
+  });
+
+  jobs.push(async open => {
+    // the same after it was sent back once, where what is new stands first
+    const p = await open('customer?step=sendback', sizes[2]);
+    await p.locator('#words').fill('Keep the old words');
+    for (const words of ['Send it back', 'later']) { await pause(560); await find(p, words).tap(); }
+    await pause(100);
+    out.again = await p.evaluate(() => ({ at: document.querySelector('#screen .in').dataset.step, yes: Math.round(document.querySelector('#screen .foot').getBoundingClientRect().top - document.querySelector('#screen .turn .after p').getBoundingClientRect().bottom) }));
   });
 
   // 4. typing: the window gets lower as on Android, and the field and its button are both still there
@@ -350,6 +362,8 @@ class ByTouch(unittest.TestCase):
                 self.assertGreaterEqual(got["yes"], 0)
                 self.assertGreaterEqual(got["risk"], 0)
                 self.assertLessEqual(abs(got["line"]), 2)          # beside the buttons, not above one of them
+        self.assertEqual(self.got["again"]["at"], "approve")
+        self.assertGreaterEqual(self.got["again"]["yes"], 0)          # also after it was sent back once
 
     def test_a_press_without_a_finger_always_counts(self):
         self.assertEqual(self.got["twice"]["key"], "scan")

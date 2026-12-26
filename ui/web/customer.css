@@ -459,7 +459,9 @@ textarea:focus{outline:2px solid var(--violet);outline-offset:0}
   [data-on=approve] .asks{padding:8px 16px 10px}
   [data-on=approve] .asks p{margin-bottom:1px}
   [data-on=approve] .asks h2{font-size:19px}
-  [data-on=approve] .turn{display:grid;grid-template-columns:1fr 1fr}
+  [data-on=approve] .turn,[data-on=approve] .new{display:grid;grid-template-columns:1fr 1fr}
+  [data-on=approve] .new>div{padding:6px 16px 8px}
+  [data-on=approve] .new>div+div{border-top:0;border-left:1px solid var(--line)}
   [data-on=approve] .turn>div:only-of-type{grid-column:1/-1}
   [data-on=approve] .turn>div{padding:8px 26px 9px 16px}
   [data-on=approve] .turn .ic+.after{padding:8px 16px 9px 26px;font-size:16px}
