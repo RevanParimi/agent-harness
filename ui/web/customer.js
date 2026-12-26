@@ -56,9 +56,38 @@ const go = (name, given) => () => {
   now.state = state;
   keep();
   draw(false);
+  fresh();
   if (atField(state)) $('#words').focus();
   else ($('#screen .told-once') || $('#screen h2')).focus({ preventScroll: true });
 };
+/* ---------- under a finger ---------- */
+
+/* Every screen has its button in the same place, so the second of two quick taps would press the next one unread: "Put it live" and
+   then GitHub's yes. What came at a tap takes none for half a second. With a mouse only a double click is held back. */
+const UNREAD = 500;
+let came = -UNREAD, down = null;                             // when the screen last changed at a tap; the pointer that went down last
+const fresh = () => { came = performance.now(); };
+function guard(e) {
+  const by = down;
+  down = null;
+  if (!by || by.at - came > UNREAD || !(by.type === 'mouse' ? e.detail > 1 : true)) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+/* a folded part that opens near the foot would open behind it: it is brought up as far as its own name stays on the screen */
+function reveal(part) {
+  if (!part.open) return;
+  const box = $('#screen .in'), own = !NARROW.matches && !full, edge = box.getBoundingClientRect();          // beside the path the screen scrolls by itself
+  const end = own ? edge.bottom : Math.min(innerHeight, NARROW.matches ? $('#screen .foot').getBoundingClientRect().top : innerHeight), r = part.getBoundingClientRect();
+  const by = Math.min(r.bottom + 10 - end, r.top - (own ? edge.top : 0) - 10);
+  if (by > 0) (own ? box : window).scrollBy({ top: by, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+}
+/* the keyboard came up and the window is lower: what is typed into is not left behind the foot (Android; an iPhone brings it up itself) */
+function typing() {
+  const e = document.activeElement;
+  if (NARROW.matches && e && e.matches('#screen input:not([type=radio],[type=checkbox]),#screen textarea')) e.scrollIntoView({ block: 'nearest' });
+}
+
 /* the step a screen lights: the account belongs to Connect, but opened from the settings to home */
 const place = () => now.step === 'account' && now.state.back === 'settings' ? J.HOME : J.stepOf(now.step);
 const main = (text, name, given) => button('main', text, go(name, given));
@@ -217,7 +246,7 @@ function growing(title, name, kind, rows, hint) {
     return box;
   }
   const form = el('form', 'adder'), text = el('input'), send = el('button', 'put', 'Add');
-  Object.assign(text, { type: 'text', id: 'more', maxLength: 160, placeholder: hint });
+  Object.assign(text, { type: 'text', id: 'more', enterKeyHint: 'done', maxLength: 160, placeholder: hint });
   text.setAttribute('aria-label', title + ': one more');
   send.type = 'submit';
   form.onsubmit = e => {
@@ -353,6 +382,7 @@ const screens = {
     const box = el('input'), label = el('label', '', 'Your email address');
     Object.assign(box, { type: 'email', id: 'words', autocomplete: 'email', placeholder: J.MAIL, value: s.mail || '' });
     box.setAttribute('inputmode', 'email');
+    box.enterKeyHint = 'send';
     label.htmlFor = 'words';
     const form = el('form', 'write');
     form.noValidate = true;                    // the page says it itself, in its own words
@@ -685,6 +715,7 @@ const screens = {
     const box = el('input'), label = el('label', '', 'Their email address'), form = el('form', 'write'), send = el('button', 'main', 'Send the invitation');
     Object.assign(box, { type: 'email', id: 'words', autocomplete: 'off', placeholder: 'ines@crumb.example', value: s.guest.mail });
     box.setAttribute('inputmode', 'email');
+    box.enterKeyHint = 'send';
     box.oninput = () => { now.state = J.act('invite', now.state, 'typing', box.value).state; keep(); };
     label.htmlFor = 'words';
     form.noValidate = true;
@@ -947,6 +978,7 @@ function show(step, state) {
   if (['out', 'gone'].includes(state.told)) era++;
   history.pushState({ state, era }, '', address(step));
   arrive(true);
+  fresh();
 }
 /* a step chosen on the path or with the arrows, not reached by the screen's own button: shown in a state that can be */
 const jump = step => (flush(), step === 'home' && J.leads(now.step, 'home') ? go('home')() : show(step, step ? J.opened(step, now.state).state : now.state));
@@ -989,6 +1021,10 @@ function start() {
   NARROW.addEventListener('change', () => draw(false));
   $('#page').setAttribute('aria-busy', false);
   let width = innerWidth, again = 0;
+  addEventListener('pointerdown', e => { down = { at: performance.now(), type: e.pointerType }; }, true);
+  $('#screen').addEventListener('click', guard, true);
+  $('#screen').addEventListener('click', e => { const s = e.target.closest('summary'); if (s) requestAnimationFrame(() => reveal(s.parentElement)); });
+  addEventListener('resize', typing);
   addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; clearTimeout(again); again = setTimeout(Glass.glass, 250); } });
   document.fonts.load('500 14px F').catch(() => {}).then(() => requestAnimationFrame(() => setTimeout(Glass.glass, 0)));
 }

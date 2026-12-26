@@ -393,6 +393,7 @@ textarea:focus{outline:2px solid var(--violet);outline-offset:0}
 
 /* ---------- a phone, or a tablet held upright: one thing at a time ---------- */
 @media (max-width:920px),(max-height:500px) and (max-width:1000px){
+  html{scroll-padding-bottom:180px}          /* the foot and the example's line: a field that is brought up comes above both */
   #page{display:block;width:100%;margin:0;border-radius:0;box-shadow:none;background:none;padding:0;min-height:100vh}
   /* the same veil as on the harness's own pages: the words stay readable on the glass */
   header{padding:calc(10px + env(safe-area-inset-top,0px)) 20px 42px;margin-bottom:-22px;background:linear-gradient(180deg,rgba(226,232,252,.2),rgba(226,232,252,.66) 40%)}
@@ -451,6 +452,12 @@ textarea:focus{outline:2px solid var(--violet);outline-offset:0}
   .write label{margin-bottom:4px}
   input[type=email]{height:44px}
   #note{max-width:680px;order:0;padding-bottom:8px}
+  html{scroll-padding-bottom:124px}
+}
+/* the keyboard is up on a phone held sideways: the little that is left is for what is typed, and the button comes with a swipe */
+@media (max-height:260px) and (max-width:1000px){
+  .foot,#walk{position:static}
+  html{scroll-padding-bottom:8px}
 }
 /* on a phone the words under a fact have the whole width, so that all of them are seen at once */
 @media (max-width:560px){
