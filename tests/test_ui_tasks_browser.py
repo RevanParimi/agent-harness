@@ -85,6 +85,9 @@ const base = process.argv[1], out = {}, errors = [];
   out.first = [await text(p, '#next h2'), await text(p, '#next .name'), await text(p, '#next .sub')];
   out.others = [await text(p, '#ready h2'), await texts(p, '#ready .name')];
   out.arrows = await p.evaluate(() => [...document.querySelectorAll('#page .tk')].filter(b => getComputedStyle(b, '::after').content !== '"›"').length);
+  // in no row does a text lie on another, or under the arrow
+  out.over = [await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return r.getBoundingClientRect(); }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
+    return all.some(r => r.right > end) || all.some((r, i) => all.slice(i + 1).some(o => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6)); }).map(b => b.dataset.k); })];
   // no word of what the owner is asked is cut
   out.whole = await p.evaluate(() => [...document.querySelectorAll('#word .tk span')].filter(e => getComputedStyle(e).overflow !== 'visible' || e.scrollWidth > e.clientWidth + 1).length);
   out.same2 = await p.evaluate(() => new Set(['#now', '#next'].map(s => getComputedStyle(document.querySelector(s + ' .name')).fontSize)).size);
@@ -200,6 +203,8 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('tasks', 390, 844);
   out.order = [];
   for (const s of ['#word', '#lists', '#next', '#now', '#ready', '#waiting', '#live']) out.order.push(await top(p, s));
+  out.over.push(await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return r.getBoundingClientRect(); }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
+    return all.some(r => r.right > end) || all.some((r, i) => all.slice(i + 1).some(o => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6)); }).map(b => b.dataset.k); }));
   const seenTitle = p => p.locator('#word .t').evaluate(e => e.offsetWidth > 1);
   out.title = await seenTitle(p);
   await click(p, '[data-k="next:API-3"]');
@@ -307,7 +312,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["first"], ["Should come next", "Title of API-3", "API-3 · P1 · named in the autopilot’s note"])
         self.assertEqual(self.got["others"], ["Can also start", ["A blue button for the first page"]])
         self.assertEqual(self.got["many"], [3, "All 5 in progress", 5])
-        self.assertEqual(self.got["arrows"], 0)
+        self.assertEqual((self.got["arrows"], self.got["over"]), (0, [[], []]))
         self.assertEqual((self.got["html"], self.got["taskHtml"]), (0, 0))
         self.assertEqual(self.got["fold"], [True, True])
 

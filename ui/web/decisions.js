@@ -8,7 +8,7 @@ const { $, el, button, tip, ist, count, nameOf, colour, keyed } = Parts;
 const { filters } = Shell, { filter } = filters;
 const page = () => Shell.phone() ? 6 : 20;   // summaries before "more"; few on a phone, where the bars and the tasks come after them
 const FEW = 4, TASKS = 6;                  // shown before "more": decisions of one summary, tasks
-const FIRST = () => Shell.phone() ? 3 : 8; // open questions on the page itself
+const FIRST = () => Shell.phone() ? 3 : 6; // open questions on the page itself
 const STATE = { open: 'No answer on record', old: 'Older, no answer', again: 'Asked again', settled: 'No longer asked' };
 const LISTS = { took: 'Decisions', asks: 'Questions' };
 

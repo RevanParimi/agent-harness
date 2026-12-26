@@ -84,6 +84,8 @@ const base = process.argv[1], out = {}, errors = [];
   // 1. a computer: what waits comes first
   let p = await open('decisions');
   out.head = await text(p, 'h1');
+  out.over = [await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return r.getBoundingClientRect(); }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
+    return all.some(r => r.right > end) || all.some((r, i) => all.slice(i + 1).some(o => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6)); }).map(b => b.dataset.k); })];
   out.rows = await texts(p, '#waits .asks2 .tk');
   out.arrows = await p.evaluate(() => [...document.querySelectorAll('#waits .asks2 .tk')].filter(b => getComputedStyle(b, '::after').content !== '"›"').length);
   out.html = await p.locator('#page i:not([style]):not(.past), #took .points b').count();
@@ -179,6 +181,8 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 7. a phone: the open questions in a sheet, shut by Back; the filter's button in this page's words
   p = await open('decisions', 390, 844);
+  out.over.push(await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return r.getBoundingClientRect(); }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
+    return all.some(r => r.right > end) || all.some((r, i) => all.slice(i + 1).some(o => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6)); }).map(b => b.dataset.k); }));
   out.phoneCards = await p.locator('#waits .asks2 .tk').count();
   out.phonePanel = [await text(p, '#waits h2'), await p.locator('#waits .mut', { hasText: 'closes it' }).count()];
   await click(p, '[data-k=waits]');
@@ -217,7 +221,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.tablet = await p.locator('#waits .asks2 .tk').evaluateAll(all => [all.length, new Set(all.map(e => e.getBoundingClientRect().left)).size]);
   await p.context().close();
 
-  // more than there is room for: eight on a computer, three on a phone, and the heading says of how many
+  // more than there is room for: six on a computer, three on a phone, and the heading says of how many
   const many = got => { const q = got.entries.find(e => e.asks && e.asks.state === 'open'); return { ...got, entries: [...got.entries, ...Array.from({ length: 9 }, (_, n) => ({ ...q, id: 'm' + n }))] }; };
   out.many = [];
   for (const [w, h] of [[1440, 900], [390, 844]]) {
@@ -268,12 +272,12 @@ class Browser(unittest.TestCase):
     def test_what_there_is_no_room_for_is_counted_and_the_rule_is_in_the_list(self):
         self.assertEqual(self.got["phonePanel"], ["3 recent questions with no answer on record", 0])
         self.assertEqual(self.got["sheetRule"], ["3 recent questions with no answer on record", 1])
-        self.assertEqual(self.got["many"], [["The newest 8 of 12 recent questions", 8, "Read all 12 in full"], ["The newest 3 of 12 recent questions", 3, "Read all 12 in full"]])
+        self.assertEqual(self.got["many"], [["The newest 6 of 12 recent questions", 6, "Read all 12 in full"], ["The newest 3 of 12 recent questions", 3, "Read all 12 in full"]])
 
     def test_the_open_questions_come_first_newest_first_and_as_text(self):
         self.assertEqual(self.got["head"], "3 recent questions have no answer on record. 8 decisions were taken for you since Sunday evening.")
         self.assertEqual(self.got["rows"], ["May I sign in again? The login · Sun 30 Mar 20:30", "May <i>it</i> go live? · And when? WEB-28 · Fri 28 Mar 20:00", "Shall the blue one stay? WEB-27 · Thu 27 Mar 20:00"])
-        self.assertEqual(self.got["arrows"], 0)
+        self.assertEqual((self.got["arrows"], self.got["over"]), (0, [[], []]))
         self.assertEqual(self.got["cards"], ["The login asked Sun 30 Mar 20:30 May I sign in again? Read the summary",
                                              "WEB-28 asked Fri 28 Mar 20:00 May <i>it</i> go live? And when? Open the session",
                                              "WEB-27 asked Thu 27 Mar 20:00 Shall the blue one stay? Open the session"])

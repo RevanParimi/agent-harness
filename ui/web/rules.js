@@ -33,7 +33,6 @@ const panel = (id, title, side) => {
 /* a row that opens what it names; `inner`: it stands in a list beside the page, to which its Back leads */
 function row(id, inside, { inner, key } = {}) {
   const k = key || (inner ? 'in:' : 'rule:') + id, b = keyed(k, button('tk flat op', null, () => read(id, k, inner && reading)));
-  if (reading && reading.id === id && !key) b.classList.add('on');
   b.append(...inside);
   return b;
 }
@@ -47,7 +46,7 @@ function may() {
   for (const k of view.key) { const s = words('', k.says); s.prepend(mark(k.mark)); key.append(s); }
   p.firstChild.append(key);
   for (const place of view.places) {
-    const col = el('section', 'mcol ' + place.key), list = el('ul');
+    const col = el('section', 'mcol ' + (place.key === 'ask' ? 'asked' : place.key)), list = el('ul');
     const add = (id, kind, name, sub, extra, how) => { const li = el('li'), what = words('what'); what.append(name, ...(sub ? [words('sub', sub)] : []), ...extra); li.append(row(id, [mark(kind), what], how)); list.append(li); };
     if (place.key === 'ask') for (const [n, a] of (view.asks || []).entries()) add('asks', 'note', words('name', a.name), a.more, [], { key: 'rule:asks:' + n });
     for (const r of place.list) {
@@ -100,7 +99,7 @@ function hours() {
   const h = view.hours, p = panel('hours', 'When the app may go out');
   if (!h) { p.append(el('p', 'mut', 'The hours cannot be read.')); return p; }
   const week = el('div', 'week');
-  week.append(day(h, h.week[0]), axis());
+  week.append(axis(), day(h, h.week[0]));
   p.append(state(h), week, more('week', h.more));
   return p;
 }
@@ -112,7 +111,7 @@ function weekFull(root) {
   one('seen', 'Open');
   if (h.other) one('noted', 'In your instructions only');
   one('out', 'Now');
-  week.append(...h.week.map(d => day(h, d)), axis());
+  week.append(axis(), ...h.week.map(d => day(h, d)));
   root.append(state(h), week, key);
   if (h.note) root.append(el('p', 'note1', h.note));
   root.append(...h.rules.map(text => el('p', 'words', text)));
@@ -185,21 +184,23 @@ const LISTS = { asks: asksFull, week: weekFull, models: modelsFull, halts: waits
 function read(id, from, up) {
   if (up) back = { id: up.id, y: $('#detail').scrollTop, from };
   reading = { id, from: from || (reading && reading.from) || 'rule:' + id, up };
-  render();
+  sheet();
   $('#detail .dx').focus({ preventScroll: true });
 }
 function shut() {
   const { from, up } = reading;
   if (up && !Shell.left()) { history.back(); return; }       // to the list it was opened from: that has an address too
   reading = null;
-  render();
+  sheet();
   if (asked() && !Shell.left()) Shell.move('rules', () => {}, { instead: true });
   const again = from && document.querySelector(`[data-k="${CSS.escape(from)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
 
+/* what opens beside the page leaves the page as it is, but for the row that is marked: a tap answers at once on a slow phone */
 function sheet() {
   const root = $('#detail');
+  for (const b of document.querySelectorAll('#page .tk')) b.classList.toggle('on', !!reading && b.dataset.k === 'rule:' + reading.id);
   if (!reading && root.hidden) return;
   const same = !root.hidden && root.dataset.id === (reading ? reading.id : ''), scrolled = root.scrollTop;
   root.dataset.id = reading ? reading.id : '';

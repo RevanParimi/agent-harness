@@ -369,6 +369,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .pill.op{padding-inline-end:32px}
 .asks2 .tk{width:auto;margin:0;padding:9px 32px 9px 14px;border-radius:9px;background:#fff;color:var(--ink)}
 .asks2 .name{font-size:15px;line-height:1.35}
+@media(min-width:761px){.asks2 .name{-webkit-line-clamp:2}}
 .ask1{display:flex;flex-direction:column;min-width:0;padding:14px 16px;border-radius:12px;background:#fff;color:var(--ink);overflow-wrap:anywhere}
 .ask1 .mut{margin-top:2px}
 .said1{margin-top:8px;font-size:16px;line-height:1.42}
@@ -493,6 +494,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #word .wfeet{flex:1 1 420px;min-width:0;margin:0;gap:10px}
 #word .tk{flex:1 1 260px;width:auto;min-width:0;max-width:100%;margin:0;padding:8px 14px;border-radius:9px;background:#fff;color:var(--ink);min-height:44px}
 #word .tk .name{font-size:15px}
+#word .tk.op{padding-inline-end:32px}
 #word .asks{font-size:14px}          /* the words to say, whole */
 .tk .late{color:var(--ink);font-weight:500}
 #lists{grid-column:1/-1;display:flex;scroll-margin-top:16px}
@@ -515,7 +517,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 .step>h2+h3{margin-top:7px}
 .step>.for.you{justify-self:start;padding:1px 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
 .plainrow .name{font-weight:400}
-.num{padding-inline-start:52px}
+.tk.num{padding-inline-start:52px}
 .num .n{position:absolute;inset-inline-start:8px;top:7px;min-width:34px;font-size:20px;font-weight:500;letter-spacing:-.015em;line-height:1.25;font-variant-numeric:tabular-nums}
 .num.you .name{display:inline-block;margin-left:-9px;padding:0 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
 #live{grid-column:span 4;align-self:start}
@@ -841,7 +843,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .mays .tk .name{font-weight:400}
 .mays li+li .tk{border-top:1px solid #EEEBF5;border-radius:0}
 .mays .bad{display:inline-block!important;margin-top:5px;padding:2px 9px;border-radius:6px;background:#FBE4E8;color:#8E1A30;font-size:14px;font-weight:500}
-.mcol.ask>.mut{margin-top:8px;padding-top:10px;border-top:1px solid #EEEBF5}
+.mcol.asked>.mut{margin-top:8px;padding-top:10px;border-top:1px solid #EEEBF5}
 .foot1{margin-top:14px;padding-top:12px;border-top:1px solid #EEEBF5}
 .vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #hours,#who,#halts{display:flex;flex-direction:column}
@@ -851,7 +853,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .week{margin:14px 0 12px}
 .wd{display:grid;grid-template-columns:58px minmax(0,1fr);gap:3px 0;align-items:center;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums}
 .wd+.wd{margin-top:11px}
-.wd:first-child .wl{color:var(--ink);font-weight:500}
+.hx+.wd .wl{color:var(--ink);font-weight:500}
 .wd .ws{grid-column:2;line-height:1.35;color:var(--ink)}
 .wt{position:relative;height:18px;border-radius:5px;background:#F1EEF8}
 .wt i{position:absolute;top:0;bottom:0;border-radius:4px}
@@ -859,7 +861,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .wt.both .wo{bottom:8px;border-radius:3px}
 .wt .ww{top:12px;border-radius:2px;background:#8E86A8}
 .wt .wn{width:2px;margin-left:-1px;top:-5px;bottom:-5px;border-radius:1px;background:var(--ink)}
-.hx{position:relative;height:18px;margin:5px 0 0 58px;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.hx{position:relative;height:18px;margin:0 0 3px 58px;font-size:13px;color:var(--ink2);font-variant-numeric:tabular-nums}
 .hx span{position:absolute;transform:translateX(-50%)}
 .hx span:first-child{transform:none}
 .hx span:last-child{transform:translateX(-100%)}
@@ -884,7 +886,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .halts1>div{padding:11px 0}
 .halts1 dt{font-size:20px;font-weight:500;font-variant-numeric:tabular-nums}
 .halts1 dd{margin:0;font-size:16px;line-height:1.4;color:var(--ink2)}
-.first3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 34px;margin-top:6px}
+.first3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 34px;margin-top:6px;align-items:start}
 #yours .tk{border-top:0}
 .what{min-width:0}
 .what>.gist{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--ink);margin-top:3px}
@@ -1160,6 +1162,8 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #word .t.heard{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}      /* the headline has just said it; what comes next is to be read without scrolling */
   #word .short{display:flex;flex-wrap:wrap;align-items:baseline;align-content:center;gap:0 8px}
   #word .short .asks{color:var(--ink2)}
+  #word .tk:not(.short)>:is(.asks,.sub){display:inline}      /* the task's number ends the words: a line less above what comes next */
+  #word .tk:not(.short)>.sub{margin-inline-start:7px}
   #word .wfeet{flex-basis:100%}
   #word .tk{flex-basis:100%}
   #lists .seg{flex:1}

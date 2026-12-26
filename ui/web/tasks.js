@@ -7,7 +7,7 @@ const { $, el, button, tip, count, nameOf, keyed } = Parts;
 const { begun } = DecisionLogic;
 const { filters } = Shell, { filter } = filters;
 const DONE = 20;                            // shown before "more"
-const FEW = 3, MATCHES = 8;                 // tasks of a step on the page, before all are asked for; matches that wait and are shown one by one
+const FEW = 3, MATCHES = 8;                 // tasks of a step on the page, before all are asked for (never for one more); matches that wait and are shown one by one
 const LISTS = { plan: 'open', aside: 'set aside', done: 'done' };
 const FOR = { you: 'Your word', date: 'A set day', turn: 'Its turn, in your order', run: 'A background run', task: 'Another task', stuck: 'A task that was set aside', said: 'Another reason', later: 'You put it off' };
 const BY = { past: 'Past their last day', soon: 'Within 7 days', later: 'Later, or no day' };
@@ -84,8 +84,8 @@ function queue() {
     part.append(el('h2', '', name), ...rows.filter(Boolean));
     p.append(part);
   };
-  const some = (list, few, key, name, draw) => [...list.slice(0, few).map(draw), list.length > few && opens(key, 'rest', name(list.length))];
-  if (v.doing.length) step('now', 'In progress', ...some(v.doing, FEW, 'doing', n => `All ${n} in progress`, v.doing.length > FEW ? plainly('now') : t => working(t, 'big1')));
+  const some = (list, few, key, name, draw) => [...list.slice(0, list.length > few + 1 ? few : list.length).map(draw), list.length > few + 1 && opens(key, 'rest', name(list.length))];
+  if (v.doing.length) step('now', 'In progress', ...some(v.doing, FEW, 'doing', n => `All ${n} in progress`, v.doing.length > FEW + 1 ? plainly('now') : t => working(t, 'big1')));
   else if (!v.filtered) step('now', 'In progress', el('p', 'mut', 'No task is in progress in the planning file.'));
   const t = v.comes;
   if (t || !v.filtered) step('next', 'Should come next', t ? row(t, 'next', 'big1', words('name', t.title), words('sub', meta(t, v.named ? 'named in the autopilot’s note' : 'first in the planning file', behind(t))))

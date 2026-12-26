@@ -304,7 +304,7 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
   Before 5 Dec no summary had a run id: one that cannot be linked and does not say "manual" is "Not recorded".
 
 ## What the page says (`web/decisionlogic.js`, `web/decisions.js`; tests `tests/test_ui_decisions_page.py`, `tests/test_ui_decisions_browser.py`)
-- **The recent questions with no answer come first and follow no filter, night or search.** Eight on a computer, three on a phone, newest first, a row each (three lines at most); a row, or "Read all", opens
+- **The recent questions with no answer come first and follow no filter, night or search.** Six on a computer, three on a phone, newest first, a row each (two lines at most, three on a phone); a row, or "Read all", opens
   every one in full beside the page, at that one. With a filter, a search or a night chosen they are one line, so that what was asked for is in sight.
 - **The headline** says those, and what was decided since the newest night began; the whole log's sum is the grey line under it.
 - **Decisions and Questions** are two lists of the same summaries, by night. Every count in the menus, the bars and the tasks is of the list on screen.

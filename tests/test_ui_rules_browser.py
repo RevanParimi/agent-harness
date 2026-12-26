@@ -61,7 +61,17 @@ const base = process.argv[1], out = {}, errors = [];
   out.menu = await p.locator('.pl.on').innerText();
   out.unbuilt = await p.locator('#later-pages').isVisible();
   out.columns = await p.evaluate(() => [...document.querySelectorAll('.mcol')].map(c => [c.querySelector('h3').textContent, c.querySelectorAll('.tk').length]));
-  out.asks = await p.evaluate(() => [...document.querySelectorAll('.mcol.ask .what')].map(w => [...w.children].map(x => x.firstChild.textContent)));
+  out.asks = await p.evaluate(() => [...document.querySelectorAll('.mcol.asked .what')].map(w => [...w.children].map(x => x.firstChild.textContent)));
+  // a tap opens the rule and draws only what is beside the page
+  await p.evaluate(() => { document.querySelector('#may').dataset.same = 'yes'; });
+  await p.click('[data-k="rule:push"]');
+  out.redrawn = [await p.locator('#may').getAttribute('data-same'), await p.locator('#page .tk.on').evaluateAll(all => all.map(e => e.dataset.k))];
+  await p.click('#detail .dx');
+  out.redrawn.push(await p.locator('#may').getAttribute('data-same'), await p.locator('#page .tk.on').count());
+  out.over = [await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return r.getBoundingClientRect(); }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
+    return all.some(r => r.right > end) || all.some((r, i) => all.slice(i + 1).some(o => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6)); }).map(b => b.dataset.k); })];
+  // the four columns begin at one height, and the scale of the day stands over its bar
+  out.level = [await p.evaluate(() => new Set([...document.querySelectorAll('.mcol h3')].map(e => Math.round(e.getBoundingClientRect().bottom))).size), await p.evaluate(() => { const y = s => document.querySelector(s).getBoundingClientRect(); return y('#hours .hx').bottom <= y('#hours .wt').top && y('#hours .wt').top - y('#hours .hx').bottom < 8; })];
   out.key = await texts(p, '#may .rkey > span');
   out.arrows = await p.evaluate(() => [...document.querySelectorAll('#page .tk')].filter(b => getComputedStyle(b, '::after').content !== '"›"').length);
   out.cut = await p.evaluate(() => [...document.querySelectorAll('#may .sub,#may .name,#page .rest')].filter(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflow === 'hidden' || /…|\.\.\./.test(x.textContent)).length);
@@ -119,6 +129,8 @@ const base = process.argv[1], out = {}, errors = [];
 
   p = await open('rules', 390, 844);
   out.phone = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, small: [...document.querySelectorAll('#page button')].filter(b => b.offsetHeight < 40).length }));
+  out.over.push(await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return r.getBoundingClientRect(); }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
+    return all.some(r => r.right > end) || all.some((r, i) => all.slice(i + 1).some(o => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6)); }).map(b => b.dataset.k); }));
   await p.locator('[data-k="rule:yours"]').tap();
   await p.locator('#detail .tk').first().tap();
   await p.goBack();
@@ -136,7 +148,7 @@ const base = process.argv[1], out = {}, errors = [];
 
   const as = change => async route => { const reply = await route.fetch(), d = await reply.json(); change(d); await route.fulfill({ response: reply, json: d }); };
   p = await open('rules', 1440, 900, as(d => { d.tried.force.refused = false; d.window = null; d.grants = d.words = d.asks = null; d.ran = null; d.unread = ['window', 'instructions', 'log']; }));
-  out.noAsk = await p.locator('.mcol.ask').innerText();
+  out.noAsk = await p.locator('.mcol.asked').innerText();
   out.broken = { head: await head(p), warn: await p.locator('.warn1').innerText(), bad: await texts(p, '#may .bad'), hours: await p.locator('#hours').innerText(), yours: await p.locator('#yours').innerText(), who: await p.locator('#who').innerText() };
   await p.context().close();
   p = await open('rules', 1440, 900, route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The harness\'s rules cannot be read."}' }));
@@ -169,6 +181,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(g["columns"], [["By itself", 4], ["After asking you", 4], ["Within a limit", 7], ["Never", 5]])
         self.assertEqual(g["asks"], [["What only you can do", "Your mailbox, a login"], ["Jobs, messages to users"], ["Scope you set", "A story, changing their targets"], ["Anything that cannot be undone"]])
         self.assertEqual(g["key"], ["6 held by code", "4 held in part", "Only written: 2 limits, and all 4 things it must ask you"])
+        self.assertEqual(g["redrawn"], ["yes", ["rule:push"], "yes", 0])
+        self.assertEqual((g["over"], g["level"]), ([[], []], [1, True]))
         self.assertEqual((g["arrows"], g["cut"]), (0, 0))                 # every row that opens says so, and none of its words is cut
 
     def test_every_mark_is_drawn_whole(self):
