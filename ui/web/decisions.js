@@ -289,8 +289,9 @@ function summaries(box, from) {
       to.setAttribute('role', 'group');
       to.setAttribute('aria-label', 'Further down in this night');
       for (const p of group.all.slice(1)) {
-        const b = keyed(`to:${group.night}:${p.key}`, button('chip1', p.short, () => jump(box, group.night, p)));
-        b.append(el('b', '', p.count || p.drafted));
+        const b = keyed(`to:${group.night}:${p.key}`, button('chip1', '↓ ' + p.short, () => jump(box, group.night, p)));
+        b.setAttribute('aria-label', `Go to ${p.short}, ${amount(p)}`);
+        b.append(el('b', '', [(p.count || !p.drafted) && p.count, p.drafted && count(p.drafted, 'proposal')].filter(Boolean).join(' + ')));
         to.append(b);
       }
       part.append(to);

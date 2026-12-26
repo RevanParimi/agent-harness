@@ -284,8 +284,8 @@ const base = process.argv[1], out = {}, errors = [];
 
   // the later parts of a long night are named before the first, and one tap leads there, though they were not drawn yet
   p = await open('decisions', 390, 844, got => { if (!got.entries) return got; const of = id => got.entries.find(e => e.id === id), first = of('t30'); Object.assign(of('t29'), { night: '2025-03-30', lane: 'light' });
-    return { ...got, entries: [...got.entries, ...Array.from({ length: 12 }, (_, n) => ({ ...first, id: 'more' + n }))] }; });
-  out.jump = [await p.locator('.jumps').first().locator('button').evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ').trim())), await p.locator('.dec.line').count(), await p.locator('.jumps button').evaluateAll(all => all.every(e => e.offsetHeight >= 44))];
+    return { ...got, entries: [...got.entries, ...Array.from({ length: 12 }, (_, n) => ({ ...first, id: 'more' + n })), { ...first, id: 'drafted', lane: null, asks: null, draft: true, took: ['Yes?'] }] }; });
+  out.jump = [await p.locator('.jumps').first().locator('button').evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ').trim())), await p.locator('.dec.line').count(), await p.locator('.jumps button').evaluateAll(all => all.every(e => e.offsetHeight >= 44)), await p.locator('.jumps button').first().getAttribute('aria-label')];
   await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
   await p.locator('[data-k="to:2025-03-30:2"]').tap(); await p.waitForTimeout(200);
   out.jump.push(await p.locator('.dec.line').count(), await p.locator('#took').getAttribute('data-same'), await p.evaluate(() => document.activeElement.dataset.k),
@@ -369,7 +369,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["kept1"], [1, "In short again"])           # Back brings it opened
 
     def test_a_tap_leads_to_a_later_part_of_a_long_night(self):
-        self.assertEqual(self.got["jump"], [["Other work1", "Light and chats2"], 0, True, 1, "yes", "part:2025-03-30:2", True])
+        self.assertEqual(self.got["jump"], [["↓ Other work1 + 1 proposal", "↓ Light and chats2"], 0, True, "Go to Other work, 1 decision and 1 proposal", 1, "yes", "part:2025-03-30:2", True])
 
     def test_an_optional_question_is_marked_wherever_it_stands(self):
         note, row, marks, cards, badges, lines = self.got["optional"]
