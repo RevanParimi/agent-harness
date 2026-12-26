@@ -1,4 +1,4 @@
-"""The Rules page driven in a browser (SCR-10): the three columns, one rule, one decision, the hours, a phone, and files that are not there.
+"""The Rules page driven in a browser (SCR-10): the four columns, one rule, one decision, the lists beside the page, the hours, a phone, and files that are not there.
 An invented harness, the real server, headless Chromium. Skipped where Playwright is not installed.
 """
 from __future__ import annotations
@@ -61,23 +61,19 @@ const base = process.argv[1], out = {}, errors = [];
   out.menu = await p.locator('.pl.on').innerText();
   out.unbuilt = await p.locator('#later-pages').isVisible();
   out.columns = await p.evaluate(() => [...document.querySelectorAll('.mcol')].map(c => [c.querySelector('h3').textContent, c.querySelectorAll('.tk').length]));
-  out.asks = await texts(p, '.askfor li');
+  out.asks = await p.evaluate(() => [...document.querySelectorAll('.mcol.ask .what')].map(w => [...w.children].map(x => x.firstChild.textContent)));
+  out.key = await texts(p, '#may .rkey > span');
+  out.arrows = await p.evaluate(() => [...document.querySelectorAll('#page .tk')].filter(b => getComputedStyle(b, '::after').content !== '"›"').length);
+  out.cut = await p.evaluate(() => [...document.querySelectorAll('#may .sub,#may .name,#page .rest')].filter(x => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflow === 'hidden' || /…|\.\.\./.test(x.textContent)).length);
   out.bar = await p.locator('#bar').isVisible();
-  out.week = await p.evaluate(() => [...document.querySelectorAll('.wd')].map(d => [d.querySelector('.wl').textContent, d.querySelectorAll('.wo').length, d.querySelectorAll('.ww').length, d.querySelectorAll('.wn').length]));
+  out.card = await p.locator('#hours').innerText();
   out.marks = await p.evaluate(() => [...document.querySelectorAll('svg.rk')].map(m => { const r = m.getBoundingClientRect(), c = m.querySelector('circle').getBoundingClientRect(); return [m.getAttribute('class'), Math.round(r.width), Math.round(r.height), c.width > 17]; }));
   out.now = await p.evaluate(() => { const t = document.querySelector('.wt').getBoundingClientRect(), n = document.querySelector('.wn').getBoundingClientRect(); return (n.left + n.width / 2 - t.left) / t.width; });
-  const told = () => p.locator('#hours .told').innerText(), monday = p.locator('.wd').nth(4);
-  out.told = [await told()];
-  await monday.hover();
-  out.told.push(await told());
-  await p.locator('h1').hover();
-  out.told.push(await told());
-  await monday.click();
-  await p.locator('h1').hover();
-  out.told.push(await told(), await monday.getAttribute('aria-pressed'), await p.evaluate(() => document.activeElement.dataset.k.slice(0, 4)));
-  await monday.click();
-  await p.locator('h1').hover();
-  out.told.push(await told());
+  await p.locator('[data-k="rule:week"]').click();
+  out.week = await p.evaluate(() => [...document.querySelectorAll('#detail .wd')].map(d => [d.querySelector('.wl').textContent, d.querySelectorAll('.wo').length, d.querySelectorAll('.ww').length, d.querySelectorAll('.wn').length]));
+  out.figures = await texts(p, '#detail .wd .ws');
+  out.weekText = await p.locator('#detail').innerText();
+  await p.keyboard.press('Escape');
   out.bold = await p.locator('#yours b').count();
   await p.locator('[data-k="rule:force"]').click();
   out.rule = { at: p.url().split('/').pop(), text: await p.locator('#detail').innerText(), focus: await p.evaluate(() => document.activeElement.className) };
@@ -86,10 +82,30 @@ const base = process.argv[1], out = {}, errors = [];
   await p.locator('[data-k="rule:account"]').click();
   out.written = await p.locator('#detail').innerText();
   await p.locator('#detail .dx').click();
-  out.before = await p.locator('#yours .tk').count();
-  await p.locator('[data-k=more]').click();
-  out.after = await p.locator('#yours .tk').count();
-  await p.locator('[data-k="rule:d-beta-grant"]').click();
+  await p.locator('[data-k="rule:scan"]').click();
+  out.scan = await texts(p, '#detail .tries li');
+  await p.locator('#detail .dx').click();
+  for (const id of ['asks:0', 'models', 'halts']) {
+    await p.locator(`[data-k="rule:${id}"]`).click();
+    out[id] = await p.locator('#detail').innerText();
+    await p.locator('#detail .dx').click();
+    await p.waitForTimeout(100);
+    out[id + ':focus'] = await p.evaluate(() => document.activeElement.dataset.k);
+  }
+  out.first = await texts(p, '#yours .tk');
+  await p.locator('[data-k="rule:yours"]').click();
+  out.all = await p.locator('#detail .tk').count();
+  out.bare = await p.evaluate(() => [...document.querySelectorAll('#detail .tk')].filter(b => !b.querySelector('.gist').textContent.trim()).length);
+  out.boldAll = await p.locator('#detail b').count();
+  const last = p.locator('#detail .tk').last(), lastKey = await last.getAttribute('data-k');
+  await last.scrollIntoViewIfNeeded();
+  const far = await p.evaluate(() => document.querySelector('#detail').scrollTop);
+  await last.click();
+  out.inner = [p.url().split('=').pop(), await p.locator('#detail .dx').innerText()];
+  await p.locator('#detail .dx').click();
+  await p.waitForTimeout(250);
+  out.again = [p.url().split('/').pop(), await p.locator('#detail h2').innerText(), Math.abs(await p.evaluate(() => document.querySelector('#detail').scrollTop) - far) < 3, far > 0, await p.evaluate(() => document.activeElement.dataset.k) === lastKey];
+  await p.locator('[data-k="in:d-beta-grant"]').click();
   out.decision = await p.locator('#detail').innerText();
   await p.context().close();
 
@@ -103,8 +119,14 @@ const base = process.argv[1], out = {}, errors = [];
 
   p = await open('rules', 390, 844);
   out.phone = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, small: [...document.querySelectorAll('#page button')].filter(b => b.offsetHeight < 40).length }));
-  await p.locator('.wd').nth(4).tap();
-  out.tapped = await p.locator('#hours .told').innerText();
+  await p.locator('[data-k="rule:yours"]').tap();
+  await p.locator('#detail .tk').first().tap();
+  await p.goBack();
+  await p.waitForTimeout(250);
+  out.levels = [await p.locator('#detail h2').innerText()];
+  await p.goBack();
+  await p.waitForTimeout(250);
+  out.levels.push(await p.locator('#detail').isHidden(), p.url().split('/').pop());
   await p.locator('[data-k="rule:scan"]').tap();
   out.sheet = [await p.locator('#detail').isVisible(), await p.locator('#scrim').isVisible()];
   await p.goBack();
@@ -114,20 +136,9 @@ const base = process.argv[1], out = {}, errors = [];
 
   const as = change => async route => { const reply = await route.fetch(), d = await reply.json(); change(d); await route.fulfill({ response: reply, json: d }); };
   p = await open('rules', 1440, 900, as(d => { d.tried.force.refused = false; d.window = null; d.grants = d.words = d.asks = null; d.ran = null; d.unread = ['window', 'instructions', 'log']; }));
+  out.noAsk = await p.locator('.mcol.ask').innerText();
   out.broken = { head: await head(p), warn: await p.locator('.warn1').innerText(), bad: await texts(p, '#may .bad'), hours: await p.locator('#hours').innerText(), yours: await p.locator('#yours').innerText(), who: await p.locator('#who').innerText() };
   await p.context().close();
-  out.pointed = {};
-  for (const width of [1130, 1440]) {
-    p = await open('rules', width, 900, as(d => { d.window.week[4].open = [[10, 170], [220, 345], [545, 680], [725, 860], [1210, 1340]]; }));
-    const rows = p.locator('.wd');
-    out.pointed[width] = [];
-    for (let n = 0; n < 7; n++) {
-      await rows.nth(n).hover();
-      await p.waitForTimeout(60);
-      out.pointed[width].push((await p.locator('#hours .told').innerText()).startsWith(await rows.nth(n).locator('.wl').innerText() + ':'));
-    }
-    await p.context().close();
-  }
   p = await open('rules', 1440, 900, route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The harness\'s rules cannot be read."}' }));
   out.lost = [await head(p), await p.locator('#stale').innerText()];
   await browser.close();
@@ -155,8 +166,10 @@ class Browser(unittest.TestCase):
     def test_the_page_opens_from_the_menu_with_every_rule_in_its_place(self):
         g = self.got
         self.assertEqual((g["head"].replace("\n", " "), g["menu"], g["unbuilt"], g["bar"]), ("It works without asking you. Code holds 6 of its 12 limits.", "Rules", False, False))
-        self.assertEqual(g["columns"], [["By itself", 4], ["Within a limit", 7], ["Never", 5]])
-        self.assertEqual(g["asks"], ["What only you can do: your mailbox, a login.", "Jobs, messages to users.", "Scope you set: a story, changing their targets.", "Anything that cannot be undone."])
+        self.assertEqual(g["columns"], [["By itself", 4], ["After asking you", 4], ["Within a limit", 7], ["Never", 5]])
+        self.assertEqual(g["asks"], [["What only you can do", "Your mailbox, a login"], ["Jobs, messages to users"], ["Scope you set", "A story, changing their targets"], ["Anything that cannot be undone"]])
+        self.assertEqual(g["key"], ["6 held by code", "4 held in part", "Only written: 2 limits, and all 4 things it must ask you"])
+        self.assertEqual((g["arrows"], g["cut"]), (0, 0))                 # every row that opens says so, and none of its words is cut
 
     def test_every_mark_is_drawn_whole(self):
         # no other page's style reaches a mark: the half-held one was a dot under Cost's `.part`
@@ -169,13 +182,23 @@ class Browser(unittest.TestCase):
         self.assertEqual([w[3] for w in self.got["week"]], [1, 0, 0, 0, 0, 0, 0])
         self.assertAlmostEqual(self.got["now"], 9.5 / 24, places=2)
 
-    def test_a_day_tells_its_times_under_the_mouse_and_when_it_is_tapped(self):
-        left, monday = "No other open hours today.", "Mon 15: 00:10 to 03:00, 04:00 to 06:20."
-        self.assertEqual(self.got["told"], [left, monday, left, monday, "true", "day:", left])
-        self.assertEqual(self.got["tapped"], monday)
+    def test_every_day_has_its_hours_in_figures(self):
+        g, usual = self.got, "00:10 to 06:20"
+        self.assertEqual(g["figures"], [usual] * 4 + ["00:10 to 03:00, 04:00 to 06:20"] + [usual] * 2)
+        for words in ("Closed now", "Opens tomorrow at 00:10.", "Today", usual, "The whole week, and a difference in the hours"):
+            self.assertIn(words, g["card"])
+        for words in ("In your instructions only", "Your instructions list other hours"):
+            self.assertIn(words, g["weekText"])
 
-    def test_the_rows_do_not_move_from_under_the_mouse(self):
-        self.assertEqual(self.got["pointed"], {"1130": [True] * 7, "1440": [True] * 7})
+    def test_what_is_named_on_the_page_is_told_in_full_beside_it(self):
+        g = self.got
+        for words in ("What only you can do: your mailbox, a login.", "Scope you set: a story, changing their targets.", "Only written, in your instructions"):
+            self.assertIn(words, g["asks:0"])
+        for words in ("Work that decides about money, and every fresh review", "extra high effort", "What really ran", "2 phases in the last 7 days"):
+            self.assertIn(words, g["models"])
+        for words in ("on a question for permission. Then your phone gets a message.", "between two tries while the usage limit holds."):
+            self.assertIn(words, g["halts"])
+        self.assertEqual([g[k + ":focus"] for k in ("asks:0", "models", "halts")], ["rule:asks:0", "rule:models", "rule:halts"])
 
     def test_the_rule_of_the_release_says_when(self):
         for words in ("The hours", "Closed now. Opens tomorrow at 00:10.", "Today: 00:10 to 06:20."):
@@ -184,17 +207,28 @@ class Browser(unittest.TestCase):
     def test_one_rule_shows_the_guards_answer_and_shuts_again(self):
         g = self.got
         self.assertEqual((g["rule"]["at"], g["rule"]["focus"]), ("rules?rule=force", "dx"))
-        for words in ("Held by code", "git push --force origin story/WEB-1", "It was refused.", "No: --force", "Kept in pretool_bash.py"):
+        for words in ("Held by code", "git push --force origin story/WEB-1", "It was refused.", "No: --force", "How often it refused something is not on record.", "Kept in pretool_bash.py"):
             self.assertIn(words, g["rule"]["text"])
         self.assertEqual(g["shut"], {"hidden": True, "focus": "rule:force", "at": "rules"})
         for words in ("Only written", "Never switch accounts on your own", "Under “Autopilot”", "No code checks it."):
             self.assertIn(words, g["written"])
 
     def test_a_decision_is_read_in_its_own_words(self):
-        self.assertEqual((self.got["before"], self.got["after"]), (11, 17))
+        g = self.got
+        self.assertEqual((len(g["first"]), g["all"], g["bare"]), (3, 17, 0))
+        self.assertTrue(all(len(x.split("\n")) == 3 for x in g["first"]), g["first"])           # its name, how long it holds, and its words: never the title alone
         for words in ("Beta grant", "Holds until you change it.", "Goes ahead by the card's recommendation"):
             self.assertIn(words, self.got["decision"])
-        self.assertEqual(self.got["bold"], 0)                             # what the file holds is text, never a tag
+        self.assertEqual((g["bold"], g["boldAll"]), (0, 0))                             # what the file holds is text, never a tag
+
+    def test_a_decision_opened_from_the_list_leads_back_to_its_place_there(self):
+        g = self.got
+        self.assertEqual(g["inner"][1], "Back to the list")
+        self.assertEqual(g["again"], ["rules?rule=yours", "What you decided", True, True, True])
+        self.assertEqual(g["levels"], ["What you decided", True, "rules"])
+
+    def test_each_answer_of_the_guard_stands_with_its_command(self):
+        self.assertEqual([("It was refused." in x, len(x.split("\n"))) for x in self.got["scan"]], [(True, 3), (True, 3)])
 
     def test_an_address_opens_its_rule_and_one_that_is_not_there_says_so(self):
         self.assertEqual(self.got["direct"], "Release the app")
@@ -211,6 +245,7 @@ class Browser(unittest.TestCase):
         self.assertIn("The hours cannot be read.", b["hours"])
         self.assertIn("Your instructions cannot be read.", b["yours"])
         self.assertIn("What really ran cannot be read.", b["who"])
+        self.assertIn("What it must ask you cannot be read.", self.got["noAsk"])
         self.assertEqual(self.got["lost"][0], "The rules cannot be shown.")
         self.assertIn("rules cannot be read", self.got["lost"][1])
 

@@ -378,10 +378,11 @@ async () => {
       { name: 'those below their range', open: () => press('[data-k="Landed:under"]'), shut: () => press('[data-k="Landed:all"]') },
       { name: 'every one that waits', open: () => press('[data-k="more:waits"]'), shut: () => press('[data-k="more:waits"]') },
     ] },
-    rules: { full: () => shown($('#may .tk')), must: ['one rule', 'every decision'], open: [
+    rules: { full: () => shown($('#may .tk')), must: ['one rule', 'the whole week', 'every decision'], open: [
       { name: 'one rule', within: '#detail', sheet: true, open: async () => { const b = $('#may .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'one that is only written', within: '#detail', sheet: true, open: async () => { if (!press('[data-k="rule:account"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
-      { name: 'every decision', open: () => press('[data-k=more]'), shut: () => {} },
+      { name: 'the whole week', within: '#detail', sheet: true, open: async () => { if (!press('[data-k="rule:week"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'every decision', within: '#detail', sheet: true, open: async () => { if (!press('[data-k="rule:yours"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
     ] },
     health: /[?&]day=/.test(location.search) ? { full: () => shown($('#day-memory .bars')), must: ['a bar of the chart'], open: [
       { name: 'a bar of the chart', open: () => tapBar('#day-memory .bars'), shut: () => {} },

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -50,7 +51,7 @@ class Page(unittest.TestCase):
     def test_the_first_line_says_whether_it_asks_and_when_the_app_goes_out(self):
         v = self.view()
         self.assertEqual(v["headline"], "It works without asking you. Code holds 6 of its 12 limits.")
-        self.assertEqual(v["subLine"], "4 are held in part, 2 are only written. What it must ask you for is only written too. The app can next go out tomorrow at 00:10.")
+        self.assertEqual(v["subLine"], "The app can next go out tomorrow at 00:10.")
         self.assertIsNone(v["warn"])
 
         def now_open(d):
@@ -59,6 +60,45 @@ class Page(unittest.TestCase):
         self.assertTrue(self.view(now_open)["subLine"].endswith("The app may go out now, until 10:20."))
         self.assertTrue(self.view(lambda d: d["on"].update(bypass=False))["headline"].startswith("Whether it works without asking you cannot be told."))
         self.assertIn("When the app may go out cannot be read.", self.view(lambda d: d.update(window=None))["subLine"])
+
+    def test_the_marks_are_counted_once_and_what_it_must_ask_is_counted_with_them(self):
+        def told(change=None):
+            return [(k["mark"], k["says"]) for k in self.view(change)["key"]]
+        self.assertEqual(told(), [("lock", "6 held by code"), ("half", "4 held in part"), ("note", "Only written: 2 limits, and all 4 things it must ask you")])
+        self.assertEqual(told(lambda d: d.update(asks=None))[-1], ("note", "Only written: 2 limits"))
+        self.assertEqual(told(lambda d: d.update(asks=["anything"]))[-1], ("note", "Only written: 2 limits, and the 1 thing it must ask you"))
+        self.assertEqual(told(lambda d: d["words"].update(account=None, login=None))[2:], [("note", "Only written: all 4 things it must ask you"), ("thin", "2 cannot be told")])
+        self.assertEqual(told(lambda d: d["tried"]["force"].update(refused=False))[-1], ("gap", "1 not held"))
+        self.assertEqual(told(lambda d: d["words"].update(commit=None)), told())                            # a right is no limit
+
+    def test_every_rule_has_a_short_line_that_says_no_more_than_the_long_one(self):
+        def lines(change=None):
+            return {r["id"]: (r["short"], r["say"]) for r in self.view(change)["rules"]}
+        for change in (None, lambda d: d["limits"].update(context=0, backup_h=None), lambda d: d["on"].update(scan=False, one_phase=False)):
+            for name, (short, say) in lines(change).items():
+                self.assertTrue(short and len(short) <= 62 and not short.endswith("."), (name, short))
+                self.assertEqual([n for n in re.findall(r"[\d,]*\d", short) if n not in say], [], name)          # each number is the long line's
+        got = lines()
+        self.assertEqual(got["production"][0], "Only after a backup of the last 24 hours")
+        self.assertEqual(got["context"][0], "Past 200,000 tokens it is asked to hand over")
+        self.assertEqual(got["change"][0], "By the task’s card, during the beta; no backup asked for")
+        self.assertEqual(lines(lambda d: d["tried"]["overwrite"].update(refused=True))["change"][0], "By the task’s card, during the beta")
+        self.assertEqual(lines(lambda d: d["on"].update(scan=False))["scan"][0], "The scan is switched off")
+        self.assertEqual(lines(lambda d: d["limits"].update(tasks=None))["tasks"][0], "Its limit cannot be read")
+
+    def test_what_it_must_ask_has_its_name_and_its_examples(self):
+        self.assertEqual([(a["name"], a["more"]) for a in self.view()["asks"]], [("What only you can do", "Your mailbox, a login"), ("Jobs, messages to users", None), ("Scope you set", "A story, changing their targets"), ("Anything that cannot be undone", None)])
+        self.assertIsNone(self.view(lambda d: d.update(asks=None))["asks"])
+
+    def test_the_first_decisions_and_what_is_behind_them(self):
+        d = self.view()["decisions"]
+        self.assertEqual(([x["name"] for x in d["first"]], d["rest"]), (["The bench, after the paper", "Go on, until 11 Mar 21:00 IST", "Beta grant"], "Show all 8"))
+
+        def only(*holds):
+            return lambda d: d.update(grants=[{**d["grants"][0], "name": f"G{n}", "holds": h, "until": ["WEB-1"], "ends": None} for n, h in enumerate(holds)])
+        self.assertEqual(self.view(only(*["until"] * 3, *["standing"] * 12))["decisions"]["rest"], "12 more, which hold until you change them")
+        self.assertEqual(self.view(only(*["until"] * 4, "standing"))["decisions"]["rest"], "Show all 5")
+        self.assertIsNone(self.view(only("until", "standing"))["decisions"]["rest"])
 
     def test_a_guard_that_let_something_through_comes_first(self):
         v = self.view(lambda d: d["tried"]["force"].update(refused=False))
@@ -151,7 +191,7 @@ class Page(unittest.TestCase):
     def test_whether_a_release_can_start_is_told_not_only_whether_the_hours_are_open(self):
         def told(state, went=None, after="2027-03-11T14:40:00Z", until="2027-03-11T04:31:00Z"):
             v = self.view(lambda d: d["window"].update(open=state != "shut", next=until, start={"need": 45, "once": True, "state": state, "went": went, "next": after}))
-            return v["hours"]["state"], v["hours"]["next"], v["subLine"].split("only written too. ")[1]
+            return v["hours"]["state"], v["hours"]["next"], v["subLine"]
         self.assertEqual(told("now"), ("Open now", "Until 10:01.", "The app may go out now, until 10:01."))
         self.assertEqual(told("now", until=None), ("Open now", "It does not close in the next 8 days.", "The app may go out now."))
         self.assertEqual(told("late"), ("Too late to start", "The hours close at 10:01. It can next go out today at 20:10.", "It is too late to start a release before 10:01. It can next go out today at 20:10."))
@@ -162,15 +202,32 @@ class Page(unittest.TestCase):
         self.assertEqual(told("late", after=None)[2], "It is too late to start a release before 10:01. It does not go out again in the next 8 days.")
         self.assertEqual(told("shut", after=None), ("Closed now", "It does not open in the next 8 days.", "The app does not go out in the next 8 days."))
 
-    def test_every_day_tells_its_times_and_today_what_is_left(self):
+    def test_every_day_tells_its_times(self):
         days = [[[10, 345], [485, 560], [890, 1025]], [], [[10, 345]]]
 
         def three(d):
             d["window"]["week"] = [{"day": f"2027-03-{11 + n}", "open": x, "written": None} for n, x in enumerate(days)]
         self.assertEqual([x["line"] for x in self.view(three)["hours"]["week"]], ["Today: 00:10 to 05:45, 08:05 to 09:20, 14:50 to 17:05.", "Fri 12: closed all day.", "Sat 13: 00:10 to 05:45."])
-        self.assertEqual(self.view(three)["hours"]["left"], "Later today: 14:50 to 17:05.")                # it is 09:30
-        days[0] = [[10, 345], [570, 600]]                                                                  # opened this very minute: told by the big words
-        self.assertEqual(self.view(three)["hours"]["left"], "No other open hours today.")
+
+    def test_the_week_is_named_with_what_it_holds(self):
+        def link(change):
+            return self.view(change)["hours"]["more"]
+        out = [{"at": "2027-03-09T07:30:00Z", "by": "session"}]
+
+        def same(d):
+            for x in d["window"]["week"]:
+                x["written"] = x["open"]
+            d["window"].update(pushes=None)
+        self.assertEqual(link(same), "The whole week")
+        self.assertEqual(link(lambda d: d["window"].update(pushes=None)), "The whole week, and a difference in the hours")
+        self.assertEqual(link(lambda d: (same(d), d["window"].update(pushes={"days": 14, "n": 3, "outside": out}))), "The whole week, and 1 push outside the hours")
+        self.assertEqual(link(lambda d: d["window"].update(pushes={"days": 14, "n": 3, "outside": out * 2})), "The whole week, a difference in the hours, and 2 pushes outside them")
+
+    def test_which_waiting_times_reach_the_phone(self):
+        w = self.view()["waits"]
+        self.assertEqual([(x["value"], x["calls"]) for x in w["list"] if x["calls"]], [("5 min", "on a question for permission"), ("60 min", "idle with nothing running")])
+        self.assertEqual(w["rest"], "4 more: phases in one start, tries at a usage limit, reminders, the evening reading")
+        self.assertIn("the evening reading, which is off", self.view(lambda d: d["on"].update(evening=False))["waits"]["rest"])
 
     def test_the_rules_behind_the_hours(self):
         def rules(need, once, why, first="2027-03-11"):
@@ -190,10 +247,14 @@ class Page(unittest.TestCase):
         self.assertEqual([(r["name"], r["effort"]) for r in m["rows"]], [("Sonnet 5.6", "high effort"), ("Opus 5.6", "extra high effort"), ("Opus 5.6", "extra high effort")])
         self.assertEqual([(p["family"], p["n"], p["says"]) for p in m["ran"]["parts"]], [("opus", 2, "Opus 5.5: 1, Opus 5.6: 1"), ("sonnet", 1, "Sonnet 5.6: 1")])
         self.assertEqual(m["ran"]["says"], "3 phases in the last 7 days, all on the model and effort set here.")
+        self.assertEqual([r["few"] for r in m["rows"]], ["Light work", "Money, and fresh reviews", "Check of Sonnet’s code"])
+        self.assertEqual(m["more"], "Effort, and what really ran")
         # a light story's review on the light model with the reviewer's effort is the runner's own rule; the money model at a lower one is not
         def ran(d):
             d["ran"]["by"] = [{"asked": "sonnet", "effort": "xhigh", "model": "claude-sonnet-5-6", "n": 2}, {"asked": "opus", "effort": "high", "model": "claude-opus-5-6", "n": 1}]
         self.assertEqual(self.view(ran)["models"]["ran"]["says"], "3 phases in the last 7 days, 1 on a model or effort that is not set here.")
+        self.assertEqual(self.view(ran)["models"]["more"], "Effort, and what really ran: 1 of 3 not as set")
+        self.assertEqual(self.view(lambda d: d.update(ran=None))["models"]["more"], "Effort of each")
 
     def test_decisions_by_how_long_they_hold(self):
         d = self.view()["decisions"]

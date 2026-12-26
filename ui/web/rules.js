@@ -1,14 +1,14 @@
 /* The Rules page: what the harness may do by itself, within which limits, and what it never does; the hours of the app, the models, and the owner's own
-   decisions. Shown, never changed here. It draws what rulelogic.js worked out from rules.json. One rule or decision has an address of its own (?rule=…).
+   decisions. Shown, never changed here. At first the name and the condition in a few words; the sentence, the proof and the whole of a list open beside the
+   page. It draws what rulelogic.js worked out from rules.json. A rule, a decision and each of those lists has an address of its own (?rule=…).
    Everything from the files is put on the page as text, never as HTML. */
 (function () {
 'use strict';
 const L = RuleLogic;
 const { $, el, svg, button, keyed, colour } = Parts;
-const FEW = 6;                                         // decisions shown before "more"
 
-const chosen = { more: false, day: null };             // Back brings the first again; the day whose times are told, null: what is left of today
-let got = null, view = null, reads = 0, reading = null;                        // reading: what is open beside the page, { id, from }
+let got = null, view = null, reads = 0;
+let reading = null, back = null;                       // what is open beside the page: { id, from, up }, `up` the list there that it was opened from; and that list, with how far it was read
 
 const asked = () => new URLSearchParams(location.search).get('rule');
 const addressOf = id => 'rules?rule=' + encodeURIComponent(id);
@@ -30,149 +30,167 @@ const panel = (id, title, side) => {
   p.append(head);
   return p;
 };
-/* a row that opens what it names */
-function row(id, inside) {
-  const k = 'rule:' + id, b = keyed(k, button('tk flat', null, () => read(id, k)));
-  if (reading && reading.id === id) b.classList.add('on');
+/* a row that opens what it names; `inner`: it stands in a list beside the page, to which its Back leads */
+function row(id, inside, { inner, key } = {}) {
+  const k = key || (inner ? 'in:' : 'rule:') + id, b = keyed(k, button('tk flat op', null, () => read(id, k, inner && reading)));
+  if (reading && reading.id === id && !key) b.classList.add('on');
   b.append(...inside);
   return b;
 }
+/* what is only named here, and told in full beside the page */
+const more = (id, text) => keyed('rule:' + id, button('rest', text, () => read(id, 'rule:' + id)));
 
 /* ---------- what it may do ---------- */
 
 function may() {
-  const p = panel('may', 'What it may do'), key = el('p', 'rkey'), box = el('div', 'mays'), there = new Set(view.rules.map(r => r.mark));
-  for (const [kind, text] of [['lock', 'Held by code'], ['half', 'In part'], ['note', 'Only written'], ['gap', 'Not held'], ['thin', 'Cannot be told']]) if (there.has(kind)) { const s = words('', text); s.prepend(mark(kind)); key.append(s); }
+  const p = panel('may', 'What it may do'), key = el('p', 'rkey'), box = el('div', 'mays');
+  for (const k of view.key) { const s = words('', k.says); s.prepend(mark(k.mark)); key.append(s); }
   p.firstChild.append(key);
   for (const place of view.places) {
     const col = el('section', 'mcol ' + place.key), list = el('ul');
+    const add = (id, kind, name, sub, extra, how) => { const li = el('li'), what = words('what'); what.append(name, ...(sub ? [words('sub', sub)] : []), ...extra); li.append(row(id, [mark(kind), what], how)); list.append(li); };
+    if (place.key === 'ask') for (const [n, a] of (view.asks || []).entries()) add('asks', 'note', words('name', a.name), a.more, [], { key: 'rule:asks:' + n });
     for (const r of place.list) {
-      const li = el('li'), what = words('what');
-      what.append(words('name', r.name), words('sub', r.say));
-      if (['gap', 'off', 'gone', 'unknown'].includes(r.state)) what.append(words('bad', r.word));
-      const m = mark(r.mark), b = row(r.id, [m, what]);
-      if (r.mark !== 'free') what.firstChild.append(words('vh', ` (${r.word.toLowerCase()})`));
-      li.append(b);
-      list.append(li);
+      const name = words('name', r.name);
+      if (r.mark !== 'free') name.append(words('vh', ` (${r.word.toLowerCase()})`));
+      add(r.id, r.mark, name, r.short, ['gap', 'off', 'gone', 'unknown'].includes(r.state) ? [words('bad', r.word)] : []);
     }
     col.append(el('h3', '', place.name), list);
-    if (place.key === 'free' && view.asks && view.asks.length) {
-      const ask = el('div', 'askfor'), ul = el('ul');
-      for (const a of view.asks) ul.append(el('li', '', `${a[0].toUpperCase()}${a.slice(1)}.`));
-      const h = el('h3', '', 'It has to ask you for');
-      h.prepend(mark('note'));
-      ask.append(h, ul, el('p', 'mut', 'Only written, in your instructions: each session has to keep to it. Code stops only some of it, such as deleting production data without a backup.'));
-      col.append(ask);
-    }
+    if (place.key === 'ask') col.append(el('p', 'mut', view.asks ? 'Only written, not held by code.' : 'What it must ask you cannot be read.'));
     box.append(col);
   }
-  p.append(box, el('p', 'mut foot1', view.reach + ' How often it refused something is not on record.'));
+  p.append(box, el('p', 'mut foot1', view.reach));
   return p;
+}
+function asksFull(root) {
+  const ul = el('ul');
+  for (const a of view.asks || []) ul.append(el('li', '', a.name + (a.more ? `: ${a.more[0].toLowerCase()}${a.more.slice(1)}` : '') + '.'));
+  root.append(el('h2', '', 'It has to ask you for'), ...(view.asks ? [ul] : [el('p', 'words', 'Your instructions cannot be read.')]),
+    el('p', 'words', 'Only written, in your instructions: each session has to keep to it. Code stops only some of it, such as deleting production data without a backup.'));
 }
 
 /* ---------- the hours of the app ---------- */
 
+function track(h, d) {
+  const t = words('wt' + (h.other ? ' both' : ''));
+  t.setAttribute('aria-hidden', 'true');               // the hours stand beside it in figures
+  for (const [cls, list] of [['wo', d.open], ['ww', d.written]]) for (const x of list) { const i = el('i', cls); i.style.left = x.left + '%'; i.style.width = x.width + '%'; t.append(i); }
+  if (d.now != null) { const i = el('i', 'wn'); i.style.left = d.now + '%'; t.append(i); }
+  return t;
+}
+function axis() {
+  const x = el('div', 'hx');
+  x.setAttribute('aria-hidden', 'true');
+  for (const at of [0, 6, 12, 18, 24]) { const s = words('', String(at).padStart(2, '0')); s.style.left = at / 24 * 100 + '%'; x.append(s); }
+  return x;
+}
+/* a day: its name, its bar, and under the bar its hours in figures */
+function day(h, d) {
+  const line = el('div', 'wd');
+  line.append(words('wl', d.name), track(h, d), words('ws', d.says));
+  return line;
+}
+function state(h) {
+  const now = el('p', 'state1');
+  now.append(el('strong', h.start === 'now' ? 'is' : '', h.state), words('', h.next));
+  return now;
+}
+
 function hours() {
   const h = view.hours, p = panel('hours', 'When the app may go out');
   if (!h) { p.append(el('p', 'mut', 'The hours cannot be read.')); return p; }
-  const now = el('p', 'state1');
-  now.append(el('strong', h.start === 'now' ? 'is' : '', h.state), words('', h.next));
-  const at = h.week.find(d => d.day === chosen.day), told = at ? at.line : h.left, times = el('p', 'told', told);
-  times.setAttribute('aria-live', 'polite');
-  p.append(now, times);
-  const key = el('p', 'skey'), one = (cls, text) => { const s = words('', text); s.prepend(el('i', cls)); key.append(s); };
+  const week = el('div', 'week');
+  week.append(day(h, h.week[0]), axis());
+  p.append(state(h), week, more('week', h.more));
+  return p;
+}
+function weekFull(root) {
+  const h = view.hours;
+  root.append(el('h2', '', 'When the app may go out'));
+  if (!h) { root.append(el('p', 'words', 'The hours cannot be read.')); return; }
+  const key = el('p', 'skey'), one = (cls, text) => { const s = words('', text); s.prepend(el('i', cls)); key.append(s); }, week = el('div', 'week');
   one('seen', 'Open');
   if (h.other) one('noted', 'In your instructions only');
   one('out', 'Now');
-  const week = el('div', 'week'), axis = el('div', 'hx');
-  axis.setAttribute('aria-hidden', 'true');
-  for (const at of [0, 6, 12, 18, 24]) { const s = words('', String(at).padStart(2, '0')); s.style.left = at / 24 * 100 + '%'; axis.append(s); }
-  for (const d of h.week) {
-    const line = keyed('day:' + d.day, button('wd' + (d === at ? ' on' : ''), null, () => { chosen.day = d === at ? null : d.day; render(); })), track = words('wt' + (h.other ? ' both' : ''));
-    track.setAttribute('role', 'img');
-    track.setAttribute('aria-label', `${d.name}: ${d.says}`);
-    for (const [cls, list] of [['wo', d.open], ['ww', d.written]]) for (const x of list) { const i = el('i', cls); i.style.left = x.left + '%'; i.style.width = x.width + '%'; track.append(i); }
-    if (d.now != null) { const i = el('i', 'wn'); i.style.left = d.now + '%'; track.append(i); }
-    line.setAttribute('aria-pressed', d === at);
-    line.onpointerenter = e => { if (e.pointerType === 'mouse') times.textContent = d.line; };
-    line.onpointerleave = () => { times.textContent = told; };
-    line.append(words('wl', d.name), track);
-    week.append(line);
-  }
-  week.append(axis);
-  p.append(week, key);
-  if (h.note) p.append(el('p', 'note1', h.note));
-  p.append(...h.rules.map(text => el('p', 'mut why', text)));
-  if (h.pushes) p.append(el('p', 'mut why', [h.pushes, h.outside].filter(Boolean).join(' ')));
-  return p;
+  week.append(...h.week.map(d => day(h, d)), axis());
+  root.append(state(h), week, key);
+  if (h.note) root.append(el('p', 'note1', h.note));
+  root.append(...h.rules.map(text => el('p', 'words', text)));
+  if (h.pushes) root.append(el('h3', '', 'What went out'), el('p', 'words', [h.pushes, h.outside].filter(Boolean).join(' ')));
 }
 
 /* ---------- which model does which work ---------- */
 
+const dot = f => { const i = el('i', 'mdot'); i.style.background = colour('model', f); return i; };
 function models() {
-  const m = view.models, p = panel('who', 'Which model does what', view.account ? `Account ${view.account}` : null), dl = el('dl');
-  for (const r of m.rows) {
-    const dd = el('dd'), dot = el('i');
-    dot.style.background = colour('model', r.family);
-    dd.append(dot, el('strong', '', r.name), words('sub', r.effort));
-    dl.append(el('dt', '', r.what), dd);
-  }
-  p.append(dl);
-  if (!m.ran) { p.append(el('p', 'mut', 'What really ran cannot be read.')); return p; }
+  const m = view.models, p = panel('who', 'Which model does what'), dl = el('dl');
+  for (const r of m.rows) { const one = el('div'), dd = el('dd'); dd.append(dot(r.family), r.name); one.append(el('dt', '', r.few), dd); dl.append(one); }
+  p.append(dl, ...(m.ran ? [] : [el('p', 'mut', 'What really ran cannot be read.')]), more('models', m.more));
+  return p;
+}
+function modelsFull(root) {
+  const m = view.models, dl = el('dl', 'who1');
+  for (const r of m.rows) { const dd = el('dd'); dd.append(dot(r.family), el('strong', '', r.name), words('sub', r.effort)); dl.append(el('dt', '', r.what), dd); }
+  root.append(el('h2', '', 'Which model does what'), ...(view.account ? [el('p', 'mut', `Account ${view.account}`)] : []), dl, el('h3', '', 'What really ran'));
+  if (!m.ran) { root.append(el('p', 'words', 'What really ran cannot be read.')); return; }
   if (m.ran.n) {
     const bar = el('div', 'meter tall'), list = el('ul', 'ranby');
     bar.setAttribute('aria-hidden', 'true');
     for (const x of m.ran.parts) {
-      const i = el('i'), li = el('li'), dot = el('i');
+      const i = el('i'), li = el('li');
       i.style.flexGrow = x.n;
-      i.style.background = dot.style.background = colour('model', x.family);
+      i.style.background = colour('model', x.family);
       bar.append(i);
-      li.append(dot, words('', x.says));
+      li.append(dot(x.family), words('', x.says));
       list.append(li);
     }
-    p.append(el('h3', '', 'What really ran'), bar, list);
+    root.append(bar, list);
   }
-  p.append(el('p', 'mut' + (m.ran.off ? ' strong1' : ''), m.ran.says));
-  return p;
+  root.append(el('p', 'words', m.ran.says));
 }
 
 /* ---------- waiting, and the owner's decisions ---------- */
 
+const pairs = (cls, list) => { const dl = el('dl', cls); for (const [value, text] of list) { const one = el('div'); one.append(el('dt', '', value), el('dd', '', text)); dl.append(one); } return dl; };
 function waits() {
-  const p = panel('halts', 'How long it goes on, and when it calls you'), dl = el('dl');
-  for (const x of view.waits.list) { const one = el('div'); one.append(el('dt', '', x.value), el('dd', '', x.text)); dl.append(one); }
-  p.append(dl);
+  const w = view.waits, calls = w.list.filter(x => x.calls), p = panel('halts', 'When your phone gets a message');
+  p.append(calls.length ? pairs('', calls.map(x => [x.value, x.calls])) : el('p', 'mut', 'These numbers could not be found.'));
+  if (w.rest) p.append(more('halts', w.rest));
   return p;
 }
+const waitsFull = root => root.append(el('h2', '', 'How long it goes on, and when it calls you'), pairs('halts1', view.waits.list.map(x => [x.value, x.text])));
 
+/* a decision is never its title alone: "Not now" says nothing */
+const decision = (x, inner) => { const what = words('what'); what.append(words('name', x.name), words('sub', [x.day, x.says].filter(Boolean).join(' · ')), words('sub gist', x.text)); return row(x.id, [what], { inner }); };
 function decisions() {
   const d = view.decisions, p = panel('yours', 'What you decided', d && `${d.all.length} on record`);
   if (!d) { p.append(el('p', 'mut', 'Your instructions cannot be read.')); return p; }
-  const sides = el('div', 'halves');
-  for (const g of d.groups) {
-    const list = chosen.more ? g.list : g.list.slice(0, FEW), side = el('section', 'g-' + g.key);
-    side.append(el('h3', '', g.name), ...list.map(x => {
-      const what = words('what');
-      what.append(words('name', x.name), ...(g.key !== 'standing' ? [words('sub', x.says)] : []), words('sub gist', x.text));
-      return row(x.id, [what, words('since', x.day || '')]);
-    }));
-    sides.append(side);
-  }
-  p.append(sides);
-  const left = d.groups.reduce((n, g) => n + (chosen.more ? 0 : Math.max(0, g.list.length - FEW)), 0);
-  if (left) p.append(keyed('more', button('all', `Show the other ${left}`, () => { chosen.more = true; render(); })));
+  const box = el('div', 'first3');
+  box.append(...d.first.map(x => decision(x)));
+  p.append(box);
+  if (d.rest) p.append(more('yours', d.rest));
   return p;
 }
+function decisionsFull(root) {
+  const d = view.decisions;
+  root.append(el('h2', '', 'What you decided'));
+  if (!d) { root.append(el('p', 'words', 'Your instructions cannot be read.')); return; }
+  for (const g of d.groups) root.append(el('h3', '', `${g.name}: ${g.list.length}`), ...g.list.map(x => decision(x, true)));
+}
+
+const LISTS = { asks: asksFull, week: weekFull, models: modelsFull, halts: waitsFull, yours: decisionsFull };
 
 /* ---------- one rule, or one decision ---------- */
 
-function read(id, from) {
-  reading = { id, from: from || (reading && reading.from) || 'rule:' + id };
+function read(id, from, up) {
+  if (up) back = { id: up.id, y: $('#detail').scrollTop, from };
+  reading = { id, from: from || (reading && reading.from) || 'rule:' + id, up };
   render();
   $('#detail .dx').focus({ preventScroll: true });
 }
 function shut() {
-  const { from } = reading;
+  const { from, up } = reading;
+  if (up && !Shell.left()) { history.back(); return; }       // to the list it was opened from: that has an address too
   reading = null;
   render();
   if (asked() && !Shell.left()) Shell.move('rules', () => {}, { instead: true });
@@ -192,9 +210,10 @@ function sheet() {
   if (!reading) return;
   root.setAttribute('aria-label', 'Rule');
   const top = el('div', 'dtop'), r = view.rules.find(x => x.id === reading.id), d = !r && view.decisions && view.decisions.all.find(x => x.id === reading.id);
-  top.append(keyed('d:back', button('dx', 'Back to the rules', shut)));
+  top.append(keyed('d:back', button('dx', reading.up ? 'Back to the list' : 'Back to the rules', shut)));
   root.append(top);
-  if (d) {
+  if (LISTS[reading.id]) LISTS[reading.id](root);
+  else if (d) {
     root.append(el('h2', '', d.name), el('p', 'trust', d.says + '.'), ...(d.day ? [el('p', 'mut', `The newest date in it: ${d.day}`)] : []), el('h3', '', 'As it is written'), el('p', 'words', d.text));
   } else if (r) {
     const is = el('p', 'held1');
@@ -206,12 +225,10 @@ function sheet() {
       const ul = el('ul', 'tries');
       for (const t of r.tries) {
         const li = el('li'), how = t.refused == null ? 'The guard gave no answer.' : t.refused ? 'It was refused.' : !t.wired ? 'No guard looks at it.' : 'It was let through.';
-        li.append(el('code', '', t.asked), words('', how));
+        li.append(el('code', '', t.asked), words('', how), ...(t.said ? [words('quote', t.said)] : []));
         ul.append(li);
       }
-      root.append(el('h3', '', 'The guard, tried with a made-up command'), ul);
-      const said = r.tries.find(t => t.said);
-      if (said) root.append(el('h3', '', 'What it answers'), el('p', 'words quote', said.said));
+      root.append(el('h3', '', `The guard, tried with ${r.tries.length > 1 ? 'made-up commands' : 'a made-up command'}`), ul, el('p', 'mut', 'How often it refused something is not on record.'));
     }
     if (r.quote) root.append(el('h3', '', 'What your instructions say'), el('p', 'words quote', r.quote.said), el('p', 'mut', `Under “${r.quote.in.replace(/^\d+\. /, '').replace(/ \(.*/, '')}”`));
     if (r.state === 'part' && r.quote) root.append(el('p', 'words', 'The rest is only written: it holds as long as each session keeps to it.'));
@@ -220,7 +237,12 @@ function sheet() {
     if (r.but) root.append(el('h3', '', 'What it cannot do'), el('p', 'words', r.but));
     if (r.from) root.append(el('p', 'mut from1', `Kept in ${r.from}`));
   } else root.append(el('p', 'mut', 'This rule is not on record. It may have ended since.'));
-  root.scrollTop = same ? scrolled : 0;
+  const to = back && back.id === reading.id ? back : null;
+  root.scrollTop = same ? scrolled : to ? to.y : 0;
+  if (to) {                                            // back in a list: at the row that was read
+    back = null;
+    setTimeout(() => { const again = root.querySelector(`[data-k="${CSS.escape(to.from)}"]`); if (again) again.focus({ preventScroll: true }); });
+  }
 }
 
 /* ---------- reading and drawing ---------- */
@@ -249,9 +271,8 @@ function leave() {
   $('#detail').classList.remove('slip');
 }
 
-function open(was) {
+function open() {
   leave();
-  chosen.more = !!(was && was.more);
   if (got) render();
   else {
     $('#page').textContent = '';
@@ -278,5 +299,5 @@ async function load() {
   }
 }
 
-Shell.page('rules', { open, close: leave, changed: render, tick: load, kept: () => ({ more: chosen.more }) });
+Shell.page('rules', { open, close: leave, changed: render, tick: load });
 })();
