@@ -102,7 +102,7 @@ function hours() {
   week.append(axis);
   p.append(week, key);
   if (h.note) p.append(el('p', 'note1', h.note));
-  if (h.rules) p.append(el('p', 'mut why', h.rules));
+  p.append(...h.rules.map(text => el('p', 'mut why', text)));
   if (h.pushes) p.append(el('p', 'mut why', [h.pushes, h.outside].filter(Boolean).join(' ')));
   return p;
 }

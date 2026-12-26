@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 import bisect
 import collections
+import contextlib
+import fcntl
 import functools
 import json
 import os
@@ -334,8 +336,20 @@ def start_of(places: Places, runner: str, is_open, here: datetime) -> tuple[dict
     turn = t + timedelta(minutes=turns[0]) if turns else None
     used = bool(once and opens[0] and turn and f"until {turn:%a %d %b %H:%M} IST" in read(places.harness / "flags" / "pushed_in"))
     then = next((n for n in turns if opens[n] and enough(n)), None)
-    return {"need": need, "once": once, "state": "shut" if not opens[0] else "used" if used else "now" if enough(0) else "late", "went": went_out(places, is_open, t) if used else None,
+    return {"need": need, "once": once, "state": "shut" if not opens[0] else "testing" if testing(places.harness / "flags") else "used" if used else "now" if enough(0) else "late", "went": went_out(places, is_open, t) if used else None,
             "next": None if then is None else night.stamp(t + timedelta(minutes=then))}, turn and night.stamp(turn)
+
+
+def testing(flags: Path) -> bool:
+    """Whether the runner tests a release now: its file stands and its lock is held. A file alone may be left over. Only a look: the lock is let go at once."""
+    if not (flags / "push_testing").exists():
+        return False
+    with contextlib.suppress(FileNotFoundError), (flags / "push.lock").open() as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
 
 
 def went_out(places: Places, is_open, t: datetime) -> str | None:

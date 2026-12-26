@@ -157,6 +157,7 @@ class Page(unittest.TestCase):
         self.assertEqual(told("late"), ("Too late to start", "The hours close at 10:01. It can next go out today at 20:10.", "It is too late to start a release before 10:01. It can next go out today at 20:10."))
         self.assertEqual(told("used", "2027-03-11T03:37:00Z"), ("Already used", "It went out at 09:07. It can next go out today at 20:10.", "The app went out at 09:07. It can next go out today at 20:10."))
         self.assertEqual(told("used"), ("Already used", "These hours had their release. It can next go out today at 20:10.", "These hours had their release. It can next go out today at 20:10."))
+        self.assertEqual(told("testing"), ("Being tested", "It goes out if its tests pass before 10:01.", "A release is being tested. It goes out if its tests pass before 10:01."))
         self.assertEqual(told("shut"), ("Closed now", "Opens today at 20:10.", "The app can next go out today at 20:10."))
         self.assertEqual(told("late", after=None)[2], "It is too late to start a release before 10:01. It does not go out again in the next 8 days.")
         self.assertEqual(told("shut", after=None), ("Closed now", "It does not open in the next 8 days.", "The app does not go out in the next 8 days."))
@@ -178,11 +179,11 @@ class Page(unittest.TestCase):
                 d["window"].update(why=why)
                 d["window"]["week"][0]["day"] = first
             return self.view(change)["hours"]["rules"]
-        self.assertEqual(rules(None, False, None), "")
-        self.assertEqual(rules(45, True, None), "A release needs 45 open minutes to start, and there is one at most in each stretch of open hours.")
-        self.assertEqual(rules(45, False, {"due": 40, "gap": None, "review": False, "first": True}), "Closed while a job of the app runs or is due within 40 minutes. A release needs 45 open minutes to start.")
+        self.assertEqual(rules(None, False, None), [])
+        self.assertEqual(rules(45, True, None), ["A release needs 45 open minutes to start. Each open stretch has one at most."])
+        self.assertEqual(rules(45, False, {"due": 40, "gap": None, "review": False, "first": True}), ["Closed while a job of the app runs or is due within 40 minutes.", "A release needs 45 open minutes to start."])
         self.assertEqual(rules(None, False, {"due": 40, "gap": 60, "review": True, "first": True}, "2027-04-01"),
-                         "Closed while a job of the app runs or is due within 40 minutes, and ahead of its review. A gap of less than 60 minutes stays closed. On the 1st it opens only after the monthly jobs.")
+                         ["Closed while a job of the app runs or is due within 40 minutes, before the daily review and in gaps under 60 minutes. On the 1st it opens after the monthly jobs."])
 
     def test_the_models_with_what_really_ran(self):
         m = self.view()["models"]

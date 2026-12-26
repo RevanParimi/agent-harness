@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -420,6 +421,20 @@ P0_MAX=3;""")
         self.assertIsNone(self.start(9, 10)["went"])
         self.assertEqual(self.start(10, 1)["state"], "shut")
 
+    def test_a_release_that_is_being_tested_is_told_first(self):
+        self.starting()
+        self.h.write("flags/push_testing", "aaaaaaa\n")
+        self.assertEqual(self.start(9, 30)["state"], "late")                                               # no lock at all: left over
+        self.h.write("flags/push.lock", "")
+        self.assertEqual(self.start(9, 30)["state"], "late")                                               # nobody holds it
+        with (self.h.path / "flags" / "push.lock").open("a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.assertEqual((self.start(9, 30)["state"], self.start(10, 1)["state"]), ("testing", "shut"))
+            (self.h.path / "flags" / "push_testing").unlink()
+            self.assertEqual(self.start(9, 30)["state"], "late")                                           # a copy is being made, or a look
+        with (self.h.path / "flags" / "push.lock").open("a") as free:
+            fcntl.flock(free, fcntl.LOCK_EX | fcntl.LOCK_NB)                                               # the page did not keep it
+
     def test_a_runner_without_such_rules_has_none(self):
         self.asking()
         self.assertEqual(self.start(10, 0), {"need": None, "once": False, "state": "now", "went": None, "next": "2027-03-11T14:40:00Z"})
@@ -427,7 +442,7 @@ P0_MAX=3;""")
     def test_why_it_is_closed_is_read_from_the_script(self):
         self.asking()
         self.assertIsNone(self.read()["window"]["why"])                                                    # this one does not say
-        self.h.commit({"scripts/ci/window.py": TIMETABLE + "QUIET = timedelta(minutes=35)   # soon\n"})
+        self.h.commit({"scripts/ci/window.py": TIMETABLE + "QUIET = timedelta(minutes=35)   # soon\nREVIEW = 'daily'\n"})
         self.assertEqual(self.read()["window"]["why"], {"due": 35, "gap": None, "review": False, "first": False})
         self.h.commit({"scripts/ci/window.py": TIMETABLE + "QUIET = timedelta(minutes=35)\nMIN_OPEN = timedelta(minutes=60)\nREVIEW_HELD = timedelta(minutes=90)\nMONTHLY = ('a',)\n"})
         self.assertEqual(self.read()["window"]["why"], {"due": 35, "gap": 60, "review": True, "first": True})

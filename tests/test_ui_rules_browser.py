@@ -116,6 +116,18 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('rules', 1440, 900, as(d => { d.tried.force.refused = false; d.window = null; d.grants = d.words = d.asks = null; d.ran = null; d.unread = ['window', 'instructions', 'log']; }));
   out.broken = { head: await head(p), warn: await p.locator('.warn1').innerText(), bad: await texts(p, '#may .bad'), hours: await p.locator('#hours').innerText(), yours: await p.locator('#yours').innerText(), who: await p.locator('#who').innerText() };
   await p.context().close();
+  out.pointed = {};
+  for (const width of [1130, 1440]) {
+    p = await open('rules', width, 900, as(d => { d.window.week[4].open = [[10, 170], [220, 345], [545, 680], [725, 860], [1210, 1340]]; }));
+    const rows = p.locator('.wd');
+    out.pointed[width] = [];
+    for (let n = 0; n < 7; n++) {
+      await rows.nth(n).hover();
+      await p.waitForTimeout(60);
+      out.pointed[width].push((await p.locator('#hours .told').innerText()).startsWith(await rows.nth(n).locator('.wl').innerText() + ':'));
+    }
+    await p.context().close();
+  }
   p = await open('rules', 1440, 900, route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The harness\'s rules cannot be read."}' }));
   out.lost = [await head(p), await p.locator('#stale').innerText()];
   await browser.close();
@@ -161,6 +173,9 @@ class Browser(unittest.TestCase):
         left, monday = "No other open hours today.", "Mon 15: 00:10 to 03:00, 04:00 to 06:20."
         self.assertEqual(self.got["told"], [left, monday, left, monday, "true", "day:", left])
         self.assertEqual(self.got["tapped"], monday)
+
+    def test_the_rows_do_not_move_from_under_the_mouse(self):
+        self.assertEqual(self.got["pointed"], {"1130": [True] * 7, "1440": [True] * 7})
 
     def test_the_rule_of_the_release_says_when(self):
         for words in ("The hours", "Closed now. Opens tomorrow at 00:10.", "Today: 00:10 to 06:20."):

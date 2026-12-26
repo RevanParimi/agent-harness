@@ -78,15 +78,16 @@
   function release(d) {
     const w = d.window, { state, went, next } = w.start, until = w.next && clock(w.next), at = next && `${dayWord(next, d.now)} at ${clock(next)}`, again = at ? `It can next go out ${at}.` : 'It does not go out again in the next 8 days.';
     if (state === 'now') return { state: 'Open now', next: until ? `Until ${dayOf(w.next) === dayOf(d.now) ? '' : dayWord(w.next, d.now) + ' '}${until}.` : 'It does not close in the next 8 days.', line: `The app may go out now${until ? `, until ${until}` : ''}.` };
+    if (state === 'testing') return { state: 'Being tested', next: `It goes out if its tests pass${until ? ` before ${until}` : ''}.`, line: `A release is being tested. It goes out if its tests pass${until ? ` before ${until}` : ''}.` };
     if (state === 'used') return { state: 'Already used', next: `${went ? `It went out at ${clock(went)}.` : 'These hours had their release.'} ${again}`, line: `${went ? `The app went out at ${clock(went)}.` : 'These hours had their release.'} ${again}` };
     if (state === 'late') return { state: 'Too late to start', next: `The hours close at ${until}. ${again}`, line: `It is too late to start a release before ${until}. ${again}` };
     return { state: 'Closed now', next: at ? `Opens ${at}.` : 'It does not open in the next 8 days.', line: at ? `The app can next go out ${at}.` : 'The app does not go out in the next 8 days.' };
   }
   function behind(d) {
     const { need, once } = d.window.start, y = d.window.why;
-    return [y && `Closed while a job of the app runs or is due within ${y.due} minutes${y.review ? ', and ahead of its review' : ''}.`, y && y.gap && `A gap of less than ${y.gap} minutes stays closed.`,
-      y && y.first && d.window.week.some(x => x.day.endsWith('-01')) && 'On the 1st it opens only after the monthly jobs.',
-      need && `A release needs ${need} open minutes to start${once ? ', and there is one at most in each stretch of open hours' : ''}.`].filter(Boolean).join(' ');
+    return [[y && `Closed while a job of the app runs or is due within ${y.due} minutes${and([y.review && 'before the daily review', y.gap && `in gaps under ${y.gap} minutes`].filter(Boolean)).replace(/^./, ', $&')}.`,
+      y && y.first && d.window.week.some(x => x.day.endsWith('-01')) && 'On the 1st it opens after the monthly jobs.'].filter(Boolean).join(' '),
+      need && `A release needs ${need} open minutes to start${once ? '. Each open stretch has one at most' : ''}.`].filter(Boolean);
   }
 
   function rule(r, d) {
