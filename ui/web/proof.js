@@ -135,7 +135,9 @@ async function read(id, from) {
   if (reading === mine) render();
 }
 
+const fromTask = () => (history.state || {}).from === 'tasks';           // opened from an open task on Tasks: the way out leads back to it
 function shut() {
+  if (fromTask() && !Shell.left()) { history.back(); return; }
   const { from } = reading;
   reading = null;
   render();
@@ -223,7 +225,7 @@ function sheet() {
   if (!on) return;
   root.setAttribute('aria-label', 'Receipt');
   const top = el('div', 'dtop'), { data: r, error } = reading;
-  top.append(keyed('d:back', button('dx', 'Back to the receipts', shut)));
+  top.append(keyed('d:back', button('dx', fromTask() ? 'Back to the task' : 'Back to the receipts', shut)));
   root.append(top);
   if (!r) { root.append(el('p', 'mut', error || 'Reading the receipt…')); return; }
   root.append(el('span', 'bd ' + ({ gap: 'failed', whole: 'done', doing: 'running' }[r.state] || ''), nameOf('proof', r.state)), el('h2', '', plain(r.title)),

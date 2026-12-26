@@ -44,6 +44,18 @@ def lane_of(title: str) -> str | None:
     return (found[1] or found[2]).lower() if found else None
 
 
+def give_lanes(rows: list[dict]) -> None:
+    """The lane each summary's title names; one that names none has its task's, when all of the task's others that name one agree."""
+    of: dict[str, set[str]] = {}
+    for row in rows:
+        row["lane"] = lane_of(row["title"])
+        if row["lane"] and row["key"]:
+            of.setdefault(row["key"], set()).add(row["lane"])
+    for row in rows:
+        if not row["lane"] and len(of.get(row["key"], ())) == 1:
+            row["lane"] = next(iter(of[row["key"]]))
+
+
 def is_optional(items: list[str]) -> bool:
     """Whether a question calls itself so: "(optional, …)" above all of it, or "Optional: …" at the head of everything it asks."""
     says = lambda text: bool(re.match(r"\(?optional\b", text, re.I))  # noqa: E731
@@ -124,6 +136,7 @@ def rows_of(db: sqlite3.Connection) -> list[dict]:
 def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
     rows = rows_of(db)
     fate = fates(rows)
+    give_lanes(rows)
 
     out = []
     for i, row in enumerate(rows):
@@ -139,7 +152,7 @@ def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
         out.append({
             "id": row["id"], "at": row["ts"], "night": row["night"],
             "story": row["key"], "name": row["name"], "step": row["step"],
-            "work": row["work"], "lane": lane_of(row["title"]), "kind": row["kind"],
+            "work": row["work"], "lane": row["lane"], "kind": row["kind"],
             "session": row["session"], "took": row["took"], "asks": question,
             **({"remark": said, "draft": is_draft(said)} if (said := remark(row["body"])) else {}), **({"beside": True} if beside(row["title"]) else {}),
         })

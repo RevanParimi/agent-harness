@@ -117,10 +117,11 @@ function queue() {
   return p;
 }
 const plainly = where => t => row(t, where, 'plainrow', words('name', t.title), words('sub', meta(t, active(t), t.state === 'doing' && t.status !== 'in_progress' && L.stateName(t), behind(t))));
-/* one in progress, with the newest line of the record about it */
+/* one in progress, with how far its newest summary says it is, or else the newest line of the file's record about it */
 function working(t, cls) {
-  const latest = t.latest && el('span', 'said2');
-  if (latest) latest.append(el('strong', '', L.dayName(t.latest.date, L.dayOf(view.now)) + ' '), words('', L.gist(t.latest.text, t.id)));
+  const latest = (t.ends || t.latest) && el('span', 'said2');
+  if (t.ends) latest.append(el('strong', '', `${L.dayName(L.dayOf(t.ends.at), L.dayOf(view.now))} ${L.clock(t.ends.at)} `), words('', L.how(t.ends.text)));
+  else if (latest) latest.append(el('strong', '', L.dayName(t.latest.date, L.dayOf(view.now)) + ' '), words('', L.gist(t.latest.text, t.id)));
   return row(t, 'now', cls, words('name', t.title), words('sub', meta(t, active(t), t.status !== 'in_progress' ? L.stateName(t) : t.lane !== 'unknown' && nameOf('lane', t.lane), behind(t))), latest);
 }
 
@@ -284,7 +285,7 @@ function sheet() {
       if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;            // a new tab is the browser's
       e.preventDefault();
       reading.link = 'd:' + key;
-      Shell.visit(a.getAttribute('href'), { behind: true });
+      Shell.visit(a.getAttribute('href'), { behind: true, state: { from: 'tasks' } });
     });
     ways.append(a);
   }

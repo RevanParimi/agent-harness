@@ -191,7 +191,7 @@ function lined(e, day) {
   const card = el('article', 'dec line'), b = keyed('line:' + e.id, button('one', null, () => unfold(card, e, day, true)));
   card.style.setProperty('--c', colour('work', e.work));
   b.setAttribute('aria-expanded', false);
-  b.append(el('span', 'name', L.inShort(e)), ' ', el('span', 'sub', '· ' + count(e.texts.length, e.draft ? 'proposal' : 'decision')));
+  b.append(el('span', 'name', L.inShort(e)), ' ', el('span', 'dot', '· '), el('span', 'sub', count(e.texts.length, e.draft ? 'proposal' : 'decision')));
   card.append(hour(e, day), b);
   return card;
 }
@@ -257,6 +257,19 @@ function list() {
   summaries(box, 0);
   return box;
 }
+const amount = g => [(g.count || !g.drafted) && count(g.count, view.what === 'took' ? 'decision' : 'question'), g.drafted && count(g.drafted, 'proposal')].filter(Boolean).join(' and ');
+/* to a later part of a night, which is drawn first when it is not yet */
+function jump(box, night, p) {
+  if (chosen.shown <= p.at) {
+    const from = chosen.shown;
+    chosen.shown = p.at + step();
+    box.querySelector('[data-k=more]').remove();
+    summaries(box, from);
+  }
+  const head = box.querySelector(`[data-k="part:${night}:${p.key}"]`);
+  head.scrollIntoView({ block: 'start' });
+  head.focus({ preventScroll: true });
+}
 /* the list from the `from`th on: more of it is put under what stands there, and the rest of the page is left as it is */
 function summaries(box, from) {
   let at = 0;
@@ -267,13 +280,25 @@ function summaries(box, from) {
     const part = begun ? box.querySelector('.day:last-of-type') : el('div', 'day'), h = el('p', 'dayhead');
     if (!view.night && !begun) {
       h.append(el('strong', '', 'Night of ' + ist(group.night + 'T12:00:00+05:30', { weekday: 'short', day: 'numeric', month: 'short' })),
-        el('span', 'mut', [(group.count || !group.drafted) && count(group.count, view.what === 'took' ? 'decision' : 'question'), group.drafted && count(group.drafted, 'proposal')].filter(Boolean).join(' and ')));
+        el('span', 'mut', amount(group)));
       part.append(h);
     }
+    // the later parts of a night can be far down: they are named, with what they hold, before the first
+    if (!begun && group.all.length) {
+      const to = el('div', 'states jumps');
+      to.setAttribute('role', 'group');
+      to.setAttribute('aria-label', 'Further down in this night');
+      for (const p of group.all.slice(1)) {
+        const b = keyed(`to:${group.night}:${p.key}`, button('chip1', p.short, () => jump(box, group.night, p)));
+        b.append(el('b', '', p.count || p.drafted));
+        to.append(b);
+      }
+      part.append(to);
+    }
     let i = start;
-    for (const { name, list } of group.parts) {
+    for (const { name, list, ...p } of group.parts) {
       let said = null;                       // the day stands where it changes, not in every row
-      if (name && i >= from) part.append(el('p', 'lanehead', name));
+      if (name && i >= from) { const head = keyed(`part:${group.night}:${p.key}`, el('p', 'lanehead', `${name}: ${amount(p)}`)); head.tabIndex = -1; part.append(head); }
       part.append(...list.map(e => { const day = ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' }), is = day !== said; said = day; return i++ >= from && row(e, is && day); }).filter(Boolean));
     }
     if (!begun) box.append(part);

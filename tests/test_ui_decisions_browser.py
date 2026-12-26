@@ -258,7 +258,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.lanes = [];
   for (const [w, h] of [[1440, 900], [360, 800]]) {
     p = await open('decisions', w, h, lanes);
-    const day = p.locator('#took .day').first(), shape = await day.evaluate(d => [...d.children].filter(e => !e.matches('.dayhead')).map(e => e.matches('.lanehead') ? e.innerText : (e.matches('.line') ? 'line ' : 'whole ') + e.querySelector('h3,.name').innerText));
+    const day = p.locator('#took .day').first(), shape = await day.evaluate(d => [...d.children].filter(e => !e.matches('.dayhead, .jumps')).map(e => e.matches('.lanehead') ? e.innerText : (e.matches('.line') ? 'line ' : 'whole ') + e.querySelector('h3,.name').innerText));
     const line = p.locator('.dec.line').first(), one = await line.evaluate(e => [e.innerText.replace(/\s+/g, ' ').trim(), e.querySelector('.one').offsetHeight, e.offsetHeight < 75]);
     await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
     await line.locator('.one').click();
@@ -281,6 +281,16 @@ const base = process.argv[1], out = {}, errors = [];
     }
     await p.context().close();
   }
+
+  // the later parts of a long night are named before the first, and one tap leads there, though they were not drawn yet
+  p = await open('decisions', 390, 844, got => { if (!got.entries) return got; const of = id => got.entries.find(e => e.id === id), first = of('t30'); Object.assign(of('t29'), { night: '2025-03-30', lane: 'light' });
+    return { ...got, entries: [...got.entries, ...Array.from({ length: 12 }, (_, n) => ({ ...first, id: 'more' + n }))] }; });
+  out.jump = [await texts(p, '.day:first-of-type .jumps button'), await p.locator('.dec.line').count()];
+  await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
+  await p.locator('[data-k="to:2025-03-30:2"]').tap(); await p.waitForTimeout(200);
+  out.jump.push(await p.locator('.dec.line').count(), await p.locator('#took').getAttribute('data-same'), await p.evaluate(() => document.activeElement.dataset.k),
+    await p.locator('[data-k="part:2025-03-30:2"]').evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom < document.querySelector('#foot').getBoundingClientRect().top; }));
+  await p.context().close();
 
   // 8. nothing waits; an empty log; a log that cannot be read
   p = await open('decisions', 1440, 900, got => ({ ...got, entries: got.entries.filter(e => !e.asks) }));
@@ -348,15 +358,18 @@ class Browser(unittest.TestCase):
         self.assertEqual((self.got["grown"], self.got["toList"]), ([1, True], True))
 
     def test_a_night_has_the_work_about_money_first_and_light_work_in_one_line(self):
-        whole = ["Decision path: about money or access", "whole WEB-30, review", "Other work", "whole The login", "Light work and other chats, in short", "line WEB-29, build", "line WEB-28, build"]
-        for (shape, one, opened, shut, days, fits), least in zip(self.got["lanes"], (40, 44)):
+        whole = ["Work that touches money or access: 7 decisions", "whole WEB-30, review", "Other work: 1 decision", "whole The login", "Light work and other chats, in short: 4 decisions", "line WEB-29, build", "line WEB-28, build"]
+        for (shape, one, opened, shut, days, fits), least, dot in zip(self.got["lanes"], (40, 44), ("· ", "")):
             self.assertEqual(shape, whole)
-            self.assertEqual((one[0], one[2]), ("20:00 Sat 29 Mar WEB-29, build · 2 decisions", True), one)
+            self.assertEqual((one[0], one[2]), (f"20:00 Sat 29 Mar WEB-29, build {dot}2 decisions", True), one)
             self.assertGreaterEqual(one[1], least)
             self.assertEqual((opened, shut), (["open:t29", 1, 2, "yes"], ["line:t29", 2, "yes"]))      # opened where it stands; the page is not drawn again
             self.assertEqual(days, ["20:00 Sat 29 Mar", "18:30"])               # the same day is not said again
             self.assertTrue(fits)
         self.assertEqual(self.got["kept1"], [1, "In short again"])           # Back brings it opened
+
+    def test_a_tap_leads_to_a_later_part_of_a_long_night(self):
+        self.assertEqual(self.got["jump"], [["Other work1", "Light and chats2"], 0, 1, "yes", "part:2025-03-30:2", True])
 
     def test_an_optional_question_is_marked_wherever_it_stands(self):
         note, row, marks, cards, badges, lines = self.got["optional"]

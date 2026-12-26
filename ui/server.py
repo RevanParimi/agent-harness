@@ -156,7 +156,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.answer(lambda: decisions.summary_data(db, ident), "The summary cannot be worked out.")
             elif url.path == "/plan.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: plan.plan_data(plan_file, seen), NO_PLAN)
+                self.answer(lambda: plan.plan_data(plan_file, seen, db=db), NO_PLAN)
             elif url.path == "/task.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: plan.task_data(plan_file, ident), NO_PLAN)

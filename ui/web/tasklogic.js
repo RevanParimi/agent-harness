@@ -203,15 +203,18 @@
   }
 
   /* How far those in progress are. The file marks only what waits for its review or was sent back; what is built and waits for its tests it calls
-     "in progress" too, and says so in no field, so that is said and not guessed from its notes. [what is marked, in few words or null; the whole] */
+     "in progress" too, and says so in no field. So nothing is summed: each row quotes its newest summary (`ends`), and the list says whose words they are. [what is marked, in few words or null; the whole] */
   function stages(doing) {
     const of = status => doing.filter(t => t.status === status).length, review = of('review_required'), back = of('changes_requested'), left = doing.length - review - back;
     const marked = [review && `${review} ${review > 1 ? 'wait for their' : 'waits for its'} fresh review`, back && `${back} ${back > 1 ? 'were' : 'was'} sent back`].filter(Boolean).join(', ') || null;
-    const unsaid = `the planning file does not say ${left > 1 ? 'which are built and wait' : 'whether it is built and waits'} for tests or a review.`;
-    return [marked, [marked && marked + '.', left && (marked ? `Of the other ${left > 1 ? left : 'one'} ${unsaid}` : unsaid[0].toUpperCase() + unsaid.slice(1))].filter(Boolean).join(' ')];
+    const unsaid = doing.some(t => t.ends) ? 'how far each is stands under it, in the words of its newest summary: the planning file has no field for it.' : `the planning file does not say ${left > 1 ? 'which are built and wait' : 'whether it is built and waits'} for tests or a review.`;
+    return [marked, [marked && marked + '.', left && (marked && !doing.some(t => t.ends) ? `Of the other ${left > 1 ? left : 'one'} ${unsaid}` : unsaid[0].toUpperCase() + unsaid.slice(1))].filter(Boolean).join(' ')];
   }
 
-  const api = { view, stages, with_done, why, way, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };
+  /* how far a task is, as its newest summary's title ends; that it is in progress the page says already */
+  const how = text => begun(plain(text.replace(/^in[ _]progress[,;:]\s+/i, '')));
+
+  const api = { view, stages, how, clock, with_done, why, way, plain, gist, stateName, scopeName, live, dayName, dayOf, some, and };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TaskLogic = api;
 })(this);

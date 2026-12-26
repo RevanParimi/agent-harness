@@ -14,7 +14,8 @@
   const WORD = { took: 'decision', asks: 'question' };
 
   // the parts of a night's decisions: what decides about money (or who can read an account) first; work that names no lane; then what one line is enough for
-  const RANK = ['Decision path: about money or access', 'Other work', 'Light work and other chats'];
+  const RANK = ['Work that touches money or access', 'Other work', 'Light work and other chats'];
+  const SHORT = ['Money or access', 'Other work', 'Light and chats'];
   const rank = e => e.lane === 'decision' ? 0 : e.lane === 'light' || e.beside ? 2 : 1;
 
   const LONG = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
@@ -109,7 +110,8 @@
 
     // in a night of decisions the ranks go before the hour; what was looked for by word or by task is never one line
     const order = what === 'took' ? (a, b) => (a.night < b.night) - (a.night > b.night) || rank(a) - rank(b) : () => 0;
-    const line = e => what === 'took' && rank(e) === 2 && !f.words.length && !f.story;
+    const more = new Set(seen.filter(e => listed(e) && rank(e) < 2).map(e => e.night));       // a night of light work only is shown whole: it has nothing else to say
+    const line = e => what === 'took' && rank(e) === 2 && more.has(e.night) && !f.words.length && !f.story;
 
     const v = {
       now: data.now, night: night || null, what, state, all, facets, filtered: f.on, narrowed: false, words: f.words,
@@ -156,7 +158,7 @@
     v.show = count ? `Show ${some(count, WORD[what])}` : 'Nothing matches';
     v.headline = headline(v, f, every);
     const whole = sum(every, e => e.draft ? 0 : e.took.length);
-    v.subLine = (night ? 'The night and the day after it, until 18:00.' : every.length ? `${big(some(whole, 'decision'))} since ${date(S.dayOf(every[every.length - 1].at))}, read from the summaries the sessions wrote.` : 'Read from the summaries the sessions wrote.')
+    v.subLine = (night ? 'The night and the day after it, until 18:00.' + (v.drafted ? ` ${big(some(v.drafted, 'proposal'))} ${v.drafted > 1 ? 'stand' : 'stands'} in the list too.` : '') : every.length ? `${big(some(whole, 'decision'))} since ${date(S.dayOf(every[every.length - 1].at))}, read from the summaries the sessions wrote.` : 'Read from the summaries the sessions wrote.')
       + (data.collected_at ? ` Log read ${weekday(S.dayOf(data.collected_at))} ${clock(data.collected_at)}.` : '');
     v.behind = data.collected_at && now - Date.parse(data.collected_at) > HOUR ? data.collected_at : null;
     return v;
@@ -169,11 +171,14 @@
       if (!out.length || out[out.length - 1].night !== e.night) {
         const whole = v.list.filter(x => x.night === e.night);
         const of = list => list.reduce((a, x) => a + (v.what === 'took' ? x.texts.length : 1), 0), drafts = v.what === 'took' ? whole.filter(x => x.draft) : [];
-        out.push({ night: e.night, count: of(whole) - of(drafts), drafted: of(drafts), several: v.what === 'took' && new Set(whole.map(rank)).size > 1, list: [], parts: [] });
+        out.push({ night: e.night, count: of(whole) - of(drafts), drafted: of(drafts), list: [], parts: [], all: [] });
+        const g = out[out.length - 1], there = v.what === 'took' ? [0, 1, 2].filter(r => whole.some(x => rank(x) === r)) : [];
+        if (there.length > 1) g.all = there.map(r => { const mine = whole.filter(x => rank(x) === r), d = mine.filter(x => x.draft);
+          return { key: r, name: RANK[r] + (mine[0].line ? ', in short' : ''), short: SHORT[r], count: of(mine) - of(d), drafted: of(d), at: v.list.indexOf(mine[0]) }; });
       }
-      const g = out[out.length - 1], name = g.several ? RANK[rank(e)] + (e.line ? ', in short' : '') : null;
+      const g = out[out.length - 1], part = g.all.find(p => p.key === rank(e)) || { name: null };
       g.list.push(e);
-      if (!g.parts.length || g.parts[g.parts.length - 1].name !== name) g.parts.push({ name, list: [] });
+      if (!g.parts.length || g.parts[g.parts.length - 1].key !== part.key) g.parts.push({ ...part, list: [] });
       g.parts[g.parts.length - 1].list.push(e);
     }
     return out;

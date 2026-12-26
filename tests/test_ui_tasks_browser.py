@@ -3,8 +3,10 @@ An invented plan and log, the real server, headless Chromium. Skipped where Play
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -81,6 +83,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.fits = [await fits(p)];
   out.yours = [await text(p, '#word h2'), await texts(p, '#word .tk')];
   out.now = await texts(p, '#now .name');
+  out.far = await texts(p, '#now .said2');
   out.html = await p.locator('#page b:text("jumping"), #page i:text("done")').count();
   out.first = [await text(p, '#next h2'), await text(p, '#next .name'), await text(p, '#next .sub')];
   out.others = [await text(p, '#ready h2'), await texts(p, '#ready .name')];
@@ -250,6 +253,20 @@ const base = process.argv[1], out = {}, errors = [];
   out.away.push(await text(p, '#detail h2'));
   await p.goBack(); await p.waitForTimeout(200);
   out.away.push(await p.locator('#detail').isHidden(), at(p), await p.evaluate(() => window.added));
+  // the same from its proof, once the receipt is there: one Back, and the receipt's own way out says so and does the same
+  out.proof = [];
+  for (const back of [() => p.goBack(), () => p.locator('#detail .dx').click()]) {
+    await click(p, '[data-k="now:WEB-1"]');
+    await p.waitForSelector('#detail .go');
+    await click(p, '#detail .go[href^="proof"]');
+    await p.waitForSelector('#detail.slip h2'); await p.waitForTimeout(200);
+    out.proof.push(at(p), await text(p, '#detail .dx'));
+    await back(); await ready(p);
+    await p.waitForSelector('#detail .go[href^="proof"]');
+    out.proof.push(at(p), await text(p, '#detail h2'));
+    await p.goBack(); await p.waitForTimeout(200);
+    out.proof.push(await p.locator('#detail').isHidden());
+  }
   // Forward to what was left open there opens nothing, and the next thing opened is again shut by one Back
   await p.goForward(); await p.waitForTimeout(200);
   out.on = [await p.locator('#detail').isHidden(), at(p)];
@@ -339,7 +356,10 @@ class Browser(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         folder = Path(tmp.name)
-        httpd = server.make_server(0, db=invented_log(folder), font=server.FONT, plan_file=invented_plan(folder))
+        log = invented_log(folder)
+        with contextlib.closing(sqlite3.connect(log)) as db, db:
+            db.execute("INSERT INTO summaries(id, ts, title, story, body) VALUES('far', '2099-03-10T06:00:00Z', 'WEB-1 · checks · light · in progress, <b>built</b>, review owed', 'WEB-1', '')")
+        httpd = server.make_server(0, db=log, font=server.FONT, plan_file=invented_plan(folder))
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
             run = subprocess.run(["node", "-e", SCRIPT, f"http://127.0.0.1:{httpd.server_address[1]}/"], capture_output=True, text=True,
@@ -358,10 +378,11 @@ class Browser(unittest.TestCase):
 
     def test_what_is_in_progress_and_what_comes_next_stand_one_under_the_other_as_text(self):
         self.assertEqual((self.got["now"], self.got["same2"]), (["Keep the menu from <b>jumping</b>"], 1))
+        self.assertEqual(self.got["far"], ["Tue 10 Mar 2099 11:30 <b>built</b>, review owed"])
         self.assertEqual(self.got["first"], ["Should come next", "Title of API-3", "API-3 · P1 · named in the autopilot’s note"])
         self.assertEqual(self.got["others"], ["Can also start", ["A blue button for the first page"]])
         self.assertEqual(self.got["many"], [3, "All 5 in progress", 5, "2 wait for their fresh review.",
-                                             "5 tasks. 2 wait for their fresh review. Of the other 3 the planning file does not say which are built and wait for tests or a review."])
+                                             "5 tasks. 2 wait for their fresh review. How far each is stands under it, in the words of its newest summary: the planning file has no field for it."])
         self.assertEqual(self.got["under"], 0)
         self.assertEqual((self.got["arrows"], self.got["over"]), (0, [[], []]))
         self.assertEqual((self.got["html"], self.got["taskHtml"]), (0, 0))
@@ -442,6 +463,8 @@ class Browser(unittest.TestCase):
 
     def test_a_phones_back_from_a_tasks_tokens_goes_through_the_task_and_its_list(self):
         self.assertEqual(self.got["away"], ["cost?task=OLD-20", "Finished part 20", [2, True], "Only you can make these checks", True, "tasks", 0])
+        name = "Keep the menu from <b>jumping</b>"
+        self.assertEqual(self.got["proof"], ["proof?task=WEB-1", "Back to the task", "tasks", name, True] * 2)
         self.assertEqual(self.got["on"], [True, "tasks", True, "tasks"])
         self.assertEqual(self.got["shutStays"], ["sessions", "tasks", True])
 

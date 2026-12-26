@@ -1,8 +1,10 @@
 """The Tasks page's data (SCR-6): ui/plan.py on an invented planning file."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -14,7 +16,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ui"))
+sys.path.insert(0, str(ROOT))
 
+import agentlog  # noqa: E402
 import plan  # noqa: E402
 import server  # noqa: E402
 
@@ -28,6 +32,32 @@ def task(ident, status="todo", scope="planned", needs=(), **more):
 def state(*tasks, **top):
     return {"updated_at": "2027-03-10", "active_task": None, "next_task": None, "next_phase": "", "tasks": list(tasks),
             "history": [], "pending_production_checks": [], **top}
+
+
+class HowFar(unittest.TestCase):
+    """How far a task in progress is, quoted from the log: its newest summary's title."""
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file, self.db = Path(tmp.name) / "STATE.json", Path(tmp.name) / "harness.db"
+        self.file.write_text(json.dumps(state(task("WEB-1", "in_progress"), task("WEB-2", "in_progress"), task("WEB-3"))))
+        with contextlib.closing(sqlite3.connect(self.db)) as db, db:
+            db.executescript(agentlog.TABLES)
+            for n, title in enumerate(("WEB-1 · build · light · in progress", "WEB-1 · checks · light · built, review owed", "WEB-2 · build · light · built", "WEB-2 · more · light · done", "WEB-3 · design · light · designed")):
+                db.execute("INSERT INTO summaries(id, ts, title, story, body) VALUES(?,?,?,?,'')", (str(n), f"2027-03-10T0{n}:00:00Z", title, title.split(" · ")[0]))
+
+    def ends(self, db):
+        return {t["id"]: t.get("ends") for t in plan.plan_data(self.file, now=NOW, db=db)["tasks"]}
+
+    def test_the_newest_summary_counts_and_one_that_says_no_more_than_done_says_nothing(self):
+        self.assertEqual(self.ends(self.db), {"WEB-1": {"text": "built, review owed", "at": "2027-03-10T01:00:00Z"}, "WEB-2": None, "WEB-3": None})
+
+    def test_without_the_log_the_plan_is_shown_all_the_same(self):
+        for db in (None, self.db.with_name("none.db"), self.file):
+            self.assertEqual(self.ends(db), {"WEB-1": None, "WEB-2": None, "WEB-3": None}, db)
+
+    def test_a_new_summary_is_something_new_for_the_page(self):
+        self.assertNotEqual(plan.plan_data(self.file, now=NOW, db=self.db)["seen"], plan.plan_data(self.file, now=NOW)["seen"])
 
 
 class Rules(unittest.TestCase):

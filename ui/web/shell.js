@@ -106,7 +106,7 @@ function steps() {
   if (!layer || leaving || popping) return;
   if (layer.address && new URL(layer.address, location.href).href !== location.href) step(layer.address);
   else if (layer.address && history.state && history.state.layer) layer.step = true;             // Back led here again
-  else if (layer.address) { if (!layer.step && PHONE.matches) step(); }
+  else if (layer.address) { if (!layer.step && PHONE.matches && !(history.state && history.state.from)) step(); }      // opened from another page's own thing (`from`): Back leads there at once
   else if (!layer.step && history.state && history.state.layer && history.state.kept && history.state.kept.open) layer.step = true;    // so did it here, to what was left open
   else if (held() < layer.depth) { if (PHONE.matches) while (held() < layer.depth) step(); }
   else if (held() > layer.depth && !history.state.address) { leaving = true; history.go(layer.depth - held()); }      // a level was shut by its button

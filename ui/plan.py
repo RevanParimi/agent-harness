@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""What is in progress, what can start, what waits and for what: the Tasks page. Read-only, from the planning file alone.
+"""What is in progress, what can start, what waits and for what: the Tasks page. Read-only, from the planning file;
+only how far a task in progress is comes from the log, as its newest summary says it.
 
     python3 ui/plan.py                # the whole plan
     python3 ui/plan.py --id WEB-41    # one task
@@ -10,16 +11,19 @@ its phase_brief.py reads it). The rules are in RULES.md; change both together.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import night
 from night import stamp
 
 STATE = Path(__file__).resolve().parents[2] / "StockAgent" / "docs" / "planning" / "PI-2026-09" / "STATE.json"
@@ -231,7 +235,23 @@ def told(state: dict, ident: str) -> list[dict]:
     return [{"date": h.get("date"), "text": h.get("event")} for h in rows]
 
 
-def rows_of(state: dict, now: datetime) -> list[dict]:
+def ended(db: Path | None) -> dict[str, dict]:
+    """Of each task how far it is, in the words its newest summary's title ends with, and when that was written. Empty when the log cannot be read:
+    the plan is shown without it."""
+    if not db:
+        return {}
+    out: dict[str, dict] = {}
+    try:
+        with contextlib.closing(night.connect(db)) as log:
+            for ts, title, story in log.execute("SELECT ts, title, story FROM summaries ORDER BY ts, rowid"):
+                text = night.ends_as(title)
+                out[night.task_of({"title": title or "", "story": story})] = {"text": text, "at": ts} if text else None
+    except sqlite3.Error:
+        return {}
+    return {k: v for k, v in out.items() if v}
+
+
+def rows_of(state: dict, now: datetime, ends: dict[str, dict] | None = None) -> list[dict]:
     places = sorted_out(state["tasks"], now)
     hang(places)
     out = []
@@ -245,13 +265,14 @@ def rows_of(state: dict, now: datetime) -> list[dict]:
             card = CARD.search(seen) if isinstance(seen, str) else None
             row.update(live_said=seen, card=card[1] if card and card[1] in places else None)
         if row["state"] == "doing":
+            row["ends"] = (ends or {}).get(t["id"])
             row["latest"] = next((h for h in told(state, t["id"]) if names(t["id"], h["text"]) == 0), None)
         out.append(row)
     return out
 
 
-def plan_of(state: dict, now: datetime) -> dict:
-    tasks = rows_of(state, now)
+def plan_of(state: dict, now: datetime, ends: dict[str, dict] | None = None) -> dict:
+    tasks = rows_of(state, now, ends)
     there = {t["id"] for t in tasks}
     return {"said": state.get("next_phase") or None, "active": state.get("active_task") or None, "next": comes_next(state, {t["id"]: t for t in tasks}), "tasks": tasks,
             # what to look at is read in the task; a check whose task is not in the file has no other place to say it
@@ -313,11 +334,11 @@ def read_file(path: Path) -> tuple[dict, float]:
     raise AssertionError
 
 
-def plan_data(path: Path = STATE, seen: str | None = None, now: datetime | None = None) -> dict:
+def plan_data(path: Path = STATE, seen: str | None = None, now: datetime | None = None, db: Path | None = None) -> dict:
     """`seen` is what the page already has: when that is still so, only that is said."""
     now = now or datetime.now(timezone.utc)
     state, changed, branch = current(path)
-    got = plan_of(state, now)
+    got = plan_of(state, now, ended(db))
     # of what it says, not of the file: a date can come while the file stays as it is
     mark = hashlib.sha256(json.dumps(got).encode()).hexdigest()[:16]
     head = {"now": stamp(now), "changed_at": stamp(datetime.fromtimestamp(changed, timezone.utc)), "seen": mark, "branch": branch}

@@ -165,6 +165,7 @@ class Drafts(Page):
     def test_a_night_with_proposals_only_says_so(self):
         only = log(entry("x", took=["A.", "B."], draft=True))
         self.assertEqual(self.view(only, night="2027-03-10")["headline"], "No decision and no question on the night of 10 March, but 2 proposals.")
+        self.assertTrue(self.view(self.DATA, night="2027-03-10")["subLine"].startswith("The night and the day after it, until 18:00. 2 proposals stand in the list too. Log read"))
 
 
 class Listed(Page):
@@ -227,11 +228,24 @@ class Order(Page):
         self.assertEqual([(g["night"], g["count"]) for g in self.call("nights", got, 20)], [("2027-03-10", 5), ("2027-03-09", 1)])
         # each part of a night is named where a night has more than one
         self.assertEqual([[p["name"] for p in g["parts"]] for g in self.call("nights", got, 20)],
-                         [["Decision path: about money or access", "Other work", "Light work and other chats, in short"], [None]])
+                         [["Work that touches money or access", "Other work", "Light work and other chats, in short"], [None]])
 
     def test_a_part_is_named_the_same_however_much_of_the_night_is_shown(self):
         first = self.call("nights", self.view(self.DATA), 1)
-        self.assertEqual([(p["name"], [e["id"] for e in p["list"]]) for p in first[0]["parts"]], [("Decision path: about money or access", ["money"])])
+        self.assertEqual([(p["name"], [e["id"] for e in p["list"]]) for p in first[0]["parts"]], [("Work that touches money or access", ["money"])])
+
+    def test_the_later_parts_of_a_night_are_known_before_they_are_drawn(self):
+        got = self.call("nights", self.view(self.DATA), 1)[0]
+        self.assertEqual([(p["short"], p["count"], p["drafted"], p["at"]) for p in got["all"]], [("Money or access", 1, 0, 0), ("Other work", 1, 0, 1), ("Light and chats", 3, 0, 2)])
+        self.assertEqual(self.call("nights", self.view(self.DATA), 20)[1]["all"], [])
+
+    def test_a_night_of_light_work_only_is_shown_whole(self):
+        light = [entry(f"l{i}", took=["A."], lane="light") for i in range(3)]
+        got = self.view(log(*light))
+        self.assertEqual([e["line"] for e in got["list"]], [False] * 3)
+        # what the filter leaves counts, not what the night held
+        some = self.view(log(*light, entry("m", took=["B."], lane="decision", work="review")), chosen={"work": ["build"]})
+        self.assertEqual([e["line"] for e in some["list"]], [False] * 3)
 
     def test_a_short_line_leaves_out_what_its_heading_says(self):
         self.assertEqual(self.call("inShort", entry("x", beside=True) | {"name": "the seat map (owner's chat, not a StockAgent task)", "step": None}), "The seat map")

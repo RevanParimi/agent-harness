@@ -282,6 +282,13 @@ class Checks(Page):
         self.assertEqual(says("review_required", "in_progress"), ["1 waits for its fresh review", "1 waits for its fresh review. Of the other one the planning file does not say whether it is built and waits for tests or a review."])
         self.assertEqual(says("review_required"), ["1 waits for its fresh review", "1 waits for its fresh review."])
 
+    def test_how_far_each_is_is_quoted_from_its_newest_summary(self):
+        doing = [{"id": "A-1", "status": "in_progress", "ends": {"text": "built", "at": "2027-03-10T06:00:00Z"}}, {"id": "A-2", "status": "in_progress", "ends": None}]
+        whose = "ow far each is stands under it, in the words of its newest summary: the planning file has no field for it."
+        self.assertEqual(self.call("stages", doing), [None, "H" + whose])
+        self.assertEqual(self.call("stages", [*doing, {"id": "A-3", "status": "review_required"}]), ["1 waits for its fresh review", "1 waits for its fresh review. H" + whose])
+        self.assertEqual([self.call("how", t) for t in ("in progress, checks passed, suite owed", "built, review owed", "in progress")], ["Checks passed, suite owed", "Built, review owed", "In progress"])
+
     def test_a_check_past_its_last_day_is_not_to_come(self):
         def says(status, *due):
             of = state(task("A-1", "done", production_verification={"status": status}), pending_production_checks=[{"id": f"w{i}", "story": "A-1", "status": "pending", "due_ist": d} for i, d in enumerate(due)])

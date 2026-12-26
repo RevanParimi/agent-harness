@@ -118,6 +118,12 @@ class Entries(Decisions):
         self.ran("p2", "2027-03-10T15:29:00Z", "WEB-9 · build · done", took="- B.", needs="- Blue?")
         self.assertEqual([(e["lane"], e["asks"].get("optional", False)) for e in self.entries()], [(None, False), ("decision", True)])
 
+    def test_a_title_without_a_lane_has_its_tasks_when_the_others_agree(self):
+        for n, title in enumerate(("WEB-1 · build · decision path · done", "WEB-1 · handed over", "API-2 · build · light · done", "API-2 · check · decision path · done", "API-2 · handed over",
+                                   "manual · the login · light · done", "manual · the menu · done")):
+            self.told(f"2027-03-10T14:0{n}:00Z", title, took=f"- {n}.")
+        self.assertEqual([e["lane"] for e in reversed(self.entries())], ["decision", "decision", "light", "decision", None, "light", None])
+
     def test_none_is_no_decision_but_nothing_changed_is_one(self):
         for n, took in enumerate(("- None.", "none; the pick is the owner's", "- Nothing.", "- Nothing new.")):
             self.told(f"2027-03-10T14:0{n}:00Z", f"WEB-{n} · build · done", took=took)
