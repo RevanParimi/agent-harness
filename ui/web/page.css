@@ -428,9 +428,9 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .dec.line::before{top:9px;bottom:9px}
 .dec.line .when,.dec.line .one{grid-row:1}
 .dec.line .when{align-self:center}
-.one{position:relative;display:flex;flex-wrap:wrap;gap:0 16px;align-items:baseline;justify-content:space-between;width:100%;min-height:40px;align-content:center;padding-inline-end:30px;text-align:start;font-size:16px;line-height:1.35}
-.one .name{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
-.one .sub{font-size:14px;color:var(--ink2)}
+.one{position:relative;width:100%;min-height:40px;padding-inline-end:30px;text-align:start;font-size:16px;line-height:1.35}
+.one .name{overflow-wrap:anywhere}
+.one .sub{font-size:14px;color:var(--ink2);white-space:nowrap}
 .one::after{content:'›';position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-54%) rotate(90deg);font-size:20px;line-height:1;color:var(--ink2)}
 .dec>.mut,.then{margin-top:6px;font-size:14px;color:var(--ink2)}
 .then a{display:inline-flex;align-items:center;min-height:40px;margin:-6px 0;color:var(--ink);text-underline-offset:4px}

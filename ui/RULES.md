@@ -316,7 +316,7 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
 - **The search** wants every word, in the text or in the task's name and step, and marks them. A summary shows all the decisions that match, none folded, and says how many do not.
 - **A question that calls itself optional** ("Optional: …" at the head of all it asks, or "(optional, …)" above it) wears the word "Optional" in its row, in the list beside the page and among the questions, and the panel says
   how many are. One that is optional only in part does not. "If you like" or "no rush" does not make one: that would be a guess.
-- **In a night the decision path comes first** (what is bought, sold or sized, how it is graded, the ledger, who can read an account), then work that names no lane, then light work and other chats **in one line each**, which
+- **In a night the decision path comes first** (what is bought, sold or sized, how it is graded, the ledger, who can read an account), then work that names no lane, then light work and other chats **in short**: a line each (two on a phone when the name is long), which
   opens where it stands. The lane is the one in the summary's title, never judged from its words. After a search or with one task chosen nothing is one line. Questions stay newest first and whole.
 - **The day** stands in the first row of each day of a part of a night, not in every row. **What opens beside the page does not draw the page again** (`sheet`, not `render`): a tap answers at once on a slow phone.
 - **A decision written "choice: why"** has its choice in a heavier letter. A text begins with a capital; a name like `run.sh` stays as it is written.

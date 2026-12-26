@@ -186,12 +186,12 @@ function decided(text) {
 const hour = (e, day) => { const when = el('p', 'when'); when.append(el('strong', '', time(e.at)), ...(day ? [el('span', '', day)] : [])); return when; };
 const titled = e => L.begun(e.name) + (e.step ? ', ' + e.step : '');
 
-/* light work in one line: what it was and how much it decided; a press opens it where it stands, and only that is drawn */
+/* light work in short: what it was and how much it decided; a press opens it where it stands, and only that is drawn */
 function lined(e, day) {
   const card = el('article', 'dec line'), b = keyed('line:' + e.id, button('one', null, () => unfold(card, e, day, true)));
   card.style.setProperty('--c', colour('work', e.work));
   b.setAttribute('aria-expanded', false);
-  b.append(el('span', 'name', titled(e)), ' ', el('span', 'sub', count(e.texts.length, e.draft ? 'proposal' : 'decision')));
+  b.append(el('span', 'name', L.inShort(e)), ' ', el('span', 'sub', '· ' + count(e.texts.length, e.draft ? 'proposal' : 'decision')));
   card.append(hour(e, day), b);
   return card;
 }
@@ -220,7 +220,7 @@ function row(e, day) {
     b.setAttribute('aria-expanded', !!whole);
     card.append(b);
   }
-  if (e.line) card.append(keyed('line:' + e.id, button('rest', 'One line again', () => unfold(card, e, day, false))));
+  if (e.line) card.append(keyed('line:' + e.id, button('rest', 'In short again', () => unfold(card, e, day, false))));
   if (e.left) card.append(el('p', 'mut', `${count(e.left, 'more decision')} of this summary ${e.left > 1 ? 'do' : 'does'} not match.`));
   const became = view.what === 'asks' && e.asks.then && L.became(e);
   if (became) {

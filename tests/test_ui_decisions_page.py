@@ -227,11 +227,15 @@ class Order(Page):
         self.assertEqual([(g["night"], g["count"]) for g in self.call("nights", got, 20)], [("2027-03-10", 5), ("2027-03-09", 1)])
         # each part of a night is named where a night has more than one
         self.assertEqual([[p["name"] for p in g["parts"]] for g in self.call("nights", got, 20)],
-                         [["Decision path: about money or access", "Other work", "Light work and other chats, one line each"], [None]])
+                         [["Decision path: about money or access", "Other work", "Light work and other chats, in short"], [None]])
 
     def test_a_part_is_named_the_same_however_much_of_the_night_is_shown(self):
         first = self.call("nights", self.view(self.DATA), 1)
         self.assertEqual([(p["name"], [e["id"] for e in p["list"]]) for p in first[0]["parts"]], [("Decision path: about money or access", ["money"])])
+
+    def test_a_short_line_leaves_out_what_its_heading_says(self):
+        self.assertEqual(self.call("inShort", entry("x", beside=True) | {"name": "the seat map (owner's chat, not a StockAgent task)", "step": None}), "The seat map")
+        self.assertEqual(self.call("inShort", entry("x") | {"name": "WEB-1 (part 2)"}), "WEB-1 (part 2), implement")
 
     def test_what_was_searched_for_or_one_task_is_in_no_single_line(self):
         for chosen in ({"q": "a"}, {"story": "WEB-41"}):

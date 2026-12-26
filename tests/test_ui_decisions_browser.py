@@ -253,8 +253,8 @@ const base = process.argv[1], out = {}, errors = [];
   }
 
   // a night with every kind of work: what decides about money first, light work and other chats in one line that opens where it stands
-  const lanes = got => { const of = id => got.entries.find(e => e.id === id), to = (id, more) => Object.assign(of(id), { night: '2025-03-30' }, more);
-    to('t29', { lane: 'light' }); to('t28', { lane: 'light' }); to('x1', { beside: false }); of('t28').asks.optional = true; of('t28').asks.items = ['Optional: may <i>it</i> go live?', 'To know: it is slow.']; return got; };
+  const lanes = got => { if (!got.entries) return got; const of = id => got.entries.find(e => e.id === id), to = (id, more) => Object.assign(of(id), { night: '2025-03-30' }, more);
+    to('t29', { lane: 'light' }); to('t28', { lane: 'light', at: '2025-03-29T13:00:00Z' }); to('x1', { beside: false }); of('t28').asks.optional = true; of('t28').asks.items = ['Optional: may <i>it</i> go live?', 'To know: it is slow.']; return got; };
   out.lanes = [];
   for (const [w, h] of [[1440, 900], [360, 800]]) {
     p = await open('decisions', w, h, lanes);
@@ -265,7 +265,8 @@ const base = process.argv[1], out = {}, errors = [];
     const open1 = [await p.evaluate(() => document.activeElement.dataset.k), await p.locator('.dec.line').count(), await p.locator('.dec:has([data-k="line:t29"]) li').count(), await p.locator('#took').getAttribute('data-same')];
     await p.locator('.dec [data-k="line:t29"]').click();
     const shut1 = [await p.evaluate(() => document.activeElement.dataset.k), await p.locator('.dec.line').count(), await p.locator('#took').getAttribute('data-same')];
-    out.lanes.push([shape, one, open1, shut1, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)]);
+    const days = await day.locator('.dec.line .when').evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ')));
+    out.lanes.push([shape, one, open1, shut1, days, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)]);
     if (w > 1000) {
       await line.locator('.one').click();
       await click(p, '#menu a[data-page=trends]');
@@ -347,26 +348,27 @@ class Browser(unittest.TestCase):
         self.assertEqual((self.got["grown"], self.got["toList"]), ([1, True], True))
 
     def test_a_night_has_the_work_about_money_first_and_light_work_in_one_line(self):
-        whole = ["Decision path: about money or access", "whole WEB-30, review", "Other work", "whole The login", "Light work and other chats, one line each", "line WEB-29, build", "line WEB-28, build"]
-        for (shape, one, opened, shut, fits), least in zip(self.got["lanes"], (40, 44)):
+        whole = ["Decision path: about money or access", "whole WEB-30, review", "Other work", "whole The login", "Light work and other chats, in short", "line WEB-29, build", "line WEB-28, build"]
+        for (shape, one, opened, shut, days, fits), least in zip(self.got["lanes"], (40, 44)):
             self.assertEqual(shape, whole)
-            self.assertEqual((one[0], one[2]), ("20:00 Sat 29 Mar WEB-29, build 2 decisions", True), one)
+            self.assertEqual((one[0], one[2]), ("20:00 Sat 29 Mar WEB-29, build · 2 decisions", True), one)
             self.assertGreaterEqual(one[1], least)
             self.assertEqual((opened, shut), (["open:t29", 1, 2, "yes"], ["line:t29", 2, "yes"]))      # opened where it stands; the page is not drawn again
+            self.assertEqual(days, ["20:00 Sat 29 Mar", "18:30"])               # the same day is not said again
             self.assertTrue(fits)
-        self.assertEqual(self.got["kept1"], [1, "One line again"])           # Back brings it opened
+        self.assertEqual(self.got["kept1"], [1, "In short again"])           # Back brings it opened
 
     def test_an_optional_question_is_marked_wherever_it_stands(self):
         note, row, marks, cards, badges, lines = self.got["optional"]
-        self.assertEqual((note, row, marks), ("1 of the 3 is optional. Some may be answered already.", "May <i>it</i> go live? · and 1 more Optional WEB-28 · Fri 28 Mar 20:00", 1))
-        self.assertEqual(cards, ["WEB-28 Optional asked Fri 28 Mar 20:00 Optional: may <i>it</i> go live? To know: it is slow. Open the session"])
+        self.assertEqual((note, row, marks), ("1 of the 3 is optional. Some may be answered already.", "May <i>it</i> go live? · and 1 more Optional WEB-28 · Sat 29 Mar 18:30", 1))
+        self.assertEqual(cards, ["WEB-28 Optional asked Sat 29 Mar 18:30 Optional: may <i>it</i> go live? To know: it is slow. Open the session"])
         self.assertEqual((badges, lines), (["No answer on record", "Optional"], 0))
 
-    def test_the_day_stands_only_where_it_changes(self):
-        self.assertEqual(self.got["days"], ["20:30 Sun 30 Mar", "20:00"])
+    def test_the_day_stands_at_the_head_of_each_part_of_a_night(self):
+        self.assertEqual(self.got["days"], ["20:00 Sun 30 Mar", "20:30 Sun 30 Mar"])
 
     def test_a_summary_says_when_who_and_each_decision_with_its_choice_first(self):
-        self.assertIn("20:00 WEB-30, review Autopilot · Review Kept <b>part 30</b> small: it is read often. One page, not two. Extra choice 1.",
+        self.assertIn("20:00 Sun 30 Mar WEB-30, review Autopilot · Review Kept <b>part 30</b> small: it is read often. One page, not two. Extra choice 1.",
                       self.got["row"])
         self.assertIn("Show all 7", self.got["row"])
         self.assertEqual((self.got["choice"], self.got["unfolded"]), ("Kept <b>part 30</b> small:", 7))

@@ -262,6 +262,17 @@ const base = process.argv[1], out = {}, errors = [];
   out.show = await text(p, '.fshow');
   out.title = [out.title, await seenTitle(p)];
   await p.context().close();
+  // what was opened and shut again on a phone is not open when the page is come to again by Forward
+  p = await open('sessions', 390, 844);
+  await p.evaluate(() => Shell.go('tasks')); await ready(p);
+  await click(p, '[data-k="next:API-3"]');
+  await p.waitForSelector('#detail h2');
+  await p.goBack(); await p.waitForTimeout(200);
+  await p.goBack(); await ready(p);
+  out.shutStays = [at(p)];
+  await p.goForward(); await ready(p); await p.waitForTimeout(200);
+  out.shutStays.push(at(p), await p.locator('#detail').isHidden());
+  await p.context().close();
   // what comes next is read without scrolling, on a small phone too
   out.fold = [];
   for (const [w, h] of [[390, 844], [360, 800]]) {
@@ -432,6 +443,7 @@ class Browser(unittest.TestCase):
     def test_a_phones_back_from_a_tasks_tokens_goes_through_the_task_and_its_list(self):
         self.assertEqual(self.got["away"], ["cost?task=OLD-20", "Finished part 20", [2, True], "Only you can make these checks", True, "tasks", 0])
         self.assertEqual(self.got["on"], [True, "tasks", True, "tasks"])
+        self.assertEqual(self.got["shutStays"], ["sessions", "tasks", True])
 
     def test_a_tasks_name_in_the_headline_stays_on_one_line(self):
         self.assertEqual(self.got["broken"], [1, []])

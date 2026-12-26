@@ -171,7 +171,7 @@
         const of = list => list.reduce((a, x) => a + (v.what === 'took' ? x.texts.length : 1), 0), drafts = v.what === 'took' ? whole.filter(x => x.draft) : [];
         out.push({ night: e.night, count: of(whole) - of(drafts), drafted: of(drafts), several: v.what === 'took' && new Set(whole.map(rank)).size > 1, list: [], parts: [] });
       }
-      const g = out[out.length - 1], name = g.several ? RANK[rank(e)] + (e.line ? ', one line each' : '') : null;
+      const g = out[out.length - 1], name = g.several ? RANK[rank(e)] + (e.line ? ', in short' : '') : null;
       g.list.push(e);
       if (!g.parts.length || g.parts[g.parts.length - 1].name !== name) g.parts.push({ name, list: [] });
       g.parts[g.parts.length - 1].list.push(e);
@@ -188,6 +188,9 @@
 
   /* the log's own words, begun with a capital; a name ("run.sh", "xhigh-2") stays as it is written */
   const begun = text => /^[a-z]+(?= |[,:;]\s)/.test(text) ? big(text) : text;
+
+  /* the name in a short line: its heading has said that these are other chats, so the title's own remark on that is left out */
+  const inShort = e => begun(e.beside ? e.name.replace(/\s*\([^()]*\bnot an? [A-Z]\w+ task\)/, '') || e.name : e.name) + (e.step ? ', ' + e.step : '');
 
   /* a question in one row: the first thing asked, whole, and how many more. A lead ("three choices at its top:") and a remark in brackets
      ask nothing, so the row does not spend its words on them; all of it stands beside the page. `optional`: the row says so by a mark of its own */
@@ -225,7 +228,7 @@
     return state === 'old' ? 'No answer on record.' : `${state === 'again' ? 'Asked again' : then.named ? 'Settled' : 'Not asked again'} by ${then.name}, ${moment(then.at)}.`;
   }
 
-  const api = { view, nights, asking, big, told, most, begun, halves, marked, became, moment, weekday, STATES };
+  const api = { view, nights, inShort, asking, big, told, most, begun, halves, marked, became, moment, weekday, STATES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DecisionLogic = api;
 })(this);
