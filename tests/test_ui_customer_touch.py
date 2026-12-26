@@ -38,7 +38,7 @@ FIELDS = {"email": "#words", "home": "#words", "goal": "#words", "sendback": "#w
 SCRIPT = r"""
 const { chromium } = require('playwright');
 const fs = require('fs');
-const { base, walks, sizes, folded, fields, live } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { base, walks, sizes, folded, fields } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {} }, errors = [], pause = ms => new Promise(done => setTimeout(done, ms));
 (async () => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
@@ -141,28 +141,42 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     await p.context().close();
   });
   jobs.push(async () => {
-    // a goal removed from the list, twice quickly: the next one moves up under the finger and stays
-    const p = await open('customer?step=home', sizes[0]);
-    await p.evaluate(() => {
-      let at = { step: 'home', state: history.state.state };
-      for (const goal of Journey.choices(at.state).slice(0, 2).map(g => g.id)) for (const [name, given] of [['pick', goal], ['next'], ['keep']]) at = Journey.act(at.step, at.state, name, given);
-      history.replaceState({ ...history.state, state: at.state }, '');
-    });
-    await p.reload();
-    await p.waitForSelector('#page[aria-busy=false]');
-    out.quick.before = await p.locator('.link-to').count();
+    // a slow phone: the second finger is down before the next screen is drawn
+    const p = await open('customer?step=connect', sizes[0]), { x, y } = await reach(p, find(p, 'Choose a repository'));
     await pause(560);
-    const { x, y } = await reach(p, p.locator('.link-to button', { hasText: 'Remove' }).first());
-    await p.touchscreen.tap(x, y); await pause(120); await p.touchscreen.tap(x, y); await pause(60);
-    out.quick.after = await p.locator('.link-to').count();
+    await p.evaluate(() => document.querySelector('#screen .foot button').addEventListener('click', () => { for (const end = performance.now() + 400; performance.now() < end;); }, { capture: true }));
+    const first = p.touchscreen.tap(x, y);
+    await pause(100);
+    await Promise.all([first, p.touchscreen.tap(x, y)]);
+    await pause(300);
+    out.twice.slow = await step(p);
+    // after a tap outside the screen a key still counts at once
+    await p.locator('#walk button').last().tap();
+    await p.evaluate(() => document.querySelector('#screen .foot button').click());
+    out.twice.key = await step(p);
+    await p.context().close();
+  });
+  jobs.push(async () => {
+    // a tap that stays on its screen and changes the button under the finger: "Leave it at 60M" becomes "Back to settings"
+    const p = await open('customer?step=usage', sizes[0]);
+    await p.locator('#screen .seg button', { hasText: '90M' }).tap();
+    await pause(560);
+    const { x, y } = await reach(p, find(p, 'Leave it at'));
+    await p.touchscreen.tap(x, y);
+    await pause(120);
+    out.quick.under = await p.evaluate(([x, y]) => document.elementFromPoint(x, y).textContent, [x, y]);
+    await p.touchscreen.tap(x, y);
+    await pause(60);
+    out.quick.at = await step(p);
     await p.context().close();
   });
   jobs.push(async () => {
     // with a mouse: a double click goes one screen, two clicks one after the other go two
-    const p = await open('customer?step=approve', [1440, 900], false), at = async words => { const r = await find(p, words).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
-    await p.mouse.dblclick(...await at('Put it live'));
+    const p = await open('customer?step=connect', [1440, 900], false), b = await find(p, 'Choose a repository').boundingBox(), here = [b.x + b.width / 2, b.y + b.height / 2];
+    await p.mouse.dblclick(...here);
     out.mouse.double = await step(p);
-    await p.mouse.click(...await at(live));
+    out.mouse.under = await p.evaluate(([x, y]) => document.elementFromPoint(x, y).textContent, here);
+    await p.mouse.click(...here);
     out.mouse.single = await step(p);
     await p.context().close();
   });
@@ -199,7 +213,7 @@ class ByTouch(unittest.TestCase):
             httpd = server.make_server(0, db=Path(tmp) / "none.db", font=server.FONT, plan_file=Path(tmp) / "none.json")
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             try:
-                given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "walks": WALKS, "sizes": SIZES, "folded": FOLDED, "fields": FIELDS, "live": ALLOW}
+                given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "walks": WALKS, "sizes": SIZES, "folded": FOLDED, "fields": FIELDS}
                 r = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True, timeout=300, env={**os.environ, "NODE_PATH": str(MODULES)})
             finally:
                 httpd.shutdown()
@@ -226,12 +240,16 @@ class ByTouch(unittest.TestCase):
 
     def test_two_quick_taps_go_one_screen(self):
         self.assertEqual(self.got["twice"]["touch"], self.got["walks"]["github 390"]["steps"])
+        self.assertEqual(self.got["twice"]["slow"], "github-code")
 
-    def test_two_quick_taps_remove_one_goal(self):
-        self.assertEqual(self.got["quick"], {"before": 2, "after": 1})
+    def test_a_press_without_a_finger_always_counts(self):
+        self.assertEqual(self.got["twice"]["key"], "scan")
+
+    def test_two_quick_taps_that_stay_on_a_screen_are_one_too(self):
+        self.assertEqual(self.got["quick"], {"under": "Back to settings", "at": "usage"})
 
     def test_a_double_click_goes_one_screen_too_and_a_click_after_it_counts(self):
-        self.assertEqual(self.got["mouse"], {"double": "github-live", "single": "watching"})
+        self.assertEqual(self.got["mouse"], {"double": "github-code", "under": "Example: you pick crumb-orders", "single": "connect"})
 
     def test_the_field_and_its_button_stay_above_the_keyboard(self):
         self.assertIn("interactive-widget=resizes-content", self.got["meta"])

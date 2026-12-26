@@ -180,6 +180,7 @@ const out = { asked: [] }, errors = [];
   await p.locator('.open[data-step=home]').tap();
   out.phone = [await step(p), await p.evaluate(() => { const r = document.querySelector('#screen .main').getBoundingClientRect(); return r.top > innerHeight / 2 && r.bottom < innerHeight; })];
   // from far down the page an empty goal leads up to the field
+  await p.waitForTimeout(560);          // a tap sooner than that after a screen came is held to be the second of two (customer.js, UNREAD)
   await p.evaluate(() => scrollTo(0, 9999)); await p.locator('#screen .main').tap();
   out.up = await p.evaluate(() => { const r = document.querySelector('#words').getBoundingClientRect(); return r.top >= 0 && r.bottom <= document.querySelector('.foot').getBoundingClientRect().top; });
   await p.context().close();

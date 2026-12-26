@@ -69,8 +69,8 @@ let came = -UNREAD, down = null;                             // when the screen 
 const fresh = () => { came = performance.now(); };
 function guard(e) {
   const by = down;
-  down = null;
-  if (!by || by.at - came > UNREAD || !(by.type === 'mouse' ? e.detail > 1 : true)) return;
+  down = null;                                               // a press by a key or a screen reader comes without one, and always counts
+  if (!by || !e.target.closest('#screen') || by.at - came > UNREAD || !(by.type === 'mouse' ? e.detail > 1 : true)) return;
   e.preventDefault();
   e.stopPropagation();
 }
@@ -1021,8 +1021,10 @@ function start() {
   NARROW.addEventListener('change', () => draw(false));
   $('#page').setAttribute('aria-busy', false);
   let width = innerWidth, again = 0;
-  addEventListener('pointerdown', e => { down = { at: performance.now(), type: e.pointerType }; }, true);
-  $('#screen').addEventListener('click', guard, true);
+  // the finger's own time: on a slow phone it can be down already while the new screen is still being drawn
+  addEventListener('pointerdown', e => { down = { at: e.timeStamp, type: e.pointerType }; }, true);
+  addEventListener('pointercancel', () => { down = null; }, true);          // it was a swipe
+  addEventListener('click', guard, true);
   $('#screen').addEventListener('click', e => { const s = e.target.closest('summary'); if (s) requestAnimationFrame(() => reveal(s.parentElement)); });
   addEventListener('resize', typing);
   addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; clearTimeout(again); again = setTimeout(Glass.glass, 250); } });
