@@ -311,7 +311,8 @@ into `INBOX.md`, so the next phase writes the test.
 For a refactor, a line in the commit's body, with a reason of four words or more, printed at every run:
 `Proof-exempt: refactor, <why>`; or for a commit already made, in an empty commit of the same range:
 `Proof-exempt: refactor <hash>, <why>` (a rebase changes the hash: write it again; a line not honoured prints `NOTE` and why). A **fix** has no
-exemption and answers for every product file. A commit with no story id is its own group; a later
+exemption and answers for every product file; the one thing left out is a dated register in a commit whose subject starts with
+"Records" or "docs" and which changes no other product file (a watch added or closed; B-377). A commit with no story id is its own group; a later
 subject led by its hash (`<hash>: its test`) joins it.
 
 So that a test proves what it says, it must fail twice: with the group's product files put back, and
