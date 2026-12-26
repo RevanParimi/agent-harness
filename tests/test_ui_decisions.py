@@ -40,6 +40,23 @@ class Remarks(unittest.TestCase):
             self.assertEqual(decisions.beside(title), beside, title)
 
 
+class Lanes(unittest.TestCase):
+    def test_the_lane_is_read_in_the_title_and_never_in_its_subject(self):
+        for title, lane in (("WEB-1 · build · decision path · done", "decision"), ("WEB-1 · decision-path story, records only · done", "decision"), ("WEB-1 · build · light · done", "light"),
+                            ("WEB-1 · build · light (research) · done", "light"), ("WEB-1 · build · light, research · done", "light"), ("Light blue menu · build · done", None), ("Decision path wording · build · done", None),
+                            ("WEB-1 · lighter menu · done", None), ("WEB-1 · light blue menu · done", None), ("WEB-1 · done", None)):
+            self.assertEqual(decisions.lane_of(title), lane, title)
+
+
+class Optional(unittest.TestCase):
+    def test_a_question_that_calls_itself_optional_is_one(self):
+        for items, says in ((["Optional: sign in once."], True), (["optional, a minute: say yes."], True), (["(optional, silence keeps it)", "Delete the copies?", "To know: they are old."], True),
+                            (["Optional: sign in once.", "To know: the app sleeps."], True), (["Optional: blue?", "Optional: red?"], True),
+                            (["Sign in again.", "Optional: blue?"], False), (["Optional: blue?", "Sign in again."], False), (["Which optional part goes?"], False),
+                            (["(two of them)", "Blue?"], False), (["Optionally blue?"], False)):
+            self.assertEqual(decisions.is_optional(items), says, items)
+
+
 class Heads(unittest.TestCase):
     """The parts of a summary, in every way they are written (night.section)."""
     def test_a_heading_in_the_middle_of_a_line_is_one_and_ends_the_one_before(self):
@@ -95,6 +112,11 @@ class Entries(Decisions):
         self.assertEqual([[e[k] for k in ("at", "night", "story", "step", "work", "kind", "session")] for e in got],
                          [["2027-03-10T15:29:00Z", "2027-03-10", "WEB-9", "fresh review", "review", "phase", "p2"],
                           ["2027-03-10T14:29:00Z", "2027-03-10", "WEB-41", "implement", "build", "phase", "p1"]])
+
+    def test_an_entry_says_its_lane_and_whether_its_question_is_optional(self):
+        self.ran("p1", "2027-03-10T14:29:00Z", "WEB-41 · implement · decision path · done", took="- A.", needs="- Optional: blue?")
+        self.ran("p2", "2027-03-10T15:29:00Z", "WEB-9 · build · done", took="- B.", needs="- Blue?")
+        self.assertEqual([(e["lane"], e["asks"].get("optional", False)) for e in self.entries()], [(None, False), ("decision", True)])
 
     def test_none_is_no_decision_but_nothing_changed_is_one(self):
         for n, took in enumerate(("- None.", "none; the pick is the owner's", "- Nothing.", "- Nothing new.")):

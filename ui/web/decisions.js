@@ -77,16 +77,23 @@ const focusOn = key => { const e = document.querySelector(`[data-k="${CSS.escape
 
 /* ---------- what waits ---------- */
 
+/* a question that calls itself optional is marked so, wherever it stands */
+const optional = e => e.asks.optional ? [el('span', 'bd', 'Optional'), ' '] : [];
+
 /* a question as one row of the panel: what is asked, then by which task and when; a press reads it whole */
 function brief(e) {
   const key = 'q:' + e.id, b = keyed(key, button('tk op pill', null, () => showAll({ from: key, at: e.id })));
-  b.append(el('span', 'name clamp3', L.asking(e.asks.items)), el('span', 'sub', `${L.begun(e.name)} · ${L.moment(e.at)}`));
+  const sub = el('span', 'sub');
+  sub.append(...optional(e), `${L.begun(e.name)} · ${L.moment(e.at)}`);
+  b.append(el('span', 'name clamp3', L.asking(e.asks.items, e.asks.optional)), sub);
   return b;
 }
 function question(e) {
   const card = el('article', 'ask1'), said = el('div', 'said1');
   card.dataset.id = e.id;
-  card.append(el('h3', '', L.begun(e.name)), el('p', 'mut', 'asked ' + L.moment(e.at)));
+  const when = el('p', 'mut');
+  when.append(...optional(e), 'asked ' + L.moment(e.at));
+  card.append(el('h3', '', L.begun(e.name)), when);
   for (const item of e.asks.items) said.append(el('p', '', L.begun(item)));
   card.append(said);
   card.append(e.session ? toSession(e.session, 'ask:' + e.id, 'go', 'Open the session') : toSummary(e.id, 'ask:' + e.id, 'go', 'Read the summary'));
@@ -110,7 +117,7 @@ function waits() {
   p.classList.toggle('folded', folded);
   if (!n) p.classList.add('calm');
   says.append(el('h2', 't', !folded && n > first.length ? `The newest ${first.length} of ${n} recent questions` : title(n)));
-  if (!folded && n) says.append(el('p', 'mut', 'Some may be answered already.'));
+  if (!folded && n) says.append(el('p', 'mut', `${!view.optional ? '' : view.optional === n ? (n > 1 ? 'All are optional. ' : 'It is optional. ') : `${view.optional} of the ${n} ${view.optional > 1 ? 'are' : 'is'} optional. `}Some may be answered already.`));
   head.append(says);
   p.append(head);
   const feet = el('div', 'wfeet');
@@ -176,13 +183,31 @@ function decided(text) {
   return words(li, rest);
 }
 
-function row(e, day) {
-  const card = el('article', 'dec'), title = el('h3'), who = el('p', 'who'), when = el('p', 'when');
+const hour = (e, day) => { const when = el('p', 'when'); when.append(el('strong', '', time(e.at)), ...(day ? [el('span', '', day)] : [])); return when; };
+const titled = e => L.begun(e.name) + (e.step ? ', ' + e.step : '');
+
+/* light work in one line: what it was and how much it decided; a press opens it where it stands, and only that is drawn */
+function lined(e, day) {
+  const card = el('article', 'dec line'), b = keyed('line:' + e.id, button('one', null, () => unfold(card, e, day, true)));
   card.style.setProperty('--c', colour('work', e.work));
-  const name = words(el('span'), L.begun(e.name) + (e.step ? ', ' + e.step : ''));
+  b.setAttribute('aria-expanded', false);
+  b.append(el('span', 'name', titled(e)), ' ', el('span', 'sub', count(e.texts.length, e.draft ? 'proposal' : 'decision')));
+  card.append(hour(e, day), b);
+  return card;
+}
+function unfold(card, e, day, on) {
+  chosen.whole['line' + e.id] = on;
+  card.replaceWith(row(e, day));
+  focusOn((on ? 'open:' : 'line:') + e.id);
+}
+
+function row(e, day) {
+  if (e.line && !chosen.whole['line' + e.id]) return lined(e, day);
+  const card = el('article', 'dec'), title = el('h3'), who = el('p', 'who'), when = hour(e, day);
+  card.style.setProperty('--c', colour('work', e.work));
+  const name = words(el('span'), titled(e));
   title.append(e.session ? toSession(e.session, 'open:' + e.id, 'open', name) : toSummary(e.id, 'open:' + e.id, 'open', name));
-  when.append(el('strong', '', time(e.at)), ...(day ? [el('span', '', day)] : []));
-  if (view.what === 'asks') who.append(el('span', 'bd ' + (e.asks.state === 'open' ? 'you' : e.asks.state), STATE[e.asks.state]));
+  if (view.what === 'asks') who.append(el('span', 'bd ' + (e.asks.state === 'open' ? 'you' : e.asks.state), STATE[e.asks.state]), ...optional(e));
   who.append(el('span', '', [e.kind === 'phase' ? nameOf('kind', 'phase') : e.kind === 'manual' ? 'Outside the autopilot' : '',
     e.work === 'unknown' ? '' : nameOf('work', e.work)].filter(Boolean).join(' · ')));
   card.append(when, title, who);
@@ -195,6 +220,7 @@ function row(e, day) {
     b.setAttribute('aria-expanded', !!whole);
     card.append(b);
   }
+  if (e.line) card.append(keyed('line:' + e.id, button('rest', 'One line again', () => unfold(card, e, day, false))));
   if (e.left) card.append(el('p', 'mut', `${count(e.left, 'more decision')} of this summary ${e.left > 1 ? 'do' : 'does'} not match.`));
   const became = view.what === 'asks' && e.asks.then && L.became(e);
   if (became) {
@@ -244,8 +270,12 @@ function summaries(box, from) {
         el('span', 'mut', [(group.count || !group.drafted) && count(group.count, view.what === 'took' ? 'decision' : 'question'), group.drafted && count(group.drafted, 'proposal')].filter(Boolean).join(' and ')));
       part.append(h);
     }
-    let said = null;                         // the day stands where it changes, not in every row
-    part.append(...group.list.map((e, i) => { const day = ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' }), is = day !== said; said = day; return start + i >= from && row(e, is && day); }).filter(Boolean));
+    let i = start;
+    for (const { name, list } of group.parts) {
+      let said = null;                       // the day stands where it changes, not in every row
+      if (name && i >= from) part.append(el('p', 'lanehead', name));
+      part.append(...list.map(e => { const day = ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' }), is = day !== said; said = day; return i++ >= from && row(e, is && day); }).filter(Boolean));
+    }
     if (!begun) box.append(part);
   }
   const left = view.list.length - chosen.shown;

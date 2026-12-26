@@ -422,6 +422,16 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .dec .points strong{font-weight:500}
 .dec .points li:only-child{list-style:none;margin-left:-18px}
 .dec .rest{justify-self:start;margin:2px 0 -6px}
+.lanehead{padding:12px 0 8px;font-size:15px;color:var(--ink2)}
+.dayhead+.lanehead{padding-top:0}
+.dec.line{padding-block:4px}
+.dec.line::before{top:9px;bottom:9px}
+.dec.line .when,.dec.line .one{grid-row:1}
+.dec.line .when{align-self:center}
+.one{position:relative;display:flex;flex-wrap:wrap;gap:0 16px;align-items:baseline;justify-content:space-between;width:100%;min-height:40px;align-content:center;padding-inline-end:30px;text-align:start;font-size:16px;line-height:1.35}
+.one .name{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.one .sub{font-size:14px;color:var(--ink2)}
+.one::after{content:'›';position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-54%) rotate(90deg);font-size:20px;line-height:1;color:var(--ink2)}
 .dec>.mut,.then{margin-top:6px;font-size:14px;color:var(--ink2)}
 .then a{display:inline-flex;align-items:center;min-height:40px;margin:-6px 0;color:var(--ink);text-underline-offset:4px}
 mark{background:#FFE9A8;color:inherit;border-radius:3px}
@@ -1180,6 +1190,9 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #took .seg{flex:1}
   .dec{grid-template-columns:minmax(0,1fr);gap:3px;padding:14px 2px 14px 16px}
   .dec::before{left:2px}
+  .dec.line{grid-template-columns:78px minmax(0,1fr);gap:0 10px}
+  .dec.line .one{grid-column:2;min-height:44px;padding-block:4px}
+  .dec.line .when{flex-wrap:wrap}
   .dec>*,.dec .when{grid-column:1;grid-row:auto}
   .dec .when{display:flex;gap:0 8px;align-items:baseline}
   #rings,.tile,#you,#bad,#line,#late{grid-column:1/-1;grid-row:auto}

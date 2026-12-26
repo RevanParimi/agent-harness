@@ -143,7 +143,20 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '#detail .go[href^="cost"]');
   out.cost = at(p);
   await p.goBack(); await ready(p);
-  out.costBack = [at(p), await text(p, 'h1') === out.head[0]];
+  // Back leads to the task as it was left: open, as far down, on the link that led away
+  await p.waitForSelector('#detail .go');
+  out.costBack = [at(p), await text(p, 'h1') === out.head[0], await text(p, '#detail h2'), await focus(p), await p.locator('#detail .go').first().evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })];
+  await click(p, '#detail .dx');
+  out.costBack.push(await p.locator('#detail').isHidden(), await focus(p));
+  // shut before the page is left, it stays shut; a list left open is open again
+  await click(p, '#menu a[data-page=trends]');
+  await p.goBack(); await ready(p);
+  out.leftShut = [await p.locator('#detail').isHidden()];
+  await click(p, '[data-k="hold:date"]');
+  await click(p, '#menu a[data-page=trends]');
+  await p.goBack(); await ready(p);
+  out.leftShut.push(await text(p, '#detail h2'));
+  await click(p, '#detail .dx');
 
   await click(p, '[data-k=mine]');
   await click(p, '[data-k="check:EYES-2:OLD-20"]');
@@ -223,6 +236,27 @@ const base = process.argv[1], out = {}, errors = [];
   out.levels = [await text(p, '#detail h2')];
   await p.goBack(); await p.waitForTimeout(200);
   out.levels.push(await p.locator('#detail').isHidden(), at(p));
+  // from a task of a list to its tokens and back: the task, then the list, then the page, with no step added on the way
+  await click(p, '[data-k=mine]');
+  await click(p, '#detail [data-k="check:EYES-1:OLD-20"]');
+  await p.waitForSelector('#detail .go');
+  await click(p, '#detail .go[href^="cost"]');
+  out.away = [at(p)];
+  await p.evaluate(() => { window.added = 0; const was = history.pushState; history.pushState = function (...a) { window.added++; return was.apply(this, a); }; });
+  await p.goBack(); await ready(p);
+  await p.waitForSelector('#detail .go');
+  out.away.push(await text(p, '#detail h2'), await p.evaluate(() => [history.state.deep, document.querySelector('#main').inert]));
+  await p.goBack(); await p.waitForTimeout(200);
+  out.away.push(await text(p, '#detail h2'));
+  await p.goBack(); await p.waitForTimeout(200);
+  out.away.push(await p.locator('#detail').isHidden(), at(p), await p.evaluate(() => window.added));
+  // Forward to what was left open there opens nothing, and the next thing opened is again shut by one Back
+  await p.goForward(); await p.waitForTimeout(200);
+  out.on = [await p.locator('#detail').isHidden(), at(p)];
+  await click(p, '[data-k="next:API-3"]');
+  await p.waitForSelector('#detail h2');
+  await p.goBack(); await p.waitForTimeout(200);
+  out.on.push(await p.locator('#detail').isHidden(), at(p));
   await click(p, '.pf');
   await p.fill('.find', 'blue');
   out.show = await text(p, '.fshow');
@@ -263,10 +297,10 @@ const base = process.argv[1], out = {}, errors = [];
   await p.context().close();
 
   // many in progress: three, and the rest by one tap
-  p = await open('tasks', 1440, 900, async r => { const got = await r.fetch(), d = await got.json(), t = d.tasks.find(t => t.id === 'WEB-1'); d.tasks.push(...[1, 2, 3, 4].map(n => ({ ...t, id: 'MORE-' + n }))); await r.fulfill({ response: got, json: d }); });
+  p = await open('tasks', 1440, 900, async r => { const got = await r.fetch(), d = await got.json(), t = d.tasks.find(t => t.id === 'WEB-1'); d.tasks.push(...[1, 2, 3, 4].map(n => ({ ...t, id: 'MORE-' + n, status: n < 3 ? 'review_required' : t.status }))); await r.fulfill({ response: got, json: d }); });
   out.many = [await p.locator('#now .tk').count(), await text(p, '#now .rest')];
   await click(p, '#now .rest');
-  out.many.push(await p.locator('#detail .tk').count());
+  out.many.push(await p.locator('#detail .tk').count(), await text(p, '#now .mut'), await text(p, '#detail .mut'));
   await p.context().close();
 
   // 8. an empty plan, nothing in progress, and a file that cannot be read
@@ -315,7 +349,8 @@ class Browser(unittest.TestCase):
         self.assertEqual((self.got["now"], self.got["same2"]), (["Keep the menu from <b>jumping</b>"], 1))
         self.assertEqual(self.got["first"], ["Should come next", "Title of API-3", "API-3 · P1 · named in the autopilot’s note"])
         self.assertEqual(self.got["others"], ["Can also start", ["A blue button for the first page"]])
-        self.assertEqual(self.got["many"], [3, "All 5 in progress", 5])
+        self.assertEqual(self.got["many"], [3, "All 5 in progress", 5, "2 wait for their fresh review.",
+                                             "5 tasks. 2 wait for their fresh review. Of the other 3 the planning file does not say which are built and wait for tests or a review."])
         self.assertEqual(self.got["under"], 0)
         self.assertEqual((self.got["arrows"], self.got["over"]), (0, [[], []]))
         self.assertEqual((self.got["html"], self.got["taskHtml"]), (0, 0))
@@ -370,7 +405,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(parts, ["These wait for it", "Where it came from", "What you decided", "What the planning file recorded"])
         self.assertEqual(self.got["hop"], ["Title of WEB-15", "Comes after WEB-1 and API-3, while one of them can run.", ["Keep the menu from <b>jumping</b>", "Title of API-3"]])
         self.assertEqual(self.got["shut"], [True, "now:WEB-1"])
-        self.assertEqual((self.got["cost"], self.got["costBack"]), ("cost?task=WEB-1", ["tasks", True]))
+        self.assertEqual((self.got["cost"], self.got["costBack"]), ("cost?task=WEB-1", ["tasks", True, "Keep the menu from <b>jumping</b>", "d:cost", True, True, "now:WEB-1"]))
+        self.assertEqual(self.got["leftShut"], [True, "Waits for: a set day"])
 
     def test_the_other_lists_and_back(self):
         self.assertEqual(self.got["done"], [20, ["Finished part 9 OLD-9 · P2 Live check failed", "Finished part 0 OLD-0 · P2 · Seen working live"], ["Live check failed"]])
@@ -392,6 +428,10 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["sheet"], ["Title of API-3", True])
         self.assertEqual(self.got["sheetShut"], [True, "tasks", "next:API-3"])
         self.assertEqual(self.got["show"], "Show 3 open tasks")
+
+    def test_a_phones_back_from_a_tasks_tokens_goes_through_the_task_and_its_list(self):
+        self.assertEqual(self.got["away"], ["cost?task=OLD-20", "Finished part 20", [2, True], "Only you can make these checks", True, "tasks", 0])
+        self.assertEqual(self.got["on"], [True, "tasks", True, "tasks"])
 
     def test_a_tasks_name_in_the_headline_stays_on_one_line(self):
         self.assertEqual(self.got["broken"], [1, []])

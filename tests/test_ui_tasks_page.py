@@ -271,6 +271,17 @@ class Checks(Page):
         got = self.view(state(task("A-1", "in_progress"), task("A-2", "in_progress"), active_task="A-2"))
         self.assertEqual((self.ids(got["doing"]), got["active"]), (["A-2", "A-1"], "A-2"))
 
+    def test_how_far_those_in_progress_are_is_the_files_word_or_not_recorded(self):
+        def says(*status):
+            return self.call("stages", [{"id": f"A-{i}", "status": s} for i, s in enumerate(status)])
+        unsaid = "the planning file does not say which are built and wait for tests or a review."
+        self.assertEqual(says("in_progress", "in_progress"), [None, "T" + unsaid[1:]])
+        self.assertEqual(says("in_progress"), [None, "The planning file does not say whether it is built and waits for tests or a review."])
+        self.assertEqual(says("review_required", "in_progress", "changes_requested", "review_required", "in_progress"),
+                         ["2 wait for their fresh review, 1 was sent back", "2 wait for their fresh review, 1 was sent back. Of the other 2 " + unsaid])
+        self.assertEqual(says("review_required", "in_progress"), ["1 waits for its fresh review", "1 waits for its fresh review. Of the other one the planning file does not say whether it is built and waits for tests or a review."])
+        self.assertEqual(says("review_required"), ["1 waits for its fresh review", "1 waits for its fresh review."])
+
     def test_a_check_past_its_last_day_is_not_to_come(self):
         def says(status, *due):
             of = state(task("A-1", "done", production_verification={"status": status}), pending_production_checks=[{"id": f"w{i}", "story": "A-1", "status": "pending", "due_ist": d} for i, d in enumerate(due)])

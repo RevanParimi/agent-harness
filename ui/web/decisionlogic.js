@@ -13,6 +13,10 @@
   const OUTSIDE = 'Outside the autopilot'; // chats and other sessions: their summaries do not say which
   const WORD = { took: 'decision', asks: 'question' };
 
+  // the parts of a night's decisions: what decides about money (or who can read an account) first; work that names no lane; then what one line is enough for
+  const RANK = ['Decision path: about money or access', 'Other work', 'Light work and other chats'];
+  const rank = e => e.lane === 'decision' ? 0 : e.lane === 'light' || e.beside ? 2 : 1;
+
   const LONG = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
   const NONE = n => `${n > 1 ? 'have' : 'has'} no answer on record`;
   const some = (n, word) => `${n ? n.toLocaleString('en-GB') : 'no'} ${word}${n > 1 ? 's' : ''}`;
@@ -55,7 +59,7 @@
   }
 
   function headline(v, f, all) {
-    const { took, asked } = v, both = `${some(took, 'decision')} and ${some(asked, 'question')}`;
+    const { took, asked } = v, both = `${some(took, 'decision')}${v.drafted ? `, ${some(v.drafted, 'proposal')}` : ''} and ${some(asked, 'question')}`;
     if (!all.length) return 'The log holds no decision and no question yet.';
     const on = v.night ? ` on the night of ${date(v.night)}` : '';
     if (f.on && !took && !asked && v.drafted) return `No decision matches, but ${some(v.drafted, 'proposal')} ${v.drafted > 1 ? 'do' : 'does'}${on}.`;
@@ -63,17 +67,18 @@
     const last = f.when.length ? ` in ${LAST[f.when[0]]}` : '';
     if (f.picks) return f.story && !f.words.length && !f.work.length && !f.kind.length ? `${f.story}: ${both}${on || last}.` : `${big(both)} match${on || last}.`;
     if (f.when.length) return `${big(both)}${last}.`;
-    if (v.night && !took && !asked) return `No decision and no question${on}.`;
+    if (v.night && !took && !asked) return `No decision and no question${on}${v.drafted ? `, but ${some(v.drafted, 'proposal')}` : ''}.`;
     const taken = `${big(some(took, 'decision'))} ${took > 1 ? 'were' : 'was'} taken for you`;
     if (!v.night) {
       const n = v.open.length, l = v.latest;
       return `${n ? `${some(n, 'recent question')} ${NONE(n)}` : 'No recent question waits for an answer'}. `
         + (!l.took ? 'No decision was recorded yet.' : `${big(some(l.took, 'decision'))} ${l.took > 1 ? 'were' : 'was'} taken for you ${l.night === going(v.now) ? `since ${LONG[weekday(l.night)]} evening` : `on the night of ${date(l.night)}`}.`);
     }
-    const open = v.openHere, beside = v.besideHere, were = n => n > 1 ? 'were' : 'was', chats = 'from your chats about other things';
-    const rest = !beside ? '' : ` ${beside} more ${beside > 1 ? 'are' : 'is'} ${chats}.`;
-    return `${taken}${on}. ` + (!asked ? 'No question was asked.' : `${big(some(asked, 'question'))} ${were(asked)} asked, ` + (beside === asked ? `${chats}.`
-      : asked === 1 ? (open ? `and ${NONE(1)}.` : 'and is no longer asked.') : (open ? `${open} ${NONE(open)}.` : beside ? 'and no other waits for an answer.' : 'none is asked any more.') + rest));
+    const open = v.openHere, beside = v.besideHere, chats = `${beside} ${beside > 1 ? 'are' : 'is'} from other chats`;
+    const became = asked === 1 ? (beside ? ', in another chat' : open ? `, and ${NONE(1)}` : ', and is no longer asked')
+      : beside === asked ? ', all in other chats' : open === asked ? ': none has an answer on record'
+      : open ? `: ${open} ${NONE(open)}${beside ? `, ${chats}` : ''}` : beside ? `: ${chats}, and no other waits for an answer` : ': none is asked any more';
+    return `${taken}${on}. ` + (!asked ? 'No question was asked.' : `${big(some(asked, 'question'))} ${asked > 1 ? 'were' : 'was'} asked${became}.`);
   }
 
   /* `night`: only what belongs to it and the day after it, null for all; `what`: the list, 'took' or 'asks'; `state`: of the questions */
@@ -102,6 +107,10 @@
         count: sum(pool.filter(e => g === 'when' ? e.age <= WHEN[key] : e[g] === key), mine) }));
     }
 
+    // in a night of decisions the ranks go before the hour; what was looked for by word or by task is never one line
+    const order = what === 'took' ? (a, b) => (a.night < b.night) - (a.night > b.night) || rank(a) - rank(b) : () => 0;
+    const line = e => what === 'took' && rank(e) === 2 && !f.words.length && !f.story;
+
     const v = {
       now: data.now, night: night || null, what, state, all, facets, filtered: f.on, narrowed: false, words: f.words,
       took: sum(seen, taken), drafted: sum(seen, e => e.draft ? size(e, 'took') : 0), asked: asked.length,
@@ -111,9 +120,10 @@
       open: every.filter(e => e.asks && e.asks.state === 'open'),
       others: every.filter(e => e.asks && e.asks.state === 'beside'),      // the owner's chats about something else: told apart, counted apart
       old: every.filter(e => e.asks && e.asks.state === 'old').length,
-      list: seen.filter(listed).map(e => { const texts = found(e, what, f.words); return { ...e, texts, left: what === 'took' ? e.took.length - texts.length : 0 }; }),
+      list: seen.filter(listed).sort(order).map(e => { const texts = found(e, what, f.words); return { ...e, texts, line: line(e), left: what === 'took' ? e.took.length - texts.length : 0 }; }),
       states: ['all', ...STATES].map(key => ({ key, count: asked.filter(e => key === 'all' || e.asks.state === key).length })),
     };
+    v.optional = v.open.filter(e => e.asks.optional).length;
     v.sessions = v.list;                   // what the filter bar asks for
 
     const nights = [...new Set(every.map(e => e.night))].sort();
@@ -152,16 +162,19 @@
     return v;
   }
 
-  /* the first `most` entries of the list, by night; each night says all it has */
+  /* the first `most` entries of the list, by night and in the parts of a night; each night says all it has, and names its parts when it has more than one */
   function nights(v, most) {
     const out = [];
     for (const e of v.list.slice(0, most)) {
       if (!out.length || out[out.length - 1].night !== e.night) {
         const whole = v.list.filter(x => x.night === e.night);
         const of = list => list.reduce((a, x) => a + (v.what === 'took' ? x.texts.length : 1), 0), drafts = v.what === 'took' ? whole.filter(x => x.draft) : [];
-        out.push({ night: e.night, count: of(whole) - of(drafts), drafted: of(drafts), list: [] });
+        out.push({ night: e.night, count: of(whole) - of(drafts), drafted: of(drafts), several: v.what === 'took' && new Set(whole.map(rank)).size > 1, list: [], parts: [] });
       }
-      out[out.length - 1].list.push(e);
+      const g = out[out.length - 1], name = g.several ? RANK[rank(e)] + (e.line ? ', one line each' : '') : null;
+      g.list.push(e);
+      if (!g.parts.length || g.parts[g.parts.length - 1].name !== name) g.parts.push({ name, list: [] });
+      g.parts[g.parts.length - 1].list.push(e);
     }
     return out;
   }
@@ -177,10 +190,10 @@
   const begun = text => /^[a-z]+(?= |[,:;]\s)/.test(text) ? big(text) : text;
 
   /* a question in one row: the first thing asked, whole, and how many more. A lead ("three choices at its top:") and a remark in brackets
-     ask nothing, so the row does not spend its words on them; all of it stands beside the page */
-  function asking(items) {
+     ask nothing, so the row does not spend its words on them; all of it stands beside the page. `optional`: the row says so by a mark of its own */
+  function asking(items, optional) {
     const asks = items.filter(t => !/^[^?]*:$/.test(t) && !/^\([^()]*\)\.?$/.test(t)), list = asks.length ? asks : items;
-    const first = list[0].replace(/^[^?:]*\b(?:choices?|questions?)\b[^?:]*:\s+(?=[^?]*\?)/i, ''), end = first.search(/\?(?=\s|$)/);
+    const first = (optional ? list[0].replace(/^optional[:,]\s+/i, '') : list[0]).replace(/^[^?:]*\b(?:choices?|questions?)\b[^?:]*:\s+(?=[^?]*\?)/i, ''), end = first.search(/\?(?=\s|$)/);
     return begun(end > 0 ? first.slice(0, end + 1) : first) + (list.length > 1 ? ` ·\u00a0and\u00a0${list.length - 1}\u00a0more` : '');
   }
 

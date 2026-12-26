@@ -67,7 +67,7 @@ class Head(Page):
                          "No decision was taken for you on the night of 19 February. 1 question was asked, and has no answer on record.")
         both = log(ONE, entry("e", asks=["Now?"], state="again", then=None))
         self.assertEqual(self.view(both, night="2027-03-10")["headline"],
-                         "2 decisions were taken for you on the night of 10 March. 2 questions were asked, 1 has no answer on record.")
+                         "2 decisions were taken for you on the night of 10 March. 2 questions were asked: 1 has no answer on record.")
 
     def test_with_a_filter_it_says_what_matches(self):
         self.assertEqual(self.view(chosen={"work": ["build"]})["headline"], "3 decisions and 2 questions match.")
@@ -99,11 +99,30 @@ class Asked(Page):
         self.assertEqual(([e["id"] for e in got["open"]], [e["id"] for e in got["others"]]), (["y"], ["x"]))
         # with a night chosen the counts agree with it, and say whose the others are
         night = self.view(log(entry("x", asks=["1?"], beside=True), entry("y", asks=["2?"]), entry("z", asks=["3?"], state="settled")), night="2027-03-10", what="asks")
-        self.assertIn("3 questions were asked, 1 has no answer on record. 1 more is from your chats about other things.", night["headline"])
+        self.assertTrue(night["headline"].endswith(" 3 questions were asked: 1 has no answer on record, 1 is from other chats."), night["headline"])
         self.assertEqual({s["key"]: s["count"] for s in night["states"]}, {"all": 3, "open": 1, "beside": 1, "old": 0, "again": 0, "settled": 1})
         only = self.view(log(entry("x", asks=["1?"], beside=True)), night="2027-03-10")
-        self.assertIn("1 question was asked, from your chats about other things.", only["headline"])
+        self.assertTrue(only["headline"].endswith(" 1 question was asked, in another chat."), only["headline"])
         self.assertTrue(got["headline"].startswith("One recent question has") or got["headline"].startswith("1 recent question has"), got["headline"])
+
+    def test_a_nights_questions_in_few_words(self):
+        def says(**n):
+            made = [entry(f"{k}{i}", asks=["1?"], **({"beside": True} if k == "chat" else {"state": k})) for k, many in n.items() for i in range(many)]
+            return self.view(log(*made), night="2027-03-10")["headline"].split(". ", 1)[1]
+        self.assertEqual(says(open=9, chat=12, settled=1), "22 questions were asked: 9 have no answer on record, 12 are from other chats.")
+        self.assertEqual(says(open=2), "2 questions were asked: none has an answer on record.")
+        self.assertEqual(says(settled=2), "2 questions were asked: none is asked any more.")
+        self.assertEqual(says(chat=2), "2 questions were asked, all in other chats.")
+        self.assertEqual(says(chat=2, settled=1), "3 questions were asked: 2 are from other chats, and no other waits for an answer.")
+
+    def test_an_optional_question_is_counted_and_its_row_does_not_say_it_twice(self):
+        some = entry("x", asks=["Optional: blue?"])
+        some["asks"]["optional"] = True
+        self.assertEqual(self.view(log(some, entry("y", asks=["2?"])))["optional"], 1)
+        self.assertEqual(self.view(ALL)["optional"], 0)
+        self.assertEqual(self.call("asking", ["Optional: blue again?", "To know: red is gone."], True), "Blue again? ·\u00a0and\u00a01\u00a0more")
+        self.assertEqual(self.call("asking", ["optional, a minute: say yes."], True), "A minute: say yes.")
+        self.assertEqual(self.call("asking", ["Optional: blue?", "Sign in."]), "Optional: blue? ·\u00a0and\u00a01\u00a0more")
 
     def test_a_question_in_one_row_is_the_first_thing_asked_whole_and_how_many_more(self):
         for items, says in ((["when you read it, two choices at its top:", "Is it `blue`? Recommended: yes, as red is loud.", "now or later?"], "Is it `blue`? ·\u00a0and\u00a01\u00a0more"),
@@ -137,6 +156,15 @@ class Drafts(Page):
     def test_a_search_that_finds_only_proposals_says_so(self):
         got = self.view(self.DATA, chosen={"q": "b."})
         self.assertEqual(got["headline"], "No decision matches, but 1 proposal does.")
+
+    def test_a_search_names_the_proposals_it_found_beside_the_rest(self):
+        self.assertEqual(self.view(self.DATA, chosen={"q": "web-41"})["headline"], "3 decisions, 2 proposals and no question match.")
+        self.assertEqual(self.view(self.DATA, chosen={"story": "WEB-41"})["headline"], "WEB-41: 3 decisions, 2 proposals and no question.")
+        self.assertEqual(self.view(self.DATA, chosen={"when": ["d7"]})["headline"], "3 decisions, 2 proposals and no question in the last 7 days.")
+
+    def test_a_night_with_proposals_only_says_so(self):
+        only = log(entry("x", took=["A.", "B."], draft=True))
+        self.assertEqual(self.view(only, night="2027-03-10")["headline"], "No decision and no question on the night of 10 March, but 2 proposals.")
 
 
 class Listed(Page):
@@ -185,6 +213,35 @@ class Listed(Page):
         self.assertEqual([(g["night"], g["count"], [e["id"] for e in g["list"]]) for g in got], [("2027-03-10", 2, ["a"]), ("2027-03-09", 1, ["b"])])
         many = [entry(f"m{i}", took=["x"]) for i in range(3)]
         self.assertEqual([(g["count"], len(g["list"])) for g in self.call("nights", self.view(log(*many)), 2)], [(3, 2)])
+
+
+class Order(Page):
+    DATA = log(entry("late", at="2027-03-10T20:00:00Z", took=["A.", "B."], lane="light"), entry("chat", at="2027-03-10T19:00:00Z", took=["C."], lane=None, beside=True),
+               entry("hand", at="2027-03-10T18:00:00Z", took=["D."], lane=None), entry("money", at="2027-03-10T15:00:00Z", took=["E."], lane="decision"),
+               entry("before", at="2027-03-09T15:00:00Z", night="2027-03-09", took=["F."], lane="decision"))
+
+    def test_the_work_that_decides_about_money_is_first_in_its_night(self):
+        got = self.view(self.DATA)
+        self.assertEqual([e["id"] for e in got["list"]], ["money", "hand", "late", "chat", "before"])
+        self.assertEqual([e["id"] for e in got["list"] if e["line"]], ["late", "chat"])
+        self.assertEqual([(g["night"], g["count"]) for g in self.call("nights", got, 20)], [("2027-03-10", 5), ("2027-03-09", 1)])
+        # each part of a night is named where a night has more than one
+        self.assertEqual([[p["name"] for p in g["parts"]] for g in self.call("nights", got, 20)],
+                         [["Decision path: about money or access", "Other work", "Light work and other chats, one line each"], [None]])
+
+    def test_a_part_is_named_the_same_however_much_of_the_night_is_shown(self):
+        first = self.call("nights", self.view(self.DATA), 1)
+        self.assertEqual([(p["name"], [e["id"] for e in p["list"]]) for p in first[0]["parts"]], [("Decision path: about money or access", ["money"])])
+
+    def test_what_was_searched_for_or_one_task_is_in_no_single_line(self):
+        for chosen in ({"q": "a"}, {"story": "WEB-41"}):
+            self.assertEqual([e["id"] for e in self.view(self.DATA, chosen=chosen)["list"] if e["line"]], [], chosen)
+        self.assertTrue(any(e["line"] for e in self.view(self.DATA, chosen={"work": ["build"]})["list"]))
+
+    def test_questions_stay_newest_first_and_whole(self):
+        asks = log(entry("m", at="2027-03-10T15:00:00Z", asks=["1?"], lane="decision"), entry("l", at="2027-03-10T20:00:00Z", asks=["2?"], lane="light"))
+        got = self.view(asks, what="asks")
+        self.assertEqual([(e["id"], e["line"]) for e in got["list"]], [("l", False), ("m", False)])
 
 
 class Chart(Page):

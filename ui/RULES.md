@@ -62,7 +62,8 @@
   **"Stopped for you"** (the Result menu, the badge): the two are counted apart and named apart.
 - **The chosen night is carried**: a page that shows one night calls `Shell.carry(night)`, and the links to the other pages with
   `nights` in `pages.js` lead to that night. `Shell.drawNight` draws the arrows; the page answers `night(way)`. With `unit: 'day'` or `'week'` they go by those.
-- **Back brings a page as it was left**: `kept()` gives what to keep (a list's order, how much of it is shown) and `open(kept)` gets it.
+- **Back brings a page as it was left**: `kept()` gives what to keep (a list's order, how much of it is shown) and `open(kept)` gets it. When another page is gone to it is asked `kept(true)`: a page
+  may then add what it has open (`open`; Tasks does). A link in what is open that should lead back into it visits with `{ behind: true }`: on a phone its steps stay in the history, and Back adds none.
   `Shell.visit(address, { state: { from } })` opens one thing from a list; `{ instead: true }` puts it in the place of this one, so
   stepping through ten sessions is still one Back.
 - **The night's tasks by name** are one line on a phone once there are more than two ("12 tasks: 9 finished, 3 not"); it opens them in a sheet, each with what its newest session says it did and how far the task is, in the words of its last summary when they say more than "done" (`ends`). The arrows of a session opened from one task stay within that task.
@@ -311,8 +312,13 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
   every one in full beside the page, at that one. With a filter, a search or a night chosen they are one line, so that what was asked for is in sight.
 - **The headline** says those, and what was decided since the newest night began; the whole log's sum is the grey line under it.
 - **Decisions and Questions** are two lists of the same summaries, by night. Every count in the menus, the bars and the tasks is of the list on screen.
+- **A search's headline names the proposals too** ("9 decisions, 12 proposals and 13 questions match"), as the list shows them.
 - **The search** wants every word, in the text or in the task's name and step, and marks them. A summary shows all the decisions that match, none folded, and says how many do not.
-- **The day** stands in the first row of each day of a night, not in every row. **What opens beside the page does not draw the page again** (`sheet`, not `render`): a tap answers at once on a slow phone.
+- **A question that calls itself optional** ("Optional: …" at the head of all it asks, or "(optional, …)" above it) wears the word "Optional" in its row, in the list beside the page and among the questions, and the panel says
+  how many are. One that is optional only in part does not. "If you like" or "no rush" does not make one: that would be a guess.
+- **In a night the decision path comes first** (what is bought, sold or sized, how it is graded, the ledger, who can read an account), then work that names no lane, then light work and other chats **in one line each**, which
+  opens where it stands. The lane is the one in the summary's title, never judged from its words. After a search or with one task chosen nothing is one line. Questions stay newest first and whole.
+- **The day** stands in the first row of each day of a part of a night, not in every row. **What opens beside the page does not draw the page again** (`sheet`, not `render`): a tap answers at once on a slow phone.
 - **A decision written "choice: why"** has its choice in a heavier letter. A text begins with a capital; a name like `run.sh` stays as it is written.
 - **The bars** are nights (weeks past 62), each in its place whatever the filter; a click opens the night, a finger's tap says what it is and offers it.
   With no match there is no chart, and a tie is said as one.
@@ -384,6 +390,9 @@ cannot be read is said, never shown as an empty plan. It is main's copy, read fr
   first, so that it is read without scrolling.
 - **What should come next** is the ready task that the autopilot's note names first, by its name or by its number alone ("024", "076 to 090"). A number that fits two ready tasks names neither: then it is the first
   in the file, and the page says so. The task the file calls active stands first of those in progress.
+- **How far those in progress are** the file says only by "review required" and "changes requested". What is built and waits for its tests it calls "in progress" too, in no field (a build's receipt is there from its first design:
+  FIX-092 had one on 26 Dec with nothing built), so the list says that this is not recorded. What is marked is counted, on the card too when it does not show them all. A field for it is the autopilot's to add.
+- **Back from "Its proof" or "Its tokens and sessions"** leads to the open task again, as far down as it was read, and on a phone from there to its list.
 - **What waits** is a row for each thing it waits for: how many, and the first by name ("Two runs must agree, and 4 more"). The large number is of those only; what waits behind them is told apart ("and 1 more; 3 wait behind them"). Under a filter with 8 or fewer they stand one by one, each with all that comes before it, in order (`way`).
 - **The autopilot's own live checks** are three counts (past their last day, within 7 days, later or no day); each opens its list. One whose task is not in the file says what to look at in place of a name.
   A check whose last day is over is said to be so, never "to come" (`live_says`). The last day is the newest one that the check's own record sets ("deadline now …", "extended to …"),
@@ -393,7 +402,7 @@ cannot be read is said, never shown as an empty plan. It is main's copy, read fr
 - **Three lists**: open, set aside, done, each with its count under the filter. With nothing in the one on screen, the page names the one that has a match.
 - **The filter** is the shared bar with two groups of its own (Priority, Lane), which no other page offers. A task chosen on another page comes along, to the list it is in.
 - **Done** has first what failed its check in the live app, then the file's order: the file does not say when each was finished in a form that can be sorted. Trends does, from the log.
-- **One task** opens beside the page, in a phone's sheet, with no address of its own; from it one goes on to what it needs and what waits for it, and to its tokens on Cost.
+- **One task** opens beside the page, in a phone's sheet, with no address of its own (the page keeps what was open, not a link one can send); from it one goes on to what it needs and what waits for it, and to its tokens on Cost.
 - **The page's own reading goes before the menu's** (`shell.js`, every page): the server answers one at a time, and the night took 7 seconds where the plan took half of one.
 - **Left:** this track's own list (`harness-ui/TASKS.md`) is not in the file, so not here. The texts are the autopilot's: only its backticks are left out and its state words
   ("in_progress") said as words.

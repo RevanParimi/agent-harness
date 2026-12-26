@@ -11,7 +11,8 @@
    resize()   the window changed its size
    stays()    its own tab was tapped on another of its addresses: true, and said why, when that cannot be read now
    night(way) an arrow of the night in the header was tapped: 'earlier', 'later', or 'today' (the button beside it)
-   kept()     what of the page's own state Back should bring again: a small plain object
+   kept(left) what of the page's own state Back should bring again: a small plain object. `left`: another page is gone to, so what is open
+              may be in it as `open`; else a step for what opens is added, and Back shuts that
    Only open() is needed. Moving between pages never loads the app again. */
 (function (root) {
 'use strict';
@@ -106,6 +107,7 @@ function steps() {
   if (layer.address && new URL(layer.address, location.href).href !== location.href) step(layer.address);
   else if (layer.address && history.state && history.state.layer) layer.step = true;             // Back led here again
   else if (layer.address) { if (!layer.step && PHONE.matches) step(); }
+  else if (!layer.step && history.state && history.state.layer && history.state.kept && history.state.kept.open) layer.step = true;    // so did it here, to what was left open
   else if (held() < layer.depth) { if (PHONE.matches) while (held() < layer.depth) step(); }
   else if (held() > layer.depth && !history.state.address) { leaving = true; history.go(layer.depth - held()); }      // a level was shut by its button
 }
@@ -270,18 +272,19 @@ history.scrollRestoration = 'manual';      // the page is drawn after it is read
 
 /* A new address, then what draws it. The place on the page that is left is kept with it, for Back, and so is what the
    page asks for. What lay over the page goes, and its step in the history becomes the new address. `instead`: the new
-   address takes the place of this one. `state` stays with the new address (its `from`: the page it was opened from). */
-function move(address, then, { instead, state = null } = {}) {
-  if (leaving) { waiting = () => move(address, then, { instead, state }); return; }
+   address takes the place of this one. `state` stays with the new address (its `from`: the page it was opened from). `behind`: what lies
+   over the page stays in the history as it is, steps and all, so that Back leads to it again: the page's `kept(true)` says what it was. */
+function move(address, then, { instead, state = null, behind } = {}) {
+  if (leaving) { waiting = () => move(address, then, { instead, state, behind }); return; }
   if (instead) history.replaceState(history.state, '', address);
-  else if (layer && layer.step && !layer.address) {
+  else if (layer && layer.step && !layer.address && !behind) {
     if (held() > 1) { leaving = true; waiting = () => move(address, then, { instead, state }); history.go(1 - held()); return; }     // only its first step becomes the address
     layer.step = false;
     layer.shut(true);
     history.replaceState(state, '', address);
   } else {
     if (layer) layer.step = false;         // what has an address stays behind, for Back
-    history.replaceState({ ...history.state, y: scrollY, kept: own().kept && own().kept() }, '');
+    history.replaceState({ ...history.state, y: scrollY, kept: own().kept && own().kept(true) }, '');
     history.pushState(state, '', address);
   }
   at = location.href;
@@ -314,7 +317,7 @@ function popped(e) {
     return;
   }
   // Forward, to a step that is left of what was open: nothing opens, so it is no step any more
-  if (!layer && e.state && e.state.layer && !e.state.address) history.replaceState({ ...e.state, layer: false, deep: 0 }, '');
+  if (!layer && e.state && e.state.layer && !e.state.address && !(location.href !== at && e.state.kept && e.state.kept.open)) history.replaceState({ ...e.state, layer: false, deep: 0 }, '');
   if (layer && layer.step && layer.address) { layer.step = false; layer.shut(); }
   else if (layer && layer.step) {
     layer.step = !!(e.state && e.state.layer);

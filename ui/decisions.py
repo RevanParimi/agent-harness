@@ -35,6 +35,21 @@ def beside(title: str) -> bool:
     return bool(BESIDE.search(title or ""))
 
 
+LANE = re.compile(r"(decision)[- ]path\b|(light)(?=$|,| \()", re.I)
+
+
+def lane_of(title: str) -> str | None:
+    """The lane a summary's title names after its subject; None: it names none (a chat, another track's session)."""
+    found = next((m for part in title.split("·")[1:] if (m := LANE.match(part.strip()))), None)
+    return (found[1] or found[2]).lower() if found else None
+
+
+def is_optional(items: list[str]) -> bool:
+    """Whether a question calls itself so: "(optional, …)" above all of it, or "Optional: …" at the head of everything it asks."""
+    says = lambda text: bool(re.match(r"\(?optional\b", text, re.I))  # noqa: E731
+    return says(items[0]) and (items[0].startswith("(") or all(says(i) or re.match(r"to know\b", i, re.I) for i in items))
+
+
 def remark(body: str) -> str | None:
     said = [d for d in night.bullets(night.section(body, "Decisions I took") or "") if REMARK.fullmatch(d) and not ASIDE.match(d)]
     return " ".join(d.rstrip(".").strip("()") for d in said) or None
@@ -119,12 +134,12 @@ def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
             state, by, named = fate.get(i, (None, None, False))
             later = rows[by] if by is not None else None
             old = now - parse(row["ts"]) > timedelta(days=OPEN_DAYS)
-            question = {"items": row["asked"], "state": state or ("old" if old else "open"),
+            question = {"items": row["asked"], **({"optional": True} if is_optional(row["asked"]) else {}), "state": state or ("old" if old else "open"),
                         "then": later and {"name": later["name"], "at": later["ts"], "session": later["session"], "named": named}}
         out.append({
             "id": row["id"], "at": row["ts"], "night": row["night"],
             "story": row["key"], "name": row["name"], "step": row["step"],
-            "work": row["work"], "kind": row["kind"],
+            "work": row["work"], "lane": lane_of(row["title"]), "kind": row["kind"],
             "session": row["session"], "took": row["took"], "asks": question,
             **({"remark": said, "draft": is_draft(said)} if (said := remark(row["body"])) else {}), **({"beside": True} if beside(row["title"]) else {}),
         })

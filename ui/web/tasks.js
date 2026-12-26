@@ -48,9 +48,25 @@ async function read(id, from, inner) {
   const over = reading && (reading.list ? reading : reading.up), mine = reading = { id, from: from || (reading && reading.from), up: inner && over ? { ...over, row: from, y: $('#detail').scrollTop } : over };
   render();
   $('#detail .dx').focus({ preventScroll: true });
-  try { mine.data = await Shell.read('task.json?id=' + encodeURIComponent(id)); } catch (error) { mine.error = error.message; }
+  await fill(mine);
+}
+async function fill(mine) {
+  try { mine.data = await Shell.read('task.json?id=' + encodeURIComponent(mine.id)); } catch (error) { mine.error = error.message; }
   if (reading === mine) render();
 }
+/* Back from another page: what was open there is open again, as far down as it was read */
+async function again({ y, link, ...was }) {
+  const mine = reading = was.list ? { ...was, y } : was;
+  if (plan) render();
+  if (!was.id) return;
+  await fill(mine);
+  if (reading !== mine || !plan) return;
+  $('#detail').scrollTop = y;
+  const from = link && document.querySelector(`#detail [data-k="${CSS.escape(link)}"]`);
+  if (from) from.focus({ preventScroll: true });
+}
+/* what Back needs for that: never what was read, that is read again */
+const opened = () => reading && { id: reading.id, list: reading.list, from: reading.from, row: reading.row, up: reading.up, link: reading.link, y: $('#detail').scrollTop };
 function look(list) {
   reading = { list, from: list };
   render();
@@ -86,7 +102,8 @@ function queue() {
     p.append(part);
   };
   const some = (list, few, key, name, draw) => [...list.slice(0, list.length > few + 1 ? few : list.length).map(draw), list.length > few + 1 && opens(key, 'rest', name(list.length))];
-  if (v.doing.length) step('now', 'In progress', ...some(v.doing, FEW, 'doing', n => `All ${n} in progress`, v.doing.length > FEW + 1 ? plainly('now') : t => working(t, 'big1')));
+  const [marked] = L.stages(v.doing);
+  if (v.doing.length) step('now', 'In progress', marked && v.doing.length > FEW + 1 && el('p', 'mut', marked + '.'), ...some(v.doing, FEW, 'doing', n => `All ${n} in progress`, v.doing.length > FEW + 1 ? plainly('now') : t => working(t, 'big1')));
   else if (!v.filtered) step('now', 'In progress', el('p', 'mut', 'No task is in progress in the planning file.'));
   const t = v.comes;
   if (t || !v.filtered) step('next', 'Should come next', t ? row(t, 'next', 'big1', words('name', t.title), words('sub', meta(t, v.named ? 'named in the autopilot’s note' : 'first in the planning file', behind(t))))
@@ -156,7 +173,7 @@ function listed(id) {
   const [kind, key] = id.split(':'), v = view, note = text => el('p', 'mut', text);
   if (id === 'note') return v.said ? ['The autopilot’s own note', el('p', 'words', begun(L.plain(v.said)))] : null;
   if (id === 'mine') return v.checks.yours.length ? ['Only you can make these checks', note('Open one to read what to do.'), ...v.checks.yours.map(check)] : null;
-  if (id === 'doing') return v.doing.length ? ['In progress', note(count(v.doing.length, 'task')), ...v.doing.map(t => working(t, 'flat'))] : null;
+  if (id === 'doing') return v.doing.length ? ['In progress', note(`${count(v.doing.length, 'task')}. ${L.stages(v.doing)[1]}`), ...v.doing.map(t => working(t, 'flat'))] : null;
   if (id === 'others') return v.others.length ? ['Can also start', note('In the planning file’s order. A new request of yours can go before them.'),
     ...v.others.map(t => row(t, 'next', 'flat', words('name', t.title), words('sub', meta(t, behind(t))), (t.reason || t.note) && words('why clamp3', begun(L.plain(t.reason || t.note)))))] : null;
   if (id === 'failed') return v.failed.length ? ['Finished, but failed in the live app', note('The check in the live app failed after the task was done.'), ...v.failed.map(finished('failed')),
@@ -266,7 +283,8 @@ function sheet() {
     a.addEventListener('click', e => {
       if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;            // a new tab is the browser's
       e.preventDefault();
-      Shell.visit(a.getAttribute('href'));
+      reading.link = 'd:' + key;
+      Shell.visit(a.getAttribute('href'), { behind: true });
     });
     ways.append(a);
   }
@@ -330,9 +348,11 @@ function leave() {
 function open(was) {
   leave();
   // the task that Cost chose when it was opened from here goes again
-  if (was) { const { story, ...rest } = was; Object.assign(chosen, rest); filter.story = story; }
+  const { story, open: left, ...rest } = was || {};
+  if (was) { Object.assign(chosen, rest); filter.story = story; }
   else Object.assign(chosen, { what: 'plan', done: DONE });
   arrived = !!was;
+  if (left) return Promise.all([load(), again(left)]);
   if (plan) render();
   else {
     $('#page').textContent = '';
@@ -361,5 +381,5 @@ async function load() {
   }
 }
 
-Shell.page('tasks', { open, close: leave, changed: () => { chosen.done = DONE; render(); }, tick: load, kept: () => ({ ...chosen, story: filter.story }) });
+Shell.page('tasks', { open, close: leave, changed: () => { chosen.done = DONE; render(); }, tick: load, kept: left => ({ ...chosen, story: filter.story, open: left ? opened() : null }) });
 })();

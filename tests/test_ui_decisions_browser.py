@@ -44,7 +44,7 @@ def decided_log(folder: Path) -> Path:
         if i == 30:
             body += "".join(f"- Extra choice {n}.\n" for n in range(1, 6))
         needs = {2: "- An old one?", 27: "- Shall the blue one stay?", 28: "- May <i>it</i> go live?\n- And when?", 29: "- Which colour?"}.get(i)
-        told(f"t{i}", f"{day}T14:30:00Z", f"WEB-{i % 6 + 1 if i < 27 else i} · {step} · light · done", body + (f"**Needs you**\n{needs}\n" if needs else ""), f"p{i}")
+        told(f"t{i}", f"{day}T14:30:00Z", f"WEB-{i % 6 + 1 if i < 27 else i} · {step} · decision path · done", body + (f"**Needs you**\n{needs}\n" if needs else ""), f"p{i}")
     told("x1", "2025-03-30T15:00:00Z", "manual · the login · done", "- Did it. **Decisions I took** - left it alone. **Needs you** - may I sign in again? **Next** - WEB-9.")
     told("x2", "2025-03-30T16:00:00Z", "WEB-9 · build · light · done", "**Settles** WEB-29\n**Needs you**\n- Nothing.\n")
     add("meta", key="last_collect", value="2025-03-30T17:00:00Z")
@@ -252,6 +252,35 @@ const base = process.argv[1], out = {}, errors = [];
     await p.context().close();
   }
 
+  // a night with every kind of work: what decides about money first, light work and other chats in one line that opens where it stands
+  const lanes = got => { const of = id => got.entries.find(e => e.id === id), to = (id, more) => Object.assign(of(id), { night: '2025-03-30' }, more);
+    to('t29', { lane: 'light' }); to('t28', { lane: 'light' }); to('x1', { beside: false }); of('t28').asks.optional = true; of('t28').asks.items = ['Optional: may <i>it</i> go live?', 'To know: it is slow.']; return got; };
+  out.lanes = [];
+  for (const [w, h] of [[1440, 900], [360, 800]]) {
+    p = await open('decisions', w, h, lanes);
+    const day = p.locator('#took .day').first(), shape = await day.evaluate(d => [...d.children].filter(e => !e.matches('.dayhead')).map(e => e.matches('.lanehead') ? e.innerText : (e.matches('.line') ? 'line ' : 'whole ') + e.querySelector('h3,.name').innerText));
+    const line = p.locator('.dec.line').first(), one = await line.evaluate(e => [e.innerText.replace(/\s+/g, ' ').trim(), e.querySelector('.one').offsetHeight, e.offsetHeight < 75]);
+    await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
+    await line.locator('.one').click();
+    const open1 = [await p.evaluate(() => document.activeElement.dataset.k), await p.locator('.dec.line').count(), await p.locator('.dec:has([data-k="line:t29"]) li').count(), await p.locator('#took').getAttribute('data-same')];
+    await p.locator('.dec [data-k="line:t29"]').click();
+    const shut1 = [await p.evaluate(() => document.activeElement.dataset.k), await p.locator('.dec.line').count(), await p.locator('#took').getAttribute('data-same')];
+    out.lanes.push([shape, one, open1, shut1, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)]);
+    if (w > 1000) {
+      await line.locator('.one').click();
+      await click(p, '#menu a[data-page=trends]');
+      await p.goBack(); await ready(p);
+      out.kept1 = [await p.locator('.dec.line').count(), await p.locator('.dec [data-k="line:t29"]').innerText()];
+      out.optional = [await text(p, '#waits .mut'), await text(p, '[data-k="q:t28"]'), await p.locator('#waits .bd').count()];
+      await click(p, '[data-k=waits]');
+      out.optional.push(await texts(p, '#detail .ask1:has(.bd)'));
+      await p.keyboard.press('Escape');
+      await click(p, '[data-k="List:asks"]');
+      out.optional.push(await texts(p, '.dec:has-text("WEB-28") .bd'), await p.locator('.dec.line, .lanehead').count());
+    }
+    await p.context().close();
+  }
+
   // 8. nothing waits; an empty log; a log that cannot be read
   p = await open('decisions', 1440, 900, got => ({ ...got, entries: got.entries.filter(e => !e.asks) }));
   out.calm = [await text(p, 'h1'), await text(p, '#waits h2'), await p.locator('#waits button').count()];
@@ -316,6 +345,22 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["ten"][1:], [6, 16])
         self.assertTrue(self.got["ten"][0].startswith("Show 10 more of "))
         self.assertEqual((self.got["grown"], self.got["toList"]), ([1, True], True))
+
+    def test_a_night_has_the_work_about_money_first_and_light_work_in_one_line(self):
+        whole = ["Decision path: about money or access", "whole WEB-30, review", "Other work", "whole The login", "Light work and other chats, one line each", "line WEB-29, build", "line WEB-28, build"]
+        for (shape, one, opened, shut, fits), least in zip(self.got["lanes"], (40, 44)):
+            self.assertEqual(shape, whole)
+            self.assertEqual((one[0], one[2]), ("20:00 Sat 29 Mar WEB-29, build 2 decisions", True), one)
+            self.assertGreaterEqual(one[1], least)
+            self.assertEqual((opened, shut), (["open:t29", 1, 2, "yes"], ["line:t29", 2, "yes"]))      # opened where it stands; the page is not drawn again
+            self.assertTrue(fits)
+        self.assertEqual(self.got["kept1"], [1, "One line again"])           # Back brings it opened
+
+    def test_an_optional_question_is_marked_wherever_it_stands(self):
+        note, row, marks, cards, badges, lines = self.got["optional"]
+        self.assertEqual((note, row, marks), ("1 of the 3 is optional. Some may be answered already.", "May <i>it</i> go live? · and 1 more Optional WEB-28 · Fri 28 Mar 20:00", 1))
+        self.assertEqual(cards, ["WEB-28 Optional asked Fri 28 Mar 20:00 Optional: may <i>it</i> go live? To know: it is slow. Open the session"])
+        self.assertEqual((badges, lines), (["No answer on record", "Optional"], 0))
 
     def test_the_day_stands_only_where_it_changes(self):
         self.assertEqual(self.got["days"], ["20:30 Sun 30 Mar", "20:00"])
