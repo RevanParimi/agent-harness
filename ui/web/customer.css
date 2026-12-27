@@ -106,6 +106,8 @@ li .may i{position:absolute;right:0;top:0;bottom:0;background:var(--violet)}
 .main:not(:disabled):hover{background:#5B35B4}
 .quiet{min-height:44px;color:var(--ink);font-size:15px}
 .quiet:hover{background:var(--pale)}
+/* where no strong button stands, the first quiet one still looks like one */
+.foot>.quiet:first-child,.foot>.next+.quiet{background:var(--pale)}
 /* the example's own button, not the product's: it looks like none of them */
 .later{border:1.5px dashed var(--ink2);font-weight:400}
 .later:hover{background:var(--pale)}
@@ -115,7 +117,7 @@ li .may i{position:absolute;right:0;top:0;bottom:0;background:var(--violet)}
 .asks p{font-size:15px;margin-bottom:5px}
 .asks h2{font-size:22px}
 /* it waits for somebody else: said in the same place, without the gradient */
-.asks.theirs{color:var(--ink);background:var(--pale)}
+.asks.theirs{color:var(--ink);background:#fff;box-shadow:inset 0 0 0 1px var(--line)}
 .asks.theirs p{color:var(--ink2)}
 blockquote{margin:0;padding:10px 14px;border-radius:12px;background:var(--pale);overflow-wrap:anywhere}
 
@@ -144,7 +146,8 @@ button.pick:hover{background:#FAF8FE}
 .find.to{align-items:center}
 .wrong{font-size:15px;margin-top:8px;padding-left:11px;border-left:3px solid var(--ink)}
 .marks .own{align-items:center;margin:-6px 0}
-.marks .own span{flex:1}
+.marks .own span{flex:1;padding:6px 0}
+.marks .own>.ic{align-self:flex-start;margin-top:9px}
 .drop{flex:none;min-width:40px;min-height:40px;font-size:15px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#8E86A8}
 .drop:hover{text-decoration-color:currentColor}
 [data-add]{margin-top:4px}
@@ -228,8 +231,8 @@ button.pick:hover{background:#FAF8FE}
 .a .quiet:hover,.b .quiet:hover{background:none;text-decoration-color:currentColor}
 .links{display:grid;gap:10px}
 .link-to .stands{font-size:15px;color:var(--ink2);line-height:1.36;margin-top:2px}
-.todo{margin:8px 0 6px;padding:10px 12px 2px;border-radius:12px;background:var(--pale);font-size:15px;line-height:1.36}
-.todo b{font-weight:500}
+div.todo{margin:8px 0 6px;padding:10px 12px 2px;border-radius:12px;background:var(--pale);font-size:15px;line-height:1.36}
+div.todo b{font-weight:500}
 .places{display:flex;flex-wrap:wrap;gap:0 18px;padding-bottom:4px}
 .example{display:grid;gap:8px;padding-top:4px}
 .ask .then{padding:2px 0 8px}

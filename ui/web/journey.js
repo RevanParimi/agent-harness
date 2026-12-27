@@ -619,7 +619,7 @@ function homeSays(state) {
 function didSays(state) {
   if (state.log.length) return null;
   const at = state.stands || (state.kept.some(k => k.stopped) && (state.kept.find(k => k.stopped).halt != null ? 'halt' : 'limit'));
-  return at ? `Nothing finished yet. One goal ${{ working: 'is at work', approve: 'waits for you', limit: 'stopped at its limit', halt: 'was stopped by you', watching: 'is live and being watched' }[at]}.` : 'Nothing yet. It has only read your app.';
+  return at ? `Nothing finished yet. One goal ${{ working: 'is at work', approve: state.asked && !nowhere(state) ? `waits for ${askedOf(state)}` : 'waits for you', limit: 'stopped at its limit', halt: 'was stopped by you', watching: 'is live and being watched' }[at]}.` : 'Nothing yet. It has only read your app.';
 }
 const monthSays = state => limits(state).some(([, ok]) => ok) || state.stands ? null : `${tokens(left(state))} left: too little to start a goal this month.`;
 /* the most the month can come to with this goal, and with the one at work up to its own limit */

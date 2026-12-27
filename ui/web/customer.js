@@ -709,7 +709,7 @@ const screens = {
         !nowhere && block(host ? 'After their yes' : 'After your yes', then([...(s.cloud ? [] : [['Railway asks you', 'It has to see whether your app runs. Without that nobody would notice if it stops.']]), [host ? `GitHub asks ${host}` : 'GitHub asks you', host ? 'The code is in their account, so only they can say yes there. The right is used for this change alone, and taken off 30 minutes after it is live.' : `Pick only ${J.REPOS[0]} there. GitHub then lets it change anything in it. We use that for this change alone, and take it off 30 minutes after it is live.`], ['It goes live', 'In about 2 minutes. Nobody has to stop ordering.'], ['It watches for 30 minutes', `${breaks(s)}, it puts the old version back by itself and tells you.${J.sees(s) ? '' : ' Errors it cannot see yet.'}`]])),
         files(g)],
       foot: nowhere ? [main('I have handed it over', 'handed'), quiet(s.note ? 'Go on with what you wrote' : 'Send it back', 'back')]
-        : asked ? [p('fine next', 'We email you when they answer.'), quiet(host ? 'Ask again' : 'They said yes: put it live', 'live'), quiet(s.note ? 'Go on with what you wrote' : 'Send it back', 'back')]
+        : asked ? [s.told !== 'asked-write' && p('fine next', 'We email you when they answer.'), quiet(host ? 'Ask again' : 'They said yes: put it live', 'live'), quiet(s.note ? 'Go on with what you wrote' : 'Send it back', 'back')]
         : [p('fine next', !s.cloud ? 'Next, Railway asks for your yes, and then GitHub.' : host ? `Next, ${host} has to say yes at GitHub.` : 'Next, GitHub asks for your yes.'), main(!s.cloud ? 'Connect Railway first' : host ? 'Ask them to put it live' : 'Put it live', 'live'), quiet(s.note ? 'Go on with what you wrote' : 'Send it back', 'back')],
     };
   },
@@ -980,7 +980,7 @@ function month(s, ahead) {
   const n = J.monthUsed(s), m = el('div', 'meter'), bar = el('div', 'track'), part = (cls, v) => { const i = el('i', cls); i.style.width = Math.min(100, v / s.month * 100) + '%'; return i; };
   bar.append(part('', n));
   if (ahead) bar.append(part('may', ahead.most - n));
-  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(s.month)} tokens used`, ahead ? `, up to ${J.tokens(ahead.most)} with ${ahead.both ? 'both goals' : 'this goal'}. In dollars: ${J.costSays(s, ahead.most)}` : `, ${J.costSays(s)}`), bar);
+  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(s.month)} tokens used`, ahead ? `, up to ${J.tokens(ahead.most)} with ${ahead.both ? 'both goals' : 'this goal'}. ${J.costSays(s, ahead.most).replace('about', 'About')}` : `, ${J.costSays(s)}`), bar);
 }
 
 /* tokens used against the limit, one bar */

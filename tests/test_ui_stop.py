@@ -99,6 +99,11 @@ class Stop(unittest.TestCase):
         self.assertEqual(self.call("didSays", state), "Nothing finished yet. One goal was stopped by you.")
         self.assertIn("order emails may not arrive", self.call("homeSays", state)["title"])
 
+    def test_home_says_for_whom_an_asked_change_waits(self):
+        _, state = self.walk(self.read(), "scan", "choose", "next", "start", "later")
+        self.assertIn("One goal waits for you.", self.call("didSays", self.walk(state, "approve", "home")[1]))
+        self.assertIn("One goal waits for the owner of crumb-orders.", self.call("didSays", self.walk(state, "approve", "live", "asked", "home")[1]))
+
     def test_not_while_there_is_nothing_to_stop(self):
         _, busy = self.walk(self.home(), "home", *BACKUP)
         for state in ({**busy, "recheck": True}, {**busy, "key": "off"}):          # checks alone use nothing; without a key it stands still already

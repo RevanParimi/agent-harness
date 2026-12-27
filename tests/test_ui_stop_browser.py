@@ -33,7 +33,7 @@ STATES = {
     "deleted after that": ("home", [*STOP, "Back to your app", "~", "Delete it now"]),
     "the receipt of what was deleted": ("home", [*STOP, "Back to your app", "~", "Delete it now", "Stopped by you"]),
     "a budget": ("home", WORK[:2]),
-    "a budget beside another goal": ("home", [*WORK, "Home", "Write the next goal", "=My page is slow", "See what it takes", "See what it takes"]),
+    "a budget beside another goal": ("home", [*WORK, "Home", "Write the next goal", "=My page is slow", "Go on", "See what it takes"]),
     "the owner is asked": ("approve", ASKED),
     "home, the owner is asked": ("approve", [*ASKED, "Home"]),
     "connected, both open": ("connect", ["Choose a repository", "you pick", "Connect Railway", "you pick", "~"]),
@@ -77,6 +77,7 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
   let p = await open('customer?step=home');
   // 1. stop: folded, the first tap changes nothing, the second says what was used; it goes on from there
   await tap(p, ...states['at work, stop open'][1].slice(0, 3));
+  out.lines = await p.evaluate(() => [...document.querySelectorAll('.marks li')].map(e => getComputedStyle(e).backgroundColor));          // a line to come is no box
   out.shut = await p.locator('.stop').evaluate(e => [e.open, e.querySelector('.delete').checkVisibility()]);
   out.before = await used(p); await press(p, '.stop summary', 'Stop this work');
   out.first = [await step(p), await text(p, '.stop p')];
@@ -94,6 +95,7 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
   const panel = () => p.locator('.asks').evaluate(e => getComputedStyle(e).backgroundImage !== 'none');
   await fresh(p, 'approve', 'owner'); out.mine = [await panel(), await p.locator('.foot .main').count()];
   await tap(p, ...states['the owner is asked'][1]); out.waits = [await panel(), await p.locator('.foot .main').count(), await text(p, '.asks'), await p.locator('.foot button').allInnerTexts()];
+  out.once = (await text(p, '#screen')).split('We email you when they answer').length - 1;
   await tap(p, 'Home'); out.waitsHome = [await panel(), await p.locator('.foot .main').count(), await text(p, '.asks'), await text(p, '.lead')];
   await tap(p, 'Look at the change', 'They said yes'); out.yes = await step(p);
   // 4. Disconnect: two taps for each
@@ -174,6 +176,7 @@ class Browser(unittest.TestCase):
 
     def test_work_is_stopped_only_at_the_second_tap_which_says_what_was_used(self):
         self.assertEqual(self.got["shut"], [False, False])
+        self.assertEqual(set(self.got["lines"]), {"rgba(0, 0, 0, 0)"})
         used = self.got["before"].split(" of ")[0]
         step, words = self.got["first"]
         self.assertEqual(step, "working")
@@ -194,8 +197,8 @@ class Browser(unittest.TestCase):
     def test_each_limit_and_the_month_have_their_dollars(self):
         self.assertEqual(self.got["limits"], ["10M\nabout $4", "20M\nabout $9", "30M\nabout $13"])
         first, second = self.got["month"]
-        self.assertEqual(first, "13.2M of 60M tokens used, up to 33.2M with this goal. In dollars: about $6 of $26, up to $14")
-        self.assertEqual(second, "13.2M of 60M tokens used, up to 23.2M with this goal. In dollars: about $6 of $26, up to $10")
+        self.assertEqual(first, "13.2M of 60M tokens used, up to 33.2M with this goal. About $6 of $26, up to $14")
+        self.assertEqual(second, "13.2M of 60M tokens used, up to 23.2M with this goal. About $6 of $26, up to $10")
 
     def test_what_waits_for_somebody_else_does_not_look_like_a_question_to_the_customer(self):
         self.assertEqual(self.got["mine"], [True, 1])
@@ -203,6 +206,7 @@ class Browser(unittest.TestCase):
         self.assertEqual((gradient, strong), (False, 0))
         self.assertIn("Asked. It waits for the owner of crumb-orders.", words)
         self.assertEqual(foot[0], "They said yes: put it live")
+        self.assertEqual(self.got["once"], 1)          # said once, not above and below
         gradient, strong, words, lead = self.got["waitsHome"]
         self.assertEqual((gradient, strong, lead), (False, 0, "Nothing is live yet. We email you when they answer."))
         self.assertIn("It waits for the owner", words)

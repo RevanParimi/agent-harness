@@ -318,7 +318,7 @@ class Browser(unittest.TestCase):
         self.assertEqual((g["back"][0], g["back2"][0]), ("watching", "github-live"))
         self.assertIn("probably stop at 10M", g["low"])
         self.assertEqual(g["focusKept"], "10Mabout $4")
-        self.assertEqual(g["kept"], ["10M", "9 to 14M tokens"])
+        self.assertEqual(g["kept"], ["10M\nabout $4", "9 to 14M tokens"])
         self.assertIn("Your own words are carried along", g["own"])
 
     def test_the_limit_stops_the_work_and_asks(self):
