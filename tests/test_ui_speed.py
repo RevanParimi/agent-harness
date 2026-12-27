@@ -484,6 +484,35 @@ const base = process.argv[1], out = {}, errors = [];
   await p.locator('#stale button').click();
   await p.waitForFunction(() => document.querySelector('.grid'));
   out.found = await said(p);
+  await p.close();
+
+  // 6. the first answer lacks long words: they come by themselves, the page stays where it is, and what was searched for meanwhile is found
+  out.words = {};
+  for (const [at, rows, field, item] of [['sessions', 'sessions', 'text', '.note'], ['decisions', 'entries', 'took', '.points li'], ['cost', 'sessions', 'text', '.grid'], ['trends', 'sessions', 'text', '.grid']]) {
+    let whole = null, lost = at === 'decisions';
+    p = await open(at, p => p.route(/\.json(\?|$)/, async r => {
+      const url = r.request().url();
+      if (/night\.json/.test(url)) { await r.continue(); return; }
+      if (/first=1/.test(url)) {
+        const got = await (await r.fetch({ url: url.replace('?first=1', '') })).json();
+        got[rows].forEach(x => { x[field] = Array.isArray(x[field]) ? x[field].map(() => '…') : x[field] && '…'; });
+        await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...got, brief: true }) });
+        return;
+      }
+      if (whole === null) await new Promise(done => { whole = done; });
+      if (lost) { lost = false; await r.abort(); } else await r.continue();
+    }));
+    const words = () => p.locator(item).first().innerText().catch(() => '');
+    await p.evaluate(() => scrollTo(0, 120));
+    const before = [await head(p), await words(), await p.evaluate(() => scrollY)];
+    await p.waitForTimeout(100);
+    whole(); await p.waitForTimeout(500);
+    let failed = '';
+    if (at === 'decisions') { failed = await said(p); await p.locator('#stale button').click(); await p.waitForTimeout(500); }
+    out.words[at] = { before, after: [await head(p), await words(), await p.evaluate(() => scrollY)], failed, said: await said(p), left: await p.locator('#page').innerText().then(t => t.split('\n').filter(l => l.trim() === '…').length),
+      asked: p.asked.filter(a => /json/.test(a) && !/night/.test(a)) };
+    await p.close();
+  }
   await browser.close();
   console.log(JSON.stringify({ ...out, errors }));
 })().catch(e => { console.error(e); process.exit(1); });
@@ -547,6 +576,18 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["lost"][0], "The cost cannot be shown.")
         self.assertRegex(self.got["lost"][1], r"^The harness log cannot be read\.\s+Try again$")
         self.assertEqual(self.got["found"], "")
+
+    def test_the_long_words_come_by_themselves_and_move_nothing(self):
+        for at, got in self.got["words"].items():
+            with self.subTest(at):
+                name = got["asked"][0].partition("?")[0]
+                self.assertEqual(got["asked"], [f"{name}?first=1", name, *([name] if at == "decisions" else [])])       # the whole, not only what is new
+                self.assertEqual((got["before"][0], got["before"][2]), (got["after"][0], got["after"][2]))              # the headline, and the place on the page
+                self.assertEqual((got["left"], got["said"]), (0, ""))
+        for at in ("sessions", "decisions"):
+            self.assertEqual(self.got["words"][at]["before"][1], "…")
+            self.assertGreater(len(self.got["words"][at]["after"][1]), 8)
+        self.assertRegex(self.got["words"]["decisions"]["failed"], r"cannot be reached\. .*\s+Try again$")
 
     def test_no_error_was_raised(self):
         self.assertEqual(self.got["errors"], [])
