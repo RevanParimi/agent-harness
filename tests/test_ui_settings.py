@@ -61,13 +61,15 @@ class Settings(unittest.TestCase):
 
     def test_each_row_says_how_it_stands(self):
         rows = self.call("settingsSays", self.home())
-        self.assertEqual((rows["people"], rows["links"], rows["usage"]), ("Only you", "GitHub and Railway", "13.2M of 60M tokens used this month, about $6 of $26"))
+        self.assertEqual((rows["people"], rows["links"], rows["usage"]), ("Only you", "GitHub and Railway. The key for the model works", "13.2M of 60M tokens used this month, about $6 of $26"))
         rows = self.call("settingsSays", self.team((INES, "look"), (NOOR, "decide", "waits"), month=90))
         self.assertEqual((rows["people"], rows["usage"]), ("You and one other. One invitation is not answered", "13.2M of 90M tokens used this month, about $6 of $39"))
         self.assertEqual(self.call("settingsSays", self.team((INES, "look", "waits")))["people"], "Only you. One invitation is not answered")
-        self.assertEqual(self.call("settingsSays", self.home(cloud=False))["links"], "GitHub. Railway is not connected")
-        self.assertEqual(self.call("settingsSays", self.home(cloud=False, lost="Wednesday"))["links"], "GitHub. Railway no longer lets it in")
-        self.assertEqual(self.call("settingsSays", self.walk(self.home(), "links", "offCode")[1])["links"], "Railway. GitHub is not connected")
+        self.assertEqual(self.call("settingsSays", self.home(cloud=False))["links"], "GitHub. Railway is not connected. The key for the model works")
+        self.assertEqual(self.call("settingsSays", self.home(cloud=False, lost="Wednesday"))["links"], "GitHub. Railway no longer lets it in. The key for the model works")
+        self.assertEqual(self.call("settingsSays", self.walk(self.home(), "links", "offCode")[1])["links"], "Railway. GitHub is not connected. The key for the model works")
+        for key, words in (("off", "No key for the model"), ("refused", "The key for the model no longer works"), ("full", "Your limit at Anthropic is reached")):
+            self.assertEqual(self.call("settingsSays", self.home(key=key))["links"], "GitHub and Railway. " + words)
 
     # ---- people and roles ----
 
@@ -343,8 +345,8 @@ class Settings(unittest.TestCase):
         self.assertEqual((state["cloud"], state["lost"]), (False, "Wednesday"))
         self.assertEqual(self.call("homeSays", state), {"asks": "Railway no longer lets it in", "title": "Connect it again?"})
         self.assertIn("mail", [g["id"] for g in self.call("open", state)])
-        self.assertIsNone(self.call("liveSays", state))
-        _, state = self.walk(state, "home", "cloud", "yes", "later", "home")
+        self.assertEqual(self.call("liveSays", state), "It cannot see errors yet.")
+        _, state = self.walk(state, "home", "cloud", "yes")
         self.assertEqual((state["cloud"], state["lost"]), (True, None))
         # read again without it: that is a choice now, and no longer a loss
         _, alone = self.walk(self.home(), "links", "lost", "home")
@@ -383,7 +385,7 @@ class Settings(unittest.TestCase):
         self.assertNotIn("everything it has read", self.call("goneSays", both))
         self.assertEqual(self.walk(alone, "account", "gone")[1]["told"], "gone")
         self.assertEqual(self.walk(both, "account", "gone")[1]["told"], "gone-only")
-        self.assertIn("both connections", self.call("goneSays", self.home()))
+        self.assertIn("every connection", self.call("goneSays", self.home()))
         # paid work goes with it, and it says so
         _, busy = self.walk(self.home(), "home", *BACKUP, "home")
         self.assertIn("the goal that is under way (6.8M tokens)", self.call("goneSays", busy))
@@ -418,7 +420,8 @@ class Settings(unittest.TestCase):
             self.assertEqual((last(state), len(state["acts"])), (words, 2))
         _, state = self.walk(cut, "connect", "code", "asked")
         self.assertEqual(len(state["acts"]), 1)          # not before the owner says yes
-        self.assertEqual(last(self.walk(state, "connect", "owner")[1]), "You connected GitHub again")
+        self.assertEqual(len(self.walk(state, "connect", "owner")[1]["acts"]), 1)          # nor before the customer finishes it
+        self.assertEqual(last(self.walk(state, "connect", "owner", "finish")[1]), "You connected GitHub again")
         _, state = self.walk(self.home(code="all"), "links", "narrow", "yes")
         self.assertEqual([a["text"] for a in state["acts"]], ["You let it into one repository only"])
         _, state = self.walk(self.home(), "links", "lost")
@@ -434,8 +437,8 @@ class Settings(unittest.TestCase):
     def test_what_it_may_do_now_is_the_same_everywhere(self):
         _, busy = self.walk(self.home(), "home", *BACKUP, "home")
         says = lambda state: [self.call("mayNow", state)[k] for k in ("settings", "account", "links")]
-        self.assertEqual(says(self.home()), ["it can only read", "Read only", "It can read your app, and change nothing"])
-        self.assertEqual(says(busy), ["it changes only its own copy", "Change its own copy", "It can read your app, and change only its own copy"])
+        self.assertEqual(says(self.home()), ["it can only read", "Read only", "It can read your code, and change nothing"])
+        self.assertEqual(says(busy), ["it changes only its own copy", "Change its own copy", "It can read your code, and change only its own copy"])
         self.assertEqual(says({**busy, "stands": "watching"}), ["one change is live and being watched", "Put one change live", "Right now it may change your app, for one change"])
         self.assertEqual(says(self.home(cloud=False))[2], "It can read your code, and change nothing")
         self.assertEqual(says(self.home(cloud=False, lost="Wednesday"))[2], "Railway no longer lets it in")
@@ -500,16 +503,16 @@ class Settings(unittest.TestCase):
     def test_let_into_all_while_it_was_blind_it_asks_which_one(self):
         _, state = self.walk(self.home(), "links", "offCode", "home", "connect", "code", "all")
         self.assertEqual(self.call("homeSays", state)["title"], "GitHub is connected again. Which one is your app?")
-        self.assertEqual(self.call("settingsSays", state)["links"], "GitHub: choose your app. Railway")
+        self.assertEqual(self.call("settingsSays", state)["links"], "GitHub: choose your app. Railway. The key for the model works")
         _, asked = self.walk(self.home(), "links", "offCode", "home", "connect", "code", "asked")
-        self.assertEqual(self.call("settingsSays", asked)["links"], "Railway. GitHub waits for its owner")
+        self.assertEqual(self.call("settingsSays", asked)["links"], "Railway. GitHub waits for its owner. The key for the model works")
 
     def test_back_from_a_connection_keeps_the_goal_that_is_under_way(self):
         _, busy = self.walk(self.home(), "home", *BACKUP, "home")
         _, off = self.walk(busy, "links", "offCloud")
-        # Railway is connected again and it reads: the goal at work lies under that, and comes back
+        # Railway is connected again: the goal at work goes on as it was
         at, state = self.walk(off, "links", "cloud", "yes")
-        self.assertEqual((at, state["stands"]), ("reading", None))
+        self.assertEqual((at, state["stands"]), ("links", "working"))
         step, state = self.back("links", off, at, state)
         self.assertEqual((step, state["cloud"], state["stands"], state["goal"], state["under"]), ("links", True, "working", "backup", None))
         # and from the work itself, opened after the change

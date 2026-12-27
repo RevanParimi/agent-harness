@@ -32,6 +32,13 @@
    acts   what was changed in the settings: { text, day }
    turn   one more each time the app was read again after GitHub was cut off: what came before that is over
    was    the goal's limit before a lower month took it down
+   key    the customer's key for the model: 'on', 'off' (taken away here), 'refused' (Anthropic no longer takes it) or 'full' (their own limit there is reached); null: not yet. The key itself is in no state
+   ends   the day the key runs out, if they said one       hub    who signed in by email has said who they are at GitHub
+   place  whose account the code is in: { name, kind: 'person' or 'org' }       host   the address of that person, who has to let it in
+   codeBy who let it in, null: you        runs   the app runs at a place that cannot be connected yet
+   failing  it is known that the order emails do not go out       pasted  lines from Railway's log, not read yet
+   saw    on a line of the log: the app reported its errors that day       tried  the connection that was tried just now
+   since  the day each connection was made anew     todo   what is still to be done at the tool itself: { cloud, key }
    ui/RULES.md, "The customer's screens"; tests/test_ui_journey.py. */
 (function (root) {
 'use strict';
@@ -53,12 +60,15 @@ const steps = [
     ifNot: 'They leave. Nothing was read, so nothing has to be deleted.' },
   { id: 'connect', who: 'you', name: 'Connect', asks: 'What will it see, and can it break anything?', minutes: 3, may: 1,
     decides: 'which repository, and the cloud account',
-    ifNot: 'With no cloud account the scan reads the code alone, and says what it could not see.' },
+    ifNot: 'With no cloud account it reads the code all the same. Before anything goes live it asks again.' },
+  { id: 'key', who: 'you', name: 'A key for the model', asks: 'Why another account, and what will it cost me?', minutes: 6, may: 1,
+    decides: 'the key, and a limit of their own there',
+    ifNot: 'Nothing is read. This is the hardest step of the path, and some will leave here.' },
   { id: 'reading', who: 'harness', name: 'Reads the app', minutes: 6, may: 1,
-    what: 'It reads the code and the errors. The customer can close the page and gets a message.' },
+    what: 'It reads the code. The customer can close the page and gets a message.' },
   { id: 'scan', who: 'you', name: 'First scan', asks: 'Does it understand my app, and what is wrong with it?', minutes: 2, may: 1,
     decides: 'which finding comes first',
-    ifNot: 'They keep the map and the findings. No finding: it says so, and asks for a goal instead.' },
+    ifNot: 'They keep the map and the findings. Errors of the live app it cannot see yet, and says so.' },
   { id: 'goal', who: 'you', name: 'First goal', asks: 'Has it understood what I want?', minutes: 2, may: 1,
     decides: 'the goal, and when it is done',
     ifNot: 'They write a goal of their own. If it is too vague, it asks one question before it guesses.' },
@@ -71,7 +81,7 @@ const steps = [
     decides: 'put it live, or send it back',
     ifNot: 'They send it back in their own words, or drop it. Nothing goes live without this tap and a yes at GitHub.' },
   { id: 'watching', who: 'harness', name: 'Watches it live', minutes: 30, may: 3,
-    what: 'It puts the change live and looks for new errors. If something breaks, it puts the old version back and says so.' },
+    what: 'It puts the change live and looks whether the app answers. If not, it puts the old version back and says so.' },
   { id: 'receipt', who: 'you', name: 'Receipt', asks: 'Did it really work, and what did it use?', minutes: 1, may: 1,
     ifNot: 'They can still undo it, now or later, with a new yes at GitHub. The receipt also says what was not done.' },
 ];
@@ -84,7 +94,9 @@ const subs = {
   'github-in': { of: 'signin', name: 'At GitHub' },
   email: { of: 'signin', name: 'Email link' },
   mailed: { of: 'signin', name: 'Look in your mail' },
+  'github-who': { of: 'connect', name: 'At GitHub' },
   'github-code': { of: 'connect', name: 'At GitHub' },
+  whose: { of: 'connect', name: 'Whose account' },
   railway: { of: 'connect', name: 'At Railway' },
   account: { of: 'connect', name: 'Your account' },
   own: { of: 'goal', name: 'A goal of your own' },
@@ -113,23 +125,43 @@ const ROLES = [
 
 steps.filter(s => s.who === 'you').forEach((s, i) => { s.n = i + 1; });
 
+/* `known` takes the place of a line once it is known that it is broken; `blind` as long as the app does not report its errors (`as`) */
+const ANSWERS = ['The new version is out', 'Your app answers'];
+const DOWN = { fault: 'Your app did not answer any more.', mended: 'Starting your app with this change is now a check of its own.' };
 const goals = [
-  { id: 'mail', part: 'mail', cloud: true, title: 'Order emails have not arrived since Monday',
-    seen: '41 orders, no email sent. The app still calls an address the mail service closed on Monday.',
-    words: 'Make the order emails arrive again, and tell me if they ever stop.',
-    doneWhen: ['A test order gets its email within a minute', 'If an email fails, you hear of it the same hour'],
+  { id: 'mail', part: 'mail', title: 'Order emails may not arrive',
+    seen: 'The app still calls an address that the mail service has closed. Whether emails go out all the same, it cannot see.',
+    words: 'Make sure every order gets its email, and show me if one fails.',
+    doneWhen: ['A test order gets its email within a minute', 'If an email fails, it stands beside its order'],
     leaves: 'Prices, payments and your customers’ data',
     guess: [11, 16], uses: 13.2, minutes: 131, checks: [214, 6],
-    files: [['mail/send.py', 31, 12], ['mail/retry.py', 44, 0], ['settings.py', 3, 3], ['tests/test_mail.py', 58, 2]],
-    proved: ['A test order got its email after 8 seconds', 'We made one fail: the message came after 2 minutes'],
-    today: 'A customer orders, and no email comes.', after: 'The email comes within a minute. If one fails, you hear of it.',
-    changes: ['Order emails go out through the mail service’s new address', 'An email that fails is tried three more times', 'You get a message if it still fails'],
+    files: [['mail/send.py', 31, 12], ['mail/retry.py', 44, 0], ['order/list.html', 6, 1], ['settings.py', 3, 3], ['tests/test_mail.py', 58, 2]],
+    proved: ['A test order got its email after 8 seconds', 'We made one fail: after 2 minutes it stood beside its order'],
+    today: 'The app calls an address that is closed. Order emails may not arrive.', after: 'The email comes within a minute. If one fails, you see it beside the order.',
+    changes: ['Order emails go out through the mail service’s new address', 'An email that fails is tried three more times', 'If it still fails, you see it beside the order'],
     risk: 'Low', why: 'Only the emails change. Orders go through whatever happens.',
     worst: 'An email comes twice, or not at all.', fault: 'An order got the same email twice.', mended: 'An order that has its email gets no second one.',
-    returns: 'Order emails stop again, until they are fixed another way.', stays: 'Emails that were sent stay sent.', bill: 'Your bill at Railway stays as it is.',
-    live: ['The shop answers as before', 'No new errors', '2 orders so far, 2 emails arrived'],
-    proof: '9 orders since, 9 emails arrived', left: '41 customers got no email. It did not write to them; your app can list them for you.' },
-  { id: 'backup', part: 'data', cloud: false, title: 'There is no backup of the orders',
+    returns: 'Your app calls the closed address again, so order emails may not arrive.', stays: 'Emails that were sent stay sent.', bill: 'Your bill at Railway stays as it is.',
+    live: [...ANSWERS, 'No new errors', '2 orders so far, 2 emails arrived'],
+    proof: '9 orders since, 9 emails arrived', left: 'Whoever ordered before this may have got no email. It did not write to them; your app can list those orders for you.',
+    known: { title: 'Order emails do not go out', seen: 'Your app reports that it cannot send them. It still calls an address that the mail service has closed.', today: 'A customer orders, and no email comes.' },
+    blind: { ...DOWN, live: ANSWERS, proof: 'A test order got its email after 8 seconds', unseen: 'Whether the emails reach your customers. Order something yourself and look, or let your app report it.' } },
+  { id: 'report', part: 'report', title: 'When something fails, nobody hears of it',
+    seen: 'Your app writes its errors into a log at Railway. We may only look at Railway, and it does not show us that log.',
+    words: 'Let my app report its errors, so that I hear when something fails.',
+    doneWhen: ['An error made on purpose arrives within a minute', 'Names and addresses are blanked out before they leave your app'],
+    leaves: 'Prices, payments and your customers’ data',
+    guess: [6, 10], uses: 7.4, minutes: 72, checks: [212, 4],
+    files: [['report/errors.py', 52, 0], ['report/blank.py', 31, 0], ['settings.py', 4, 0], ['tests/test_report.py', 47, 0]],
+    proved: ['It arrived after 40 seconds', '20 of 20 made-up names were blanked out'],
+    today: 'Errors stand in a log that you have to open yourself.', after: 'You hear of an error within the hour, in words. Your customers notice nothing.',
+    changes: ['Your app sends its errors to Harness, in words, and how many orders and emails went through', 'Names and addresses are blanked out first', 'If Harness cannot be reached, your app goes on without waiting'],
+    risk: 'Low', why: 'One small part is added. Orders go through whatever happens.',
+    worst: 'An error is not reported.', fault: 'Pages opened a second later, as the app waited for its own reports.', mended: 'No page waits for a report any more.',
+    returns: 'Errors stand only in Railway’s log again, and you do not hear of them.', stays: 'What it reported until then stays here.', bill: 'Your bill at Railway stays as it is.',
+    live: [...ANSWERS, 'An error made on purpose arrived after 40 seconds'],
+    proof: 'An error made on purpose arrived after 40 seconds', left: 'What failed before today stays unknown.' },
+  { id: 'backup', part: 'data', title: 'There is no backup of the orders',
     seen: 'Nothing in the code makes a copy. One lost disk would lose every order.',
     words: 'Back up the orders every night, and prove that a backup can be restored.',
     doneWhen: ['A copy is made every night at 03:00', 'One copy is restored, with the same number of orders'],
@@ -142,9 +174,10 @@ const goals = [
     risk: 'Low', why: 'No order changes. The copies stay in your own cloud account.',
     worst: 'A night has no copy, and you hear of it.', fault: 'The first copy was not complete.', mended: 'A copy is made again until its count is right, and only then kept.',
     returns: 'No copy is made at night any more.', stays: 'Copies already made stay.', bill: 'The copies need space at Railway: under $1 a month.',
-    live: ['The shop answers as before', 'No new errors', 'The first copy is made'],
-    proof: 'First copy restored: 2,318 of 2,318 orders', left: 'Orders lost before today cannot be brought back. The first nightly copy comes at 03:00.' },
-  { id: 'speed', part: 'shop', cloud: false, title: 'The order page is slow on a phone',
+    live: [...ANSWERS, 'No new errors', 'The first copy is made'],
+    proof: 'First copy restored: 2,318 of 2,318 orders', left: 'Orders lost before today cannot be brought back. The first nightly copy comes at 03:00.',
+    blind: { ...DOWN, live: ANSWERS, worst: 'A night has no copy, and nobody notices.', proof: '500 of 500 made-up orders came back', unseen: 'Whether the copy is made each night. Look at Railway tomorrow, or let your app report it.' } },
+  { id: 'speed', part: 'shop', title: 'The order page is slow on a phone',
     seen: 'It loads 38 photos at full size, 64 MB, before it shows the menu.',
     words: 'Make the order page open in under 3 seconds on a phone.',
     doneWhen: ['The menu shows within 3 seconds on a slow phone', 'Every photo still looks sharp'],
@@ -157,10 +190,11 @@ const goals = [
     risk: 'Medium', why: 'Every customer sees this page. It was checked on four phone sizes.',
     worst: 'A photo is missing or looks wrong. Orders still go through.', fault: 'Two photos did not show.', mended: 'A photo that cannot be made smaller is shown as it is.',
     returns: 'The page takes 9 seconds on a phone again.', stays: 'Your own photos were never changed.', bill: 'Your bill at Railway stays as it is.',
-    live: ['The shop answers as before', 'No new errors', 'The page opens in 2.4 seconds'],
-    proof: 'Opens in 2.4 seconds, before 9.1', left: 'The page for past orders is still slow. That would be another goal.' },
+    live: [...ANSWERS, 'No new errors', 'The page opens in 2.4 seconds'],
+    proof: 'Opens in 2.4 seconds, before 9.1', left: 'The page for past orders is still slow. That would be another goal.',
+    blind: { ...DOWN, live: [...ANSWERS, 'The page opens in 2.4 seconds'] } },          // that is seen from outside, as any visitor sees it
   // a wish, not a finding: the scan never shows it
-  { id: 'pickup', part: 'order', also: 'data', own: true, cloud: false, title: 'Customers cannot choose when to pick up',
+  { id: 'pickup', part: 'order', also: 'data', own: true, title: 'Customers cannot choose when to pick up',
     seen: 'An order has no time today. People come when they like.',
     words: 'Let customers choose when they pick up their order.',
     doneWhen: ['A customer can choose a half hour between 08:00 and 18:00', 'You see the time beside each order'],
@@ -173,20 +207,27 @@ const goals = [
     risk: 'Medium', why: 'Every customer sees the new question. Orders without a time still go through.',
     worst: 'Somebody cannot finish an order.', fault: 'One order could not be finished.', mended: 'An order goes through also when no time was chosen.',
     returns: 'Customers can no longer choose a time.', stays: 'The new field and the times in it stay.', bill: 'Your bill at Railway stays as it is.',
-    live: ['The shop answers as before', 'No new errors', '2 orders so far, both with a time'],
-    proof: '9 orders since, 8 with a pick-up time', left: 'It does not limit how many people choose the same half hour. That would be another goal.' },
+    live: [...ANSWERS, 'No new errors', '2 orders so far, both with a time'],
+    proof: '9 orders since, 8 with a pick-up time', left: 'It does not limit how many people choose the same half hour. That would be another goal.',
+    blind: { ...DOWN, live: ANSWERS, proof: 'Ordered once for each of the 20 half hours', unseen: 'Whether your customers choose a time. You see it beside each order, or let your app report it.' } },
 ];
+/* a Viewer at Railway sees no errors: only an app that reports them itself is heard */
+const reports = state => !!state.done && state.done.includes('report');          // a goal put aside carries only its own fields
+const sees = state => state.saw != null ? state.saw : reports(state);
+/* a goal as it can be told now: what is known to be broken, and what cannot be seen yet */
+const as = (state, g) => ({ ...g, ...(state.failing ? g.known : null), ...(sees(state) ? null : g.blind), bad: g.id === 'mail' && !!state.failing });
 
 /* What a customer's words are about. The example knows its four goals by a few words; a real one reads the sentence.
    One goal: it is understood. None or several: it asks one question before it guesses. */
 const ABOUT = {
   mail: /\b(e-?)?mails?\b/i,
+  report: /\b(errors?|fail(s|ed|ing|ures?)?|alerts?)\b/i,
   backup: /\bback(ed|ing)?[- ]?ups?\b|\b(lost|lose|restore)\b/i,
   speed: /\b(slow(er|ly)?|fast(er)?|quick(er|ly)?|speed|seconds?|loads?|loading)\b/i,
   pickup: /\bpick(ed|s|ing)?[- ]?(it |them )?up\b|\bcollect(s|ing)?\b/i,
 };
 /* the same goals as answers to that question */
-const WISH = { mail: 'Order emails arrive again', backup: 'No order can get lost', speed: 'The order page opens faster', pickup: 'Customers choose when they pick up' };
+const WISH = { mail: 'Every order gets its email', report: 'I hear when something fails', backup: 'No order can get lost', speed: 'The order page opens faster', pickup: 'Customers choose when they pick up' };
 
 /* ---------- signing in and connecting ---------- */
 
@@ -204,11 +245,16 @@ const AWAY = {
     ['Know which resources you can access', 'It learns which repositories you could connect. It cannot open one yet.'],
     ['Act on your behalf', 'GitHub writes this for every app of this kind. It can never do more than what you allow at the next step.']],
     yes: 'you allow it' },
+  // who came by an email link has not been at GitHub yet, and GitHub has to say what this person may open there
+  'github-who': { at: 'GitHub', title: 'First GitHub asks who you are', says: [
+    ['Verify your GitHub identity', 'It learns your name there, so that you can only connect what is open to you.'],
+    ['Act on your behalf', 'GitHub writes this for every app of this kind. It can never do more than what you allow at the next step.']],
+    yes: 'you allow it' },
   'github-code': { at: 'GitHub', title: 'GitHub asks which repositories', pick: ['Choose “Only select repositories”', `Pick ${REPO}`, 'Tap “Install”'], says: [
     ['Read access to code', 'It can open the files and their history. It cannot change them.']],
     yes: `you pick ${REPO}`, or: [['all', 'you let it into all your repositories'], ['asked', 'you are not the owner, so GitHub asks them']] },
   railway: { at: 'Railway', title: 'Railway asks which project', pick: [`Pick the project ${REPO}, and no other`, 'Allow it'], says: [
-    ['Viewer', 'It can look at this project. Railway shows a Viewer no settings and no passwords, and lets it change nothing.']],
+    ['Viewer', 'It can see whether this project runs. Railway shows a Viewer no log, no settings and no passwords, and lets it change nothing.']],
     yes: `you pick ${REPO}` },
   'github-live': asksWrite('GitHub asks if it may write', 'We use it for the change you approved and nothing else, and take it off 30 minutes after that is live.', 'you allow it'),
   'github-undo': asksWrite('GitHub asks if it may write, to undo it', 'We use it to put the old version back and nothing else, and take it off within 30 minutes.', 'you allow it'),
@@ -217,17 +263,34 @@ const AWAY = {
 /* said once, at the top of the screen one comes back to */
 const TOLD = {
   'no-in': 'GitHub did not sign you in. Nothing was shared.',
-  'no-code': 'You came back without choosing a repository. It can read nothing new.',
+  'no-code': 'You came back without choosing a repository. It can read nothing new. Was yours not on the list? Then it may be in somebody else’s account.',
   'no-cloud': 'Railway was not connected. Everything else is as it was.',
   bad: 'This is not a whole email address. It looks like name@shop.com.',
   other: `In this example the app is in ${REPO}. Choose that one.`,
   out: 'You are signed out. What you connected stays connected until you disconnect it.',
-  gone: 'Your account is deleted, and with it both connections and everything it had read. Your app is as it was.',
+  gone: 'Your account is deleted, and with it every connection and everything it had read. Your app is as it was.',
   old: 'That link was more than 15 minutes old. We sent a new one.',
   again: 'Sent again. Only the newest link works.',
-  owner: `The owner said yes. It can read ${REPO} now.`,
+  owner: 'GitHub has answered: the owner said yes. One tap from you, and it is connected.',
+  finish: `Connected. It can read ${REPO} now.`,
+  'owner-no': 'GitHub has answered: the owner said no. It can read nothing.',
+  'bad-place': 'This is not the address of a repository. It looks like github.com/name/repository.',
+  'no-place': 'GitHub knows no such account. Look at the name after github.com/ once more.',
+  'no-key': 'Paste the key first.',
+  'odd-key': 'This is no key from Anthropic. Theirs begin with sk-ant-. It was not kept.',
+  unknown: 'Anthropic does not know this key. It was not kept. Make a new one there, and copy the whole of it.',
+  unpaid: 'Anthropic knows the key, but the account there has no money yet. It was not kept. Add some there, then paste the key again.',
+  wide: 'This key may also manage your whole account at Anthropic. That is more than we want, so it was not kept. Make one for a workspace.',
+  key: 'The key works. It is kept locked away, and no agent ever sees it.',
+  'key-new': 'The new key works, and is used from now on.',
+  'off-key': 'Our copy of the key is deleted. No goal can go on until there is a new one.',
+  'cloud-on': 'Railway is connected. It can see whether your app runs.',
+  'no-lines': 'Paste a line or two first.',
+  heard: 'That helps: your app could not send an email. Names in the lines were blanked out before it read them.',
+  unheard: 'It could not tell from these lines what is wrong. Nothing was kept of them.',
+  known: 'Good. It works on from where it stopped.',
   'off-code': 'GitHub is disconnected. It can no longer read your code, and what it had read is deleted.',
-  'off-cloud': 'Railway is disconnected. It can no longer see your errors, and what it had read is deleted.',
+  'off-cloud': 'Railway is disconnected. It can no longer see whether your app runs, and what it had read is deleted.',
   empty: 'Write what it should do first. One sentence is enough.',
   kept: 'Kept for later. Nothing has started and nothing is used.',
   next: 'Kept as the next one. It does one goal at a time; you start this one when you are ready.',
@@ -237,10 +300,20 @@ const TOLD = {
   'no-undo': 'GitHub gave no right to write. Nothing was undone, and the change is still live.',
   'no-words': 'Write what should be different. One sentence is enough.',
   you: 'This is your own address. You are here already.',
-  'gone-only': 'Your account is deleted. The app and both connections stay with its other owner.',
+  'gone-only': 'Your account is deleted. The app and its connections stay with its other owner.',
 };
 /* the same, with a name or a number in it */
 const SAYS = {
+  runs: s => `Noted: your app runs at ${s.runs}. We count who asks for it. Until it can be connected, it can read your code and work on a copy, but put nothing live.`,
+  'no-live': s => `Your app runs at ${s.runs}, which cannot be connected yet. So nothing can go live from here. The change is kept.`,
+  'invited-host': s => `We sent ${s.host} a link. It works once, for 7 days, and only for this address.`,
+  'host-here': s => `${s.host} is here now.`,
+  'host-own': s => `${s.host} owns this app too now, and can connect it.`,
+  'let-in': s => `${s.host} let it in. It can read ${REPO} now.`,
+  'host-write': s => `The code is in the account of ${s.host}, so only they can say yes at GitHub. We sent them an email. Nothing is live, and the change waits.`,
+  'host-undo': s => `The code is in the account of ${s.host}, so only they can say yes at GitHub. We sent them an email. The change is still live.`,
+  tried: s => ({ code: `GitHub answers. It can read ${REPO}.`, cloud: 'Railway answers. Your app runs.', key: 'Anthropic answers. The key works.' })[s.tried],
+  'still-no': s => s.tried === 'key' ? s.key === 'full' ? 'Anthropic answers: your own limit there is still reached.' : 'Anthropic still does not take the key.' : 'Railway still does not let it in.',
   here: s => `${s.guest.mail.trim().toLowerCase()} is here already, or was invited. Open their name to change what they may do.`,
   invited: s => `We sent ${s.who} a link. It works once, for 7 days, and only for this address.`,
   'sent-again': s => `Sent again to ${s.who}. Only the newest link works.`,
@@ -253,11 +326,14 @@ const SAYS = {
   less: s => `Your limit for this goal is now ${tokens(s.limit)}, as ${tokens(left(s))} are left this month.`,
   month: s => `Saved. From now on it may use ${tokens(s.month)} tokens a month, ${dollars(s.month)}.`,
 };
-const toldOf = state => SAYS[state.told] ? SAYS[state.told](state) : state.told === 'proved' ? `Done, and it works. ${goals.find(g => g.id === state.log.at(-1).goal).proof}.`
-  : state.told === 'asked-undo' ? `GitHub has asked the owner of ${REPO}, and we email you when they answer. If it cannot wait, the owner can take back this one change at GitHub: ${sinceOf(state)}.`
+const toldOf = state => SAYS[state.told] ? SAYS[state.told](state) : state.told === 'proved' ? provedSays(goalOf({ ...state, ...state.log.at(-1) }))
+  : state.told === 'asked-undo' ? `GitHub has asked the owner of ${REPO}, and we email you when they answer. The one to take back is ${sinceOf(state)}. If it cannot wait, you can go back by hand at Railway: see below.`
   : state.told === 'stuck' ? `Nothing was undone: ${newer(state) && !state.tested ? newerOf(state) + ', needs this one. Undo that one first' : 'the old version did not start. The change is still live, and your app runs as before. Try it once more'}, or give it a goal that takes this one out.`
   : state.told === 'left' ? `The change is deleted, and your app stays as it is. The ${tokens(state.log.at(-1).used)} tokens stay used.`
   : state.told === 'deleted' ? `Deleted. The ${tokens(state.gone)} tokens stay used.` : TOLD[state.told];
+
+/* a change that could be watched only from outside has not shown itself with real customers yet */
+const provedSays = g => g.unseen ? `Live, and your app answers. On its own copy: ${g.proof[0].toLowerCase()}${g.proof.slice(1)}.` : `Done, and it works. ${g.proof}.`;
 
 const mailOk = mail => /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(mail);
 const ready = state => (state.code === 'one' || state.code === 'all') && !!state.repo;
@@ -273,35 +349,42 @@ function rights(state) {
     ...(wide ? [{ id: 'others', when: 'now', by: 'GitHub', name: state.repo ? `Open your other ${REPOS.length - 1} repositories` : `Open all ${REPOS.length} of your repositories`,
       can: 'GitHub would let it in, because you chose all of them. It opens only the one you say is your app.', cannot: 'Change a file in them.',
       called: 'GitHub calls it “All repositories”.', ends: 'When you choose “Only select repositories” at GitHub.' }] : []),
-    { id: 'errors', when: state.cloud ? 'now' : 'connect', by: 'Railway', name: 'Read errors and counts of the live app',
-      can: 'See what fails and how often, and how many orders and emails went through. Numbers only.', cannot: 'See who ordered what, restart the app or change it.',
-      know: 'An error can hold the name or address of a customer. Those are blanked out before it reads them.',
-      called: 'Railway calls it “Viewer”, for one project.', ends: 'When you disconnect Railway.' },
+    { id: 'runs', when: state.cloud ? 'now' : 'connect', by: 'Railway', name: 'See whether your app runs',
+      can: 'See which version is live, and whether it started.', cannot: 'Read errors or the log, see settings and passwords, restart the app or change it.',
+      know: 'Seeing errors would need the role “Member”. That one also sees every password, so we do not ask for it.',
+      called: 'Railway calls it “Viewer”, for one project.', ends: 'When you disconnect Railway. In Railway’s own list you then take Harness off yourself.' },
+    { id: 'model', when: hasKey(state) ? 'now' : 'connect', by: 'Anthropic', name: 'Think with your key, up to your limits',
+      can: 'Send the code it works on to the model, and use tokens that you pay for at Anthropic.', cannot: 'Open your account there, or raise the limit you set there.',
+      know: 'The key is kept locked away. No agent sees it, and no page shows it again.',
+      called: 'Anthropic calls it an API key.', ends: 'When you take the key away here, or delete it there.' },
     { id: 'copy', when: ['working', 'limit', 'approve'].includes(state.stands) ? 'now' : 'later', by: 'when you start a goal', name: 'Change a copy of its own',
       can: 'Try a change and test it on a copy that no customer sees.', cannot: 'Touch your repository or the live app.',
       called: 'Nothing new at GitHub or Railway: the copy is with us.', ends: 'When the goal is done, or you stop it.' },
     { id: 'live', when: state.stands === 'watching' ? 'now' : 'later', by: 'each time you approve', name: 'Put one change live',
       can: 'Save the change you approved in your repository. Railway then puts it live.', cannot: 'Put anything else live.',
       called: 'GitHub calls it “Contents: read and write”, and asks you on its own page each time.', ends: '30 minutes after the change went live: we take this right off at GitHub ourselves. To undo it later is a new yes.' },
+    { id: 'reports', when: reports(state) ? 'now' : 'later', by: 'a change you approve first', name: 'Hear from your app what fails',
+      can: 'Get errors in words, and how many orders and emails went through.', cannot: 'See who ordered what: names and addresses are blanked out in your app.',
+      called: 'It is a small part in your own code, no right at GitHub or Railway.', ends: 'When you undo that change.' },
     ...(wide ? [] : [{ id: 'others', when: 'never', name: 'Open your other repositories', why: 'GitHub opens only the one you pick.' }]),
     { id: 'secrets', when: 'never', name: 'See the settings and passwords kept at Railway', why: 'Railway shows them to no Viewer. If a fix needs one, you type it in there yourself. A password written in your code is different: it can read that, and tells you.' },
-    { id: 'data', when: 'never', name: 'Open the database with customers and orders', why: 'It gets no way in. It sees numbers in what the app reports, not names.' },
+    { id: 'data', when: 'never', name: 'Open the database with customers and orders', why: 'It gets no way in. If your app reports to it one day, that is errors and counts, not names.' },
   ];
 }
 
 const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null, scanned: false, told: null, back: null,
   goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], note: '', about: [], held: false, stopped: false, fell: null, paid: 0, recheck: false, stands: null,
   end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '', gone: null, tested: false,
-  asker: null, people: [], who: null, guest: { mail: '', role: 'look' }, wish: null, month: MONTH, lost: null, cut: false, acts: [], turn: 0, was: null });
+  asker: null, people: [], who: null, guest: { mail: '', role: 'look' }, wish: null, month: MONTH, lost: null, cut: false, acts: [], turn: 0, was: null,
+  key: null, ends: null, hub: false, place: null, host: null, codeBy: null, runs: null, failing: false, pasted: '', tried: null, since: {}, todo: {} });
 
 /* the step of the path that a screen belongs to */
 const stepOf = id => { const of = subs[id] ? subs[id].of : id; return of === 'home' ? HOME : find(of); };
 const find = id => steps.find(s => s.id === id) || null;
-const goalOf = state => goals.find(g => g.id === state.goal);
-/* the goals that can be chosen: not done, not waiting, not under way. What is broken while the app runs needs the cloud account */
-const knows = (state, g) => !g.cloud || state.cloud !== false || !!state.lost;          // what it saw before it lost the cloud account it still knows
-const choices = state => goals.filter(g => !state.done.includes(g.id) && knows(state, g) && !state.kept.some(k => k.goal === g.id)
-  && !(state.under && state.under.goal === g.id) && !(state.stands && state.goal === g.id));
+const goalOf = state => as(state, goals.find(g => g.id === state.goal));
+/* the goals that can be chosen: not done, not waiting, not under way */
+const choices = state => goals.filter(g => !state.done.includes(g.id) && !state.kept.some(k => k.goal === g.id)
+  && !(state.under && state.under.goal === g.id) && !(state.stands && state.goal === g.id)).map(g => as(state, g));
 /* what the scan found of them */
 const found = state => choices(state).filter(g => !g.own);
 const wordsOf = state => state.words || goalOf(state).words;
@@ -391,6 +474,15 @@ function undoSays(state) {
   return { others: others || null, watches: state.cloud !== false };
 }
 
+/* An undo by hand at Railway, when the yes at GitHub cannot wait. Railway keeps old versions for some days only, and goes back in one piece:
+   what went live later goes with it. null: the app is not at Railway */
+const KEPT_DAYS = 5;
+function byHand(state) {
+  if (state.runs) return null;
+  const days = state.look == null ? 0 : state.log.length - 1 - state.look;          // each line of the log has a day of its own in the example
+  return { can: days <= KEPT_DAYS, newer: newer(state) };
+}
+
 /* ---------- one goal after the other, and the month ---------- */
 
 /* what belongs to one goal; the rest of the state belongs to the customer */
@@ -458,7 +550,7 @@ const away = state => touched(state) ? keep(state) : restored(state);
 function ended(state) {
   if (state.end === 'stopped') return restored({ ...state, kept: [...state.kept, { ...packed(state), stopped: true, stands: null }] });
   if (['undone', 'broke'].includes(state.end)) return restored(fallen(state, state.end));
-  return restored({ ...state, done: state.end === 'live' ? [...state.done, state.goal] : state.done, log: [...state.log, entry(state, state.end, used(state))] });
+  return restored({ ...state, done: state.end === 'live' ? [...state.done, state.goal] : state.done, failing: state.failing || (state.end === 'live' && state.goal === 'report'), log: [...state.log, entry(state, state.end, used(state))] });
 }
 /* undone, or put back by itself: the log says so once, and the work waits at home with what was paid for it */
 function fallen(state, fell) {
@@ -467,7 +559,7 @@ function fallen(state, fell) {
 }
 /* taken up again: never past what the month has left */
 const resumed = (state, run) => ({ ...state, ...run, fell: null, limit: Math.min(run.limit, +(left(state) + run.paid).toFixed(1)) });
-const entry = (state, end, n) => ({ ...packed(state), stands: null, end, used: n, day: DAYS[state.log.length % DAYS.length] });
+const entry = (state, end, n) => ({ ...packed(state), stands: null, end, used: n, saw: reports(state), day: DAYS[state.log.length % DAYS.length] });          // saw: with the eyes it had that day
 /* what a receipt shows: the goal that just ended, or a past one */
 const shown = state => state.look == null ? state : { ...state, ...state.log[state.look] };
 
@@ -477,7 +569,7 @@ function write(state, text, step) {
   const words = (text || '').trim();
   if (!words) return [step, { ...state, told: 'empty' }];
   const next = aside(state), about = goals.filter(g => ABOUT[g.id].test(words));
-  return about.length === 1 && choices(next).includes(about[0]) ? ['goal', begin(next, about[0].id, { words, typed: '' })] : ['ask', { ...next, typed: words }];
+  return about.length === 1 && choices(next).some(g => g.id === about[0].id) ? ['goal', begin(next, about[0].id, { words, typed: '' })] : ['ask', { ...next, typed: words }];
 }
 const lines = list => list.map(t => t.trim()).filter(Boolean).slice(0, 5);
 
@@ -491,19 +583,23 @@ function hours(state) {
 
 const working = state => state.stands && state.goal;
 /* what still needs care, in the order of the scan: the same numbers on the map and in the lists */
-const open = state => goals.filter(g => !g.own && !state.done.includes(g.id) && g.id !== working(state) && knows(state, g));
-const COUNT = ['No', 'One', 'Two', 'Three'];
+const open = state => goals.filter(g => !g.own && !state.done.includes(g.id) && g.id !== working(state)).map(g => as(state, g));
+const COUNT = ['No', 'One', 'Two', 'Three', 'Four'];
 function homeSays(state) {
   if (state.stands === 'approve') return { asks: state.sent ? state.said.at(-1).it ? 'Put right. It waits for you.' : 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.', title: wordsOf(state) };
   if (state.stands === 'limit') return { asks: `It stopped at your limit, ${tokens(state.limit)}`, title: 'May it go on?' };
+  if (keyTrouble(state)) return { refused: { asks: 'Anthropic no longer takes your key', title: 'Put in a new one?' }, full: { asks: 'Your own limit at Anthropic is reached', title: 'Raise it there, then go on' } }[state.key] || { asks: 'It stopped: there is no key for the model', title: 'Put one in?' };
   if (state.cut) return { title: ready(state) ? 'GitHub is connected again. It has not read your app yet.' : state.code === 'all' ? 'GitHub is connected again. Which one is your app?' : 'It can no longer see your app.' };
   if (state.lost && !state.stands) return { asks: 'Railway no longer lets it in', title: 'Connect it again?' };
-  const all = open(state), n = all.length, still = all.some(g => g.id === 'mail') && 'Order emails still do not go out. ';
+  const all = open(state), n = all.length, mail = all.some(g => g.id === 'mail'), still = !mail ? '' : state.failing ? 'Order emails still do not go out. ' : 'Order emails may still not arrive. ';
   if (state.stands === 'working') return { title: still ? still + 'It is working on another goal.' : 'It is working on your goal' };
   if (state.stands === 'watching') return { title: still ? still + 'Another change is being watched.' : 'Your change is live, and it is being watched' };
+  if (mail && state.failing) return { title: 'Orders come in, but their emails do not go out.' };
+  if (mail) return { title: state.cloud === false ? 'Order emails may not arrive.' : 'Your app runs, but order emails may not arrive.' };
   if (state.cloud === false) return { title: n ? `${COUNT[n]} thing${n === 1 ? '' : 's'} in the code need${n === 1 ? 's' : ''} care.` : 'Nothing in the code stands out.' };
-  if (all.some(g => g.id === 'mail')) return { title: 'Orders come in, but their emails do not go out.' };
-  return { title: n ? `Your app works. ${COUNT[n]} thing${n === 1 ? '' : 's'} could be better.` : 'Your app works, and nothing stands out.' };
+  // "works" is said only when the app itself tells of its errors; a Viewer sees that it runs
+  const well = reports(state) ? 'works' : 'runs';
+  return { title: n ? `Your app ${well}. ${COUNT[n]} thing${n === 1 ? '' : 's'} could be better.` : `Your app ${well}, and nothing stands out.` };
 }
 /* the list of what was done, while it is empty */
 function didSays(state) {
@@ -517,9 +613,9 @@ function ahead(state) {
   const all = floor(state) + state.limit;
   return { most: +Math.min(state.month, all).toFixed(1), both: !!state.under, past: all > state.month };
 }
-/* counts of the live app; without the cloud account there are none */
+/* counts of the live app: only the app itself can tell them. Until then it says that it cannot see, and never a zero */
 function liveSays(state) {
-  if (state.cloud === false) return null;
+  if (!reports(state)) return 'It cannot see errors yet.';
   if (state.stands === 'watching' && state.goal === 'mail') return 'Since it went live: 2 orders, 2 emails arrived';
   return `Last hour: 9 orders, ${state.done.includes('mail') ? '9 emails sent, no new errors' : 'and no email sent'}`;
 }
@@ -532,12 +628,31 @@ const roleOf = id => ROLES.find(r => r.id === id);
 const mine = state => (state.by === 'email' && state.mail) || MAIL;
 /* a connection that comes back, once there are settings */
 const gotCode = (state, how = '') => state.cut ? did(state, 'You connected GitHub again' + how) : state;
+const hasKey = state => state.key === 'on';
+/* its goal stands still for want of a key; checks alone use no tokens and need none */
+const stuck = state => state.stands === 'working' && !hasKey(state) && !state.recheck;
+/* the key is what home asks about first; not while a change waits for a yes, or is watched: those need no key */
+const keyTrouble = state => !state.cut && (stuck(state) || (!state.stands && ['refused', 'full'].includes(state.key)));
+const waitsForKey = state => !hasKey(state) && !state.recheck;          // the same, seen from the screen of the work itself
+const joined = (state, which) => ({ ...state, since: { ...state.since, [which]: today(state) } });
+const tidy = (todo, which) => Object.fromEntries(Object.entries(todo).filter(([k]) => k !== which));
 const gotCloud = state => state.scanned ? did(state, `You connected Railway${state.lost || state.acts.some(a => a.text.includes('Railway')) ? ' again' : ''}`) : state;
 /* everybody, you first */
 const team = state => [{ mail: mine(state), role: 'own', in: true, you: true }, ...state.people];
 const personOf = state => state.people.find(p => p.mail === state.who) || null;
 const setPerson = (state, more) => ({ ...state, people: state.people.map(p => p.mail === state.who ? { ...p, ...more } : p) });
 const mayDecide = p => p.in && ['own', 'decide'].includes(p.role);
+/* the person in whose own account at GitHub the code is */
+const hostOf = state => state.people.find(q => q.mail === state.host) || null;
+const setHost = (state, more) => ({ ...state, people: state.people.map(q => q.mail === state.host ? { ...q, ...more } : q) });
+/* who alone can say yes to a change there, null: you, or the owner of the organisation whom GitHub asks */
+const yesBy = state => state.codeBy && state.codeBy === state.host ? state.host : null;
+const madeBy = (state, which) => which === 'code' && state.codeBy ? state.codeBy : 'you';
+const atGitHub = state => yesBy(state) ? `The code is in the account of ${yesBy(state)}. To put a change live, only they can say yes at GitHub.`
+  : `To put a change live, they also need this at GitHub: owner of the organisation, or administrator of ${REPO}. For anybody else GitHub asks the owner, each time.`;
+/* when each connection last answered: made up, as every time here. The model is asked only when it is used */
+const SEEN = { code: 'Seen at 15:20', cloud: 'Seen at 16:00', key: 'Last used at 14:10' };
+const seen = (state, which) => state.tried === which ? 'Seen just now' : SEEN[which];
 const maySuggest = p => p.in && p.role !== 'look';
 const NUMBER = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const number = n => NUMBER[n] || String(n), Word = n => number(n)[0].toUpperCase() + number(n).slice(1);
@@ -551,7 +666,7 @@ function mayNow(state) {
   if (state.stands === 'watching') return { settings: 'one change is live and being watched', account: 'Put one change live', links: 'Right now it may change your app, for one change' };
   const copy = !!state.stands;
   return { settings: copy ? 'it changes only its own copy' : 'it can only read', account: copy ? 'Change its own copy' : 'Read only',
-    links: state.lost ? 'Railway no longer lets it in' : `It can read your ${state.cloud ? 'app' : 'code'}, and change ${copy ? 'only its own copy' : 'nothing'}` };
+    links: state.key === 'refused' ? 'Anthropic no longer takes your key' : state.key === 'full' ? 'Your own limit at Anthropic is reached' : state.lost ? 'Railway no longer lets it in' : `It can read your code, and change ${copy ? 'only its own copy' : 'nothing'}` };
 }
 /* the month in dollars, beside the tokens and after them */
 const costSays = state => `about $${Math.round(monthUsed(state) * RATE)} of $${Math.round(state.month * RATE)}`;
@@ -561,7 +676,8 @@ function settingsSays(state) {
   return {
     title: `${some === 1 ? 'Only you' : Word(some) + ' people'} decide, and ${mayNow(state).settings}`,
     people: (others ? `You and ${number(others)} other${others > 1 ? 's' : ''}` : 'Only you') + (wait ? `. ${Word(wait)} invitation${wait > 1 ? 's are' : ' is'} not answered` : ''),
-    links: ready(state) ? state.cloud ? 'GitHub and Railway' : `GitHub. Railway ${state.lost ? 'no longer lets it in' : 'is not connected'}` : state.code === 'all' ? `GitHub: choose your app${state.cloud ? '. Railway' : ''}` : (state.cloud ? 'Railway. ' : '') + (state.code === 'asked' ? 'GitHub waits for its owner' : state.cloud ? 'GitHub is not connected' : 'Nothing is connected'),
+    links: (ready(state) ? state.cloud ? 'GitHub and Railway' : `GitHub. Railway ${state.lost ? 'no longer lets it in' : 'is not connected'}` : state.code === 'all' ? `GitHub: choose your app${state.cloud ? '. Railway' : ''}` : (state.cloud ? 'Railway. ' : '') + (state.code === 'asked' ? 'GitHub waits for its owner' : hostOf(state) ? `GitHub waits for ${state.host}` : state.cloud ? 'GitHub is not connected' : 'No GitHub and no Railway'))
+      + ({ on: '. The key for the model works', full: '. Your limit at Anthropic is reached', refused: '. The key for the model no longer works' }[state.key] || '. No key for the model'),
     usage: `${tokens(monthUsed(state))} of ${tokens(state.month)} tokens used this month, ${costSays(state)}`,
     account: state.by === 'email' ? `Signed in as ${mine(state)}` : 'Signed in with GitHub',
   };
@@ -588,7 +704,7 @@ function cutCode(state) {
   const { now, kept } = madeOf(state), n = now ? +(spent(state, state.stands) + state.paid).toFixed(1) : 0;
   let log = now ? [...state.log, entry(state, 'cut', n)] : state.log;
   for (const k of kept) if (k.stopped) log = [...log, entry({ ...k, log }, 'stopped', k.limit)];
-  const next = { ...state, log, kept: state.kept.filter(k => !kept.includes(k)), stands: null, code: null, repo: null, cut: true, told: 'off-code' };
+  const next = { ...state, log, kept: state.kept.filter(k => !kept.includes(k)), stands: null, code: null, repo: null, codeBy: null, host: null, place: null, failing: reports(state), cut: true, told: 'off-code' };
   return did(clear(next), 'You disconnected GitHub');
 }
 /* what was paid for and goes with it, in words */
@@ -607,12 +723,25 @@ const mayGo = state => state.stands !== 'watching' || heirs(state).length > 0;
 const heirs = state => state.people.filter(p => p.in && p.role === 'own');
 function goneSays(state) {
   const heir = heirs(state)[0], n = state.people.length;
-  if (heir) return `This deletes your name and email address. The app stays with ${heir.mail}, who owns it too, with both connections. It cannot be taken back.`;
-  return `This deletes your name and email address, both connections and everything it has read. Your app stays as it is. It cannot be taken back.` + (lostWork(state) ? ` Deleted with it: ${lostWork(state)}` : '') + (n ? ` ${n === 1 ? 'One other person loses' : Word(n) + ' other people lose'} their way in: to leave it to one of them, make them an owner first.` : '');
+  if (heir) return `This deletes your name and email address. The app stays with ${heir.mail}, who owns it too, with its connections. It cannot be taken back.`;
+  return `This deletes your name and email address, our copy of your key, every connection and everything it has read. Your app stays as it is. It cannot be taken back. Two things only you can do: take Harness off at Railway, and delete the key at Anthropic.` + (lostWork(state) ? ` Deleted with it: ${lostWork(state)}` : '') + (n ? ` ${n === 1 ? 'One other person loses' : Word(n) + ' other people lose'} their way in: to leave it to one of them, make them an owner first.` : '');
 }
 
 /* who signs in again and has something here comes home */
 const landed = s => [ready(s) && (s.stands || s.log.length || s.kept.length) ? 'home' : 'connect', s];
+
+/* the app is read, at the cost of the customer's tokens */
+const toRead = s => ['reading', chosen(aside({ ...s, cloud: !!s.cloud, lost: null, back: null }))];
+/* the most that the first reading takes, and what it took, in millions; it is no goal, and comes on top of the month */
+const READ = { most: 2, used: 1.6 };
+const PLACES = ['Vercel', 'Render', 'Amazon (AWS)', 'Somewhere else'];
+/* The account in an address at GitHub. GitHub says openly whether it is a person or an organisation; the example knows these. */
+const ACCOUNTS = { maria: 'person', crumb: 'org' };
+const MINE = { place: null, host: null, codeBy: null };          // let in by who sits here
+function placeOf(text) {
+  const m = /^\s*(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/[\w.-]+/i.exec(text || '');
+  return m && { name: m[1].toLowerCase(), kind: ACCOUNTS[m[1].toLowerCase()] || null };
+}
 
 /* where an act of the customer leads: { step, state }. 'later' is the example's own: time has passed */
 const ways = {
@@ -626,16 +755,54 @@ const ways = {
     other: s => ['email', s],
   },
   connect: {
-    code: s => ['github-code', s],
+    code: s => [s.by === 'email' && !s.hub ? 'github-who' : 'github-code', s],
+    whose: s => ['whose', s],
     repo: (s, repo) => ['connect', s.code !== 'all' ? s : repo === REPO ? { ...s, repo } : { ...s, told: 'other' }],          // the example knows one app
-    owner: s => ['connect', s.code === 'asked' ? gotCode({ ...s, code: 'one', told: 'owner' }) : s],
+    // GitHub's answer after days: the owner's yes gives nothing by itself, whoever asked finishes it here
+    owner: s => ['connect', s.code === 'asked' ? { ...s, code: 'answered', told: 'owner' } : s],
+    refuses: s => ['connect', s.code === 'asked' ? { ...s, code: null, repo: null, told: 'owner-no' } : s],
+    finish: s => ['connect', s.code === 'answered' ? joined(gotCode({ ...s, code: 'one', told: 'finish' }), 'code') : s],
+    // the code is in somebody's own account: they come, are made an owner, and let it in themselves
+    came: s => ['connect', hostOf(s) && !hostOf(s).in ? did({ ...setHost(s, { in: true }), told: 'host-here' }, `${s.host} came, by your invitation`) : s],
+    own: s => ['connect', hostOf(s) && hostOf(s).in && hostOf(s).role !== 'own' ? did({ ...setHost(s, { role: 'own' }), told: 'host-own' }, `${s.host} ${roleOf('own').says} now`) : s],
+    lets: s => ['connect', hostOf(s) && hostOf(s).in && hostOf(s).role === 'own' && !ready(s) ? joined(gotCode({ ...s, code: 'one', repo: REPO, codeBy: s.host, told: 'let-in' }), 'code') : s],
     cloud: s => ['railway', { ...s, back: null }],
+    elsewhere: (s, name) => ['connect', PLACES.includes(name) ? { ...s, runs: name, told: 'runs' } : s],
     account: s => ['account', s],
     // once there is a home, what goes with a connection is said in the settings
     offCode: s => s.scanned ? ['links', s.under ? away(s) : s] : ['connect', { ...s, code: null, repo: null, told: 'off-code' }],
     offCloud: s => s.scanned ? ['links', s.under ? away(s) : s] : ['connect', { ...s, cloud: null, told: 'off-cloud' }],
     app: s => s.scanned ? ['home', s.under ? away(s) : s] : ['connect', s],
-    read: s => ready(s) ? ['reading', chosen(aside({ ...s, cloud: !!s.cloud, lost: null }))] : ['connect', s],
+    read: s => !ready(s) ? ['connect', s] : hasKey(s) ? toRead(s) : ['key', { ...s, cloud: !!s.cloud, back: null }],
+  },
+  whose: {
+    look: (s, text) => { const place = placeOf(text); return ['whose', { ...s, place: place && place.kind ? place : null, told: !place ? 'bad-place' : place.kind ? null : 'no-place' }]; },
+    other: s => ['whose', { ...s, place: null }],
+    ask: (s, given) => {
+      const mail = (given || '').trim().toLowerCase(), no = told => ['whose', { ...s, told }];
+      if (!s.place || s.place.kind !== 'person') return ['whose', s];
+      if (!mailOk(mail)) return no('bad');
+      if (mail === mine(s).toLowerCase()) return no('you');
+      const here = s.people.some(q => q.mail === mail), next = { ...s, code: null, repo: null, host: mail };
+      return ['connect', here ? next : did({ ...next, people: [...s.people, { mail, role: 'look', in: false, sent: today(s), old: false }], told: 'invited-host' }, `You invited ${mail}: ${roleOf('look').name.toLowerCase()}`)];
+    },
+    code: s => ways.connect.code(s),
+    back: s => ['connect', s],
+  },
+  'github-who': { yes: s => ['github-code', { ...s, hub: true }], no: s => [s.back || 'connect', { ...s, told: 'no-in', back: null }] },
+  // the key is looked at here, and only that it works goes on
+  key: {
+    put: (s, typed) => {
+      const key = (typed || '').trim();
+      if (!/^sk-ant-\S+$/.test(key)) return ['key', { ...s, told: key ? 'odd-key' : 'no-key' }];
+      const next = joined({ ...s, key: 'on', ends: null, back: null, told: s.key ? 'key-new' : 'key', todo: s.key === 'on' ? { ...s.todo, key: 'old' } : s.key === 'refused' ? tidy(s.todo, 'key') : s.todo }, 'key');
+      const got = s.scanned ? did(next, s.key === 'on' || s.key === 'refused' ? 'You put in a new key for the model' : 'You put in a key for the model') : next;
+      return s.back ? [s.back, got] : ready(got) ? toRead(got) : ['connect', got];
+    },
+    unknown: s => ['key', { ...s, told: 'unknown' }],
+    unpaid: s => ['key', { ...s, told: 'unpaid' }],
+    wide: s => ['key', { ...s, told: 'wide' }],
+    not: s => [s.back || 'connect', { ...s, back: null }],
   },
   account: {
     back: s => [s.back || 'connect', { ...s, back: null }],
@@ -643,19 +810,23 @@ const ways = {
     gone: s => mayGo(s) ? ['signin', { ...start(), told: heirs(s).length ? 'gone-only' : 'gone' }] : ['account', s],
   },
   'github-code': {
-    yes: s => [s.back || 'connect', { ...(s.scanned && s.code === 'all' ? did(s, 'You let it into one repository only') : s.code ? s : gotCode(s)), code: 'one', repo: REPO, back: null }],
-    all: s => ['connect', { ...(s.code ? s : gotCode(s, ', with all your repositories')), code: 'all', repo: null, back: null }],
-    asked: s => ['connect', { ...s, code: 'asked', repo: REPO, back: null }],
+    yes: s => [s.back || 'connect', { ...(s.scanned && s.code === 'all' ? did(s, 'You let it into one repository only') : s.code ? s : joined(gotCode(s), 'code')), code: 'one', repo: REPO, back: null, ...MINE }],
+    all: s => ['connect', { ...(s.code ? s : gotCode(s, ', with all your repositories')), code: 'all', repo: null, back: null, ...MINE }],
+    asked: s => ['connect', { ...s, code: 'asked', repo: REPO, back: null, ...MINE }],
     no: s => [s.back || 'connect', { ...s, told: 'no-code', back: null }],
   },
   railway: {
-    yes: s => [['scan', 'home', 'links'].includes(s.back) ? 'reading' : s.back || 'connect', { ...gotCloud(s), cloud: true, lost: null, back: null }],
-    no: s => [s.back || 'connect', { ...(['home', 'links'].includes(s.back) ? restored(s) : s), told: 'no-cloud', back: null }],
+    // a Viewer sees that the app runs: nothing new to read
+    yes: s => [s.back || 'connect', { ...joined(gotCloud(s), 'cloud'), cloud: true, lost: null, runs: null, back: null, todo: tidy(s.todo, 'cloud'), told: ['scan', 'home', 'links'].includes(s.back) ? 'cloud-on' : null }],
+    no: s => [s.back || 'connect', { ...s, told: 'no-cloud', back: null }],
   },
   reading: { later: s => ['scan', { ...chosen(s), scanned: true, cut: false, turn: s.turn + (s.cut ? 1 : 0) }] },
   scan: {
     pick: (s, goal) => ['scan', goal === s.goal ? s : begin(s, goal)],
     cloud: s => ['railway', { ...s, back: 'scan' }],
+    // red lines the customer copies from Railway's log: nobody else can bring them before the app reports
+    pasted: (s, pasted) => ['scan', { ...s, pasted }],
+    lines: (s, text) => { const said = (text || '').trim(), mail = ABOUT.mail.test(said); return ['scan', { ...s, failing: s.failing || mail, pasted: mail ? '' : text || '', told: !said ? 'no-lines' : mail ? 'heard' : 'unheard' }]; },
     choose: s => ['goal', s],
     own: s => ['own', s],
     home: s => ['home', restored(s)],
@@ -676,11 +847,18 @@ const ways = {
   budget: {
     limit: (s, limit) => ['budget', limit <= left(s) ? { ...s, limit, was: null } : s],
     usage: s => ['usage', { ...s, back: 'budget' }],
-    start: s => s.under ? ['home', keep(s, 'next')] : fits(s) ? ['working', { ...s, ...FRESH }] : ['budget', s],          // one goal at a time
+    start: s => !s.under && !hasKey(s) && fits(s) ? ['key', { ...s, back: 'budget' }] : s.under ? ['home', keep(s, 'next')] : fits(s) ? ['working', { ...s, ...FRESH }] : ['budget', s],          // one goal at a time
     keep: s => ['home', keep(s)],
     home: s => ['home', away(s)],
   },
-  working: { later: s => [over(s) ? 'limit' : 'approve', { ...s, recheck: false }], home: s => ['home', { ...s, stands: 'working' }] },
+  working: {
+    later: s => waitsForKey(s) ? ['working', s] : [over(s) ? 'limit' : 'approve', { ...s, recheck: false }],
+    key: s => ['key', { ...s, back: 'working' }],
+    full: s => ['working', hasKey(s) ? { ...s, key: 'full' } : s],
+    refused: s => ['working', hasKey(s) ? { ...s, key: 'refused' } : s],
+    on: s => ['working', s.key === 'full' ? { ...s, key: 'on', told: 'known' } : s],
+    home: s => ['home', { ...s, stands: 'working' }],
+  },
   limit: {
     more: s => raised(s) > s.limit ? ['working', { ...s, limit: raised(s), from: s.limit }] : ['limit', s],
     stop: s => ['receipt', { ...s, end: 'stopped' }],
@@ -688,7 +866,8 @@ const ways = {
     home: s => ['home', { ...s, stands: 'limit' }],
   },
   approve: {
-    live: s => s.cloud === false ? ['railway', { ...s, back: 'approve' }] : ['github-live', s],          // it cannot watch what it cannot see
+    live: s => s.runs && !s.cloud ? ['approve', { ...s, told: 'no-live' }] : s.cloud === false ? ['railway', { ...s, back: 'approve' }] : yesBy(s) ? ['approve', { ...s, told: 'host-write' }] : ['github-live', s],          // it cannot watch what it cannot see
+    host: s => yesBy(s) && s.cloud ? ['watching', s] : ['approve', s],          // the example's: the owner of the account opened this page and said yes
     back: s => ['sendback', s],
     home: s => ['home', { ...s, stands: 'approve' }],
   },
@@ -701,7 +880,7 @@ const ways = {
     home: s => ['home', s.end ? ended(s) : { ...s, stands: 'approve' }],
   },
   'github-live': { yes: s => ['watching', s], no: s => ['approve', { ...s, told: 'no-write' }], asked: s => ['approve', { ...s, told: 'asked-write' }] },
-  undo: { yes: s => ['github-undo', { ...s, tested: false }], not: s => ['receipt', s], home: s => ways.receipt.home(s) },
+  undo: { yes: s => yesBy(s) ? ['undo', { ...s, told: 'host-undo' }] : ['github-undo', { ...s, tested: false }], host: s => yesBy(s) ? ['undoing', { ...s, tested: false }] : ['undo', s], not: s => ['receipt', s], home: s => ways.receipt.home(s) },
   undoing: {
     // a past one: its line in the log changes, what it mended is broken again, and the work waits at home
     later: s => {
@@ -721,6 +900,7 @@ const ways = {
   receipt: {
     undo: s => [shown(s).end === 'live' && !s.cut ? 'undo' : 'receipt', s],
     wrong: s => [s.end === 'undone' ? 'sendback' : 'receipt', s],
+    report: s => { const to = s.look == null ? ended(s) : { ...s, look: null }; return choices(to).some(g => g.id === 'report') ? ways.home.pick(to, 'report') : ['receipt', s]; },
     newer: s => ['receipt', sequel(s) && sequel(s).at != null ? { ...s, look: sequel(s).at } : s],
     retry: s => s.end === 'broke' ? again(s, { text: goalOf(s).fault, about: [], it: true }) : ['receipt', s],
     on: s => s.end === 'stopped' ? ['limit', { ...s, end: null }] : ['receipt', s],           // the work that stopped is still there
@@ -728,7 +908,7 @@ const ways = {
   },
   home: {
     open: s => s.stands ? [s.stands, { ...s, stands: null }] : ['home', s],
-    later: s => ['home', s.stands === 'working' ? { ...s, stands: over(s) ? 'limit' : 'approve', recheck: false } : s.stands === 'watching' ? { ...ended({ ...s, end: 'live', stands: null }), told: 'proved' } : s],
+    later: s => ['home', stuck(s) ? s : s.stands === 'working' ? { ...s, stands: over(s) ? 'limit' : 'approve', recheck: false } : s.stands === 'watching' ? { ...ended({ ...s, end: 'live', stands: null }), told: 'proved' } : s],
     typing: (s, typed) => ['home', { ...s, typed }],
     write: (s, text) => write(s, text, 'home'),
     new: s => ['own', aside(s)],
@@ -750,7 +930,9 @@ const ways = {
     },
     back: s => ['home', s.taken && choices(s).some(g => g.id === s.taken.goal.goal) ? { ...s, kept: [...s.kept.slice(0, s.taken.i), s.taken.goal, ...s.kept.slice(s.taken.i)] } : s],
     look: (s, i) => s.log[i] ? ['receipt', { ...s, look: i }] : ['home', s],
-    cloud: s => ['railway', { ...aside(s), back: 'home' }],
+    cloud: s => ['railway', { ...s, back: 'home' }],
+    key: s => ['key', { ...s, back: 'home' }],
+    on: s => ['home', s.key === 'full' ? { ...s, key: 'on', told: 'known' } : s],
     settings: s => ['settings', s],
     usage: s => ['usage', { ...s, back: 'home' }],
     connect: s => ['connect', s],
@@ -790,10 +972,16 @@ const ways = {
   links: {
     code: s => ['connect', s],
     narrow: s => ['github-code', { ...s, back: 'links' }],
-    cloud: s => ['railway', { ...aside(s), back: 'links' }],
+    cloud: s => ['railway', { ...s, back: 'links' }],
+    key: s => ['key', { ...s, back: 'links' }],
+    try: (s, which) => ['links', { ...s, tried: which, told: (which === 'code' && ready(s)) || (which === 'cloud' && s.cloud) || (which === 'key' && hasKey(s)) ? 'tried' : 'still-no' }],
+    // the goal at work stops where it is; a change that is watched does not need the key
+    offKey: s => ['links', s.key && s.key !== 'off' ? did({ ...s, key: 'off', ends: null, told: 'off-key', todo: { ...s.todo, key: 'off' } }, 'You took away the key for the model') : s],
+    refused: s => ['links', hasKey(s) ? did({ ...s, key: 'refused' }, 'Anthropic no longer takes the key') : s],
+    done: (s, which) => ['links', { ...s, todo: tidy(s.todo, which) }],
     // while a change is watched it must be able to put the old version back
     offCode: s => ['links', ready(s) && s.stands !== 'watching' ? cutCode(s) : s],
-    offCloud: s => ['links', s.cloud && s.stands !== 'watching' ? did({ ...s, cloud: false, told: 'off-cloud' }, 'You disconnected Railway') : s],
+    offCloud: s => ['links', s.cloud && s.stands !== 'watching' ? did({ ...s, cloud: false, told: 'off-cloud', todo: { ...s.todo, cloud: 'off' } }, 'You disconnected Railway') : s],
     lost: s => ['links', s.cloud && s.stands !== 'watching' ? did({ ...s, cloud: false, lost: today(s) }, 'Railway no longer lets it in') : s],
     back: s => ['settings', s],
     home: s => ['home', s],
@@ -814,7 +1002,7 @@ const leads = (step, name) => !!(ways[step] || {})[name];
 function act(step, state, name, given) {
   const way = (ways[step] || {})[name];
   if (!way || (step === 'home' && state.cut && !WITHOUT.includes(name))) return { step, state };
-  const [next, after] = way({ ...state, told: null }, given);
+  const [next, after] = way({ ...state, told: null, tried: null }, given);
   return { step: next, state: name === 'drop' ? after : { ...after, taken: null } };
 }
 
@@ -822,11 +1010,13 @@ function act(step, state, name, given) {
 function opened(step, kept) {
   if (!ways[step]) return null;
   const state = { ...start(), ...(kept && kept.goal && kept.done && kept.log && kept.about && kept.said && kept.said.every(w => w && w.text) ? kept : {}) };
-  const home = stepOf(step) === HOME, past = home || steps.indexOf(stepOf(step)) > 1;
-  if (state.cut && !home && !['connect', 'reading'].includes(stepOf(step).id) && !state.log[state.look]) Object.assign(state, ready(state) ? state : gotCode(state), { cut: false, turn: state.turn + 1 });
-  if (past || stepOf(step).id === 'connect') state.by = state.by || 'github';
+  const home = stepOf(step) === HOME, at = home ? steps.length : steps.indexOf(stepOf(step)), past = at > 2;
+  if (state.cut && !home && !['connect', 'key', 'reading'].includes(stepOf(step).id) && !state.log[state.look]) Object.assign(state, ready(state) ? state : gotCode(state), { cut: false, turn: state.turn + 1 });
+  if (past || at === 2 || stepOf(step).id === 'connect') state.by = state.by || 'github';
   if (past && !ready(state) && !state.cut) Object.assign(state, { code: 'one', repo: REPO });
-  if (past && state.cloud === null) state.cloud = true;
+  if (at === 2 && !ready(state) && !state.back) Object.assign(state, { code: 'one', repo: REPO });          // the key comes after the code
+  if (at >= 2 && state.cloud === null && !state.runs) state.cloud = true;
+  if (past && state.key === null) state.key = 'on';
   // home and its settings as they are found the first time: one change is live
   if (home) return { step, state: state.scanned ? { ...state, look: null } : { ...ended({ ...state, end: 'live' }), scanned: true } };
   if (past && step !== 'reading') state.scanned = true;
@@ -853,14 +1043,14 @@ function opened(step, kept) {
 function returned(step, kept, at, state) {
   if (!kept || (kept.acts.length >= state.acts.length && kept.turn >= state.turn)) return { step, state: kept };
   const inside = stepOf(step) === HOME, same = ['code', 'repo', 'cloud', 'lost', 'turn'].every(k => kept[k] === state[k]);
-  const now = { ...(same ? kept : leads(at, 'home') ? ways[at].home(state)[1] : restoredAt(state)), people: state.people, month: state.month, acts: state.acts, guest: GUEST, wish: null, told: null, taken: null };
+  const now = { ...(same ? kept : leads(at, 'home') ? ways[at].home(state)[1] : restoredAt(state)), people: state.people, month: state.month, acts: state.acts, key: state.key, todo: state.todo, since: state.since, host: state.host, codeBy: state.codeBy, place: state.place, guest: GUEST, wish: null, told: null, taken: null };
   if (same || inside) Object.assign(now, { who: kept.who, back: same ? kept.back : null });
   const to = same || inside ? step : 'home';
   return { step: to === 'person' && kept.who && !personOf(now) ? 'people' : to, state: to === 'budget' ? fitted(now) : now };
 }
 const restoredAt = state => state.under ? restored(state) : state;
 
-const api = { returned, mayNow, mayGo, costSays, ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
+const api = { READ, PLACES, hasKey, stuck, keyTrouble, waitsForKey, reports, sees, seen, hostOf, yesBy, madeBy, atGitHub, byHand, returned, mayNow, mayGo, costSays, ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);

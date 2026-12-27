@@ -51,12 +51,12 @@ class Home(unittest.TestCase):
     # ---- a goal in their own words ----
 
     def test_words_that_fit_one_goal_are_understood_and_stay_theirs(self):
-        for words, goal in ((MINE, "pickup"), ("The page is so slow on my phone", "speed"), ("back up my orders", "backup"), ("No EMAIL reaches my customers", "mail")):
+        for words, goal in ((MINE, "pickup"), ("The page is so slow on my phone", "speed"), ("back up my orders", "backup"), ("No EMAIL reaches my customers", "mail"), ("Tell me about errors", "report")):
             step, state = self.walk(self.read(), "own", ["write", f"  {words} "])
             self.assertEqual((step, state["goal"], state["words"], state["wrote"]), ("goal", goal, words, None), words)
 
     def test_words_that_fit_none_or_several_are_asked_about_once(self):
-        for words in ("Make it better", "xyz", "Faster emails", "<b>please</b>"):
+        for words in ("Make it better", "xyz", "Faster emails", "Tell me if an email fails", "<b>please</b>"):
             step, state = self.walk(self.read(), "own", ["write", words])
             self.assertEqual((step, state["typed"]), ("ask", words))
             step, state = self.walk(state, step, ["pick", "pickup"])
@@ -75,11 +75,11 @@ class Home(unittest.TestCase):
 
     def test_only_what_can_still_be_done_is_offered(self):
         ids = lambda state: [g["id"] for g in self.call("choices", state)]
-        self.assertEqual(ids(self.read()), ["mail", "backup", "speed", "pickup"])
-        self.assertEqual(ids(self.home()), ["backup", "speed", "pickup"])
-        self.assertEqual(ids(self.read(cloud=False)), ["backup", "speed", "pickup"])
+        self.assertEqual(ids(self.read()), ["mail", "report", "backup", "speed", "pickup"])
+        self.assertEqual(ids(self.home()), ["report", "backup", "speed", "pickup"])
+        self.assertEqual(ids(self.read(cloud=False)), ["mail", "report", "backup", "speed", "pickup"])          # Railway shows no errors: the code alone finds the same
         _, waits = self.walk(self.home(), "home", ["pick", "speed"], "next", "keep")
-        self.assertEqual(ids(waits), ["backup", "pickup"])
+        self.assertEqual(ids(waits), ["report", "backup", "pickup"])
         # a goal that is done is not begun again by naming it
         self.assertEqual(self.walk(self.home(), "home", ["write", "Fix my emails"])[0], "ask")
 
@@ -172,7 +172,7 @@ class Home(unittest.TestCase):
 
     def test_leaving_by_home_keeps_what_was_written_and_nothing_that_was_only_looked_at(self):
         _, looked = self.walk(self.home(), "home", ["pick", "speed"], "home")
-        self.assertEqual((looked["kept"], [g["id"] for g in self.call("found", looked)]), ([], ["backup", "speed"]))
+        self.assertEqual((looked["kept"], [g["id"] for g in self.call("found", looked)]), ([], ["report", "backup", "speed"]))
         for acts in ([["pick", "speed"], ["words", "Faster, please"]], [["pick", "speed"], ["more", ["x"]]], [["write", MINE]], [["write", "hm"], ["pick", "backup"]], [["pick", "speed"], "next", ["limit", 10]]):
             step, state = self.walk(self.home(), "home", *acts, "home")
             self.assertEqual((step, len(state["kept"]), state["told"]), ("home", 1, "kept"), acts)
@@ -237,11 +237,13 @@ class Home(unittest.TestCase):
     def test_the_first_sentence_of_home_is_true(self):
         says = lambda state: self.call("homeSays", state)
         home = self.home()
-        self.assertEqual(says(self.walk(self.read(), "scan", "home")[1])["title"], "Orders come in, but their emails do not go out.")
-        self.assertEqual(says(home)["title"], "Your app works. Two things could be better.")
-        self.assertEqual(says({**home, "done": ["mail", "backup"]})["title"], "Your app works. One thing could be better.")
-        self.assertEqual(says({**home, "done": ["mail", "backup", "speed"]})["title"], "Your app works, and nothing stands out.")
-        self.assertNotIn("works", says({**home, "done": [], "log": [], "cloud": False})["title"])          # it cannot know
+        self.assertEqual(says(self.walk(self.read(), "scan", "home")[1])["title"], "Your app runs, but order emails may not arrive.")
+        self.assertEqual(says(self.walk(self.read(failing=True), "scan", "home")[1])["title"], "Orders come in, but their emails do not go out.")
+        self.assertEqual(says(home)["title"], "Your app runs. Three things could be better.")          # a Viewer sees that it runs, not that it works
+        self.assertEqual(says({**home, "done": ["mail", "report"]})["title"], "Your app works. Two things could be better.")
+        self.assertEqual(says({**home, "done": ["mail", "report", "backup"]})["title"], "Your app works. One thing could be better.")
+        self.assertEqual(says({**home, "done": ["mail", "report", "backup", "speed"]})["title"], "Your app works, and nothing stands out.")
+        self.assertNotRegex(says({**home, "done": [], "log": [], "cloud": False})["title"], "works|runs")          # it cannot know
         _, state = self.walk(home, "home", ["pick", "backup"], "next", ["limit", 10], "start", "home")
         self.assertEqual((says(state)["title"], says(state).get("asks")), ("It is working on your goal", None))
         _, state = self.walk(state, "home", "later")
@@ -254,6 +256,8 @@ class Home(unittest.TestCase):
 
     def test_what_is_broken_stays_in_the_headline_while_it_works_on_something_else(self):
         _, state = self.walk(self.read(), "scan", ["pick", "backup"], "choose", "next", "start", "home")
+        self.assertEqual(self.call("homeSays", state)["title"], "Order emails may still not arrive. It is working on another goal.")
+        state["failing"] = True
         self.assertEqual(self.call("homeSays", state)["title"], "Order emails still do not go out. It is working on another goal.")
         _, state = self.walk(state, "home", "later", "open", "live", "yes", "home")
         self.assertEqual(self.call("homeSays", state)["title"], "Order emails still do not go out. Another change is being watched.")
@@ -292,7 +296,7 @@ class Home(unittest.TestCase):
         self.assertEqual(self.walk(off, "home", "back", "back")[1]["kept"], state["kept"])
 
     def test_with_no_goal_left_words_are_still_taken(self):
-        everything = self.home(done=["mail", "backup", "speed", "pickup"])
+        everything = self.home(done=["mail", "report", "backup", "speed", "pickup"])
         step, state = self.walk(everything, "home", ["write", "Add gift cards"])
         self.assertEqual((step, self.call("choices", state), state["typed"]), ("ask", [], "Add gift cards"))
         self.assertEqual(self.walk(state, "ask", "home")[1]["typed"], "Add gift cards")
@@ -311,14 +315,14 @@ class Home(unittest.TestCase):
         self.assertEqual(self.call("monthSays", {**home, "log": [{**home["log"][0], "used": 56.3}]}), "3.7M left: too little to start a goal this month.")
 
     def test_the_counts_on_home_follow_what_is_mended(self):
-        self.assertIn("9 emails", self.call("liveSays", self.home()))
-        self.assertIn("no email", self.call("liveSays", self.home(done=[], log=[])))
-        self.assertIsNone(self.call("liveSays", self.home(cloud=False)))
-        _, undone = self.walk(self.read(), "watching", "undo", "later", "home")
+        self.assertIn("9 emails", self.call("liveSays", self.home(done=["mail", "report"])))
+        self.assertIn("no email", self.call("liveSays", self.home(done=["report"], log=[])))
+        self.assertIn("cannot see", self.call("liveSays", self.home(cloud=False)))
+        _, undone = self.walk(self.read(done=["report"]), "watching", "undo", "later", "home")
         self.assertIn("no email", self.call("liveSays", undone))
 
     def test_the_emails_count_as_mended_while_the_change_is_watched(self):
-        _, state = self.walk(self.read(), "scan", "choose", "next", "start", "later", "live", "yes", "home")
+        _, state = self.walk(self.read(done=["report"]), "scan", "choose", "next", "start", "later", "live", "yes", "home")
         self.assertEqual(self.call("liveSays", state), "Since it went live: 2 orders, 2 emails arrived")          # as the screen that watches says
         _, state = self.walk(state, "home", "later")
         self.assertIn("Last hour: 9 orders, 9 emails", self.call("liveSays", state))
@@ -333,7 +337,7 @@ class Home(unittest.TestCase):
 
     def test_a_jump_on_the_path_puts_no_goal_on_two_lists(self):
         _, state = self.walk(self.home(), "home", ["pick", "speed"], "next", "keep")
-        everything = self.home(done=["mail", "backup", "speed", "pickup"])
+        everything = self.home(done=["mail", "report", "backup", "speed", "pickup"])
         for before in (state, everything, self.home(), self.home(kept=[{**state["kept"][0], "goal": "mail"}], done=[], log=[])):
             for step in ("limit", "approve", "receipt"):
                 there = self.call("opened", step, before)["state"]
@@ -345,7 +349,9 @@ class Home(unittest.TestCase):
     def test_home_tells_when_a_change_has_proved_itself(self):
         _, state = self.walk(self.home(), "home", ["pick", "backup"], "next", "start", "later", "live", "yes", "home", "later")
         self.assertEqual(state["told"], "proved")
-        self.assertIn("First copy restored", self.call("toldOf", state))
+        self.assertIn("On its own copy: 500 of 500 made-up orders came back", self.call("toldOf", state))          # the real ones it cannot see
+        _, heard = self.walk(self.home(done=["mail", "report"]), "home", ["pick", "backup"], "next", "start", "later", "live", "yes", "home", "later")
+        self.assertIn("Done, and it works. First copy restored", self.call("toldOf", heard))
         self.assertEqual([e["goal"] for e in state["log"]], ["mail", "backup"])
 
     def test_the_path_keeps_the_times_of_the_first_change(self):
@@ -360,10 +366,10 @@ class Home(unittest.TestCase):
         self.assertEqual(self.walk(self.home(), "home", "settings", "account", "back", "home")[0], "home")
         self.assertEqual(self.walk(self.home(), "home", "settings", "account", "gone", "github", "yes")[0], "connect")
 
-    def test_railway_from_home_leads_to_a_new_reading_or_back(self):
+    def test_railway_from_home_leads_back_home(self):
         alone = self.home(cloud=False, done=["backup"], log=[])
         self.assertEqual(self.walk(alone, "home", "cloud", "no")[0], "home")
-        step, state = self.walk(alone, "home", ["pick", "speed"], "next", "start", "home", "cloud", "yes", "later", "home")
+        step, state = self.walk(alone, "home", ["pick", "speed"], "next", "start", "home", "cloud", "yes")
         self.assertEqual((step, state["cloud"], state["stands"], state["goal"]), ("home", True, "working", "speed"))
         self.assertIn("mail", [g["id"] for g in self.call("found", state)])
 

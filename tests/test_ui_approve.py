@@ -68,7 +68,7 @@ class Approve(unittest.TestCase):
 
     def test_the_owner_is_told_which_change_to_take_back(self):
         _, state = self.walk(self.two(), "home", ["look", 0], "undo", "yes", "asked")
-        self.assertIn("“Make the order emails arrive again, and tell me if they ever stop”, live since Wednesday", self.call("toldOf", state))
+        self.assertIn("“Make sure every order gets its email, and show me if one fails”, live since Wednesday", self.call("toldOf", state))
         self.assertNotIn("last change", self.call("toldOf", state))
 
     def test_every_goal_says_what_is_needed_for_a_yes(self):
@@ -133,7 +133,7 @@ class Approve(unittest.TestCase):
         self.assertIn("13.2M", self.call("toldOf", state))
         self.assertEqual(self.call("monthUsed", state), 13.2)          # what was used stays used
         self.assertIn("mail", [g["id"] for g in self.call("choices", state)])          # and the goal can be given again
-        self.assertIn("emails do not go out", self.call("homeSays", state)["title"])
+        self.assertIn("emails may not arrive", self.call("homeSays", state)["title"])
 
     # ---- undoing ----
 
@@ -257,7 +257,7 @@ class Approve(unittest.TestCase):
         self.assertEqual((step, state["look"], state["done"], [e["end"] for e in state["log"]]), ("receipt", 0, [], ["undone"]))
         self.assertEqual(self.call("monthUsed", state), 13.2)
         step, state = self.walk(state, "receipt", "home")
-        self.assertIn("emails do not go out", self.call("homeSays", state)["title"])          # what it mended is broken again
+        self.assertIn("emails may not arrive", self.call("homeSays", state)["title"])          # what it mended is broken again
         # it is not there twice, and cannot be undone twice
         self.assertEqual(self.walk(state, "home", ["look", 0], "undo")[0], "receipt")
 
