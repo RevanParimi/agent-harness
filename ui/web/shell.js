@@ -285,7 +285,7 @@ function unsure(view, log, what = 'words') {
   const state = missing(log);
   if (state === 'wait') {
     headline(what === 'words' ? 'Still reading the words to search…' : 'Still reading the hours of this day…', '');
-    return [{ ...view, waits: true, show: 'Still reading…' }, el('p', 'none', what === 'words' ? 'What you look for is counted once every word is here.' : 'They come right after the first figures.')];
+    return [{ ...view, waits: true, show: 'Still reading…' }, el('p', 'none', what === 'words' ? 'The result comes as soon as all the words are here.' : 'They come right after the first figures.')];
   }
   headline(what === 'words' ? 'Not every word could be searched.' : 'The hours of this day could not be read.', what === 'words' ? `In what was read: ${view.headline}` : '');
   return [view, what === 'words' ? null : el('p', 'none', 'Every day together, or a newer day, is one tap away.')];
@@ -423,7 +423,7 @@ let readings = 0;
 function reading(done) {
   const mine = ++readings;
   $('#page').setAttribute('aria-busy', true);
-  return stands = Promise.resolve(done).finally(() => { $('#page').classList.remove('coming'); if (mine === readings) $('#page').setAttribute('aria-busy', false); });
+  return stands = Promise.resolve(done).finally(() => { if (mine === readings) { $('#page').classList.remove('coming'); $('#page').setAttribute('aria-busy', false); } });
 }
 
 const arrive = kept => reading(enter(kept));
@@ -442,6 +442,7 @@ function enter(kept) {
     behind(null);
     filters.hide();
     $('#page').textContent = '';
+    $('#page').classList.add('coming');    // as at the first visit: an empty sheet would be pushed down by the headline
     over();
     for (const e of document.querySelectorAll('header [data-own],#dock [data-own],#detail')) e.hidden = true;
   }

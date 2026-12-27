@@ -420,11 +420,12 @@ class First(unittest.TestCase):
             seen = read(self.path)["collected_at"]
             self.assertEqual(read(self.path, seen, first=True).get("same"), True if seen else None)
         with contextlib.closing(sqlite3.connect(self.path)) as db:
+            db.execute("INSERT INTO calls(session_id, call_id, n, ts, model, input) VALUES('chat', 'c', 1, '2024-12-01T10:00:00Z', 'claude-opus-5-6', 5)")
             db.execute("DELETE FROM summaries")
             db.execute("DELETE FROM phases")
             db.execute("DELETE FROM sessions WHERE session_id LIKE 's-%'")
             db.commit()
-        for read in (sessionlist.list_data, decisions.decisions_data):
+        for read in (sessionlist.list_data, decisions.decisions_data, cost.cost_data):
             self.assertNotIn("brief", read(self.path, first=True))
 
 
@@ -529,6 +530,7 @@ const base = process.argv[1], out = {}, errors = [];
     return p;
   };
   const cost = p => p.evaluate(() => Shell.go('cost'));
+  const sheet_of = p => p.locator('#page').evaluate(e => getComputedStyle(e).visibility);
 
   // 1. what is read first is asked for once, before the page's script, and taken by the page
   let p = await open('sessions', p => p.route('**/app.js?page=*', async r => { await new Promise(done => setTimeout(done, 400)); out.early = p.asked.filter(a => /json/.test(a)); await r.continue(); }));
@@ -553,6 +555,7 @@ const base = process.argv[1], out = {}, errors = [];
   let let_go;
   p = await open('', p => p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); }));
   await cost(p); await p.waitForTimeout(150);
+  out.gone = await sheet_of(p);
   out.waiting = [await head(p), await p.locator('#page').getAttribute('aria-busy')];
   let_go(); await p.waitForFunction(() => !/…$/.test(document.querySelector('h1').innerText));
   out.came = await head(p);
@@ -733,6 +736,7 @@ proxy.listen(0, '127.0.0.1', async () => {
   let p = await phone('allow');
   await p.goto(base); await ready(p);
   await p.waitForFunction(async () => (await (await caches.open('harness-app')).keys()).length > 10, null, { timeout: 20000 });
+  await p.evaluate(() => navigator.serviceWorker.ready.then(r => new Promise(done => { const look = () => r.active && r.active.state === 'activated' ? done() : setTimeout(look, 20); look(); })));
   out.kept = await p.evaluate(async () => (await (await caches.open('harness-app')).keys()).map(r => r.url.split('/').pop()));
 
   // the page comes, its first piece does not: the phone's own stands in, and every page opens
@@ -819,6 +823,7 @@ class Browser(unittest.TestCase):
 
     def test_the_sheet_comes_with_what_stands_on_it(self):
         self.assertEqual(self.got["sheet"], ["hidden", "visible"])
+        self.assertEqual(self.got["gone"], "hidden")                 # so it is with a page gone to that has nothing yet
 
     def test_the_first_reading_is_asked_for_once_and_before_the_script(self):
         asked = self.got["asked"]
@@ -868,10 +873,10 @@ class Browser(unittest.TestCase):
     def test_a_search_before_the_words_are_here_gives_no_count(self):
         for at, got in self.got["search"].items():
             with self.subTest(at):
-                self.assertRegex(got["real"], r"^\S+ .*match")
+                self.assertRegex(got["real"], r"^[A-Z\d].* match")
                 head, sub, counts, show, page = got["wait"]
                 self.assertEqual((head, sub, counts, show), ("Still reading the words to search…", "", "", "Still reading…"))
-                self.assertEqual(page, "What you look for is counted once every word is here.")
+                self.assertEqual(page, "The result comes as soon as all the words are here.")
                 self.assertEqual(got["lost"][0], "Not every word could be searched.")
                 self.assertRegex(got["lost"][1], r"^In what was read: [A-Z\d].*\.$")
                 self.assertRegex(got["lost"][2], r"cannot be reached\. .*\s+Try again$")
@@ -906,7 +911,7 @@ class Browser(unittest.TestCase):
 
     def test_a_page_with_no_script_at_all_says_so(self):
         first, then = self.lost["none"]
-        self.assertEqual((first["head"], first["says"]), ("This page cannot be shown.", "The harness cannot be reached. Try again"))
+        self.assertEqual((first["head"], first["says"], first["busy"]), ("This page cannot be shown.", "The harness cannot be reached. Try again", "false"))
         self.assertEqual((then["drawn"], then["says"], then["whose"]), (True, "", "cost"))
 
     def test_no_error_was_raised(self):

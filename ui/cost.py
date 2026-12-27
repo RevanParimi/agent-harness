@@ -117,6 +117,7 @@ def read_all(path: Path, now: datetime) -> tuple[str | None, dict]:
 
 
 # What the first answer of a visit says of older sessions: those alike in all of this, on the same day and with the same models, are one with their number `n`
+SHORT = 200           # rows: a log with no more comes whole at once
 ALIKE = ("kind", "story", "work", "result", "account", "recorded")
 
 
@@ -162,7 +163,7 @@ def cost_data(path: Path = night.DB, seen: str | None = None, now: datetime | No
     head = {"now": stamp(now), "collected_at": collected}
     if seen and seen == collected:
         return {**head, "same": True}
-    return {**head, **(folded(rows, now) if first and rows["rows"] else rows)}
+    return {**head, **(folded(rows, now) if first and len(rows["rows"]) > SHORT else rows)}
 
 
 def main(argv: list[str] | None = None) -> int:
