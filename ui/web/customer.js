@@ -925,7 +925,7 @@ const blind = s => ({
 const thisMonth = s => block('This month', month(s), J.monthSays(s) && p('told', J.monthSays(s)), quiet('Change the limit', 'usage'));
 const didBlock = s => block('What it did', s.log.length ? add(el('div', 'did'), ...s.log.map((e, i) => opens(icon(END[e.end][0], e.end), J.wordsOf(e), `${END[e.end][1]}, ${e.day}. ${e.paid ? `${J.tokens(e.used - e.paid)} tokens more, ${J.tokens(e.used)} in all` : `${J.tokens(e.used)} tokens`}`, 'look', i)).reverse()) : p('', J.didSays(s)));
 function lit(s) {
-  const { asks, title } = J.homeSays(s), key = J.keyTrouble(s), all = J.open(s), numbers = Object.fromEntries(all.map((g, i) => [g.id, i + 1])), free = all.filter(g => J.found(s).includes(g)), broken = free.filter(g => g.id === 'mail'), care = free.filter(g => g.id !== 'mail');
+  const { asks, title } = J.homeSays(s), key = J.keyTrouble(s), all = J.open(s), numbers = Object.fromEntries(all.map((g, i) => [g.id, i + 1])), free = all.filter(g => J.found(s).some(f => f.id === g.id)), broken = free.filter(g => g.id === 'mail'), care = free.filter(g => g.id !== 'mail');
   const more = J.choices(s).length > 0, live = J.liveSays(s), fault = broken.length > 0 && block(broken[0].bad ? 'Broken now' : 'May be broken', add(el('div', 'picks'), ...broken.map(g => opens(number(g, numbers[g.id]), g.title, g.seen, 'pick', g.id)))), leg = s.stands === 'working' && J.leg(s);
   const under = {
     approve: () => [p('lead', 'Nothing goes live until you have looked at it.')],

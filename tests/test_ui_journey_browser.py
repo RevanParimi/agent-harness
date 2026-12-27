@@ -18,13 +18,13 @@ sys.path[:0] = [str(ROOT / "ui"), str(ROOT / "tests")]
 import server  # noqa: E402
 from test_ui_browser import MODULES, playwright_here  # noqa: E402
 
-STEPS = ["signin", "connect", "reading", "scan", "goal", "budget", "working", "approve", "watching", "receipt"]
-SUBS = ["github-in", "email", "mailed", "github-code", "railway", "account", "limit", "sendback", "github-live", "undo", "undoing", "github-undo"]          # screens between, with an address of their own
+STEPS = ["signin", "connect", "key", "reading", "scan", "goal", "budget", "working", "approve", "watching", "receipt"]
+SUBS = ["github-in", "email", "mailed", "github-who", "github-code", "whose", "railway", "account", "limit", "sendback", "github-live", "undo", "undoing", "github-undo"]          # screens between, with an address of their own
 ALLOW, PICK, RAILWAY = "Example: you allow it", "Example: you pick crumb-orders", "Connect Railway"
-WAY = ["Continue with GitHub", ALLOW, "Choose a repository", PICK, RAILWAY, PICK, "Read my app", "6 min later", "Start with this one", "See what it takes", "Start",
+WAY = ["Continue with GitHub", ALLOW, "Choose a repository", PICK, RAILWAY, PICK, "Next: a key for the model", "=sk-ant-example", "Use this key", "6 min later", "Start with this one", "See what it takes", "Start",
        "2 h 11 min later", "Put it live", ALLOW, "30 min later"]
-SEEN = ["github-in", "connect", "github-code", "connect", "railway", "connect", *STEPS[2:8], "github-live", *STEPS[8:]]
-OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-code": "connect", "railway": "connect", "account": "connect", "limit": "working", "sendback": "approve", "github-live": "approve", "undo": "receipt", "undoing": "receipt", "github-undo": "receipt"}
+SEEN = ["github-in", "connect", "github-code", "connect", "railway", "connect", *STEPS[2:9], "github-live", *STEPS[9:]]
+OF = {"github-in": "signin", "email": "signin", "mailed": "signin", "github-who": "connect", "github-code": "connect", "whose": "connect", "railway": "connect", "account": "connect", "limit": "working", "sendback": "approve", "github-live": "approve", "undo": "receipt", "undoing": "receipt", "github-undo": "receipt"}
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
@@ -47,6 +47,7 @@ const out = { asked: [] }, errors = [];
   };
   const text = (p, s) => p.locator(s).first().innerText();
   const tap = (p, words) => p.locator('#screen .foot button', { hasText: words }).click();
+  const key = async p => { await p.locator('#words').fill('sk-ant-example'); await tap(p, 'Use this key'); };
   const at = p => p.evaluate(() => [new URLSearchParams(location.search).get('step'), document.querySelector('#screen .in').dataset.step, document.querySelector('.open[aria-current]').dataset.step]);
 
   // 1. a computer: the path and the first screen beside each other; the straight way by the screen's own buttons
@@ -55,6 +56,7 @@ const out = { asked: [] }, errors = [];
   out.first = await p.evaluate(() => [document.querySelector('#screen .in').dataset.step, document.querySelectorAll('#path li').length]);
   out.way = [];
   for (const words of way) {
+    if (words[0] === '=') { await p.locator('#words').fill(words.slice(1)); continue; }
     await tap(p, words);
     out.way.push(await at(p));
   }
@@ -66,7 +68,7 @@ const out = { asked: [] }, errors = [];
 
   // 2. a choice is still there after Back and after a new load
   await p.goto(base + 'customer?step=scan');
-  await p.locator('.find').nth(1).click();
+  await p.locator('.find').nth(2).click();
   await tap(p, 'Start with this one');
   await p.locator('#words').fill('Keep my orders safe <b>please</b>');
   await tap(p, 'See what it takes');
@@ -80,7 +82,7 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Start'); await tap(p, 'later');
   out.limit = [await at(p), await text(p, '.asks'), await text(p, '.meter')];
   await tap(p, 'Allow up to 20M');
-  out.goesOn = [await text(p, '.meter'), await text(p, '.later')];
+  out.goesOn = [await text(p, '.meter'), await text(p, '.foot .later')];
   await tap(p, 'later');
   out.words = [await text(p, '.asks h2'), await p.locator('.asks b').count()];
   // 4. sent back in the customer's words, and undone
@@ -101,10 +103,10 @@ const out = { asked: [] }, errors = [];
   // 6. without the cloud account
   await p.goto(base + 'customer?step=connect');
   await tap(p, 'Choose a repository'); await tap(p, 'you pick');
-  await tap(p, 'Read the code alone'); await tap(p, 'later');
+  await tap(p, 'Go on with the code alone'); await key(p); await tap(p, 'later');
   out.noCloud = [await p.locator('.find').count(), await text(p, '.hint')];
-  await p.locator('.hint button').click(); await tap(p, 'you pick'); await tap(p, 'later');
-  out.withCloud = await p.locator('.find').count();
+  await p.locator('.hint button').click(); await tap(p, 'you pick');
+  out.withCloud = [await p.locator('.find').count(), await p.locator('.hint').count(), await text(p, '.told-once')];
   // 6b. signing in and connecting (CUS-2): no at GitHub, the email way, every way a repository can come, and the rights that follow
   const rights = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.when')].map(w => [w.classList[1].slice(3), [...w.querySelectorAll('summary>span')].map(e => e.firstChild.textContent)])));
   const other = async words => { await p.locator('.or summary').click(); await p.locator('.or button', { hasText: words }).click(); };          // what else can happen, folded away
@@ -124,7 +126,7 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'open the link');
   out.me = [(await at(p))[0], await text(p, '.top .me'), await text(p, '.top span')];
   out.rights = [await rights()];
-  await tap(p, 'Choose a repository'); await other('all your');
+  await tap(p, 'Choose a repository'); out.who = [(await at(p))[0], await text(p, '#screen h2')]; await tap(p, 'you allow it'); await other('all your');          // who came by email says first who they are at GitHub
   out.all = [await p.locator('.foot .main').isDisabled(), await p.locator('.which label').allInnerTexts()];
   await p.locator('.which label', { hasText: 'recipes' }).click();
   out.all.push(await told());
@@ -136,6 +138,8 @@ const out = { asked: [] }, errors = [];
   await p.locator('.ask summary').click(); await p.locator('.ask button').click(); await p.locator('.ask button', { hasText: 'Copied' }).waitFor();
   out.copied = await p.evaluate(() => window.copied === document.querySelector('.ask blockquote').textContent && window.copied.length > 50);
   await tap(p, 'owner says yes');
+  out.answered = [await told(), await text(p, '.link-to .how')];
+  await tap(p, 'Finish connecting');
   out.owner = [await told(), await text(p, '.link-to .how')];
   await tap(p, 'Connect Railway'); await other('without allowing');
   out.noCloudTold = await told();
@@ -148,7 +152,7 @@ const out = { asked: [] }, errors = [];
   // approving without the cloud account asks for it, then comes back; the same address again would be a new load, which keeps the state
   await p.goto(base + 'customer');
   await p.goto(base + 'customer?step=connect');
-  await tap(p, 'Choose a repository'); await tap(p, 'you pick'); await tap(p, 'Read the code alone'); await tap(p, 'later'); await tap(p, 'Start with this one');
+  await tap(p, 'Choose a repository'); await tap(p, 'you pick'); await tap(p, 'Go on with the code alone'); await key(p); await tap(p, 'later'); await tap(p, 'Start with this one');
   await tap(p, 'See what it takes'); await tap(p, 'Start'); await tap(p, 'later'); await tap(p, 'Connect Railway first'); await tap(p, 'you pick');
   out.cameBack = [(await at(p))[0], await text(p, '.foot .main')];
   // the account: out, and gone only after a second tap
@@ -173,8 +177,8 @@ const out = { asked: [] }, errors = [];
   });
   out.full = [await size()];
   for (const words of way.slice(0, 7)) { await tap(p, words); out.full.push(await size()); }
-  await p.goto(base + 'customer?size=full&step=connect'); await p.locator('.top .me').focus(); await p.keyboard.press('Tab');
-  out.tab = await p.evaluate(() => document.activeElement.className);
+  await p.goto(base + 'customer?size=full&step=connect'); await p.locator('.top .me').focus(); await p.keyboard.press('Tab'); await p.keyboard.press('Tab');
+  out.tab = await p.evaluate(() => document.activeElement.className);          // past the one button in the card, and before the right side
   await p.goBack(); out.fullBack = (await size()).path;
   await p.locator('#walk .size').click();
   out.beside = (await size()).path;
@@ -262,7 +266,7 @@ const out = { asked: [] }, errors = [];
         if (step) { await p.goto(base + 'customer?step=' + step); await p.waitForSelector('#page[aria-busy=false]'); }
         out.checks.push([width, height, step, (await p.evaluate(run)).faults]);
         // the words of every right, and what else can happen, open
-        if (['connect', 'mailed', 'github-in', 'github-code', 'railway', 'account'].includes(step)) { await p.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; })); out.checks.push([width, height, step + ', all open', (await p.evaluate(run)).faults]); }
+        if (['connect', 'key', 'whose', 'scan', 'undo', 'mailed', 'github-in', 'github-code', 'railway', 'account'].includes(step)) { await p.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; })); out.checks.push([width, height, step + ', all open', (await p.evaluate(run)).faults]); }
       }
       await p.context().close();
     }
@@ -297,14 +301,14 @@ class Browser(unittest.TestCase):
 
     def test_it_opens_with_the_whole_path_and_the_first_screen(self):
         g = self.got
-        self.assertEqual(g["head"][0], "Seven screens and six decisions, from sign-in to a first change that is proven")
-        for words in ("needed for 12 min", "2 h 47 min alone", "made up, not measured"):
+        self.assertEqual(g["head"][0], "Eight screens and seven decisions, from sign-in to a first change that is proven")
+        for words in ("needed for 18 min", "2 h 47 min alone", "made up, not measured"):
             self.assertIn(words, g["head"][1])
-        self.assertEqual(g["first"][0], ["signin", 11])          # the ten steps, and home after them
+        self.assertEqual(g["first"][0], ["signin", 12])          # the eleven steps, and home after them
 
     def test_the_screens_own_buttons_lead_the_whole_way(self):
         self.assertEqual(self.got["way"], [[s, s, OF.get(s, s)] for s in SEEN])
-        for words in ("9 orders since, 9 emails arrived", "Live since 21:28", "13.2M of 20M", "Read only"):
+        for words in ("Live, and your app answers", "A test order got its email after 8 seconds", "What it cannot see", "Live since 21:34", "13.2M of 20M", "Read only"):
             self.assertIn(words, self.got["receipt"])
         self.assertEqual((self.got["focus"], self.got["whole"]), ("H2", True))
 
@@ -333,15 +337,15 @@ class Browser(unittest.TestCase):
 
     def test_undo_brings_the_app_back_and_nothing_counts_as_done(self):
         self.assertIn("Undone. Your app is as it was.", self.got["undone"])
-        self.assertEqual(self.got["foundAgain"], ["home", 2, 1])          # what was undone waits on a card of its own
+        self.assertEqual(self.got["foundAgain"], ["home", 3, 1])          # what was undone waits on a card of its own
 
     def test_after_a_receipt_the_rest_is_offered(self):
-        self.assertEqual(self.got["next"], ["Your app works. Two things could be better.", 2, 1])
+        self.assertEqual(self.got["next"], ["Your app runs. Three things could be better.", 3, 1])
 
-    def test_without_the_cloud_it_says_what_it_could_not_see(self):
+    def test_without_the_cloud_it_says_what_it_cannot_see(self):
         g = self.got
-        self.assertEqual((g["noCloud"][0], g["withCloud"]), (2, 3))
-        self.assertIn("could not see", g["noCloud"][1])
+        self.assertEqual((g["noCloud"][0], g["withCloud"]), (4, [4, 0, "Railway is connected. It can see whether your app runs."]))          # the code is the same
+        self.assertIn("cannot see whether your app runs", g["noCloud"][1])
 
     # ---- signing in and connecting (CUS-2) ----
 
@@ -365,7 +369,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["afterGone"][0], "signin")          # Back opens nothing from before
         self.assertIn("Look after your app", self.got["afterGone"][1])
 
-    def test_the_logo_keeps_its_size_and_the_keyboard_reaches_the_button_first(self):
+    def test_the_logo_keeps_its_size_and_the_keyboard_reaches_the_button_before_the_right_side(self):
         self.assertEqual((self.got["logo"], self.got["tab"]), (19, "main"))
 
     def test_the_email_way(self):
@@ -376,18 +380,19 @@ class Browser(unittest.TestCase):
         self.assertIn("anna@crumb.example", g["mailed"][1])
         self.assertEqual((g["old"][0], g["old"][2]), ("mailed", "told"))
         self.assertIn("15 minutes old", g["old"][1])
+        self.assertEqual(g["who"], ["github-who", "First GitHub asks who you are"])
         self.assertEqual(g["me"], ["connect", "Account", "Harness"])          # it knows no app yet
 
     def test_the_rights_move_as_they_are_given_and_taken(self):
         first, both = self.got["rights"]
         self.assertEqual(first["now"], [])
-        self.assertEqual(first["connect"], ["Read the code of one repository", "Read errors and counts of the live app"])
-        self.assertEqual(both["now"], ["Read the code of crumb-orders", "Read errors and counts of the live app"])
-        self.assertNotIn("connect", both)
+        self.assertEqual(first["connect"], ["Read the code of one repository", "See whether your app runs", "Think with your key, up to your limits"])
+        self.assertEqual(both["now"], ["Read the code of crumb-orders", "See whether your app runs"])
+        self.assertEqual(both["connect"], ["Think with your key, up to your limits"])
         self.assertEqual((first["never"], first["later"]), (both["never"], both["later"]))
         told, after, still_open, button = self.got["offCloud"]
         self.assertIn("Railway is disconnected", told)
-        self.assertEqual((after["now"], after["connect"], still_open, button), (both["now"][:1], both["now"][1:], 1, "Connect Railway"))
+        self.assertEqual((after["now"], after["connect"], still_open, button), (both["now"][:1], both["now"][1:] + both["connect"], 1, "Connect Railway"))
         for words in ("It can", "It cannot", "Contents: read-only", "It ends"):
             self.assertIn(words, self.got["right"])
 
@@ -396,7 +401,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(g["all"], [True, ["crumb-orders", "crumb-website", "recipes", "old-shop"], "In this example the app is in crumb-orders. Choose that one.", "crumb-orders", ["Read the code of crumb-orders", "Open your other 3 repositories"]])
         self.assertIn("Waits for its owner", g["owned"][0])
         self.assertEqual((g["owned"][1], g["copied"]), (0, True))
-        self.assertEqual(g["owner"], ["The owner said yes. It can read crumb-orders now.", "Connected"])
+        self.assertEqual(g["owner"], ["Connected. It can read crumb-orders now.", "Connected"])
+        self.assertEqual(g["answered"], ["GitHub has answered: the owner said yes. One tap from you, and it is connected.", "Answered"])
 
     def test_approving_without_the_cloud_connects_it_and_comes_back(self):
         self.assertEqual(self.got["cameBack"], ["approve", "Put it live"])
@@ -404,9 +410,9 @@ class Browser(unittest.TestCase):
     def test_at_the_size_of_a_computer_the_screen_stands_alone_in_two_columns(self):
         g = self.got
         self.assertEqual([f["step"] for f in g["full"]], ["signin", *SEEN[:7]])
-        self.assertEqual([f["beside"] for f in g["full"]], [True if f["step"] in ("signin", "connect") else None for f in g["full"]])
+        self.assertEqual([f["beside"] for f in g["full"]], [True if f["step"] in ("signin", "connect", "key") else None for f in g["full"]])
         self.assertEqual((g["fullBack"], g["beside"]), (False, True))
-        self.assertEqual(len(g["fullAll"]), 66)
+        self.assertEqual(len(g["fullAll"]), 75)
         for width, f in g["fullAll"]:
             with self.subTest(width=width, step=f["step"]):
                 self.assertEqual((f["path"], f["foot"], f["inside"]), (False, True, True))
@@ -414,17 +420,17 @@ class Browser(unittest.TestCase):
                     self.assertTrue(f["seen"], "the button is on the first screen")
 
     def test_the_path_names_every_decision(self):
-        self.assertEqual(len(self.got["decides"]), 8)
+        self.assertEqual(len(self.got["decides"]), 9)
         self.assertEqual([d for d in self.got["decides"] if not d.startswith("Decides: ")], ["Nothing to decide."])
 
     def test_a_tap_on_the_path_shows_what_can_be(self):
-        self.assertEqual(self.got["jumpEnd"], "Done, and it works")
-        self.assertEqual(self.got["jumpLow"][0], "Done, and it works")
+        self.assertEqual(self.got["jumpEnd"], "Live, and your app answers")
+        self.assertEqual(self.got["jumpLow"][0], "Live, and your app answers")
         self.assertIn("13.2M of 20M", self.got["jumpLow"][1])
 
     def test_the_path_opens_any_step(self):
         self.assertEqual((self.got["jump"], self.got["nothing"]), (["approve"] * 3, "signin"))
-        self.assertEqual(self.got["foot"], [True] * 22)
+        self.assertEqual(self.got["foot"], [True] * 25)
 
     def test_a_phone_shows_one_thing_at_a_time(self):
         self.assertEqual(self.got["phone"], [[True, False], [False, True], [True, False], [True, False]])
@@ -445,7 +451,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["both"], 2)          # the first in the list of what changed, the last beside what is new
 
     def test_every_screen_passes_the_phone_check_at_every_size(self):
-        self.assertEqual(len(self.got["checks"]), 290)
+        self.assertEqual(len(self.got["checks"]), 360)
         for width, height, step, faults in self.got["checks"]:
             with self.subTest(size=(width, height), step=step or "the path"):
                 self.assertEqual(faults, [])

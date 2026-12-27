@@ -28,14 +28,14 @@ ALLOW, PICK = "you allow it", "you pick crumb-orders"
 GITHUB = ["Continue with GitHub", ALLOW]
 EMAIL = ["Continue with an email link", "=anna@crumb.example", "Send me the link", "you open the link"]
 # to the receipt; "=" types, "#" is a tap inside the screen, not on its foot
-ON = ["Choose a repository", PICK, "Connect Railway", PICK, "Read my app", "6 min later", "Start with this one", "See what it takes", "Start", "2 h 11 min later"]
+ON = ["Choose a repository", PICK, "Connect Railway", PICK, "Next: a key for the model", "=sk-ant-example", "Use this key", "6 min later", "Start with this one", "See what it takes", "Start", "2 h 11 min later"]
 LIVE = ["Put it live", ALLOW, "30 min later"]
-BACK = ["Send it back", "=Please keep the old words in the email", "#You get a message", "Send it back", "later"]
-WALKS = {"github": [*GITHUB, *ON, *LIVE, "Choose what is next"], "email, sent back": [*EMAIL, *ON, *BACK, *LIVE]}
+BACK = ["Send it back", "=Please keep the old words in the email", "#If it still fails", "Send it back", "later"]
+WALKS = {"github": [*GITHUB, *ON, *LIVE, "Choose what is next"], "email, sent back": [*EMAIL, ON[0], ALLOW, *ON[1:], *BACK, *LIVE]}
 SIZES = [[390, 844], [360, 800], [800, 360]]
-FOLDED = ["github-in", "mailed", "connect", "github-code", "railway", "account", "approve", "sendback", "github-live", "watching", "undoing", "github-undo", "home", "links"]
+FOLDED = ["github-in", "mailed", "connect", "key", "whose", "scan", "undo", "github-code", "railway", "account", "approve", "sendback", "github-live", "watching", "undoing", "github-undo", "home", "links"]
 ENDS = ["sendback", "account", "links"]          # a folded part there holds a button that deletes or disconnects
-FIELDS = {"email": "#words", "home": "#words", "goal": "#words", "sendback": "#words", "invite": "#words", "own": "#words"}
+FIELDS = {"email": "#words", "home": "#words", "goal": "#words", "sendback": "#words", "invite": "#words", "own": "#words", "key": "#words", "whose": "#words"}
 
 SCRIPT = r"""
 const { chromium } = require('playwright');
@@ -133,6 +133,7 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     const p = await open('customer?step=signin', sizes[0]);
     out.twice.touch = [];
     for (const words of walks.github) {
+      if (words[0] === '=') { await p.locator('#words').fill(words.slice(1)); continue; }
       await pause(560);
       const { x, y } = await reach(p, find(p, words));
       await p.touchscreen.tap(x, y);
@@ -322,8 +323,8 @@ class ByTouch(unittest.TestCase):
         cls.got = json.loads(r.stdout)
 
     def test_the_whole_way_works_with_a_finger_alone(self):
-        ways = {"github": "github-in connect github-code connect railway connect reading scan goal budget working approve github-live watching receipt home",
-                "email, sent back": "email mailed connect github-code connect railway connect reading scan goal budget working approve sendback working approve github-live watching receipt"}
+        ways = {"github": "github-in connect github-code connect railway connect key reading scan goal budget working approve github-live watching receipt home",
+                "email, sent back": "email mailed connect github-who github-code connect railway connect key reading scan goal budget working approve sendback working approve github-live watching receipt"}
         self.assertEqual(len(self.got["walks"]), len(WALKS) * len(SIZES))
         for name, got in self.got["walks"].items():
             with self.subTest(name):
@@ -389,7 +390,7 @@ class ByTouch(unittest.TestCase):
                     self.assertIsNone(got["button"])
 
     def test_the_keyboards_own_key_says_what_it_does(self):
-        for step, key in {"email": "send", "invite": "send"}.items():
+        for step, key in {"email": "send", "invite": "send", "key": "send"}.items():
             self.assertEqual(self.got["typing"][f"{step} 390"]["key"], key)
 
     def test_no_page_error(self):

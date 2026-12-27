@@ -21,6 +21,10 @@ from test_ui_browser import MODULES, playwright_here  # noqa: E402
 # a way to each state that home and the goal's screens can be in, by its own taps; "=" writes a goal, "+" adds a line
 MINE = "Let people choose when they pick up"
 SECOND = ["There is no backup", "See what it takes", "Start", "Home"]
+# a red line from the log at Railway: from then on it is known that the emails do not go out
+FAILS = ["Does something fail", "=ERROR email to a customer not sent", "Read these lines"]
+# every goal that is left
+ALL = ["When something fails", "See what it takes", "Keep it", "There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it"]
 STATES = {
     "home": ("home", []),
     "nothing done yet": ("scan", ["Home"]),
@@ -29,11 +33,11 @@ STATES = {
     "waits for a yes": ("home", [*SECOND, "Example: "]),
     "at the limit, writing": ("home", ["There is no backup", "See what it takes", "10M", "Start", "Home", "Example: ", "Write the next"]),
     "stopped": ("home", ["There is no backup", "See what it takes", "10M", "Start", "later", "Stop here", "Back to your app"]),
-    "at work, emails broken": ("scan", ["There is no backup", "Start with", "See what it takes", "Start", "Home"]),
+    "at work, emails broken": ("scan", [*FAILS, "There is no backup", "Start with", "See what it takes", "Start", "Home"]),
     "the emails watched": ("scan", ["Start with", "See what it takes", "Start", "later", "Put it live", "you allow it", "Home"]),
-    "all goals taken": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE + ", and " + "show it on every note " * 20, "Give it this goal", "See what it takes", "Keep it"]),
-    "no goal left": ("home", ["There is no backup", "See what it takes", "Keep it", "The order page is slow", "See what it takes", "Keep it", "=" + MINE, "Give it this goal", "See what it takes", "Keep it", "=Gift cards", "Give it this goal"]),
-    "past receipt": ("home", ["Make the order emails"]),
+    "all goals taken": ("home", [*ALL, "=" + MINE + ", and " + "show it on every note " * 20, "Give it this goal", "See what it takes", "Keep it"]),
+    "no goal left": ("home", [*ALL, "=" + MINE, "Give it this goal", "See what it takes", "Keep it", "=Gift cards", "Give it this goal"]),
+    "past receipt": ("home", ["Make sure every order"]),
     "question": ("home", ["=Make it better", "Give it this goal"]),
     "goal with more": ("home", ["=Make it better", "Give it this goal", "Customers choose", "Add one", "+I see it on my own phone, also when the sun shines on it"]),
     "goal, adding": ("home", ["There is no backup", "Add one"]),
@@ -43,7 +47,7 @@ STATES = {
 SCRIPT = r"""
 const { chromium } = require('playwright');
 const fs = require('fs');
-const { base, check, sizes, states, mine } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { base, check, sizes, states, mine, fails } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const out = { asked: [] }, errors = [];
 (async () => {
   const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
@@ -64,7 +68,7 @@ const out = { asked: [] }, errors = [];
     for (const t of all) {
       if (t[0] === '=') await p.locator('#words').fill(t.slice(1));
       else if (t[0] === '+') { await p.locator('#more').fill(t.slice(1)); await p.keyboard.press('Enter'); }
-      else await p.locator('#screen button, #screen label.pick', { hasText: t }).first().click();
+      else await p.locator('#screen button, #screen label.pick, #screen .lines summary', { hasText: t }).first().click();
     }
   };
   const focus = p => p.evaluate(() => { const a = document.activeElement; return a.id || a.dataset.add || a.tagName; });
@@ -127,12 +131,13 @@ const out = { asked: [] }, errors = [];
   // 7b. what the design review found: the strong button deals with what is broken, no typed word is lost, paid work goes only after a second tap
   const fresh = async (step, name) => { await p.goto(base + 'customer?step=signin'); await p.goto(base + 'customer?' + name + '&step=' + step); };
   const strong = () => text(p, '.foot .main');
-  await fresh('scan', 'broken'); await tap(p, 'Home');
+  await fresh('scan', 'broken'); await tap(p, 'Home'); out.unsure = [await strong(), await text(p, '#screen h2'), await p.locator('#screen .bad').count()];
+  await fresh('scan', 'broken2'); await tap(p, ...fails, 'Home');
   out.broken = [await strong()];
   await p.locator('#words').fill('Gift cards'); out.broken.push(await strong(), await focus(p));
   await p.locator('#words').fill(''); out.broken.push(await strong());
   await tap(p, 'Fix the order'); out.broken.push(await step(p), await p.locator('#words').inputValue());
-  await fresh('scan', 'other'); await tap(p, 'There is no backup', 'Start with', 'See what it takes', 'Start', 'Home');
+  await fresh('scan', 'other'); await tap(p, ...fails, 'There is no backup', 'Start with', 'See what it takes', 'Start', 'Home');
   out.still = [await text(p, '#screen h2'), await p.evaluate(() => document.querySelector('.find .bad').getBoundingClientRect().bottom < document.querySelector('blockquote').getBoundingClientRect().top), await text(p, '#screen .b')];
   await fresh('home', 'typed'); await tap(p, '=Gift cards', 'There is no backup', 'Add one');
   await p.locator('#more').fill('Every Monday'); await p.locator('[data-add=leave]').click(); await p.locator('#more').fill('The menu');
@@ -142,7 +147,7 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Remove'); out.removed = [await p.locator('.links .link-to').count(), await text(p, '.told-once')];
   await tap(p, 'Put it back'); out.removed.push(await p.locator('.links .link-to').count(), await p.locator('.told-once').count());
   // a question about a goal keeps that goal's words beside it, also with the emails broken
-  await fresh('scan', 'about'); await tap(p, 'There is no backup', 'Start with', 'See what it takes', '10M', 'Start', 'Home', 'Example: ');
+  await fresh('scan', 'about'); await tap(p, ...fails, 'There is no backup', 'Start with', 'See what it takes', '10M', 'Start', 'Home', 'Example: ');
   out.about = [await p.evaluate(() => { const y = s => document.querySelector(s).getBoundingClientRect().top; return y('.asks') < y('blockquote') && y('blockquote') < y('.find .bad'); })];
   await tap(p, 'See what is left'); out.about.push(await text(p, 'blockquote'));
   await fresh('home', 'stop'); await tap(p, 'There is no backup', 'See what it takes', '10M', 'Start', 'later', 'Stop here', 'Back to your app');
@@ -224,7 +229,7 @@ class Browser(unittest.TestCase):
         httpd = server.make_server(0, db=Path(tmp.name) / "none.db", font=server.FONT)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         cls.sizes = sizes()
-        given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": cls.sizes, "states": STATES, "mine": MINE}
+        given = {"base": f"http://127.0.0.1:{httpd.server_address[1]}/", "check": str(CHECK), "sizes": cls.sizes, "states": STATES, "mine": MINE, "fails": FAILS}
         try:
             run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps(given), capture_output=True, text=True, timeout=420,
                                  env={**os.environ, "NODE_PATH": str(MODULES)})
@@ -237,8 +242,8 @@ class Browser(unittest.TestCase):
 
     def test_home_says_how_the_app_is_and_what_it_did(self):
         title, on_map, listed, month, did = self.got["home"]
-        self.assertEqual(title, "Your app works. Two things could be better.")
-        self.assertEqual((sorted(on_map), listed), (["1", "2"], ["1", "2"]))
+        self.assertEqual(title, "Your app runs. Three things could be better.")
+        self.assertEqual((sorted(on_map), listed), (["1", "2", "3"], ["1", "2", "3"]))
         self.assertIn("13.2M of 60M tokens used", month)
         self.assertEqual((did, self.got["lit"]), (1, "home"))
 
@@ -275,7 +280,7 @@ class Browser(unittest.TestCase):
     def test_home_leads_to_what_waits_and_tells_the_proof(self):
         self.assertIn("Ready. It waits for you.", self.got["asks"][0])
         self.assertEqual(self.got["asks"][1], "Look at the change")
-        self.assertEqual(self.got["proved"], ["Done, and it works. First copy restored: 2,318 of 2,318 orders.", 2, 2, "Your app works. One thing could be better."])
+        self.assertEqual(self.got["proved"], ["Live, and your app answers. On its own copy: 500 of 500 made-up orders came back.", 2, 2, "Your app runs. Two things could be better."])
 
     def test_what_they_asked_for_is_in_what_they_approve(self):
         for words in ("Also checked, as you asked", "I see it on <i>my</i> phone", "The words of the emails", MINE):
@@ -291,7 +296,7 @@ class Browser(unittest.TestCase):
     def test_one_question_then_a_goal_that_can_be_checked(self):
         step, words, answers, note = self.got["ask"]
         self.assertEqual((step, words), ("ask", "Make it better"))
-        self.assertEqual(answers, ["No order can get lost", "The order page opens faster", "Customers choose when they pick up"])
+        self.assertEqual(answers, ["I hear when something fails", "No order can get lost", "The order page opens faster", "Customers choose when they pick up"])
         self.assertIn("knows only these goals", note)
         self.assertEqual(self.got["other"], ["own", "Make it better"])
         self.assertEqual((self.got["answer"][0], self.got["answer"][2]), ("goal", "Let customers choose when they pick up their order."))
@@ -304,7 +309,8 @@ class Browser(unittest.TestCase):
         self.assertIn("Nothing can start", self.got["none"][0])
 
     def test_the_strong_button_deals_with_what_is_broken_until_something_is_written(self):
-        self.assertEqual(self.got["broken"], ["Fix the order emails", "Give it this goal", "words", "Fix the order emails", "goal", "Make the order emails arrive again, and tell me if they ever stop."])
+        self.assertEqual(self.got["broken"], ["Fix the order emails", "Give it this goal", "words", "Fix the order emails", "goal", "Make sure every order gets its email, and show me if one fails."])
+        self.assertEqual(self.got["unsure"], ["See to the order emails", "Your app runs, but order emails may not arrive.", 0])          # not known, so not red
         title, above, beside = self.got["still"]
         self.assertEqual((title, above), ("Order emails still do not go out. It is working on another goal.", True))
         self.assertIn("Nothing finished yet. One goal is at work.", beside)
@@ -327,7 +333,7 @@ class Browser(unittest.TestCase):
         self.assertIn("23.2M of 60M", month)
 
     def test_with_every_goal_taken_home_is_still_home(self):
-        self.assertEqual(self.got["taken"], ["Open the first one", 1, "Example: start again", 3])
+        self.assertEqual(self.got["taken"], ["Open the first one", 1, "Example: start again", 4])
         self.assertTrue(self.got["order"])          # the example’s button stands under what is the customer’s
         self.assertEqual(self.got["lines"], 3)          # a long goal is cut there
         self.assertEqual(self.got["cut"], ["limit", 3, True])          # and where it asks for more

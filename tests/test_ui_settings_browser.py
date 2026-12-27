@@ -251,7 +251,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["me"], "Settings")
         step, title, rows, changed, lit = self.got["settings"]
         self.assertEqual((step, title, lit), ("settings", "Only you decide, and it can only read", "Home"))
-        self.assertEqual([r.split("\n") for r in rows], [["People", "Only you"], ["Connections", "GitHub and Railway"], ["Limits and use", "13.2M of 60M tokens used this month, about $6 of $26"], ["Your account", "Signed in with GitHub"]])
+        self.assertEqual([r.split("\n") for r in rows], [["People", "Only you"], ["Connections", "GitHub and Railway. The key for the model works"], ["Limits and use", "13.2M of 60M tokens used this month, about $6 of $26"], ["Your account", "Signed in with GitHub"]])
         self.assertIn("Nothing yet", changed)
 
     def test_a_wrong_address_is_said_at_the_field_and_stays_there(self):
@@ -273,7 +273,7 @@ class Browser(unittest.TestCase):
         title, foot, words = self.got["choose"]
         self.assertEqual(title, INES + " can suggest goals")
         self.assertIn("Let them decide", foot)
-        self.assertIn("GitHub asks its owner first", words)
+        self.assertIn("For anybody else GitHub asks the owner, each time", words)
         self.assertEqual(self.got["reload"], "Let them decide")
         self.assertEqual(self.got["saved"], [INES + " can decide", "Back to people"])
 
@@ -297,14 +297,14 @@ class Browser(unittest.TestCase):
 
     def test_the_months_limit_is_changed_where_it_is_needed(self):
         title, words, foot = self.got["usage"]
-        self.assertEqual(title, "At most 60M tokens a month, about $26")
+        self.assertEqual(title, "At most 60M tokens a month for goals, about $26")
         self.assertIn("48M", words)
         self.assertEqual(foot, "Back to this goal")
         self.assertIn("$13 more than now", self.got["wish"][0])
         self.assertEqual(self.got["wish"][1].split("\n"), ["Set it to 90M", "Leave it at 60M"])
         self.assertEqual(self.got["wish"][2], "Limit for a month:90")
         self.assertIn("90M", self.got["month"][0])
-        self.assertEqual(self.got["month"][1:], ["At most 90M tokens a month, about $39", "13.2M of 90M tokens used, about $6 of $39"])
+        self.assertEqual(self.got["month"][1:], ["At most 90M tokens a month for goals, about $39", "13.2M of 90M tokens used, about $6 of $39"])
         self.assertEqual(self.got["budget"][0], "budget")
         self.assertIn("13.2M of 90M tokens used, up to 33.2M with this goal", self.got["budget"][1])
 
@@ -317,7 +317,7 @@ class Browser(unittest.TestCase):
 
     def test_disconnecting_says_what_goes_with_it_first(self):
         title, shown, words = self.got["links"]
-        self.assertEqual((title, shown), ("It can read your app, and change only its own copy", False))
+        self.assertEqual((title, shown), ("It can read your code, and change only its own copy", False))
         self.assertIn("the goal that is under way (6.8M tokens)", words)
         step, title, told, foot = self.got["cut"]
         self.assertEqual((step, title), ("links", "It cannot see your code"))
@@ -329,19 +329,19 @@ class Browser(unittest.TestCase):
         self.assertEqual((title, drawn, foot, after), ("It can no longer see your app.", 0, "Connect GitHub again", title))
         self.assertIn("Ended with GitHub, work deleted, Thursday. 6.8M tokens", did[0])
         self.assertIn("6.8M of 20M tokens", self.got["ended"])
-        self.assertEqual(self.got["again"], ["scan", "Your app works. Two things could be better."])
+        self.assertEqual(self.got["again"], ["scan", "Your app runs. Three things could be better."])
 
     def test_a_connection_that_ended_is_the_first_thing_at_home(self):
         self.assertEqual([t for t in self.got["lost"][0].split("\n") if t], ["Railway no longer lets it in", "Connect it again?"])
         self.assertEqual(self.got["lost"][1], "Connect Railway again")
-        self.assertIn("Broken when it last looked", self.got["lost"][2])
+        self.assertIn("May be broken", self.got["lost"][2])
         self.assertNotIn("Broken now", self.got["lost"][2])
         self.assertEqual(self.got["lost"][2].count("Since Wednesday"), 1)
 
-    def test_while_it_watches_nothing_is_disconnected(self):
+    def test_while_it_watches_only_the_key_can_go(self):
         self.assertIn("Right now it may change your app", self.got["watch"][0])
         self.assertIn("30 minutes at most", self.got["watch"][0])
-        self.assertEqual(self.got["watch"][1], 0)
+        self.assertEqual(self.got["watch"][1], 1)          # the key alone: the watching needs none
 
     def test_deleting_the_account_names_who_loses_their_way_in(self):
         self.assertIn("Three other people lose their way in", self.got["gone"])
