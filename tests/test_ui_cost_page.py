@@ -261,5 +261,13 @@ class Words(Page):
         self.assertEqual([self.call("percent", v) for v in (0, .001, .004, .5, .997, 1)], ["0%", "under 1%", "under 1%", "50%", "over 99%", "100%"])
 
 
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Turned(unittest.TestCase):
+    def test_the_rows_of_a_first_answer_are_set_upright_again(self):
+        run = subprocess.run(["node", "-e", "const L = require(process.argv[1]); process.stdout.write(JSON.stringify([L.upright({ now: 1, rows: [], turned: [[1, 2, 3], [4, 5, 6]] }), L.upright({ rows: [[7, 8]] })]))", str(LOGIC)],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(json.loads(run.stdout), [{"now": 1, "rows": [[1, 4], [2, 5], [3, 6]]}, {"rows": [[7, 8]]}])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -311,7 +311,7 @@ async function load() {
   try {
     const got = await Shell.read(Shell.ask('cost.json', log, log && log.collected_at));
     if (mine !== reads) return;
-    log = got.same ? Object.assign(log, { now: got.now }) : got;
+    log = got.same ? Object.assign(log, { now: got.now }) : L.upright(got);
     Shell.unread(null);
     // drawn again only when something changed, so the page does not move while it is read
     const seen = [log.collected_at, L.hour(log.now), log.brief].join();

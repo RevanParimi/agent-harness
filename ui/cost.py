@@ -121,7 +121,12 @@ def cost_data(path: Path = night.DB, seen: str | None = None, now: datetime | No
     now = now or datetime.now(timezone.utc)
     collected, rows = night.kept(path, "cost " + night.night_of(now), lambda: read_all(path, now))
     head = {"now": stamp(now), "collected_at": collected}
-    return {**head, "same": True} if seen and seen == collected else {**head, **rows, **({"brief": True, "sessions": [{**s, "text": s["text"] and night.LATER} if s["kind"] == "phase" else s for s in rows["sessions"]]}
+    if seen and seen == collected:
+        return {**head, "same": True}
+    if first and rows["rows"]:              # like figures side by side take less room on the way: turned back by the page (costlogic.js, `upright`)
+        head["turned"] = [list(column) for column in zip(*rows["rows"])]
+        rows = {**rows, "rows": []}
+    return {**head, **rows, **({"brief": True, "sessions": [{**s, "text": s["text"] and night.LATER} if s["kind"] == "phase" else s for s in rows["sessions"]]}
                                                                                       if first and any(s["kind"] == "phase" and s["text"] for s in rows["sessions"]) else {})}
 
 

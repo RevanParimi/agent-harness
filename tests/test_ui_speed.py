@@ -372,6 +372,8 @@ class First(unittest.TestCase):
             with self.subTest(read.__module__):
                 whole, first = read(self.path, now=self.now), read(self.path, now=self.now, first=True)
                 self.assertTrue(first.pop("brief"))
+                if "turned" in first:
+                    first["rows"] = [list(row) for row in zip(*first.pop("turned"))]
                 self.assertNotIn("brief", whole)
                 self.assertEqual({k: v for k, v in first.items() if k != rows}, {k: v for k, v in whole.items() if k != rows})
                 bare = lambda r: {**r, field: len(r[field] or "") if field == "took" else bool(r[field])}

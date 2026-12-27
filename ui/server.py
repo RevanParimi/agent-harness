@@ -190,7 +190,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.send(200, kind, body(), ETag=mark, Cache_Control="no-cache")
 
         def send_json(self, status: int, data: dict) -> None:
-            body = json.dumps(data, ensure_ascii=False).encode()
+            body = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
             packed = self.packs()                    # the list of all sessions is long
             self.send(status, "application/json; charset=utf-8", gzip.compress(body, 5) if packed else body, packed)
 

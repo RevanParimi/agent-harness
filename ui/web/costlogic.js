@@ -57,6 +57,12 @@
   }
 
   /* the rows as things with names; done once for a reading */
+  /* the first answer of a visit has the rows as columns (cost.py) */
+  function upright(data) {
+    const { turned, ...rest } = data;
+    return turned ? { ...rest, rows: turned[0].map((_, i) => turned.map(column => column[i])) } : data;
+  }
+
   const read = new WeakMap();
   function rowsOf(data) {
     if (read.has(data)) return read.get(data);
@@ -129,8 +135,9 @@
       const pool = g === 'when' ? left([], rows) : left([g]);
       const of = g === 'model' ? r => r.model : r => r.s[g];
       const there = [...new Set((g === 'when' ? [] : timed).map(of))];
+      const counted = key => { const from = g === 'when' && since(key, data.now); return new Set(pool.filter(r => g === 'when' ? r.hour >= from : of(r) === key).map(r => r.s)).size; };      // the time is worked out once, not for every row
       facets[g] = (g === 'when' ? KEYS.when : inOrder([...new Set([...there, ...f[g]])], KEYS[g])).map(key => ({ key, on: f[g].includes(key), ...(g === 'work' && key === 'unknown' ? { name: S.NO_TASK } : {}),
-        count: new Set(pool.filter(r => g === 'when' ? r.hour >= since(key, data.now) : of(r) === key).map(r => r.s)).size }));
+        count: counted(key) }));
     }
 
     const usd = costOf(seen), context = sum(seen, r => r.again + r.fresh);
@@ -230,7 +237,7 @@
     return out;
   }
 
-  const api = { view, told, hour: hourOf, barName, axis, dollars, percent, tokens, monday, plus, WENT, WEEKS_FROM };
+  const api = { upright, view, told, hour: hourOf, barName, axis, dollars, percent, tokens, monday, plus, WENT, WEEKS_FROM };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CostLogic = api;
 })(this);
