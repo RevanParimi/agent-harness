@@ -171,16 +171,19 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
     return sorted(out, key=lambda s: (s["start"], s["id"]), reverse=True)
 
 
+def read_list(path: Path, now: datetime) -> tuple[str | None, list[dict]]:
+    with contextlib.closing(night.connect(path)) as db:
+        db.execute("BEGIN")                  # one moment of the log
+        collected = last_reading(db)
+        return collected, rows_of(db, now, collected)
+
+
 def list_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None) -> dict:
     """Every session. `seen` is the reading the page already has: when the log is no newer, only that is said."""
     now = now or datetime.now(timezone.utc)
-    with contextlib.closing(night.connect(path)) as db:
-        db.execute("BEGIN")
-        collected = last_reading(db)
-        head = {"now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "budget": BUDGET}
-        if seen and seen == collected:
-            return {**head, "same": True}
-        return {**head, "sessions": rows_of(db, now, collected)}
+    collected, rows = night.kept(path, "sessions " + night.night_of(now), lambda: read_list(path, now))
+    head = {"now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "budget": BUDGET}
+    return {**head, "same": True} if seen and seen == collected else {**head, "sessions": rows}
 
 
 # ---------- one session ----------

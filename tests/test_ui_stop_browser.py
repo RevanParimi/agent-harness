@@ -270,7 +270,7 @@ class Browser(unittest.TestCase):
                 self.assertEqual(faults, [])
 
     def test_it_asks_for_its_own_files_and_raises_no_error(self):
-        self.assertLessEqual(set(self.got["asked"]), {"customer", "customer.css", "logic.js", "parts.js", "glass.js", "journey.js", "customer.js", "outfit.woff2", "icon-192.png"})
+        self.assertLessEqual(set(self.got["asked"]), {"customer", "customer.css", "app.js", "outfit.woff2", "icon-192.png"})
         self.assertEqual(self.got["errors"], [])
 
 

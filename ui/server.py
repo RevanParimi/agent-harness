@@ -6,18 +6,19 @@
 It listens on 127.0.0.1 only. code-server shows it, behind its own login, at
 <code-server address>/proxy/<port>/. It reads the log read-only (night.py, sessionlist.py, cost.py, decisions.py) and the planning file (plan.py; receipts.py also the repositories) and the machine's logs (health.py) and the triage's files (alerts.py) and the rules (rules.py) and the estimator's database (points.py, estimates.py, models.py, track.py), and writes nothing. One
 thing it starts: a requirement typed on the Estimate page is split into stories by a model (estimates.Splits), one at a time. The
-page asks no other site for anything. One request is served at a time, so it can never pile up
-threads. The font is the locked design's, kept outside this repository; without it the page uses
+page asks no other site for anything. A few requests are served at once, so that a file never waits for a
+reading of the log; the readings themselves go one at a time, and no more threads than that are ever made. The font is the locked design's, kept outside this repository; without it the page uses
 the device's own.
 """
 from __future__ import annotations
 
 import argparse
 import gzip
-import hashlib
 import json
 import sqlite3
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -33,6 +34,7 @@ import estimates  # noqa: E402
 import health  # noqa: E402
 import models  # noqa: E402
 import night  # noqa: E402
+import packs  # noqa: E402
 import plan  # noqa: E402
 import points  # noqa: E402
 import receipts  # noqa: E402
@@ -43,6 +45,8 @@ import track  # noqa: E402
 PORT = 8768
 LONGEST = 100_000        # bytes of what a page may send
 CLIENT_LIMIT_S = 10      # a client that sends nothing cannot hold the page
+AT_ONCE = 8              # requests served at once: the browser asks for six
+AHEAD_S = 60             # how often the server looks whether the log changed, to read it before somebody asks
 FONT = HERE.parents[1] / "harness-ui" / "fonts" / "outfit.woff2"
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -106,36 +110,86 @@ HEADERS = {
 }
 
 
+_packs: dict[Path, packs.Packs] = {}
+
+
+def app() -> packs.Packs:
+    return _packs.setdefault(HERE, packs.Packs(HERE / "web", [name for name, _ in FILES.values()]))
+
+
 def version() -> str:
     """Of the app's files as they are now: an app left open on a phone sees by it that it is out of date."""
-    found = hashlib.sha256()
-    for name in sorted({name for name, _ in FILES.values()}):
-        found.update(name.encode() + b"\0" + (HERE / "web" / name).read_bytes())
-    return found.hexdigest()[:12]
+    return app().look()
+
+
+class Few(HTTPServer):
+    """A fixed number of requests at once. What comes above it waits its turn, as everything did when there was one."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.pool = ThreadPoolExecutor(AT_ONCE, thread_name_prefix="page")
+
+    def process_request(self, request, client_address) -> None:
+        self.pool.submit(self.one, request, client_address)
+
+    def one(self, request, client_address) -> None:
+        try:
+            self.finish_request(request, client_address)
+        except Exception:  # noqa: BLE001 - as the base class does: one bad request ends alone
+            self.handle_error(request, client_address)
+        finally:
+            self.shutdown_request(request)
+
+    def handle_error(self, request, client_address) -> None:
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):      # a page that was left before its answer came
+            super().handle_error(request, client_address)
+
+    def server_close(self) -> None:
+        super().server_close()
+        self.pool.shutdown(wait=True, cancel_futures=True)
 
 
 def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_file: Path = plan.STATE, places: health.Places | None = None, estimator: Path = points.DB, split_call=None) -> HTTPServer:
     places = places or health.Places(db.parent.parent, product=receipts.root_of(plan_file))      # the harness's own logs lie beside its database
     splits = estimates.Splits(estimator, split_call)
+    readings = threading.Lock()              # one reading at a time: the machine has two processors, and what a reading keeps is not made twice
 
     class Handler(BaseHTTPRequestHandler):
         timeout = CLIENT_LIMIT_S
 
-        def send(self, status: int, kind: str, body: bytes, packed: bool = False) -> None:
+        def send(self, status: int, kind: str, body: bytes, packed: bool = False, **more: str) -> None:
             self.send_response(status)
             if packed:
                 self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            for name, value in HEADERS.items():
+            if status != 304:                        # there it would tell of an answer that is not sent
+                self.send_header("Content-Length", str(len(body)))
+            for name, value in {**HEADERS, **{k.replace("_", "-"): v for k, v in more.items()}}.items():
                 self.send_header(name, value)
             self.send_header("X-Harness-App", version())
             self.end_headers()
             self.wfile.write(body)
 
+        def packs(self) -> bool:
+            return "gzip" in self.headers.get("Accept-Encoding", "")
+
+        def send_packed(self, kind: str, body: bytes, **more: str) -> None:
+            """`body` is packed already; who cannot unpack it gets it plain."""
+            self.send(200, kind, body if self.packs() else gzip.decompress(body), self.packs(), **more)
+
+        def send_file(self, kind: str, body, packed: bool) -> None:
+            """A file of the app. The browser may keep it, and asks each time whether it is still the same: then only that is said, and nothing is sent again."""
+            mark = f'"{version()}"'
+            if self.headers.get("If-None-Match") == mark:
+                self.send(304, kind, b"", ETag=mark, Cache_Control="no-cache")
+            elif packed:
+                self.send_packed(kind, body(), ETag=mark, Cache_Control="no-cache")
+            else:
+                self.send(200, kind, body(), ETag=mark, Cache_Control="no-cache")
+
         def send_json(self, status: int, data: dict) -> None:
             body = json.dumps(data, ensure_ascii=False).encode()
-            packed = "gzip" in self.headers.get("Accept-Encoding", "")      # the list of all sessions is long
+            packed = self.packs()                    # the list of all sessions is long
             self.send(status, "application/json; charset=utf-8", gzip.compress(body, 5) if packed else body, packed)
 
         def do_GET(self) -> None:
@@ -193,14 +247,25 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
             elif url.path == "/session.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: sessionlist.one_data(db, ident), "The session cannot be worked out.")
+            elif url.path == "/app.js":
+                asked = parse_qs(url.query)
+                rest, page = "but" in asked, asked.get("but", asked.get("page", [""]))[0]
+                if page != "customer" and page not in packs.READS:
+                    self.send(404, "text/plain; charset=utf-8", b"Not here.\n")
+                else:
+                    self.send_file("text/javascript; charset=utf-8", lambda: app().once((page, rest), lambda: app().script(page, rest)), True)
             elif url.path in FILES:
                 name, kind = FILES[url.path]
-                body = (HERE / "web" / name).read_bytes()
                 if name.endswith(".html"):
-                    body = body.replace(b"{{version}}", version().encode())
-                self.send(200, kind, body)
+                    page = url.path.strip("/")
+                    body, runs = app().page(name, "tonight" if page in ("", "index.html") else page, url.query)
+                    self.send_packed(kind, body, Content_Security_Policy=HEADERS["Content-Security-Policy"] + (f"; script-src 'self' {runs}" if runs else ""))
+                elif kind == "image/png":
+                    self.send_file(kind, lambda: (HERE / "web" / name).read_bytes(), False)
+                else:
+                    self.send_file(kind, lambda: app().once(name, lambda: packs.packed((HERE / "web" / name).read_bytes())), True)
             elif url.path == "/outfit.woff2" and font.is_file():
-                self.send(200, "font/woff2", font.read_bytes())
+                self.send_file("font/woff2", font.read_bytes, False)
             else:
                 self.send(404, "text/plain; charset=utf-8", b"Not here.\n")
 
@@ -238,7 +303,8 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
 
         def answer(self, work, otherwise: str) -> None:
             try:
-                data = work()
+                with readings:
+                    data = work()
             except sessionlist.NotFound:
                 self.send_json(404, {"error": f"This {'summary' if self.path.startswith('/summary') else 'session'} is not in the log."})
                 return
@@ -263,7 +329,27 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
         def log_message(self, *args) -> None:   # one line a minute from an open page is noise
             pass
 
-    return HTTPServer(("127.0.0.1", port), Handler)
+    return Few(("127.0.0.1", port), Handler)
+
+
+def read_ahead(works: list, look, every: float = AHEAD_S, stop: threading.Event | None = None) -> None:
+    """Whenever what `look` gives has changed, every reading is made once, so that what is kept of it is there before a page asks.
+    A page does not wait for all of this, only for its own reading if that is being made just now (night.kept)."""
+    stop, was = stop or threading.Event(), None
+    while True:
+        try:
+            now = look()
+        except (OSError, sqlite3.Error):     # the log is gone for a moment: the page says it, not this
+            now = was
+        if now != was:
+            for work in works:
+                try:
+                    work()
+                except Exception:  # noqa: BLE001 - whoever opens that page is told
+                    pass
+        was = now
+        if stop.wait(every):
+            return
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -275,6 +361,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--estimator", type=Path, default=points.DB)
     args = ap.parse_args(argv)
     httpd = make_server(args.port, db=args.db, font=args.font, plan_file=args.plan, estimator=args.estimator)
+    db = args.db
+    works = [lambda: night.night_data(db), lambda: decisions.decisions_data(db), lambda: sessionlist.list_data(db), lambda: cost.cost_data(db),
+             lambda: receipts.receipts_data(db, args.plan), lambda: health.health_data(health.Places(db.parent.parent, product=receipts.root_of(args.plan))),
+             lambda: rules.rules_data(rules.Places(db.parent.parent, receipts.root_of(args.plan)))]
+    threading.Thread(target=read_ahead, args=(works, lambda: night.mark(db)), daemon=True).start()
     print(f"Tonight page on http://127.0.0.1:{httpd.server_address[1]}/", flush=True)
     try:
         httpd.serve_forever()

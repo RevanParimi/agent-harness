@@ -6,6 +6,7 @@ invented log, where Playwright is installed.
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -104,10 +105,12 @@ class Addresses(unittest.TestCase):
             conn.close()
 
     def test_every_page_address_brings_the_shell(self):
-        home = self.get("/")[1]
+        # each names itself, its script and what it reads first (tests/test_ui_speed.py); all else is the same
+        shell = lambda reply: (reply[0], re.sub(r'(?<=<meta name="(?:page)" content=")[^"]*|(?<=<meta name="first" content=")[^"]*|(?<=<title>)[^<]*|(?<=tabindex="-1">)[^<]*|(?<=app.js.page=)\w+', "", reply[1].decode()))
+        home = shell(self.get("/"))
         for page in server.PAGES:
-            self.assertEqual(self.get("/" + page), (200, home), page)
-        self.assertEqual(self.get("/sessions?night=2027-03-10"), (200, home))
+            self.assertEqual(shell(self.get("/" + page)), home, page)
+        self.assertEqual(self.get("/sessions?night=2027-03-10"), self.get("/sessions"))
 
     def test_an_address_that_is_no_page_is_not_found(self):
         for path in ("/nothing", "/sessions/", "/sessions/x", "/Sessions"):

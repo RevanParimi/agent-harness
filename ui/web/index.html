@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="version" content="{{version}}">
+<meta name="page" content="{{page}}">
+<meta name="first" content="{{first}}">
+<script>{const a=document.querySelector('meta[name=first]').content;window.First=a?{address:a,reply:fetch(a,{cache:'no-store',signal:AbortSignal.timeout(20000)})}:null;a&&First.reply.catch(()=>{})}</script>
+<link rel="preload" href="outfit.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#B9B4E6">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">

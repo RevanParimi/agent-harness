@@ -109,14 +109,19 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> dic
     }
 
 
+def read_all(path: Path, now: datetime) -> tuple[str | None, dict]:
+    with contextlib.closing(night.connect(path)) as db:
+        db.execute("BEGIN")                  # one moment of the log
+        collected = sessionlist.last_reading(db)
+        return collected, rows_of(db, now, collected)
+
+
 def cost_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None) -> dict:
     """`seen` is the reading the page already has: when the log is no newer, only that is said."""
     now = now or datetime.now(timezone.utc)
-    with contextlib.closing(night.connect(path)) as db:
-        db.execute("BEGIN")
-        collected = sessionlist.last_reading(db)
-        head = {"now": stamp(now), "collected_at": collected}
-        return {**head, "same": True} if seen and seen == collected else {**head, **rows_of(db, now, collected)}
+    collected, rows = night.kept(path, "cost " + night.night_of(now), lambda: read_all(path, now))
+    head = {"now": stamp(now), "collected_at": collected}
+    return {**head, "same": True} if seen and seen == collected else {**head, **rows}
 
 
 def main(argv: list[str] | None = None) -> int:

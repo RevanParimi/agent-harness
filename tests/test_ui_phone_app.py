@@ -96,9 +96,10 @@ class Served(unittest.TestCase):
         text = (WEB / "sw.js").read_text()
         kept = re.search(r"const APP = \[(.*?)\]", text, re.S).group(1)
         names = set(re.findall(r"'([^']+)'", kept))
-        files = {n for n, _ in server.FILES.values()} - {"index.html", "customer.html", "sw.js"}
-        self.assertEqual(names, files | {"./", "customer", "outfit.woff2"})        # the two pages by their addresses
-        self.assertNotIn("night.json", names)
+        files = {n for n, _ in server.FILES.values() if not n.endswith(".js")} - {"index.html", "customer.html"}
+        packs = {"app.js?page=tonight", "app.js?but=tonight", "app.js?page=customer"}          # every script is in one of these (tests/test_ui_speed.py)
+        self.assertEqual(names, files | packs | {"./", "customer", "outfit.woff2"})        # the two pages by their addresses
+        self.assertFalse([n for n in names if "json" in n])
 
 
 class Behind(Page):

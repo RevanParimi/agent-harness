@@ -79,8 +79,16 @@ def ist(day: str, clock: str) -> int:
     return int(datetime.fromisoformat(f"{day}T{clock}").replace(tzinfo=IST).timestamp())
 
 
+OFFSET_S, DAY_S = 19_800, 86_400          # the owner's clock runs 5 h 30 ahead and is never changed, so a sample's day is a division
+
+
+@functools.lru_cache(maxsize=4096)
+def named_day(n: int) -> str:
+    return (date(1970, 1, 1) + timedelta(days=n)).isoformat()
+
+
 def day_of(when: float) -> str:
-    return datetime.fromtimestamp(when, IST).date().isoformat()
+    return named_day(int((when + OFFSET_S) // DAY_S))
 
 
 def begin(day: str) -> int:
@@ -92,7 +100,7 @@ def at(when: float) -> str:
 
 
 def slot(when: float) -> int:
-    return int((when - begin(day_of(when))) // (SLOT_MIN * 60))
+    return int((when + OFFSET_S) % DAY_S // (SLOT_MIN * 60))
 
 
 # --- what is largest, in words -----------------------------------------------------------------

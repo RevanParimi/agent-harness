@@ -458,7 +458,7 @@ class Browser(unittest.TestCase):
                 self.assertEqual(faults, [])
 
     def test_it_asks_for_its_own_files_and_nothing_else(self):
-        own = {"GET " + n for n in ("customer", "customer.css", "logic.js", "parts.js", "glass.js", "journey.js", "customer.js", "outfit.woff2", "icon-192.png")}
+        own = {"GET " + n for n in ("customer", "customer.css", "app.js", "outfit.woff2", "icon-192.png")}
         self.assertLessEqual(set(self.got["asked"]), own)
 
     def test_no_error_was_raised(self):

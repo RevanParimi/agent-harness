@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import agentlog  # noqa: E402
 import cost  # noqa: E402
+import night  # noqa: E402
 import server  # noqa: E402
 from test_ui_night import when  # noqa: E402
 from test_ui_sessions import NOW, Log  # noqa: E402
@@ -205,6 +206,7 @@ class Reading(Cost):
         status, data = ask("/cost.json")
         self.assertEqual((status, data["rows"][0][7]), (200, 9))
         self.assertTrue(ask("/cost.json?seen=2027-03-11T03:50:00Z")[1]["same"])
+        night._kept.clear()                  # what was read before is held while the log stays as it is
         with mock.patch.object(cost, "rows_of", side_effect=ValueError("no")), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(ask("/cost.json"), (503, {"error": "The cost cannot be worked out."}))
 

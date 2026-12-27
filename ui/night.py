@@ -15,6 +15,7 @@ import json
 import re
 import sqlite3
 import sys
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -86,6 +87,40 @@ def connect(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(f"file:{quote(str(Path(path).resolve()))}?mode=ro", uri=True, timeout=10)
     db.row_factory = sqlite3.Row
     return db
+
+
+def mark(path: Path) -> tuple:
+    """Changes with every change of the log: SQLite's own count of them in the file's head, and the file beside it that holds what is not in it yet."""
+    path = Path(path)
+    try:
+        with path.open("rb") as f:
+            f.seek(24)
+            count = f.read(4)
+        beside = path.with_name(path.name + "-wal")
+        return (count, *((s.st_mtime_ns, s.st_size, s.st_ino) for s in (p.stat() for p in (path, beside) if p.exists())))
+    except OSError as exc:                   # said as any other log that cannot be read
+        raise sqlite3.OperationalError("unable to open database file") from exc
+
+
+_kept: dict[tuple, tuple] = {}
+_making: dict[str, threading.RLock] = {}      # per reading: whoever asks while it is made waits for it, and nobody makes it twice
+
+
+def kept(path: Path, what: str, make):
+    """What `make` reads from the log and works out, held until the log changes: it takes a second or two, and every page would wait for it.
+    `make` opens the log itself, after the mark is taken: so a change during the work is read next time, and what is held is of one moment.
+    What depends on the time belongs in `what`, or is worked out after it; nobody may change what comes back."""
+    key = (str(Path(path).resolve()), what)
+    with _making.setdefault(what.split()[0], threading.RLock()):
+        now = mark(path)
+        found = _kept.get(key)
+        if found is None or found[0] != now:
+            found = (now, make())
+            for old, (then, _) in list(_kept.items()):
+                if old[0] != key[0] or then != now:
+                    _kept.pop(old, None)
+            _kept[key] = found
+    return found[1]
 
 
 def is_manual(title: str) -> bool:

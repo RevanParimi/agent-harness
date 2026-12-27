@@ -133,11 +133,18 @@ def rows_of(db: sqlite3.Connection) -> list[dict]:
     return rows
 
 
-def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
-    rows = rows_of(db)
-    fate = fates(rows)
-    give_lanes(rows)
+def read_all(path: Path) -> tuple[str | None, list[dict], dict[int, tuple[str, int, bool]]]:
+    """The log's last reading, every summary, and what became of each question: all that does not depend on the time."""
+    def read():
+        with contextlib.closing(night.connect(path)) as db:
+            db.execute("BEGIN")              # one moment of the log
+            collected, rows = sessionlist.last_reading(db), rows_of(db)
+        give_lanes(rows)
+        return collected, rows, fates(rows)
+    return night.kept(path, "summaries", read)
 
+
+def entries_of(rows: list[dict], fate: dict[int, tuple[str, int, bool]], now: datetime) -> list[dict]:
     out = []
     for i, row in enumerate(rows):
         if not row["took"] and not row["asked"]:
@@ -162,20 +169,16 @@ def entries_of(db: sqlite3.Connection, now: datetime) -> list[dict]:
 def decisions_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None) -> dict:
     """`seen` is the reading the page already has: when the log is no newer, only that is said."""
     now = now or datetime.now(timezone.utc)
-    with contextlib.closing(night.connect(path)) as db:
-        db.execute("BEGIN")
-        collected = sessionlist.last_reading(db)
-        head = {"now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "open_days": OPEN_DAYS}
-        if seen and seen == collected:
-            return {**head, "same": True}
-        return {**head, "entries": entries_of(db, now)}
+    collected, rows, fate = read_all(path)
+    head = {"now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "open_days": OPEN_DAYS}
+    return {**head, "same": True} if seen and seen == collected else {**head, "entries": entries_of(rows, fate, now)}
 
 
 def elsewhere(path: Path, day: str, now: datetime | None = None) -> int:
     """How many questions of a night have no answer on record and are not on Tonight, which knows only the autopilot's."""
-    with contextlib.closing(night.connect(path)) as db:
-        return sum(e["night"] == day and not e["session"] and bool(e["asks"]) and e["asks"]["state"] in ("open", "old")
-                   for e in entries_of(db, now or datetime.now(timezone.utc)))
+    _, rows, fate = read_all(path)
+    return sum(e["night"] == day and not e["session"] and bool(e["asks"]) and e["asks"]["state"] in ("open", "old")
+               for e in entries_of(rows, fate, now or datetime.now(timezone.utc)))
 
 
 def parts_of(body: str) -> list[dict]:
@@ -191,8 +194,7 @@ def parts_of(body: str) -> list[dict]:
 
 
 def summary_data(path: Path, ident: str) -> dict:
-    with contextlib.closing(night.connect(path)) as db:
-        row = next((r for r in rows_of(db) if r["id"] == ident), None)
+    row = next((r for r in read_all(path)[1] if r["id"] == ident), None)
     if not row:
         raise sessionlist.NotFound(ident)
     return {"id": row["id"], "at": row["ts"], **{k: row[k] for k in ("name", "step", "work", "kind", "session")}, "parts": parts_of(row["body"])}

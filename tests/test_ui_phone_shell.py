@@ -232,7 +232,7 @@ const NIGHT = '?night=2025-03-09';
   await p.goto(base + NIGHT); await ready(p);
   await p.evaluate(() => navigator.serviceWorker.ready);
   await p.waitForFunction(async () => (await (await caches.open('harness-app')).keys()).length > 10);
-  out.kept = await p.evaluate(async () => (await Promise.all((await caches.keys()).map(async k => (await (await caches.open(k)).keys()).map(r => new URL(r.url).pathname)))).flat());
+  out.kept = await p.evaluate(async () => (await Promise.all((await caches.keys()).map(async k => (await (await caches.open(k)).keys()).map(r => new URL(r.url)).map(u => u.pathname + u.search)))).flat());
   await c.setOffline(true);
   await p.goto(base + NIGHT); await ready(p);
   out.cold = [await text(p, 'h1'), ...await said(), await see(p, '#page .grid')];
@@ -407,7 +407,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(screen, "What may it use?")
 
     def test_no_reading_of_the_log_is_kept_on_the_phone(self):
-        self.assertIn("/shell.js", self.got["kept"])
+        self.assertIn("/app.js?page=tonight", self.got["kept"])
+        self.assertIn("/app.js?but=tonight", self.got["kept"])
         self.assertFalse([p for p in self.got["kept"] if "json" in p])
 
     def test_it_can_be_put_on_the_home_screen(self):

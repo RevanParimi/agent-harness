@@ -382,7 +382,7 @@ class Apart(unittest.TestCase):
                 reply = conn.getresponse()
                 body = reply.read().decode()
                 self.assertEqual(reply.status, 200)
-                self.assertIn("customer.js", body)
+                self.assertIn("app.js?page=customer", body)
                 self.assertNotIn("{{version}}", body)
                 conn.close()
             finally:

@@ -5,9 +5,8 @@
    The network always comes first; the kept copy is used only when there is no answer. The copy is changed as a
    whole, when every file of one version has arrived, so old and new files are never mixed. */
 'use strict';
-const APP = ['./', 'page.css', 'logic.js', 'pages.js', 'parts.js', 'glass.js', 'shell.js', 'tonight.js',
-  'sessionlogic.js', 'sessions.js', 'costlogic.js', 'cost.js', 'decisionlogic.js', 'decisions.js', 'trendlogic.js', 'trends.js',
-  'tasklogic.js', 'tasks.js', 'prooflogic.js', 'proof.js', 'healthlogic.js', 'health.js', 'alertlogic.js', 'alerts.js', 'rulelogic.js', 'rules.js', 'pointlogic.js', 'points.js', 'estimatelogic.js', 'estimate.js', 'modellogic.js', 'models.js', 'recordlogic.js', 'record.js', 'customer', 'customer.css', 'journey.js', 'customer.js', 'app.webmanifest',
+// all scripts in the two pieces of the first page (ui/packs.py); any other page's two pieces hold the same scripts, so these stand in for them
+const APP = ['./', 'page.css', 'app.js?page=tonight', 'app.js?but=tonight', 'customer', 'customer.css', 'app.js?page=customer', 'app.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-full.png', 'outfit.woff2'];
 const KEPT = 'harness-app';
 const address = name => new URL(name, registration.scope).href;
@@ -22,7 +21,9 @@ async function keep() {
     const reply = await fetch(address(name), { cache: 'no-store' });
     version = version || versionOf(reply);
     if (!version || versionOf(reply) !== version) return;
-    if (reply.ok) all.push([name, new Response(await reply.arrayBuffer(), { headers: reply.headers })]);
+    const headers = new Headers(reply.headers);
+    for (const gone of ['Content-Encoding', 'Content-Length']) headers.delete(gone);          // it is kept unpacked
+    if (reply.ok) all.push([name, new Response(await reply.arrayBuffer(), { headers })]);
     else if (name !== 'outfit.woff2') return;                 // the page does without the font
   }
   const box = await caches.open(KEPT);
@@ -31,7 +32,8 @@ async function keep() {
 
 /* every address of the harness's own pages is one page; the customer's screens are another */
 const pageOf = url => address(new URL(url).pathname.endsWith('/customer') ? 'customer' : './');
-const kept = async request => (await caches.open(KEPT)).match(request.mode === 'navigate' ? pageOf(request.url) : request.url);
+const standIn = url => url.replace(/(\/app\.js\?(?:page|but)=)(?!customer$)\w+$/, '$1tonight');
+const kept = async request => (await caches.open(KEPT)).match(request.mode === 'navigate' ? pageOf(request.url) : standIn(request.url));
 
 async function answer(event) {
   const { request } = event;
@@ -49,6 +51,6 @@ async function answer(event) {
 addEventListener('install', event => { skipWaiting(); event.waitUntil(keep()); });
 addEventListener('fetch', event => {
   const { request } = event;
-  const app = request.mode === 'navigate' || APP.some(name => name !== './' && address(name) === request.url);
+  const app = request.mode === 'navigate' || APP.some(name => name !== './' && address(name) === standIn(request.url));
   if (request.method === 'GET' && app) event.respondWith(answer(event));
 });

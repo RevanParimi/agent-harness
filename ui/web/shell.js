@@ -216,12 +216,20 @@ const PATIENCE_MS = 20000;
 const failure = (message, away) => Object.assign(new Error(message), { away });
 const reload = () => location.reload();
 
+/* The page's own first reading was asked for by the first words of index.html, while the scripts were still on their way. It is taken once,
+   and only by who asks for the very same. */
+function early(address) {
+  const first = root.First;
+  root.First = null;
+  return first && first.address === address ? first.reply : null;
+}
+
 /* Every page reads through this. With `send` it asks for something to be done (the server takes that from this page only). It gives the answer, or fails with words for the owner. `away`: nothing is wrong
    with the log, the phone just does not reach it. */
 async function read(address, send) {
   let reply;
   try {
-    reply = await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE_MS),
+    reply = await (!send && early(address)) || await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE_MS),
       ...(send && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harness-Page': current.id }, body: JSON.stringify(send) }) });
   } catch (error) {
     throw failure(!navigator.onLine ? 'You are offline.' : error.name === 'TimeoutError' ? 'The harness does not answer.' : 'The harness cannot be reached.', 'reach');
@@ -334,6 +342,35 @@ async function back(e) {
   if (mine === arrivals && e.state && e.state.y) scrollTo(0, e.state.y);     // once the page is tall again
 }
 
+/* ---------- the scripts of the other pages ----------
+   The first page comes with its own script and what that leans on (ui/packs.py). The others come once it stands, or at once when one of
+   them is gone to before that. */
+let others = null;
+const FIRST_PAGE = $('meta[name=page]').content;
+function rest() {
+  others = others || new Promise((done, fail) => {
+    const script = document.createElement('script');
+    script.src = 'app.js?but=' + FIRST_PAGE;
+    script.onload = done;
+    script.onerror = () => { others = null; script.remove(); fail(failure(navigator.onLine ? 'The harness cannot be reached.' : 'You are offline.', 'reach')); };
+    document.head.append(script);
+  });
+  return others;
+}
+/* a page whose script is not here yet: said, brought, then entered as any other */
+async function bring(page, kept) {
+  headline(`Opening ${page.name}…`);
+  try { await rest(); } catch (error) {
+    if (current !== page) return;
+    headline(`${page.name} cannot be shown.`);
+    unread(error);
+    return;
+  }
+  if (current !== page) return;
+  unread(null);
+  if (own().open) return own().open(kept);
+}
+
 /* "busy" until the page has read what it shows, or has said that it could not. `done` is the promise of that */
 let readings = 0;
 function reading(done) {
@@ -365,7 +402,7 @@ function enter(kept) {
   carry(carried);
   away(false);
   if (!current.ready) notBuilt();
-  const done = own().open && own().open(kept);
+  const done = own().open ? own().open(kept) : current.ready && bring(current, kept);
   if (current !== Pages.list[0]) pulse();                // after the page's own reading: the server answers one at a time
   return done;
 }
@@ -388,7 +425,7 @@ async function pulse() {
   status(got ? Logic.view(got).runLine : why);
 }
 
-const tick = () => Promise.all([own().tick && own().tick(), current && current !== Pages.list[0] && pulse()]);
+const tick = () => Promise.all([own().tick ? own().tick() : current && current.ready && !own().open && reading(bring(current)), current && current !== Pages.list[0] && pulse()]);
 
 /* ---------- on the phone's home screen ---------- */
 
@@ -453,9 +490,10 @@ function start() {
   for (const change of ['online', 'offline']) addEventListener(change, tick);
   const ready = document.fonts.load('500 14px F').catch(() => {});
   // the page first, then the glass behind it: drawing the glass can take a second without a graphics chip
-  ready.then(() => arrive()).then(() => requestAnimationFrame(() => setTimeout(glass, 0)));
-  // so that it opens with no connection too (sw.js: the app's files, never the log)
-  if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Nothing that can wait shares the line with what the page needs: the other pages' scripts come after it, and then the phone's own copy of
+  // the app, so that it opens with no connection too (sw.js: the app's files, never the log)
+  ready.then(() => arrive()).then(() => requestAnimationFrame(() => setTimeout(glass, 0))).then(() => rest().catch(() => {}))
+    .then(() => { if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 
 root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, unread, behind, reading, filters, title, headline, badge, status };
