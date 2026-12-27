@@ -130,7 +130,7 @@ const ANSWERS = ['The new version is out', 'Your app answers'];
 const DOWN = { fault: 'Your app did not answer any more.', mended: 'Starting your app with this change is now a check of its own.' };
 const goals = [
   { id: 'mail', part: 'mail', title: 'Order emails may not arrive',
-    seen: 'The app still calls an address that the mail service has closed. Whether emails go out all the same, it cannot see.',
+    seen: 'The app still calls an address that the mail service has closed. We cannot see whether emails go out all the same.',
     words: 'Make sure every order gets its email, and show me if one fails.',
     doneWhen: ['A test order gets its email within a minute', 'If an email fails, it stands beside its order'],
     leaves: 'Prices, payments and your customers’ data',
@@ -145,7 +145,7 @@ const goals = [
     live: [...ANSWERS, 'No new errors', '2 orders so far, 2 emails arrived'],
     proof: '9 orders since, 9 emails arrived', left: 'Whoever ordered before this may have got no email. It did not write to them; your app can list those orders for you.',
     known: { title: 'Order emails do not go out', seen: 'Your app reports that it cannot send them. It still calls an address that the mail service has closed.', today: 'A customer orders, and no email comes.' },
-    blind: { ...DOWN, live: ANSWERS, proof: 'A test order got its email after 8 seconds', unseen: 'Whether the emails reach your customers. Order something yourself and look, or let your app report it.' } },
+    blind: { ...DOWN, live: ANSWERS, proof: 'A test order got its email after 8 seconds', mine: 'I ordered, and the email came', unseen: 'Whether the emails reach your customers. Order something yourself and look, or let your app report it.' } },
   { id: 'report', part: 'report', title: 'When something fails, nobody hears of it',
     seen: 'Your app writes its errors into a log at Railway. We may only look at Railway, and it does not show us that log.',
     words: 'Let my app report its errors, so that I hear when something fails.',
@@ -176,7 +176,7 @@ const goals = [
     returns: 'No copy is made at night any more.', stays: 'Copies already made stay.', bill: 'The copies need space at Railway: under $1 a month.',
     live: [...ANSWERS, 'No new errors', 'The first copy is made'],
     proof: 'First copy restored: 2,318 of 2,318 orders', left: 'Orders lost before today cannot be brought back. The first nightly copy comes at 03:00.',
-    blind: { ...DOWN, live: ANSWERS, worst: 'A night has no copy, and nobody notices.', proof: '500 of 500 made-up orders came back', unseen: 'Whether the copy is made each night. Look at Railway tomorrow, or let your app report it.' } },
+    blind: { ...DOWN, live: ANSWERS, worst: 'A night has no copy, and nobody notices.', proof: '500 of 500 made-up orders came back', mine: 'I looked, and the copy is there', unseen: 'Whether the copy is made each night. Look at Railway tomorrow, or let your app report it.' } },
   { id: 'speed', part: 'shop', title: 'The order page is slow on a phone',
     seen: 'It loads 38 photos at full size, 64 MB, before it shows the menu.',
     words: 'Make the order page open in under 3 seconds on a phone.',
@@ -209,7 +209,7 @@ const goals = [
     returns: 'Customers can no longer choose a time.', stays: 'The new field and the times in it stay.', bill: 'Your bill at Railway stays as it is.',
     live: [...ANSWERS, 'No new errors', '2 orders so far, both with a time'],
     proof: '9 orders since, 8 with a pick-up time', left: 'It does not limit how many people choose the same half hour. That would be another goal.',
-    blind: { ...DOWN, live: ANSWERS, proof: 'Ordered once for each of the 20 half hours', unseen: 'Whether your customers choose a time. You see it beside each order, or let your app report it.' } },
+    blind: { ...DOWN, live: ANSWERS, proof: 'Ordered once for each of the 20 half hours', mine: 'I see the times beside the orders', unseen: 'Whether your customers choose a time. You see it beside each order, or let your app report it.' } },
 ];
 /* a Viewer at Railway sees no errors: only an app that reports them itself is heard */
 const reports = state => !!state.done && state.done.includes('report');          // a goal put aside carries only its own fields
@@ -289,6 +289,9 @@ const TOLD = {
   heard: 'That helps: your app could not send an email. Names in the lines were blanked out before it read them.',
   unheard: 'It could not tell from these lines what is wrong. Nothing was kept of them.',
   known: 'Good. It works on from where it stopped.',
+  handed: 'Taken off your list. The change and its files are kept, under “What it did”.',
+  confirmed: 'Good, then it works. You saw it yourself, and that counts.',
+  opens: 'Example: here platform.claude.com opens, in a page of its own.',
   'off-code': 'GitHub is disconnected. It can no longer read your code, and what it had read is deleted.',
   'off-cloud': 'Railway is disconnected. It can no longer see whether your app runs, and what it had read is deleted.',
   empty: 'Write what it should do first. One sentence is enough.',
@@ -296,7 +299,7 @@ const TOLD = {
   next: 'Kept as the next one. It does one goal at a time; you start this one when you are ready.',
   dropped: 'Taken off your list.',
   'no-write': 'GitHub gave no right to write. Nothing went live, and the change still waits for you.',
-  'asked-write': `GitHub has asked the owner of ${REPO}. We email you when they answer. Then tap “Put it live” again.`,
+  'asked-write': `GitHub has asked the owner of ${REPO}. We email you when they answer. Then you put it live here.`,
   'no-undo': 'GitHub gave no right to write. Nothing was undone, and the change is still live.',
   'no-words': 'Write what should be different. One sentence is enough.',
   you: 'This is your own address. You are here already.',
@@ -304,8 +307,8 @@ const TOLD = {
 };
 /* the same, with a name or a number in it */
 const SAYS = {
-  runs: s => `Noted: your app runs at ${s.runs}. We count who asks for it. Until it can be connected, it can read your code and work on a copy, but put nothing live.`,
-  'no-live': s => `Your app runs at ${s.runs}, which cannot be connected yet. So nothing can go live from here. The change is kept.`,
+  runs: s => `Noted: your app runs at ${runsAt(s)}. We count who asks for it. Until it can be connected, it can read your code and work on a copy, but put nothing live.`,
+  'no-live': s => `Your app runs at ${runsAt(s)}, which cannot be connected yet. So nothing can go live from here. The change is kept.`,
   'invited-host': s => `We sent ${s.host} a link. It works once, for 7 days, and only for this address.`,
   'host-here': s => `${s.host} is here now.`,
   'host-own': s => `${s.host} owns this app too now, and can connect it.`,
@@ -376,7 +379,7 @@ const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null
   goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], note: '', about: [], held: false, stopped: false, fell: null, paid: 0, recheck: false, stands: null,
   end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '', gone: null, tested: false,
   asker: null, people: [], who: null, guest: { mail: '', role: 'look' }, wish: null, month: MONTH, lost: null, cut: false, acts: [], turn: 0, was: null,
-  key: null, hub: false, place: null, host: null, codeBy: null, runs: null, failing: false, pasted: '', tried: null, since: {}, todo: {} });
+  key: null, hub: false, place: null, host: null, codeBy: null, runs: null, failing: false, pasted: '', tried: null, since: {}, todo: {}, pending: null, confirmed: [] });
 
 /* the step of the path that a screen belongs to */
 const stepOf = id => { const of = subs[id] ? subs[id].of : id; return of === 'home' ? HOME : find(of); };
@@ -393,7 +396,7 @@ const wordsOf = state => state.words || goalOf(state).words;
 const needs = state => +(goalOf(state).uses + AGAIN.tokens * state.sent).toFixed(1);
 const over = state => needs(state) > state.limit;
 /* what a new run begins with */
-const FRESH = { from: 0, sent: 0, said: [], note: '', about: [] };
+const FRESH = { from: 0, sent: 0, said: [], note: '', about: [], asked: null };
 
 /* The stretch of work that is under way: from what was used to where it is done or stopped, how far it is when it is shown,
    and how long it takes. What was used never gets less. */
@@ -446,7 +449,7 @@ const changed = state => [...state.said.map(w => w.it ? `Put right after it brok
 /* it goes back to work, from what was used; the limit is asked about when it is reached */
 function again(state, word) {
   const n = needs(state), log = state.end && n > state.paid ? { log: [...state.log, entry(state, state.end, n)], paid: n } : {};          // that it was undone, or broke, is said there also when it goes on at once
-  return ['working', { ...state, ...log, from: n, sent: state.sent + 1, said: [...state.said, word], end: null, ...(word.it ? {} : { note: '', about: [] }) }];          // words not sent yet are kept
+  return ['working', { ...state, ...log, from: n, sent: state.sent + 1, said: [...state.said, word], end: null, asked: null, ...(word.it ? {} : { note: '', about: [] }) }];          // words not sent yet are kept
 }
 function backSays(state) {
   const more = needs({ ...state, sent: state.sent + 1 });
@@ -486,7 +489,7 @@ function byHand(state) {
 /* ---------- one goal after the other, and the month ---------- */
 
 /* what belongs to one goal; the rest of the state belongs to the customer */
-const RUN = ['goal', 'asker', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'note', 'about', 'held', 'stopped', 'fell', 'paid', 'recheck', 'was', 'stands'];
+const RUN = ['goal', 'asker', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'note', 'about', 'held', 'stopped', 'fell', 'paid', 'recheck', 'was', 'stands', 'asked'];
 const packed = state => Object.fromEntries(RUN.map(k => [k, state[k]]));
 
 /* millions used by a goal that stands there */
@@ -550,7 +553,7 @@ const away = state => touched(state) ? keep(state) : restored(state);
 function ended(state) {
   if (state.end === 'stopped') return restored({ ...state, kept: [...state.kept, { ...packed(state), stopped: true, stands: null }] });
   if (['undone', 'broke'].includes(state.end)) return restored(fallen(state, state.end));
-  return restored({ ...state, done: state.end === 'live' ? [...state.done, state.goal] : state.done, failing: state.failing || (state.end === 'live' && state.goal === 'report'), log: [...state.log, entry(state, state.end, used(state))] });
+  return restored({ ...state, done: ['live', 'handed'].includes(state.end) ? [...state.done, state.goal] : state.done, failing: state.failing || (state.end === 'live' && state.goal === 'report'), log: [...state.log, entry(state, state.end, used(state))] });
 }
 /* undone, or put back by itself: the log says so once, and the work waits at home with what was paid for it */
 function fallen(state, fell) {
@@ -586,9 +589,9 @@ const working = state => state.stands && state.goal;
 const open = state => goals.filter(g => !g.own && !state.done.includes(g.id) && g.id !== working(state)).map(g => as(state, g));
 const COUNT = ['No', 'One', 'Two', 'Three', 'Four'];
 function homeSays(state) {
-  if (state.stands === 'approve') return { asks: state.sent ? state.said.at(-1).it ? 'Put right. It waits for you.' : 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.', title: wordsOf(state) };
+  if (state.stands === 'approve') return { asks: nowhere(state) ? 'Done on a copy. We cannot put it live.' : state.asked ? `Asked. It waits for ${askedOf(state)}.` : state.sent ? state.said.at(-1).it ? 'Put right. It waits for you.' : 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.', title: wordsOf(state) };
   if (state.stands === 'limit') return { asks: `It stopped at your limit, ${tokens(state.limit)}`, title: 'May it go on?' };
-  if (keyTrouble(state)) return { refused: { asks: 'Anthropic no longer takes your key', title: 'Put in a new one?' }, full: { asks: 'Your own limit at Anthropic is reached', title: 'Raise it there, then go on' } }[state.key] || { asks: 'It stopped: there is no key for the model', title: 'Put one in?' };
+  if (keyTrouble(state)) return { refused: { asks: 'Anthropic no longer takes your key', title: 'Put in a new one?' }, full: { asks: 'Your own limit at Anthropic is reached', title: 'Raise it there, then go on' } }[state.key] || { asks: state.stands ? 'It stopped: there is no key for the model' : 'There is no key for the model', title: 'Put one in?' };
   if (state.cut) return { title: ready(state) ? 'GitHub is connected again. It has not read your app yet.' : state.code === 'all' ? 'GitHub is connected again. Which one is your app?' : 'It can no longer see your app.' };
   if (state.lost && !state.stands) return { asks: 'Railway no longer lets it in', title: 'Connect it again?' };
   const all = open(state), n = all.length, mail = all.some(g => g.id === 'mail'), still = !mail ? '' : state.failing ? 'Order emails still do not go out. ' : 'Order emails may still not arrive. ';
@@ -615,7 +618,7 @@ function ahead(state) {
 }
 /* counts of the live app: only the app itself can tell them. Until then it says that it cannot see, and never a zero */
 function liveSays(state) {
-  if (!reports(state)) return 'It cannot see errors yet.';
+  if (!reports(state)) return 'It cannot see errors yet.' + (state.done.some(id => unsure(state, id)) ? ' A grey tick: changed, but nobody has seen yet that it works.' : '');
   if (state.stands === 'watching' && state.goal === 'mail') return 'Since it went live: 2 orders, 2 emails arrived';
   return `Last hour: 9 orders, ${state.done.includes('mail') ? '9 emails sent, no new errors' : 'and no email sent'}`;
 }
@@ -628,11 +631,19 @@ const roleOf = id => ROLES.find(r => r.id === id);
 const mine = state => (state.by === 'email' && state.mail) || MAIL;
 /* a connection that comes back, once there are settings */
 const gotCode = (state, how = '') => state.cut ? did(state, 'You connected GitHub again' + how) : state;
+/* whom a yes waits for, once they were asked; and whether the undo that is open was asked for */
+const askedOf = state => yesBy(state) || `the owner of ${REPO}`;
+const undoAsked = state => !!state.pending && state.pending === shown(state).goal;
+/* where it runs, when we cannot reach it there; and whether a change can go live at all */
+const runsAt = state => state.runs === 'Somewhere else' ? 'another place' : state.runs;
+const nowhere = state => !!state.runs && !state.cloud;
+/* live, or handed over, and nobody has seen that it works: not the app's own report, and not the customer */
+const unsure = (state, id) => !state.confirmed.includes(id) && (!!as(state, goals.find(g => g.id === id)).unseen || (state.log.findLast(e => e.goal === id) || {}).end === 'handed');
 const hasKey = state => state.key === 'on';
 /* its goal stands still for want of a key; checks alone use no tokens and need none */
 const stuck = state => state.stands === 'working' && !hasKey(state) && !state.recheck;
 /* the key is what home asks about first; not while a change waits for a yes, or is watched: those need no key */
-const keyTrouble = state => !state.cut && (stuck(state) || (!state.stands && ['refused', 'full'].includes(state.key)));
+const keyTrouble = state => !state.cut && (stuck(state) || (!state.stands && ['off', 'refused', 'full'].includes(state.key)));
 const waitsForKey = state => !hasKey(state) && !state.recheck;          // the same, seen from the screen of the work itself
 const joined = (state, which) => ({ ...state, since: { ...state.since, [which]: today(state) } });
 const tidy = (todo, which) => Object.fromEntries(Object.entries(todo).filter(([k]) => k !== which));
@@ -799,6 +810,7 @@ const ways = {
       const got = s.scanned ? did(next, s.key === 'on' || s.key === 'refused' ? 'You put in a new key for the model' : 'You put in a key for the model') : next;
       return s.back ? [s.back, got] : ready(got) ? toRead(got) : ['connect', got];
     },
+    open: s => ['key', { ...s, told: 'opens' }],
     unknown: s => ['key', { ...s, told: 'unknown' }],
     unpaid: s => ['key', { ...s, told: 'unpaid' }],
     wide: s => ['key', { ...s, told: 'wide' }],
@@ -856,6 +868,7 @@ const ways = {
     key: s => ['key', { ...s, back: 'working' }],
     full: s => ['working', hasKey(s) ? { ...s, key: 'full' } : s],
     refused: s => ['working', hasKey(s) ? { ...s, key: 'refused' } : s],
+    open: s => ['working', { ...s, told: 'opens' }],
     on: s => ['working', s.key === 'full' ? { ...s, key: 'on', told: 'known' } : s],
     home: s => ['home', { ...s, stands: 'working' }],
   },
@@ -866,8 +879,10 @@ const ways = {
     home: s => ['home', { ...s, stands: 'limit' }],
   },
   approve: {
-    live: s => s.runs && !s.cloud ? ['approve', { ...s, told: 'no-live' }] : s.cloud === false ? ['railway', { ...s, back: 'approve' }] : yesBy(s) ? ['approve', { ...s, told: 'host-write' }] : ['github-live', s],          // it cannot watch what it cannot see
-    host: s => yesBy(s) && s.cloud ? ['watching', s] : ['approve', s],          // the example's: the owner of the account opened this page and said yes
+    live: s => s.runs && !s.cloud ? ['approve', { ...s, told: 'no-live' }] : s.cloud === false ? ['railway', { ...s, back: 'approve' }] : yesBy(s) ? ['approve', { ...s, asked: 'live', told: 'host-write' }] : ['github-live', s],          // it cannot watch what it cannot see
+    host: s => yesBy(s) && s.cloud ? ['watching', { ...s, asked: null }] : ['approve', s],          // the example's: the owner of the account opened this page and said yes
+    // it runs where we cannot put anything live: whoever looks after it there takes the change, and it leaves the path
+    handed: s => nowhere(s) ? ['home', { ...ended({ ...s, end: 'handed' }), told: 'handed' }] : ['approve', s],
     back: s => ['sendback', s],
     home: s => ['home', { ...s, stands: 'approve' }],
   },
@@ -879,26 +894,28 @@ const ways = {
     drop: s => s.end ? ['sendback', s] : ['home', { ...ended({ ...s, end: 'dropped' }), told: 'left' }],
     home: s => ['home', s.end ? ended(s) : { ...s, stands: 'approve' }],
   },
-  'github-live': { yes: s => ['watching', s], no: s => ['approve', { ...s, told: 'no-write' }], asked: s => ['approve', { ...s, told: 'asked-write' }] },
-  undo: { yes: s => yesBy(s) ? ['undo', { ...s, told: 'host-undo' }] : ['github-undo', { ...s, tested: false }], host: s => yesBy(s) ? ['undoing', { ...s, tested: false }] : ['undo', s], not: s => ['receipt', s], home: s => ways.receipt.home(s) },
+  'github-live': { yes: s => ['watching', { ...s, asked: null }], no: s => ['approve', { ...s, told: 'no-write' }], asked: s => ['approve', { ...s, asked: 'live', told: 'asked-write' }] },
+  undo: { yes: s => yesBy(s) ? ['undo', { ...s, pending: shown(s).goal, told: 'host-undo' }] : ['github-undo', { ...s, tested: false }], host: s => yesBy(s) ? ['undoing', { ...s, tested: false }] : ['undo', s], not: s => ['receipt', { ...s, pending: null }], home: s => ways.receipt.home(s) },
   undoing: {
     // a past one: its line in the log changes, what it mended is broken again, and the work waits at home
     later: s => {
       if (newer(s) && !s.tested) return ['undoing', { ...s, tested: true }];
-      if (s.look == null) return ['receipt', { ...s, end: 'undone' }];
+      const now = { ...s, pending: null, confirmed: s.confirmed.filter(g => g !== shown(s).goal) };
+      if (s.look == null) return ['receipt', { ...now, end: 'undone' }];
       const run = s.log[s.look];
-      return ['receipt', { ...s, ...(s.stands === 'approve' ? { stands: 'working', recheck: true } : {}), log: s.log.map((e, i) => i === s.look ? { ...e, end: 'undone' } : e), done: s.done.filter(g => g !== run.goal), kept: [...s.kept, { ...packed(run), fell: 'undone', paid: run.used }] }];
+      return ['receipt', { ...now, ...(s.stands === 'approve' ? { stands: 'working', recheck: true } : {}), log: s.log.map((e, i) => i === s.look ? { ...e, end: 'undone' } : e), done: s.done.filter(g => g !== run.goal), kept: [...s.kept, { ...packed(run), fell: 'undone', paid: run.used }] }];
     },
     fails: s => [s.look == null && !s.end ? 'watching' : 'undo', { ...s, told: 'stuck' }],
   },
   'github-undo': {
     yes: s => ['undoing', s],
     no: s => ['undo', { ...s, told: 'no-undo' }],
-    asked: s => ['undo', { ...s, told: 'asked-undo' }],
+    asked: s => ['undo', { ...s, pending: shown(s).goal, told: 'asked-undo' }],
   },
   watching: { broke: s => ['receipt', { ...s, end: 'broke' }], later: s => ['receipt', { ...s, end: 'live' }], undo: s => ['undoing', s], home: s => ['home', { ...s, stands: 'watching' }] },
   receipt: {
     undo: s => [shown(s).end === 'live' && !s.cut ? 'undo' : 'receipt', s],
+    came: s => ['receipt', unsure(s, shown(s).goal) && shown(s).end === 'live' ? { ...s, confirmed: [...s.confirmed, shown(s).goal], told: 'confirmed' } : s],
     wrong: s => [s.end === 'undone' ? 'sendback' : 'receipt', s],
     report: s => { const to = s.look == null ? ended(s) : { ...s, look: null }; return choices(to).some(g => g.id === 'report') ? ways.home.pick(to, 'report') : ['receipt', s]; },
     newer: s => ['receipt', sequel(s) && sequel(s).at != null ? { ...s, look: sequel(s).at } : s],
@@ -1050,7 +1067,7 @@ function returned(step, kept, at, state) {
 }
 const restoredAt = state => state.under ? restored(state) : state;
 
-const api = { READ, PLACES, hasKey, stuck, keyTrouble, waitsForKey, reports, sees, seen, hostOf, yesBy, madeBy, atGitHub, byHand, returned, mayNow, mayGo, costSays, ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
+const api = { askedOf, undoAsked, runsAt, nowhere, unsure, READ, PLACES, hasKey, stuck, keyTrouble, waitsForKey, reports, sees, seen, hostOf, yesBy, madeBy, atGitHub, byHand, returned, mayNow, mayGo, costSays, ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);

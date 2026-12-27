@@ -26,6 +26,7 @@ YES = ["Put it live", "you allow it"]
 START = ["The order page is slow", "See what", "Start"]
 REPORT = ["When something fails", "Start with", "See what", "Start", "later", *YES, "30 min later"]
 OWNER = [*THEIRS, "=" + LONG, "Invite them", "they open the link", "Make them an owner", "they let it in"]
+AWAY = ["Choose a repository", "you pick", "~", "Somewhere else", "Next: a key", "=" + KEY, "Use this key", "later", "Start with", "See what", "Start", "later"]
 # every state of these screens, by its own taps; "=" writes, "~" opens what is folded away
 STATES = {
     "a key": ("key", []),
@@ -43,11 +44,14 @@ STATES = {
     "only they can say yes": ("connect", [*OWNER, "Connect Railway", "you pick", "Next: a key", "=" + KEY, "Use this key", "later", "Start with", "See what", "Start", "later", "Ask them to"]),
     "the owner has answered": ("connect", ["Choose a repository", "~", "you are not the owner", "the owner says yes"]),
     "it runs elsewhere": ("connect", ["Choose a repository", "you pick", "~", "Amazon"]),
-    "nothing goes live from here": ("connect", ["Choose a repository", "you pick", "~", "Somewhere else", "Next: a key", "=" + KEY, "Use this key", "later", "Start with", "See what", "Start", "later"]),
+    "nothing goes live from here": ("connect", AWAY),
+    "it is handed over": ("connect", [*AWAY, "I have handed it over"]),
+    "the receipt of what was handed over": ("connect", [*AWAY, "I have handed it over", "Done on a copy"]),
     "the scan": ("scan", []),
     "lines that say nothing": ("scan", ["~", "=Listening on 8080", "Read these lines"]),
     "it is known to be broken": ("scan", ["~", "Example: a line to try", "Read these lines"]),
     "live, and not all seen": ("approve", [*YES, "30 min later"]),
+    "they saw it work": ("approve", [*YES, "30 min later", "I ordered, and"]),
     "the report is live": ("scan", REPORT),
     "home, and it hears": ("scan", [*REPORT, "Choose what is next"]),
     "connections": ("home", [*LINKS, "Try now"]),
@@ -116,6 +120,7 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
   // 4. live: what is proved, what cannot be seen, and the way to see it
   await fresh(p, 'approve', 'live'); await tap(p, 'Put it live', 'you allow it'); out.watch = await text(p, '#screen .in');
   await tap(p, '30 min later'); out.receipt = await text(p, '#screen .in');
+  out.sure = [await p.locator('.dot.unsure').count()]; await tap(p, 'I ordered, and'); out.sure.push(await p.locator('.dot.unsure').count(), await text(p, '#screen h2')); await p.goBack(); await tap(p, '30 min later');
   await tap(p, 'Let your app report it'); out.report = [await step(p), await p.locator('#words').inputValue()];
   await tap(p, 'See what', 'Start', 'later', 'Put it live', 'you allow it', '30 min later', 'Choose what is next');
   out.hears = [await text(p, '.live'), await p.locator('.unseen').count(), await text(p, '#screen h2')];
@@ -131,10 +136,14 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
   // 6. a goal without a key stops, and goes on from there
   await fresh(p, 'home', 'stuck'); await tap(p, ...states['a goal without a key'][1]);
   out.stuck = [await text(p, '.asks'), await text(p, '.foot'), await text(p, '.meter')];
-  await tap(p, 'See how far it is'); out.stuck.push(await text(p, '#screen .in')); await tap(p, 'Put in a new key', '=' + key, 'Use this key'); out.goes = [await step(p), await text(p, '#screen h2'), await text(p, '.meter')];
+  await tap(p, 'See how far it is'); out.stuck.push(await text(p, '#screen .in')); await tap(p, 'Put in a key', '=' + key, 'Use this key'); out.goes = [await step(p), await text(p, '#screen h2'), await text(p, '.meter')];
+  // 6b. where it cannot go live, and where somebody else has to say yes: no button promises what cannot be
+  await fresh(p, 'connect', 'away'); await tap(p, ...states['nothing goes live from here'][1]); out.away = [await text(p, '#screen .in'), await text(p, '.foot'), await p.locator('.foot button:disabled').count()];
+  await tap(p, 'I have handed it over'); out.away.push(await text(p, '.told-once'), await p.locator('.dot.unsure').count());
+  await fresh(p, 'connect', 'theirs'); await tap(p, ...states['only they can say yes'][1]); out.theirs = [await text(p, '.asks'), await text(p, '.foot'), await p.locator('.foot .main').count()];
   // 7. by hand, when the owner does not answer
   await fresh(p, 'home', 'hand'); await tap(p, 'Make sure every', 'Undo this'); out.hand = [await p.locator('.hand').evaluate(e => e.open)];
-  await tap(p, 'Undo it at', '~', 'owner, so GitHub'); out.hand.push(await p.locator('.hand').evaluate(e => e.open), await text(p, '.hand'));
+  await tap(p, 'Undo it at', '~', 'owner, so GitHub'); out.hand.push(await p.locator('.hand').evaluate(e => e.open), await text(p, '.hand')); out.waits = [await text(p, '#screen h2'), await text(p, '#screen .in'), await p.locator('.foot .main').count()];
   await p.context().close();
 
   const computer = async () => {
@@ -260,7 +269,7 @@ class Browser(unittest.TestCase):
     def test_a_goal_without_a_key_stops_and_goes_on_from_there(self):
         asks, foot, used, words = self.got["stuck"]
         self.assertIn("there is no key for the model", asks)
-        self.assertEqual(foot.split("\n"), ["Put in a new key", "See how far it is"])
+        self.assertEqual(foot.split("\n"), ["Put in a key", "See how far it is"])
         self.assertIn("Nothing is lost", words)
         self.assertNotIn("later", words)
         self.assertEqual(self.got["goes"], ["working", "It is working", used])
@@ -270,6 +279,27 @@ class Browser(unittest.TestCase):
         self.assertEqual((before, after), (False, True))
         for w in ("Rollback", "the settings of that day", "The code at GitHub still has the change"):
             self.assertIn(w, words)
+
+    def test_where_nothing_can_go_live_no_button_or_line_says_that_it_will(self):
+        words, foot, shut, told, grey = self.got["away"]
+        self.assertIn("Done on a copy. We cannot put it live.", words)
+        self.assertIn("another place", words)
+        for never in ("waits for you", "One tap for 30 minutes", "Your bill at Railway", "Railway asks you", "Somewhere else", "After your yes"):
+            self.assertNotIn(never, words)
+        self.assertEqual((foot.split("\n")[0], shut, grey), ("I have handed it over", 0, 1))
+        self.assertIn("kept", told)
+
+    def test_once_somebody_else_was_asked_it_says_so_and_does_not_ask_again(self):
+        asks, foot, strong = self.got["theirs"]
+        self.assertEqual((asks.startswith("Asked. It waits for " + LONG), strong), (True, 0))
+        self.assertIn("We email you when they answer.", foot)
+        title, words, strong = self.got["waits"]
+        self.assertEqual((title, strong), ("The undo waits for the owner of crumb-orders", 0))
+        self.assertIn("From their yes at GitHub", words)
+        self.assertNotIn("GitHub asks you again", words)
+
+    def test_a_green_tick_only_for_what_somebody_has_seen_to_work(self):
+        self.assertEqual(self.got["sure"], [1, 0, "Done, and it works"])
 
     def test_at_the_size_of_a_computer(self):
         self.assertEqual(len(self.got["full"]), 2 * len(STATES))

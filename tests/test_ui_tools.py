@@ -277,6 +277,71 @@ class Tools(unittest.TestCase):
         _, no = self.walk(self.call("start"), "connect", "code", "asked", "refuses")
         self.assertEqual((no["code"], no["told"]), (None, "owner-no"))
 
+    # ---- asked somebody else, and it waits (review of 27 Dec) ----
+
+    def theirs(self, **more):
+        return self.read(host=HOST, place={"name": "maria", "kind": "person"}, codeBy=HOST, people=[{"mail": HOST, "role": "own", "in": True, "sent": "Wednesday", "old": False}], **more)
+
+    def test_once_asked_a_change_waits_for_them_and_not_for_the_customer(self):
+        step, state = self.walk(self.theirs(), "scan", "choose", "next", "start", "later", "live")
+        self.assertEqual(state["asked"], "live")
+        _, home = self.walk(state, step, "home")
+        self.assertEqual(self.call("homeSays", home)["asks"], f"Asked. It waits for {HOST}.")          # also after leaving the screen
+        self.assertEqual(self.walk(home, "home", "open")[1]["asked"], "live")
+        _, back = self.walk(state, step, "back", ["send", "Not like this"])
+        self.assertIsNone(back["asked"])          # another version was not asked for
+        self.assertIsNone(self.walk(state, step, "host")[1]["asked"])
+        # an organisation's owner, whom GitHub asks
+        _, org = self.walk(self.read(), "scan", "choose", "next", "start", "later", "live", "asked", "home")
+        self.assertEqual(self.call("homeSays", org)["asks"], "Asked. It waits for the owner of crumb-orders.")
+        self.assertEqual(self.walk(org, "home", "open", "live", "yes")[1]["asked"], None)
+
+    def test_once_asked_an_undo_waits_for_them_too(self):
+        step, state = self.walk(self.home(), "home", ["look", 0], "undo", "yes", "asked")
+        self.assertTrue(self.call("undoAsked", state))
+        _, home = self.walk(state, step, "home")
+        self.assertTrue(self.call("undoAsked", self.walk(home, "home", ["look", 0], "undo")[1]))
+        self.assertFalse(self.call("undoAsked", self.walk(state, step, "not")[1]))          # "Leave it live" takes it back
+        _, done = self.walk(state, step, "yes", "yes", "later")
+        self.assertIsNone(done["pending"])
+
+    # ---- a change that cannot go live from here ----
+
+    def elsewhere(self):
+        return self.walk({**self.read(), "cloud": False, "runs": "Somewhere else"}, "scan", "choose", "next", "start", "later")
+
+    def test_a_change_that_cannot_go_live_says_so_and_can_be_handed_over(self):
+        step, state = self.elsewhere()
+        self.assertEqual(self.call("homeSays", self.walk(state, step, "home")[1])["asks"], "Done on a copy. We cannot put it live.")
+        self.assertEqual(self.call("runsAt", state), "another place")
+        used = self.call("monthUsed", {**state, "stands": "approve"})
+        step, home = self.walk(state, step, "handed")
+        self.assertEqual((step, home["stands"], home["log"][-1]["end"], home["done"]), ("home", None, "handed", ["mail"]))
+        self.assertEqual(self.call("monthUsed", home), used)          # what it used stays counted
+        self.assertTrue(self.call("unsure", home, "mail"))
+        self.assertEqual(self.walk(home, "home", ["look", 0], "undo")[0], "receipt")          # nothing of ours to undo
+        step, normal = self.walk(self.read(), "scan", "choose", "next", "start", "later", "handed")
+        self.assertEqual((step, normal["log"]), ("approve", []))          # only where it cannot go live
+
+    # ---- live, and nobody has seen that it works ----
+
+    def test_what_nobody_has_seen_to_work_is_not_shown_as_mended(self):
+        home = self.home()
+        self.assertTrue(self.call("unsure", home, "mail"))
+        self.assertIn("grey tick", self.call("liveSays", home))
+        step, state = self.walk(home, "home", ["look", 0], "came")
+        self.assertEqual((step, state["told"], self.call("unsure", state, "mail")), ("receipt", "confirmed", False))
+        self.assertNotIn("grey tick", self.call("liveSays", state))
+        self.assertFalse(self.call("unsure", {**home, "done": ["mail", "report"]}, "mail"))          # the app says it itself
+        self.assertFalse(self.call("unsure", {**home, "done": ["speed"]}, "speed"))          # that is seen from outside
+        _, undone = self.walk(state, step, "undo", "yes", "yes", "later")
+        self.assertEqual(undone["confirmed"], [])
+
+    def test_without_a_key_home_asks_for_one_first(self):
+        _, home = self.walk(self.home(), "links", "offKey", "home")
+        self.assertEqual(self.call("homeSays", home), {"asks": "There is no key for the model", "title": "Put one in?"})
+        self.assertTrue(self.call("keyTrouble", home))
+
     # ---- by hand ----
 
     def test_an_undo_by_hand_is_told_only_as_long_as_railway_can(self):
