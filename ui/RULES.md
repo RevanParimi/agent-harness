@@ -77,13 +77,17 @@ before; `PHONE-CHECK.md` says how it is measured). There every answer takes over
   A page gone to before that says "Opening …" and brings them (`bring`, shell.js). So a script may use another only through its `…Logic` name, `Parts`, `Shell`, `Pages` or `Glass`.
 - **The first reading is asked for by the page itself**, in the few words of script in `index.html`, while the scripts are still coming; `Shell.read` takes it when the page asks for the very same
   address (`packs.READS`, `first_reading`; a page with a new first reading changes that). Those words are the only ones that may run in the page: their sum stands in the security header.
+- **The first answer of a visit is lighter** on Sessions, Cost, Decisions and Trends (`?first=1`, `Shell.ask`): every row and every figure, but "…" (`night.LATER`) in place of long words that nobody sees yet: what older
+  sessions did, the decisions of older summaries. It says `brief`, and the page reads the whole right after (`Shell.later`), which also makes the search whole. A short log comes whole at once. On Estimate the first answer brings the estimate that would be asked for next.
+  An address that asks for something (`?night=`) gets the whole at once.
+- **The page's own reading has the line to itself**: the menu's (`pulse`) begins after it.
 - **The font is asked for at once** too, as every page waits for it (the figures are measured with it).
-- **Files come packed, and are not sent twice**: the browser asks whether its copy is still right (`ETag`, the app's version). A reading and the page itself are never kept (`no-store`).
+- **Files come packed, without the lines that are only a comment, and are not sent twice**: the browser asks whether its copy is still right (`ETag`, the app's version; Chrome asks that only of a server that speaks HTTP/1.1). A reading and the page itself are never kept (`no-store`).
 - **What can wait waits**: the other scripts, the glass, the phone's own copy of the app.
 - **Eight requests at once, one reading at a time** (`Few`, `readings`): a file never waits for a reading of the log. There are never more threads than that.
 - **What is worked out from the log is held until the log changes** (`night.kept`; the mark is SQLite's own count of changes). Nothing that depends on the time of day may lie in it: how old a question is, is worked out each time.
   `main` reads everything once more by itself within a minute of a change (`read_ahead`), so that nobody waits for it. Health and Rules read files that change every minute, so they are read each time.
-- **A page may not move while it comes** (layout shift under 0.1).
+- **A page may not move while it comes** (layout shift under 0.1). At the first visit on a phone the white sheet comes with what stands on it (`#page.coming`): an empty one was pushed down by the headline.
 
 # The Tonight page's data: how a row becomes what the page shows
 
