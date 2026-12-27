@@ -111,6 +111,12 @@ class Stop(unittest.TestCase):
         self.assertEqual((step, self.call("roomFor", more), self.call("shortSays", more)["title"]), ("limit", 20, "Let it go on?"))
         self.assertEqual(self.walk(more, "limit", "more")[1]["limit"], 20)
 
+    def test_stopped_so_often_that_nothing_is_left_it_asks_as_at_its_limit(self):
+        _, state, _ = self.stopped("home")
+        state["kept"][0]["halt"] = 20
+        step, on = self.walk(state, "home", ["wait", 0])
+        self.assertEqual((step, on["halt"], on["limit"], self.call("raised", on)), ("limit", None, 20, 30))
+
     def test_what_was_live_once_is_not_said_never_to_have_been(self):
         _, state = self.walk(self.read(), "scan", "choose", "next", "start", "stop")
         self.assertEqual(self.call("wasLive", state), False)

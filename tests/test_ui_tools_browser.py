@@ -142,6 +142,9 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
   await tap(p, 'I have handed it over'); out.away.push(await text(p, '.told-once'), await p.locator('.dot.unsure').count());
   await tap(p, 'Done on a copy'); out.kept = [await text(p, '#screen .in'), await p.locator('#screen .files').count()]; await tap(p, 'I ordered, and', 'Back'); out.kept.push(await p.locator('.dot.unsure').count());
   await fresh(p, 'connect', 'theirs'); await tap(p, ...states['only they can say yes'][1]); out.theirs = [await text(p, '.asks'), await text(p, '.foot'), await p.locator('.foot .main').count()];
+  // read down first, then a tap: what it did comes into sight; asked once more it says that a second email went out
+  out.once = await p.evaluate(async () => { const s = document.querySelector('.told-once').innerText; for (const e of [document.scrollingElement, document.querySelector('#screen .in')]) e.scrollTop = 500; document.querySelector('#screen .foot .quiet').click(); await new Promise(r => setTimeout(r, 200)); const t = document.querySelector('.told-once'), r = t.getBoundingClientRect(), b = document.querySelector('#screen .in').getBoundingClientRect(); return [s, t.innerText, r.top >= Math.max(0, b.top) && r.bottom <= innerHeight]; });
+  await tap(p, '~', 'says yes'); out.once.push(await text(p, '#screen .in'));
   // 7. by hand, when the owner does not answer
   await fresh(p, 'home', 'hand'); await tap(p, 'Make sure every', 'Undo this'); out.hand = [await p.locator('.hand').evaluate(e => e.open)];
   await tap(p, 'Undo it at', '~', 'owner, so GitHub'); out.hand.push(await p.locator('.hand').evaluate(e => e.open), await text(p, '.hand')); out.waits = [await text(p, '#screen h2'), await text(p, '#screen .in'), await p.locator('.foot .main').count()];
@@ -297,6 +300,10 @@ class Browser(unittest.TestCase):
         asks, foot, strong = self.got["theirs"]
         self.assertEqual((asks.startswith("Asked. It waits for " + LONG), strong), (True, 0))
         self.assertIn("We email you when they answer.", foot)
+        first, again, seen, live = self.got["once"]
+        self.assertIn("We sent them an email", first)
+        self.assertEqual((again, seen), (f"We sent {LONG} another email. Nothing is live, and the change waits.", True))
+        self.assertIn(f"After that {LONG} has to say yes at GitHub first", live)
         title, words, strong = self.got["waits"]
         self.assertEqual((title, strong), ("The undo waits for the owner of crumb-orders", 0))
         self.assertIn("From their yes at GitHub", words)

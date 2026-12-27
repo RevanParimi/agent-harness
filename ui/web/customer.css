@@ -215,6 +215,7 @@ button.pick:hover{background:#FAF8FE}
 /* ---------- signing in and connecting ---------- */
 .top .me{margin:-10px 0 -10px auto;padding-left:12px;min-width:40px;min-height:40px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#8E86A8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .told-once{padding:11px 14px;border-radius:12px;background:var(--pale);font-size:15px;line-height:1.38}
+.told-once{scroll-margin-top:12px}
 .told-once:focus{outline:none}
 .then{display:grid;gap:12px}
 .then li{display:flex;gap:12px;line-height:1.36}

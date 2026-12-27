@@ -60,7 +60,11 @@ const go = (name, given) => () => {
   draw(false);
   fresh();
   if (atField(state)) $('#words').focus();
-  else ($('#screen .told-once') || $('#screen h2')).focus({ preventScroll: true });
+  else {
+    const said = $('#screen .told-once');
+    (said || $('#screen h2')).focus({ preventScroll: true });
+    if (said) said.scrollIntoView({ block: 'nearest' });          // whoever read down the page first still sees what their tap did
+  }
 };
 /* ---------- under a finger ---------- */
 
@@ -756,7 +760,7 @@ const screens = {
       body: [p('lead', `It watches your app for 30 minutes. ${breaks(s)}, it puts the old version back and tells you.`),
         list([...g.live.map(t => ['yes', t]), ['now', 'Looks again every minute']]),
         g.unseen && block('What it cannot see', p('', g.unseen)),
-        p('fine', `Until ${J.at(s, 'receipt')} one tap takes it back, in about 2 minutes. After that GitHub asks you first.`), orElse([['broke', J.sees(s) || g.id === 'report' ? 'something breaks after 4 minutes' : 'your app stops answering after 4 minutes']])],
+        p('fine', `Until ${J.at(s, 'receipt')} one tap takes it back, in about 2 minutes. After that ${J.yesBy(s) ? `${J.yesBy(s)} has to say yes at GitHub` : 'GitHub asks you'} first.`), orElse([['broke', J.sees(s) || g.id === 'report' ? 'something breaks after 4 minutes' : 'your app stops answering after 4 minutes']])],
       foot: [later(30), quiet('Undo now', 'undo')],
     };
   },
@@ -785,7 +789,7 @@ const screens = {
     const open = !!g.unseen && !state.confirmed.includes(s.goal);          // nobody has seen it work
     if (!live) return {
       title: gone.title,
-      body: [s.end === 'undone' && list([['yes', 'The old version is back'], ...(s.cloud === false ? [] : [['yes', 'Your app answers']])]), asked, gone.now && block(s.end === 'broke' ? 'What happened' : 'What that means', p('', gone.now)), s.end === 'handed' && !state.confirmed.includes(s.goal) && add(el('div', 'row'), quiet(g.mine || 'I looked, and it works', 'came')), block('What is left of it', p('', gone.left)), s.end === 'handed' && add(el('div'), forThem(s, g), files(g)), facts([use, may(s.end !== 'stopped' ? 'Its right to change your app has ended.' : `It no longer works on its copy. ${J.wasLive(s) ? 'Your app is as it was.' : 'Your app was never touched.'}`)].filter(Boolean))],
+      body: [s.end === 'undone' && list([['yes', 'The old version is back'], ...(s.cloud === false ? [] : [['yes', 'Your app answers']])]), asked, gone.now && block(s.end === 'broke' ? 'What happened' : 'What that means', p('', gone.now)), s.end === 'handed' && !state.confirmed.includes(s.goal) && add(el('div', 'row'), quiet(g.mine || 'I looked, and it works', 'came')), block('What is left of it', p('', gone.left)), s.end === 'handed' && add(el('div'), forThem(s, g), files(g)), facts([use, may(s.end !== 'stopped' ? 'Its right to change your app has ended.' : `It no longer works on its copy. ${J.wasLive(s) ? 'Your app is as it was.' : 'This goal never touched your app.'}`)].filter(Boolean))],
       foot: past ? [back('Back')] : { stopped: s.halt != null ? [main('Back to your app', 'home'), quiet(`Let it go on from ${J.tokens(s.halt)}`, 'on')] : [main(`Go on from ${J.tokens(s.limit)}`, 'on'), quiet('Back to your app', 'home')], broke: [main('Let it put that right', 'retry'), quiet('Back to your app', 'home')],
         undone: [main('Say what was wrong', 'wrong'), quiet('Back to your app', 'home')] }[s.end],
     };

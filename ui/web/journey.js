@@ -317,6 +317,8 @@ const SAYS = {
   'host-own': s => `${s.host} owns this app too now, and can connect it.`,
   'let-in': s => `${s.host} let it in. It can read ${REPO} now.`,
   'host-write': s => `The code is in the account of ${s.host}, so only they can say yes at GitHub. We sent them an email. Nothing is live, and the change waits.`,
+  'host-again': s => `We sent ${s.host} another email. Nothing is live, and the change waits.`,
+  'undo-again': s => `We sent ${s.host} another email. The change is still live.`,
   'host-undo': s => `The code is in the account of ${s.host}, so only they can say yes at GitHub. We sent them an email. The change is still live.`,
   tried: s => ({ code: `GitHub answers. It can read ${REPO}.`, cloud: 'Railway answers. Your app runs.', key: 'Anthropic answers. The key works.' })[s.tried],
   'still-no': s => s.tried === 'key' ? s.key === 'full' ? 'Anthropic answers: your own limit there is still reached.' : 'Anthropic still does not take the key.' : 'Railway still does not let it in.',
@@ -569,6 +571,7 @@ function fallen(state, fell) {
 const resumed = (state, run) => ({ ...state, ...run, fell: null, limit: Math.min(run.limit, +(left(state) + run.paid).toFixed(1)) });
 /* stopped work goes on from what it used: by hand at once, where the month has room for all that was agreed to. Else it asks, and the limit stays as they set it */
 function onward(state) {
+  if (state.halt >= state.limit) return ['limit', { ...state, halt: null }];          // stopped so often that nothing of its limit is left
   const by = state.halt != null, whole = by && roomFor(state) === state.limit;
   return whole ? ['working', { ...state, fell: null, from: state.halt, halt: null }] : ['limit', state];
 }
@@ -908,7 +911,7 @@ const ways = {
     home: s => s.halt != null ? ways.limit.stop(s) : ['home', { ...s, stands: 'limit' }],
   },
   approve: {
-    live: s => s.runs && !s.cloud ? ['approve', { ...s, told: 'no-live' }] : s.cloud === false ? ['railway', { ...s, back: 'approve' }] : yesBy(s) ? ['approve', { ...s, asked: 'live', told: 'host-write' }] : ['github-live', s],          // it cannot watch what it cannot see
+    live: s => s.runs && !s.cloud ? ['approve', { ...s, told: 'no-live' }] : s.cloud === false ? ['railway', { ...s, back: 'approve' }] : yesBy(s) ? ['approve', { ...s, asked: 'live', told: s.asked ? 'host-again' : 'host-write' }] : ['github-live', s],          // it cannot watch what it cannot see
     host: s => yesBy(s) && s.cloud ? ['watching', { ...s, asked: null }] : ['approve', s],          // the example's: the owner of the account opened this page and said yes
     // it runs where we cannot put anything live: whoever looks after it there takes the change, and it leaves the path
     handed: s => nowhere(s) ? ['home', { ...ended({ ...s, end: 'handed' }), told: 'handed' }] : ['approve', s],
@@ -924,7 +927,7 @@ const ways = {
     home: s => ['home', s.end ? ended(s) : { ...s, stands: 'approve' }],
   },
   'github-live': { yes: s => ['watching', { ...s, asked: null }], no: s => ['approve', { ...s, told: 'no-write' }], asked: s => ['approve', { ...s, asked: 'live', told: 'asked-write' }] },
-  undo: { yes: s => yesBy(s) ? ['undo', { ...s, pending: shown(s).goal, told: 'host-undo' }] : ['github-undo', { ...s, tested: false }], host: s => yesBy(s) ? ['undoing', { ...s, tested: false }] : ['undo', s], not: s => ['receipt', { ...s, pending: null }], home: s => ways.receipt.home(s) },
+  undo: { yes: s => yesBy(s) ? ['undo', { ...s, pending: shown(s).goal, told: undoAsked(s) ? 'undo-again' : 'host-undo' }] : ['github-undo', { ...s, tested: false }], host: s => yesBy(s) ? ['undoing', { ...s, tested: false }] : ['undo', s], not: s => ['receipt', { ...s, pending: null }], home: s => ways.receipt.home(s) },
   undoing: {
     // a past one: its line in the log changes, what it mended is broken again, and the work waits at home
     later: s => {
