@@ -160,6 +160,14 @@ class Served(unittest.TestCase):
             name, light, _ = address.partition("?")
             self.assertIn(f"Shell.read(Shell.ask('{name}'" if light else f"Shell.read('{name}", (ROOT / "ui" / "web" / f"{page}.js").read_text())
 
+    def test_a_page_that_is_not_built_yet_reads_nothing(self):
+        folder = self.tmp / "ui"
+        shutil.copytree(ROOT / "ui" / "web", folder / "web")
+        pages = folder / "web" / "pages.js"
+        pages.write_text(pages.read_text().replace("name: 'Rules', ready: true", "name: 'Rules'"))
+        with mock.patch.object(server, "HERE", folder):
+            self.assertEqual((self.first("/rules"), self.first("/cost")), ("", "cost.json?first=1"))
+
     def test_no_word_of_an_address_comes_into_the_page(self):
         for address in ("/?night=%22%3E%3Cscript%3Ealert(1)%3C/script%3E", "/?night=2025-03-09&x=%22onload=1", "/sessions?session=%22%3E%3Cb%3E", "/sessions?session=a%26b", "/cost?%22%3E%3Cb%3E"):
             page = self.get(address)[2].decode()

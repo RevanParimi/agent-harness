@@ -117,8 +117,9 @@ class Packs:
             was, first = first, False
             return f'<script src="app.js?page={page}"></script>\n' if was else ""
 
-        text = SCRIPT.sub(one, self.text(name)).replace("{{version}}", self.version).replace("{{page}}", page).replace("{{first}}", html.escape(first_reading(page, query)))
-        named = re.search(rf"id: '{page}', name: '([^']+)'", self.files.get("pages.js", b"").decode())
+        named = re.search(rf"id: '{page}', name: '([^']+)'(, ready: true)?", self.files.get("pages.js", b"").decode())
+        reads = first_reading(page, query) if named and named[2] else ""          # one that is not built yet reads nothing
+        text = SCRIPT.sub(one, self.text(name)).replace("{{version}}", self.version).replace("{{page}}", page).replace("{{first}}", html.escape(reads))
         if named and page != "tonight":          # what stands there until the scripts come is already of this page
             text = text.replace("<title>Harness · Tonight</title>", f"<title>Harness · {named[1]}</title>").replace(">Reading the night…</h1>", f">Opening {named[1]}…</h1>")
         inline = INLINE.search(text)

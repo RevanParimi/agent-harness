@@ -110,7 +110,7 @@ class Addresses(unittest.TestCase):
         home = shell(self.get("/"))
         for page in server.PAGES:
             self.assertEqual(shell(self.get("/" + page)), home, page)
-        self.assertEqual(self.get("/sessions?night=2027-03-10"), self.get("/sessions"))
+        self.assertEqual(shell(self.get("/sessions?night=2027-03-10")), home)
 
     def test_an_address_that_is_no_page_is_not_found(self):
         for path in ("/nothing", "/sessions/", "/sessions/x", "/Sessions"):
