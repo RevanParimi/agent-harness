@@ -166,12 +166,20 @@ def entries_of(rows: list[dict], fate: dict[int, tuple[str, int, bool]], now: da
     return sorted(out, key=lambda e: e["at"], reverse=True)
 
 
-def decisions_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None) -> dict:
-    """`seen` is the reading the page already has: when the log is no newer, only that is said."""
+AT_ONCE = 60          # so many of the newest summaries are sent with their decisions at first
+
+
+def decisions_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None, first: bool = False) -> dict:
+    """`seen` is the reading the page already has: when the log is no newer, only that is said. `first`: of the older ones only how many decisions they hold."""
     now = now or datetime.now(timezone.utc)
     collected, rows, fate = read_all(path)
     head = {"now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "open_days": OPEN_DAYS}
-    return {**head, "same": True} if seen and seen == collected else {**head, "entries": entries_of(rows, fate, now)}
+    if seen and seen == collected:
+        return {**head, "same": True}
+    entries = entries_of(rows, fate, now)
+    if not first or not any(e["took"] for e in entries[AT_ONCE:]):
+        return {**head, "entries": entries}
+    return {**head, "brief": True, "entries": [*entries[:AT_ONCE], *({**e, "took": [night.LATER] * len(e["took"])} for e in entries[AT_ONCE:])]}
 
 
 def elsewhere(path: Path, day: str, now: datetime | None = None) -> int:

@@ -102,6 +102,11 @@ def mark(path: Path) -> tuple:
         raise sqlite3.OperationalError("unable to open database file") from exc
 
 
+# What stands in the first answer of a visit in place of words that no page shows at once: they come right after, in the whole answer.
+# On a slow phone they are half of the time that the page would take. An answer that lacks some says `brief`.
+LATER = "…"
+
+
 _kept: dict[tuple, tuple] = {}
 _making: dict[str, threading.RLock] = {}      # per reading: whoever asks while it is made waits for it, and nobody makes it twice
 

@@ -250,6 +250,15 @@ const when = text => {
   return (day(text) === day(Date.now()) ? '' : `${day(text)}, `) + ist(text, { hour: '2-digit', minute: '2-digit' });
 };
 
+/* The address of a page's reading. `log` is what the page holds, `seen` its mark: then only news is asked for. The first of a visit asks for what is shown at
+   once; where its answer says `brief`, long words are still missing ("…"), and the page reads again with `later`. */
+const ask = (name, log, seen) => name + (log && !log.brief ? '?seen=' + encodeURIComponent(seen || '') : log || location.search ? '' : '?first=1');
+let stands = Promise.resolve();              // when the page on screen has read what it shows
+function later(load) {
+  const from = arrivals;
+  stands.then(() => setTimeout(() => { if (from === arrivals) load(); }, 0));
+}
+
 /* a page's reading failed; `seen` is the time of the figures still on screen, `what` they are of. No error: all is well again */
 function unread(error, seen, what = 'log') {
   if (!error) { note('unread'); return; }
@@ -376,7 +385,7 @@ let readings = 0;
 function reading(done) {
   const mine = ++readings;
   $('#page').setAttribute('aria-busy', true);
-  return Promise.resolve(done).finally(() => { if (mine === readings) $('#page').setAttribute('aria-busy', false); });
+  return stands = Promise.resolve(done).finally(() => { $('#page').classList.remove('coming'); if (mine === readings) $('#page').setAttribute('aria-busy', false); });
 }
 
 const arrive = kept => reading(enter(kept));
@@ -403,7 +412,7 @@ function enter(kept) {
   away(false);
   if (!current.ready) notBuilt();
   const done = own().open ? own().open(kept) : current.ready && bring(current, kept);
-  if (current !== Pages.list[0]) pulse();                // after the page's own reading: the server answers one at a time
+  if (current !== Pages.list[0]) { const from = current; Promise.resolve(done).catch(() => {}).then(() => current === from && pulse()); }       // after the page's own reading, which has the line to itself
   return done;
 }
 
@@ -496,6 +505,6 @@ function start() {
     .then(() => { if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 
-root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, unread, behind, reading, filters, title, headline, badge, status };
+root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, ask, later, unread, behind, reading, filters, title, headline, badge, status };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

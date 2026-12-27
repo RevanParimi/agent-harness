@@ -156,6 +156,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
 
     class Handler(BaseHTTPRequestHandler):
         timeout = CLIENT_LIMIT_S
+        protocol_version = "HTTP/1.1"            # a browser asks "is my copy still right?" only from 1.1 on; every answer still ends its connection
 
         def send(self, status: int, kind: str, body: bytes, packed: bool = False, **more: str) -> None:
             self.send_response(status)
@@ -167,6 +168,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
             for name, value in {**HEADERS, **{k.replace("_", "-"): v for k, v in more.items()}}.items():
                 self.send_header(name, value)
             self.send_header("X-Harness-App", version())
+            self.send_header("Connection", "close")          # one that stays open would hold a thread
             self.end_headers()
             self.wfile.write(body)
 
@@ -194,17 +196,18 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
 
         def do_GET(self) -> None:
             url = urlsplit(self.path)
+            first = "first" in parse_qs(url.query)           # the first answer of a visit: only what the page shows at once (night.LATER)
             if url.path == "/night.json":
                 self.night_json(parse_qs(url.query).get("night", [None])[0])
             elif url.path == "/sessions.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: sessionlist.list_data(db, seen), "The sessions cannot be worked out.")
+                self.answer(lambda: sessionlist.list_data(db, seen, first=first), "The sessions cannot be worked out.")
             elif url.path == "/cost.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: cost.cost_data(db, seen), "The cost cannot be worked out.")
+                self.answer(lambda: cost.cost_data(db, seen, first=first), "The cost cannot be worked out.")
             elif url.path == "/decisions.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: decisions.decisions_data(db, seen), "The decisions cannot be worked out.")
+                self.answer(lambda: decisions.decisions_data(db, seen, first=first), "The decisions cannot be worked out.")
             elif url.path == "/summary.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: decisions.summary_data(db, ident), "The summary cannot be worked out.")
@@ -232,7 +235,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.answer(lambda: points.points_data(estimator, seen), "The estimator’s data cannot be read.")
             elif url.path == "/queue.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: estimates.queue_data(estimator, seen), "The estimator’s data cannot be read.")
+                self.answer(lambda: estimates.queue_data(estimator, seen, first=first), "The estimator’s data cannot be read.")
             elif url.path == "/estimate.json":
                 self.answer(lambda: estimates.estimate_data(estimator, **estimates.question(estimator, parse_qs(url.query))), "The estimate cannot be worked out.")
             elif url.path == "/models.json":

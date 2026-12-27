@@ -178,12 +178,15 @@ def read_list(path: Path, now: datetime) -> tuple[str | None, list[dict]]:
         return collected, rows_of(db, now, collected)
 
 
-def list_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None) -> dict:
-    """Every session. `seen` is the reading the page already has: when the log is no newer, only that is said."""
+AT_ONCE = 60          # so many of the newest are sent with their words at first; the list shows 30
+
+
+def list_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None, first: bool = False) -> dict:
+    """Every session. `seen` is the reading the page already has: when the log is no newer, only that is said. `first`: the older ones without their words."""
     now = now or datetime.now(timezone.utc)
     collected, rows = night.kept(path, "sessions " + night.night_of(now), lambda: read_list(path, now))
     head = {"now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "budget": BUDGET}
-    return {**head, "same": True} if seen and seen == collected else {**head, "sessions": rows}
+    return {**head, "same": True} if seen and seen == collected else {**head, **({"brief": True, "sessions": [*rows[:AT_ONCE], *({**r, "text": r["text"] and night.LATER} for r in rows[AT_ONCE:])]} if first and len(rows) > AT_ONCE else {"sessions": rows})}
 
 
 # ---------- one session ----------

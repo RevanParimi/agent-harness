@@ -253,7 +253,9 @@ async function work() {
   const mine = ++asks, address = q && L.question(q, s, split);
   if (!address) { e = null; waits = false; draw(); return; }
   try {
-    const got = await Shell.read(address);
+    const came = address === 'estimate.json' && q.estimate;          // with the list, at the first visit
+    q.estimate = null;
+    const got = came || await Shell.read(address);
     if (mine !== asks) return;
     e = got;
     waits = false;
@@ -272,7 +274,7 @@ async function work() {
 async function load() {
   const mine = ++reads;
   try {
-    const now = await Shell.read('queue.json' + (q ? '?seen=' + encodeURIComponent(q.seen) : ''));
+    const now = await Shell.read(Shell.ask('queue.json', q, q && q.seen));
     if (mine !== reads) return;
     const news = !now.same || !e;
     if (!now.same) q = now;

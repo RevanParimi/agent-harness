@@ -62,6 +62,7 @@ class Served(unittest.TestCase):
         with contextlib.closing(conn):
             conn.request("GET", path, headers={k.replace("_", "-"): v for k, v in headers.items()})
             reply = conn.getresponse()
+            self.spoke = reply.version
             return reply.status, dict(reply.getheaders()), reply.read()
 
     # ---------- the scripts in two pieces ----------
@@ -108,10 +109,10 @@ class Served(unittest.TestCase):
         shutil.copytree(ROOT / "ui" / "web", folder / "web")
         with mock.patch.object(server, "HERE", folder):
             before = self.get("/app.js?page=cost")
-            (folder / "web" / "cost.js").write_text((folder / "web" / "cost.js").read_text() + "\n/* newer */\n")
+            (folder / "web" / "cost.js").write_text((folder / "web" / "cost.js").read_text() + "\nvar newer = 1;\n")
             after = self.get("/app.js?page=cost", If_None_Match=before[1]["ETag"])
         self.assertEqual(after[0], 200)
-        self.assertIn(b"/* newer */", after[2])
+        self.assertIn(b"var newer = 1;", after[2])
         self.assertNotEqual(before[1]["X-Harness-App"], after[1]["X-Harness-App"])
 
     # ---------- over the line ----------
@@ -129,9 +130,11 @@ class Served(unittest.TestCase):
             if path == "/outfit.woff2" and not server.FONT.is_file():
                 continue
             mark = self.get(path)[1]["ETag"]
-            status, headers, body = self.get(path, If_None_Match=mark)
+            status, headers, body = self.get(path, If_None_Match=mark)              # Chrome asks this only of a server that speaks 1.1
+            self.assertEqual(self.spoke, 11)
             self.assertEqual((status, body, headers["Cache-Control"]), (304, b"", "no-cache"), path)
             self.assertNotIn("Content-Length", headers)
+            self.assertEqual(headers["Connection"], "close")             # or it would hold a thread
             self.assertEqual(self.get(path, If_None_Match='"another"')[0], 200, path)
 
     def test_the_page_and_every_reading_stay_out_of_what_a_browser_keeps(self):
@@ -148,13 +151,14 @@ class Served(unittest.TestCase):
     def test_the_page_names_what_it_will_read_first(self):
         self.assertEqual(self.first("/"), "night.json")
         self.assertEqual(self.first("/?night=2025-03-09"), "night.json?night=2025-03-09")
-        self.assertEqual(self.first("/sessions"), "sessions.json")
+        self.assertEqual(self.first("/sessions"), "sessions.json?first=1")
         self.assertEqual(self.first("/sessions?night=2025-03-09"), "sessions.json")
         self.assertEqual(self.first("/sessions?session=big"), "session.json?id=big")
         for page in server.PAGES:
             address = self.first("/" + page)
-            self.assertRegex(address, r"^[a-z]+\.json$")
-            self.assertIn(f"Shell.read('{address}", (ROOT / "ui" / "web" / f"{page}.js").read_text())
+            self.assertRegex(address, r"^[a-z]+\.json(\?first=1)?$")
+            name, light, _ = address.partition("?")
+            self.assertIn(f"Shell.read(Shell.ask('{name}'" if light else f"Shell.read('{name}", (ROOT / "ui" / "web" / f"{page}.js").read_text())
 
     def test_no_word_of_an_address_comes_into_the_page(self):
         for address in ("/?night=%22%3E%3Cscript%3Ealert(1)%3C/script%3E", "/?night=2025-03-09&x=%22onload=1", "/sessions?session=%22%3E%3Cb%3E", "/sessions?session=a%26b", "/cost?%22%3E%3Cb%3E"):
@@ -184,7 +188,7 @@ class Served(unittest.TestCase):
     def test_a_file_does_not_wait_for_a_reading_and_readings_go_one_at_a_time(self):
         go, running, most = threading.Event(), [], []
 
-        def slow(*_):
+        def slow(*_, **__):
             running.append(1)
             most.append(len(running))
             go.wait(10)
@@ -207,7 +211,7 @@ class Served(unittest.TestCase):
         self.assertEqual((answers, most), ([200] * 3, [1, 1, 1]))
 
     def test_there_are_never_more_threads_than_said(self):
-        with mock.patch.object(cost, "cost_data", lambda *_: time.sleep(0.02) or {}):
+        with mock.patch.object(cost, "cost_data", lambda *_, **__: time.sleep(0.02) or {}):
             asked = [threading.Thread(target=self.get, args=("/cost.json",)) for _ in range(20)]
             for t in asked:
                 t.start()
@@ -335,6 +339,61 @@ class Held(unittest.TestCase):
         self.assertEqual(made, ["broken", "read"] * 2)
 
 
+class First(unittest.TestCase):
+    """The first answer of a visit is lighter: every figure and every row of the whole one, without long words that nobody sees yet."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = invented_log(Path(tmp.name))
+        with contextlib.closing(sqlite3.connect(self.path)) as db:
+            for n in range(90):
+                at = f"2025-01-{1 + n // 4:02}T{10 + n % 4}:00:00Z"
+                db.execute("INSERT INTO sessions(session_id, kind, run_id, started, ended, model) VALUES(?, 'phase', ?, ?, ?, 'claude-opus-5-6')", (f"s-{n}", f"r-{n}", at, at))
+                db.execute("INSERT INTO phases(run_id, session_id, started, ended, status, model, kind) VALUES(?, ?, ?, ?, 'DONE', 'opus', 'story')", (f"r-{n}", f"s-{n}", at, at))
+                db.execute("INSERT INTO summaries(id, ts, title, story, run_id, body) VALUES(?, ?, ?, ?, ?, ?)", (f"m-{n}", at, f"OLD-{n} · implement · light · done", f"OLD-{n}", f"r-{n}",
+                           f"**What I did**\n- Thing {n}.\n**Decisions I took**\n- Kept {n}.\n- Left {n}.\n**Needs you**\n- Which of {n}?\n"))
+            db.commit()
+        night._kept.clear()
+        self.now = datetime(2025, 3, 11, tzinfo=timezone.utc)
+
+    def test_only_words_are_missing_and_it_says_so(self):
+        for read, rows, field in ((sessionlist.list_data, "sessions", "text"), (cost.cost_data, "sessions", "text"), (decisions.decisions_data, "entries", "took")):
+            with self.subTest(read.__module__):
+                whole, first = read(self.path, now=self.now), read(self.path, now=self.now, first=True)
+                self.assertTrue(first.pop("brief"))
+                self.assertNotIn("brief", whole)
+                self.assertEqual({k: v for k, v in first.items() if k != rows}, {k: v for k, v in whole.items() if k != rows})
+                bare = lambda r: {**r, field: len(r[field] or "") if field == "took" else bool(r[field])}
+                self.assertEqual([bare(r) for r in first[rows]], [bare(r) for r in whole[rows]])
+                missing = [(a[field], b[field]) for a, b in zip(first[rows], whole[rows]) if a[field] != b[field]]
+                self.assertGreater(len(missing), 20)
+                for given, real in missing:
+                    self.assertEqual(given, [night.LATER] * len(real) if field == "took" else night.LATER)
+                self.assertNotIn(night.LATER, json.dumps(read(self.path, now=self.now)[rows], ensure_ascii=False))          # what is held was not changed
+
+    def test_what_the_page_shows_at_once_has_its_words(self):
+        for row in sessionlist.list_data(self.path, now=self.now, first=True)["sessions"][:60]:
+            self.assertNotEqual(row["text"], night.LATER)
+        for entry in decisions.decisions_data(self.path, now=self.now, first=True)["entries"]:
+            self.assertNotIn(night.LATER, (entry["asks"] or {"items": []})["items"])                # no question waits
+        for s in cost.cost_data(self.path, now=self.now, first=True)["sessions"]:
+            if s["kind"] != "phase":
+                self.assertNotEqual(s["text"], night.LATER)                                          # a chat is called by its words
+
+    def test_a_short_log_is_whole_at_once_and_nothing_new_stays_nothing_new(self):
+        for read in (sessionlist.list_data, decisions.decisions_data, cost.cost_data):
+            seen = read(self.path)["collected_at"]
+            self.assertEqual(read(self.path, seen, first=True).get("same"), True if seen else None)
+        with contextlib.closing(sqlite3.connect(self.path)) as db:
+            db.execute("DELETE FROM summaries")
+            db.execute("DELETE FROM phases")
+            db.execute("DELETE FROM sessions WHERE session_id LIKE 's-%'")
+            db.commit()
+        for read in (sessionlist.list_data, decisions.decisions_data):
+            self.assertNotIn("brief", read(self.path, first=True))
+
+
 class Samples(unittest.TestCase):
     def test_a_samples_day_and_quarter_are_the_owners(self):
         """The quick way, against the calendar."""
@@ -455,9 +514,9 @@ class Browser(unittest.TestCase):
 
     def test_the_first_reading_is_asked_for_once_and_before_the_script(self):
         asked = self.got["asked"]
-        self.assertEqual(asked[0], "sessions.json")
-        self.assertEqual(asked[1], "app.js?page=sessions")
-        self.assertEqual(asked.count("sessions.json"), 1)
+        self.assertEqual(asked[:2], ["sessions.json?first=1", "app.js?page=sessions"])
+        self.assertEqual([a for a in asked if a.startswith("sessions.json")], ["sessions.json?first=1"])        # it was whole, so nothing is asked for twice
+        self.assertLess(asked.index("sessions.json?first=1"), asked.index("night.json"))
         self.assertEqual(asked.count("app.js?but=sessions"), 1)
 
     def test_another_page_waits_for_its_script_and_says_so(self):

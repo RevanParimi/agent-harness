@@ -141,8 +141,9 @@ def now_of(now: datetime | None) -> str:
     return (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def queue_data(path: Path = DB, seen: str | None = None, now: datetime | None = None) -> dict:
-    """What can be picked and chosen. `seen`: the reading the page holds; when it is still so, only that is said."""
+def queue_data(path: Path = DB, seen: str | None = None, now: datetime | None = None, first: bool = False) -> dict:
+    """What can be picked and chosen. `seen`: the reading the page holds; when it is still so, only that is said. `first`: with the estimate of all that wait,
+    which the page would ask for next."""
     try:
         with closing(reading(path)) as db:
             meta = dict(db.execute("SELECT key, value FROM est_meta"))
@@ -156,7 +157,14 @@ def queue_data(path: Path = DB, seen: str | None = None, now: datetime | None = 
         raise Unread(f"{type(exc).__name__}: {exc}") from exc
     mark = hashlib.sha256(json.dumps(got).encode()).hexdigest()[:16]
     head = {"now": now_of(now), "seen": mark}
-    return {**head, "same": True} if seen == mark else {**head, **got}
+    if seen == mark:
+        return {**head, "same": True}
+    if first and queue and estimator:
+        try:
+            got["estimate"] = estimate_data(path)
+        except (Unread, Refused):            # the page asks for it, and is told
+            pass
+    return {**head, **got}
 
 
 # --- the figures --------------------------------------------------------------------------------------

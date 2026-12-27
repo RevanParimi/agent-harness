@@ -1044,6 +1044,8 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .chips .mut{line-height:24px}
   #page{position:relative;background:#fff;border-radius:22px 22px 0 0;padding:16px calc(16px + var(--beside)) calc(var(--foot,130px) + 24px);min-height:calc(100vh - 150px)}
   #bar:not([hidden])+#page{border-radius:0;padding-top:4px}
+  /* at the first visit the sheet comes with what stands on it: an empty one would be pushed down by the headline */
+  #page.coming:empty{visibility:hidden}
 
   /* the filter: every choice in one sheet, its way out under the thumb */
   .fsheet{display:none}

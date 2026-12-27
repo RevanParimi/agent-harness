@@ -452,7 +452,7 @@ function changed() {
 }
 
 async function readList() {
-  const got = await Shell.read('sessions.json' + (log ? '?seen=' + encodeURIComponent(log.collected_at || '') : ''));
+  const got = await Shell.read(Shell.ask('sessions.json', log, log && log.collected_at));
   log = got.same ? { ...log, now: got.now, tonight: got.tonight } : got;
 }
 
@@ -499,7 +499,8 @@ async function load() {
     if (mine !== reads) return;
     Shell.unread(null);
     // drawn again only when something changed, so the page does not move while it is read
-    const seen = [log.collected_at, log.tonight, id].join();
+    const seen = [log.collected_at, log.tonight, id, log.brief].join();
+    if (log.brief) Shell.later(load);
     if (view && seen === lastRead) return;
     lastRead = seen;
     render();

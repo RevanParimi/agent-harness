@@ -116,12 +116,13 @@ def read_all(path: Path, now: datetime) -> tuple[str | None, dict]:
         return collected, rows_of(db, now, collected)
 
 
-def cost_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None) -> dict:
-    """`seen` is the reading the page already has: when the log is no newer, only that is said."""
+def cost_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None, first: bool = False) -> dict:
+    """`seen` is the reading the page already has: when the log is no newer, only that is said. `first`: the phases without what they did, which here is only searched."""
     now = now or datetime.now(timezone.utc)
     collected, rows = night.kept(path, "cost " + night.night_of(now), lambda: read_all(path, now))
     head = {"now": stamp(now), "collected_at": collected}
-    return {**head, "same": True} if seen and seen == collected else {**head, **rows}
+    return {**head, "same": True} if seen and seen == collected else {**head, **rows, **({"brief": True, "sessions": [{**s, "text": s["text"] and night.LATER} if s["kind"] == "phase" else s for s in rows["sessions"]]}
+                                                                                      if first and any(s["kind"] == "phase" and s["text"] for s in rows["sessions"]) else {})}
 
 
 def main(argv: list[str] | None = None) -> int:

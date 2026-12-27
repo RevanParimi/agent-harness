@@ -27,10 +27,21 @@ LEANS = re.compile(r"(?:\broot\.|= |, |\()((?:[A-Z]\w*)?Logic)\b|\b((?:[A-Z]\w*)
 READS = {"tonight": "night", "sessions": "sessions", "cost": "cost", "decisions": "decisions", "trends": "sessions", "tasks": "plan", "proof": "receipts",
          "health": "health", "alerts": "alerts", "rules": "rules", "points": "points", "estimate": "queue", "models": "models", "record": "record"}
 
+LIGHT = {"sessions", "cost", "decisions", "trends", "estimate"}      # their first answer of a visit is another than the later ones (night.LATER)
+# A line that is only a comment, and the room before a line, are for who reads the source: they are a fifth of what a phone would wait for
+NOTE = re.compile(r"^[ \t]*/\*[\s\S]*?\*/[ \t]*\n|^[ \t]*//.*\n", re.M)
+ROOM = re.compile(r"^[ \t]+", re.M)
+
+
+def bare(text: str) -> str:
+    return ROOM.sub("", NOTE.sub("", text))
+
 
 def first_reading(page: str, query: str) -> str:
     """The address the page will read first, or nothing where its own address says more than is known here."""
     asked = parse_qs(query)
+    if page in LIGHT and not query:
+        return READS[page] + ".json?first=1"
     if page == "tonight" and query:
         return f"night.json?{query}" if re.fullmatch(r"night=\d{4}-\d\d-\d\d", query) else ""
     if page == "sessions" and "session" in asked:
@@ -94,7 +105,7 @@ class Packs:
             names = [n for n in self.scripts("index.html") if n not in needed] if rest else needed
         else:
             return None
-        return packed("\n".join(f"/* {n} */\n{self.text(n)}" for n in names).encode())
+        return packed("\n".join(f"/* {n} */\n{bare(self.text(n))}" for n in names).encode())
 
     def page(self, name: str, page: str, query: str) -> tuple[bytes, str]:
         """The page itself, with one script in place of the many, and the sum of the few words that stand in it and run (for the browser's own rule on scripts)."""

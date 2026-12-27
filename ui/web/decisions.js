@@ -452,12 +452,13 @@ function open(was) {
 async function load() {
   const mine = ++reads;
   try {
-    const got = await Shell.read('decisions.json' + (log ? '?seen=' + encodeURIComponent(log.collected_at || '') : ''));
+    const got = await Shell.read(Shell.ask('decisions.json', log, log && log.collected_at));
     if (mine !== reads) return;
     log = got.same ? { ...log, now: got.now, tonight: got.tonight } : got;
     Shell.unread(null);
     // drawn again only when something changed, so the page does not move while it is read
-    const seen = [log.collected_at, log.tonight].join();
+    const seen = [log.collected_at, log.tonight, log.brief].join();
+    if (log.brief) Shell.later(load);
     if (view && seen === lastRead) { Shell.behind(L.view(log, filter, night(), chosen.what, 'all').behind); return; }
     lastRead = seen;
     render();

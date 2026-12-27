@@ -309,12 +309,13 @@ function open(was) {
 async function load() {
   const mine = ++reads;
   try {
-    const got = await Shell.read('cost.json' + (log ? '?seen=' + encodeURIComponent(log.collected_at || '') : ''));
+    const got = await Shell.read(Shell.ask('cost.json', log, log && log.collected_at));
     if (mine !== reads) return;
     log = got.same ? Object.assign(log, { now: got.now }) : got;
     Shell.unread(null);
     // drawn again only when something changed, so the page does not move while it is read
-    const seen = [log.collected_at, L.hour(log.now)].join();
+    const seen = [log.collected_at, L.hour(log.now), log.brief].join();
+    if (log.brief) Shell.later(load);
     if (view && seen === lastRead) { Shell.behind(L.view(log, filter, day(), chosen.split).behind); return; }
     lastRead = seen;
     render();

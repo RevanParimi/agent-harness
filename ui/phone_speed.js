@@ -13,7 +13,7 @@ const watch = () => {
   new PerformanceObserver(list => {
     for (const e of list.getEntries()) if (!e.hadRecentInput) {
       seen.moved += e.value;
-      seen.shifts.push([Math.round(e.startTime), +e.value.toFixed(3), e.sources.map(s => s.node && (s.node.id || s.node.className || s.node.nodeName)).join(' ')]);
+      seen.shifts.push([Math.round(e.startTime), +e.value.toFixed(3), e.sources.map(s => `${s.node && (s.node.id || s.node.className || s.node.parentNode && s.node.nodeName + ' in ' + s.node.parentNode.nodeName)} ${[s.previousRect, s.currentRect].map(r => [r.y, r.height].map(Math.round).join('+')).join(' to ')}`).join('; ')]);
     }
   }).observe({ type: 'layout-shift', buffered: true });
   let asked = false;

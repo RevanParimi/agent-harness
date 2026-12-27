@@ -436,6 +436,13 @@ class Served(unittest.TestCase):
         self.assertEqual((status, got["ids"], got["total"]), (200, ["WEB-90", "SCR-90"], None))
         self.assertEqual(self.ask("/estimate.json?planned=3")[1]["count"], 3)
 
+    def test_the_first_answer_of_a_visit_brings_the_estimate_that_would_be_asked_for_next(self):
+        plain, first = self.ask("/queue.json")[1], self.ask("/queue.json?first=1")[1]
+        self.assertNotIn("estimate", plain)
+        self.assertEqual(first.pop("estimate"), self.ask("/estimate.json")[1])
+        self.assertEqual({**first, "now": 0}, {**plain, "now": 0})                      # the mark too, so the next asking says "the same"
+        self.assertTrue(self.ask("/queue.json?seen=" + first["seen"])[1]["same"])
+
     def test_a_question_that_makes_no_sense_is_refused(self):
         for query in ("planned=0", "planned=x", "planned=1000", "model=cook:" + OPUS, "model=build", "model=build:no-such"):
             with self.subTest(query):
