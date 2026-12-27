@@ -277,7 +277,7 @@ function open() {
   if (got) render();
   else {
     $('#page').textContent = '';
-    Shell.headline('Reading the rules…');
+    Shell.waiting();
   }
   const id = asked(), show = () => id && got && asked() === id && !reading && read(id);
   show();

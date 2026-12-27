@@ -307,7 +307,7 @@ function open() {
   seen = [];
   other = L.START;
   $('#page').textContent = '';
-  Shell.headline('Working it out…');
+  Shell.waiting();
   return load();
 }
 

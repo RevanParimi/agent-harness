@@ -6,6 +6,9 @@ A slow phone waits more than half a second for every answer, and asks for six th
     app.js?page=cost    what that page needs before it can show something: the shared parts, its own script, and what those lean on
     app.js?but=cost     every other script of the app; the page asks for it once it stands (web/shell.js, `others`)
 
+The first piece says of which page and version it is (`Piece`): the phone's own copy may stand in for it (web/sw.js), and is then another page's. The second
+one asked for is always the one that belongs to it, and it runs only beside a first one of its own version.
+
 What a script leans on is read from the scripts themselves, so nobody keeps a list. Both hold for the customer's page too, which needs all of its own.
 """
 from __future__ import annotations
@@ -14,6 +17,7 @@ import base64
 import gzip
 import hashlib
 import html
+import json
 import re
 import threading
 from pathlib import Path
@@ -105,7 +109,11 @@ class Packs:
             names = [n for n in self.scripts("index.html") if n not in needed] if rest else needed
         else:
             return None
-        return packed("\n".join(f"/* {n} */\n{bare(self.text(n))}" for n in names).encode())
+        text = "\n".join(f"/* {n} */\n{bare(self.text(n))}" for n in names)
+        if page != "customer":
+            text = (f'if (window.Piece && Piece.version === "{self.version}") {{ Piece.whole = true;\n{text}\n}}' if rest else
+                    f"var Piece = {json.dumps({'page': page, 'version': self.version, 'reads': {p: first_reading(p, '') for p in READS}}, separators=(',', ':'))};\n{text}")
+        return packed(text.encode())
 
     def page(self, name: str, page: str, query: str) -> tuple[bytes, str]:
         """The page itself, with one script in place of the many, and the sum of the few words that stand in it and run (for the browser's own rule on scripts)."""
@@ -117,11 +125,13 @@ class Packs:
             was, first = first, False
             return f'<script src="app.js?page={page}"></script>\n' if was else ""
 
-        named = re.search(rf"id: '{page}', name: '([^']+)'(, ready: true)?", self.files.get("pages.js", b"").decode())
-        reads = first_reading(page, query) if named and named[2] else ""          # one that is not built yet reads nothing
+        named = re.search(rf"id: '{page}', name: '([^']+)', wait: '([^']+)'(, ready: true)?", self.files.get("pages.js", b"").decode())
+        reads = first_reading(page, query) if named and named[3] else ""          # one that is not built yet reads nothing
         text = SCRIPT.sub(one, self.text(name)).replace("{{version}}", self.version).replace("{{page}}", page).replace("{{first}}", html.escape(reads))
+        if reads.startswith("session.json"):
+            text = text.replace(">Reading the night…</h1>", ">Reading the session…</h1>")
         if named and page != "tonight":          # what stands there until the scripts come is already of this page
-            text = text.replace("<title>Harness · Tonight</title>", f"<title>Harness · {named[1]}</title>").replace(">Reading the night…</h1>", f">Opening {named[1]}…</h1>")
+            text = text.replace("<title>Harness · Tonight</title>", f"<title>Harness · {named[1]}</title>").replace(">Reading the night…</h1>", f">{named[2] if named[3] else named[1]}</h1>")
         inline = INLINE.search(text)
         return packed(text.encode()), f"'sha256-{base64.b64encode(hashlib.sha256(inline[1].encode()).digest()).decode()}'" if inline else ""
 

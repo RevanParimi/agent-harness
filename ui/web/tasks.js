@@ -357,7 +357,7 @@ function open(was) {
   if (plan) render();
   else {
     $('#page').textContent = '';
-    Shell.headline('Reading the plan…');
+    Shell.waiting();
   }
   return load();
 }

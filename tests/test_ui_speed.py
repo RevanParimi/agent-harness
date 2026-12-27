@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import random
 import re
 import shutil
 import sqlite3
@@ -21,7 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest import mock
@@ -88,7 +89,7 @@ class Served(unittest.TestCase):
         """Each piece is run in node with nothing of a browser but names: a script whose ground is missing fails as it is read."""
         stub = ("const any = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* () {} : any, apply: () => any, construct: () => any, set: () => true });"
                 "const code = require('fs').readFileSync(0, 'utf8');"
-                "require('vm').runInNewContext(code, Object.fromEntries(['document', 'matchMedia', 'addEventListener', 'history', 'location', 'setInterval', 'navigator'].map(k => [k, any])));")
+                "require('vm').runInNewContext(code, Object.fromEntries(['document', 'matchMedia', 'addEventListener', 'history', 'location', 'setInterval', 'navigator', 'AbortController'].map(k => [k, any])));")
         for page in packs.READS:
             with self.subTest(page):
                 code = self.get(f"/app.js?page={page}")[2].decode()
@@ -99,6 +100,31 @@ class Served(unittest.TestCase):
         every = packs.SCRIPT.findall((ROOT / "ui" / "web" / "customer.html").read_text())
         self.assertEqual(self.pieces("customer"), [every, []])
         self.assertEqual(re.findall(r'<script src="([^"]+)"', self.get("/customer?step=budget")[2].decode()), ["app.js?page=customer"])
+
+    def test_the_first_piece_says_whose_it_is_and_what_each_page_reads_first(self):
+        for page in packs.READS:
+            code = self.get(f"/app.js?page={page}")
+            piece = json.loads(re.match(r"var Piece = (.*);\n", code[2].decode())[1])
+            self.assertEqual((piece["page"], piece["version"]), (page, code[1]["X-Harness-App"]))
+            self.assertEqual(piece["reads"], {p: self.first("/" + ("" if p == "tonight" else p)) for p in packs.READS})
+        self.assertNotIn(b"var Piece", self.get("/app.js?page=customer")[2])
+
+    def test_the_second_piece_runs_only_beside_a_first_one_of_its_own_version(self):
+        code = self.get("/app.js?but=tonight")
+        run = ("const [code, version] = JSON.parse(require('fs').readFileSync(0, 'utf8')), box = { Piece: { version } }; box.window = box;"
+               "try { require('vm').runInNewContext(code, box); } catch (e) { box.fell = true; }"            # with no page its scripts fall over: they ran
+               "process.stdout.write(JSON.stringify([!!box.Piece.whole, !!box.fell || Object.keys(box).length > 2]))")
+        ran = lambda version: json.loads(subprocess.run(["node", "-e", run], input=json.dumps([code[2].decode(), version]), capture_output=True, text=True, timeout=30, check=True).stdout)
+        self.assertEqual(ran(code[1]["X-Harness-App"]), [True, True])
+        self.assertEqual(ran("another"), [False, False])
+
+    def test_until_the_first_answer_there_is_one_sentence(self):
+        """What the server puts there is what the page says itself while it reads."""
+        pages = json.loads(subprocess.run(["node", "-e", "process.stdout.write(JSON.stringify(require(process.argv[1]).list))", str(ROOT / "ui" / "web" / "pages.js")], capture_output=True, text=True, check=True).stdout)
+        for page in pages:
+            self.assertIn(f">{page['wait']}</h1>", self.get("/" + ("" if page["id"] == "tonight" else page["id"]))[2].decode())
+            self.assertRegex(page["wait"], r"^[A-Z].*…$")
+            self.assertIn("Shell.waiting()", (ROOT / "ui" / "web" / f"{page['id']}.js").read_text())
 
     def test_no_other_piece_is_given(self):
         for address in ("/app.js", "/app.js?page=nothing", "/app.js?but=../server", "/app.js?page="):
@@ -164,7 +190,7 @@ class Served(unittest.TestCase):
         folder = self.tmp / "ui"
         shutil.copytree(ROOT / "ui" / "web", folder / "web")
         pages = folder / "web" / "pages.js"
-        pages.write_text(pages.read_text().replace("name: 'Rules', ready: true", "name: 'Rules'"))
+        pages.write_text(pages.read_text().replace("wait: 'Reading the rules…', ready: true", "wait: 'Reading the rules…'"))
         with mock.patch.object(server, "HERE", folder):
             self.assertEqual((self.first("/rules"), self.first("/cost")), ("", "cost.json?first=1"))
 
@@ -188,7 +214,8 @@ class Served(unittest.TestCase):
     def test_a_page_is_named_before_its_script_is_here(self):
         page = self.get("/cost")[2].decode()
         self.assertIn("<title>Harness · Cost</title>", page)
-        self.assertIn(">Opening Cost…</h1>", page)
+        self.assertIn(">Adding up the tokens…</h1>", page)
+        self.assertIn(">Reading the session…</h1>", self.get("/sessions?session=big")[2].decode())
         self.assertIn(">Reading the night…</h1>", self.get("/")[2].decode())
 
     # ---------- several at once ----------
@@ -368,12 +395,10 @@ class First(unittest.TestCase):
         self.now = datetime(2025, 3, 11, tzinfo=timezone.utc)
 
     def test_only_words_are_missing_and_it_says_so(self):
-        for read, rows, field in ((sessionlist.list_data, "sessions", "text"), (cost.cost_data, "sessions", "text"), (decisions.decisions_data, "entries", "took")):
+        for read, rows, field in ((sessionlist.list_data, "sessions", "text"), (decisions.decisions_data, "entries", "took")):
             with self.subTest(read.__module__):
                 whole, first = read(self.path, now=self.now), read(self.path, now=self.now, first=True)
                 self.assertTrue(first.pop("brief"))
-                if "turned" in first:
-                    first["rows"] = [list(row) for row in zip(*first.pop("turned"))]
                 self.assertNotIn("brief", whole)
                 self.assertEqual({k: v for k, v in first.items() if k != rows}, {k: v for k, v in whole.items() if k != rows})
                 bare = lambda r: {**r, field: len(r[field] or "") if field == "took" else bool(r[field])}
@@ -389,12 +414,6 @@ class First(unittest.TestCase):
             self.assertNotEqual(row["text"], night.LATER)
         for entry in decisions.decisions_data(self.path, now=self.now, first=True)["entries"]:
             self.assertNotIn(night.LATER, (entry["asks"] or {"items": []})["items"])                # no question waits
-        chats = 0
-        for s in cost.cost_data(self.path, now=self.now, first=True)["sessions"]:
-            if s["kind"] != "phase":
-                self.assertNotEqual(s["text"], night.LATER)                                          # a chat is called by its words
-                chats += s["text"] == "Which colour is it?"
-        self.assertEqual(chats, 1)
 
     def test_a_short_log_is_whole_at_once_and_nothing_new_stays_nothing_new(self):
         for read in (sessionlist.list_data, decisions.decisions_data, cost.cost_data):
@@ -407,6 +426,77 @@ class First(unittest.TestCase):
             db.commit()
         for read in (sessionlist.list_data, decisions.decisions_data):
             self.assertNotIn("brief", read(self.path, first=True))
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Folded(unittest.TestCase):
+    """The first answer of Cost tells older days in less room. Whatever is chosen, the page says of it what it says of the whole one."""
+
+    VIEW = ("const L = require(process.argv[1]), [data, asked] = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+            "const bare = ({ sessions, ...v }) => JSON.parse(JSON.stringify(v, (k, x) => typeof x === 'number' ? +x.toPrecision(9) : x));"        # adding in another order moves the last digit of a dollar
+            "process.stdout.write(JSON.stringify(data.map(d => { const u = L.upright(d); return asked.map(([f, day, split, most]) => bare(L.view(u, f, day, split, most))); })))")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path, self.now = Path(tmp.name) / "none.db", datetime(2027, 3, 11, 4, tzinfo=timezone.utc)
+        dice = random.Random(7)
+        self.last = datetime(2027, 3, 11, 9)                   # the owner's clock
+        self.rows = self.log(dice, days=70, each=25)
+
+    def log(self, dice, days, each):
+        """A log as it grows: sessions of every kind; some run past midnight, some left no record, some none of their calls."""
+        sessions, rows, hours = [], {}, {}
+        for n in range(days * each):
+            at = self.last - timedelta(minutes=dice.randrange(days * 1440))
+            kind = dice.choice(["phase"] * 5 + ["bench"] * 3 + ["manual"] * 2)
+            phase = kind == "phase"
+            sessions.append({"id": f"{n:08x}-{dice.randrange(16 ** 8):08x}", "kind": kind, "story": f"WEB-{at.toordinal() * 3 % 401 + dice.randrange(3)}" if phase else None, "step": "build" if phase else None,
+                             "work": dice.choice(["build", "review", "care"]) if phase else None, "result": dice.choice(["done", "done", "back"]) if phase else None, "text": f"Did the thing number {n}.",
+                             "account": dice.choice("ab"), "at": at.isoformat()[:13], "recorded": dice.random() > .05})
+            for k in range(dice.randrange(5) if sessions[-1]["recorded"] else 0):
+                hour = min(at + timedelta(hours=k), self.last).isoformat()[:13]
+                size = [dice.randrange(10 ** 6) if dice.random() < .4 else 0 for _ in cost.MADE]           # as in a real log, where five of the fourteen are more than nothing
+                size[0] += 2000
+                rows[hour, n, dice.randrange(2), dice.randrange(2)] = [sum(size) - 900, 0, 900, 0, dice.randrange(9000), *size]
+        hours = sorted({key[0] for key in rows})
+        return {"sessions": sessions, "hours": hours, "groups": cost.MADE, "models": [{"id": m, "family": m, "version": "5.6", "price": [4, 5, 8, .2, 20]} for m in ("opus", "sonnet")],
+                "rows": [[n, hours.index(hour), model, helper, *figures] for (hour, n, model, helper), figures in sorted(rows.items())]}
+
+    def answers(self, rows):
+        with mock.patch.object(night, "kept", lambda *_: ("2027-03-11T03:50:00Z", rows)):
+            return [cost.cost_data(self.path, now=self.now, first=first) for first in (False, True)]
+
+    def test_the_page_says_the_same_of_both(self):
+        story = max((s["story"] for s in self.rows["sessions"] if s["story"]), key=[s["story"] for s in self.rows["sessions"]].count)
+        asked = [[f, None, split, most] for split in ("work", "model") for most in (62, 9999)
+                 for f in ({}, {"when": ["d1"]}, {"when": ["d7"]}, {"when": ["d30"]}, {"work": ["review"]}, {"result": ["back"], "when": ["d7"]}, {"model": ["sonnet"]}, {"kind": ["manual"]}, {"account": ["b"], "kind": ["phase"]}, {"story": story})]
+        asked += [[{}, day, "work", 62] for day in ("2027-03-10", "2027-03-11")]                         # the two that are told by the hour
+        whole, first = json.loads(subprocess.run(["node", "-e", self.VIEW, str(ROOT / "ui" / "web" / "costlogic.js")], input=json.dumps([self.answers(self.rows), asked]), capture_output=True, text=True, timeout=60, check=True).stdout)
+        self.maxDiff = 2000
+        for given, a, b in zip(asked, whole, first):
+            with self.subTest(given):
+                self.assertGreater(a["count"], 0)
+                self.assertGreater(a["missing"] + a["helpers"], 0)
+                self.assertEqual(sorted(a.pop("tasks"), key=lambda t: t["story"]), sorted(b.pop("tasks"), key=lambda t: t["story"]))         # of two alike the order is open
+                self.assertEqual(a, b)
+
+    def test_it_says_what_it_lacks(self):
+        whole, first = self.answers(self.rows)
+        self.assertEqual((first["brief"], first["hourly"]), (True, "2027-03-10"))
+        self.assertNotIn("brief", whole)
+        self.assertLess({h for h in first["hours"] if len(h) == 13}, set(whole["hours"]))
+        self.assertTrue(all((len(h) == 13) == (h >= "2027-03-10") for h in first["hours"]))
+        self.assertEqual({s["text"] for s in first["sessions"] if "id" in s}, {night.LATER})
+        self.assertEqual(sum(s.get("n", 1) for s in first["sessions"]), len(whole["sessions"]))
+        self.assertEqual({s["text"] for s in whole["sessions"]} & {night.LATER}, set())                  # what is held was not changed
+
+    def test_it_stays_small_as_the_log_grows(self):
+        """A slow phone gets 180 KB in a second, and Cost has to stand with what is left of three."""
+        size = lambda data: len(gzip.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(), 5))
+        whole, first = map(size, self.answers(self.rows))
+        self.assertLess(first, 110_000)
+        self.assertLess(first, whole * .65)          # here hardly two are alike; of the real log a third is left
 
 
 class Samples(unittest.TestCase):
@@ -528,15 +618,171 @@ const base = process.argv[1], out = {}, errors = [];
       asked: p.asked.filter(a => /json/.test(a) && !/night/.test(a)) };
     await p.close();
   }
+
+  // 7. gone to before its script is here: its first reading is asked for beside the script, and taken once
+  p = await open('', p => p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); }));
+  await cost(p); await p.waitForTimeout(250);
+  out.ahead = [p.asked.filter(a => /cost\.json/.test(a))];
+  let_go(); await ready(p); await p.waitForTimeout(200);
+  out.ahead.push(p.asked.filter(a => /cost\.json/.test(a)), await head(p));
+  // left before it was taken: it is not kept for the next time
+  await p.close();
+  p = await open('', p => p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); }));
+  await cost(p); await p.waitForTimeout(100);
+  await p.goBack(); await p.waitForTimeout(100);
+  let_go(); await p.waitForTimeout(400);
+  await cost(p); await ready(p);
+  out.old = p.asked.filter(a => /cost\.json/.test(a)).length;
+  await p.close();
+
+  // a first answer without its words, as of a long log; `whole` lets the whole one through, `lost` breaks it off
+  const lacking = async (at, rows, field, state, more = {}) => open(at, async p => {
+    p.dropped = [];
+    p.on('requestfailed', r => p.dropped.push(r.url().slice(base.length)));
+    await p.route(/\.json(\?|$)/, async r => {
+      const url = r.request().url();
+      if (/night\.json/.test(url) || (state.done && !/first=1/.test(url))) { await r.continue(); return; }
+      if (/first=1/.test(url)) {
+        const got = await (await r.fetch({ url: url.replace('?first=1', '') })).json();
+        got[rows].forEach(x => { x[field] = Array.isArray(x[field]) ? x[field].map(() => '…') : x[field] && '…'; });
+        await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...got, ...more, brief: true }) });
+        return;
+      }
+      await new Promise(done => { state.whole = done; });
+      if (state.lost) await r.abort().catch(() => {}); else await r.continue().catch(() => {});
+    });
+  });
+
+  // 8. left while the long words were still on their way: they are dropped, and read when it is gone to again
+  let state = {};
+  p = await lacking('sessions', 'sessions', 'text', state);
+  await p.waitForTimeout(200);
+  await cost(p); await p.waitForTimeout(300);
+  out.dropped = p.dropped.filter(a => /sessions/.test(a));
+  state.done = true;
+  await p.evaluate(() => Shell.go('sessions')); await ready(p); await p.waitForTimeout(500);
+  out.after_drop = [await said(p), await p.locator('.note').first().innerText()];
+  await p.close();
+
+  // 9. looked for before the words are here: no count; then the right one; and if they do not come, that is said
+  const look = (p, word) => p.locator('input[name=find]').evaluate((e, word) => { e.value = word; e.dispatchEvent(new Event('input', { bubbles: true })); }, word);
+  const counts = p => p.evaluate(() => [...document.querySelectorAll('.fsheet .opt b')].map(b => b.textContent).join(''));
+  const show = p => p.locator('.fshow').evaluate(b => b.textContent);
+  out.search = {};
+  for (const [at, rows, field, word] of [['sessions', 'sessions', 'text', 'WORD_S'], ['decisions', 'entries', 'took', 'WORD_D'], ['cost', 'sessions', 'text', 'WORD_S']]) {
+    p = await open(at); await look(p, word); await p.waitForTimeout(100);
+    const got = out.search[at] = { real: await head(p) };
+    await p.close();
+    state = {};
+    p = await lacking(at, rows, field, state);
+    got.before = counts(p) && await head(p);
+    await look(p, word); await p.waitForTimeout(100);
+    got.wait = [await head(p), await p.locator('#sub').innerText(), await counts(p), await show(p), await p.locator('#page').innerText()];
+    state.lost = true; state.whole(); await p.waitForTimeout(400);
+    got.lost = [await head(p), await p.locator('#sub').innerText(), await said(p)];
+    state.done = true;
+    await p.locator('#stale button').click(); await p.waitForTimeout(500);
+    got.then = [await head(p), await said(p), /\d/.test(await counts(p))];
+    await p.close();
+  }
+
+  // an older day of Cost by the hour, and its single sessions, come with the whole answer
+  state = {};
+  p = await lacking('cost', 'sessions', 'text', state, { hourly: '2099-01-01' });
+  await p.locator('#most .seg button', { hasText: 'Sessions' }).click().catch(() => {});
+  out.single = [await p.locator('#most').innerText()];
+  await p.locator('#earlier').click(); await p.waitForTimeout(150);
+  out.hours = [await head(p), await p.locator('#page').innerText()];
+  state.done = true; state.whole && state.whole(); await p.waitForTimeout(600);
+  out.hours.push(await head(p), await p.locator('#days').count());
+  await p.goBack(); await p.waitForTimeout(200);
+  out.single.push(await p.locator('#most').innerText());
+  await p.close();
+
   await browser.close();
   console.log(JSON.stringify({ ...out, errors }));
 })().catch(e => { console.error(e); process.exit(1); });
 """
 
+# The phone's own copy of the app, and lost pieces. A proxy stands between, as the browser's own tools do not see what a service worker asks for
+LOST = r"""
+const { chromium } = require('playwright'), http = require('http');
+const real = new URL(process.argv[1]), out = {}, errors = [];
+let cut = null, other = null;              // what is broken off; of which version what matches is said to be
+const proxy = http.createServer((q, r) => {
+  if (cut && cut.test(q.url)) { q.socket.destroy(); return; }
+  const headers = { ...q.headers }; delete headers['accept-encoding']; delete headers['if-none-match'];
+  http.request({ host: real.hostname, port: real.port, path: q.url, method: q.method, headers }, a => {
+    const all = [];
+    a.on('data', d => all.push(d)).on('end', () => {
+      let body = Buffer.concat(all);
+      if (other && other.test(q.url)) body = Buffer.from(body.toString().replace(/(Piece\.version === ")\w+/, '$1000000000000'));
+      r.writeHead(a.statusCode, { ...a.headers, 'content-length': body.length }); r.end(body);
+    });
+  }).on('error', () => q.socket.destroy()).end();
+});
+proxy.listen(0, '127.0.0.1', async () => {
+  const base = `http://127.0.0.1:${proxy.address().port}/`;
+  const browser = await chromium.launch({ args: ['--disable-3d-apis'] });
+  const see = async p => { await p.waitForTimeout(700); return p.evaluate(() => ({ head: document.querySelector('h1').innerText, busy: document.querySelector('#page').getAttribute('aria-busy'), drawn: !!document.querySelector('#page .grid'),
+    says: document.querySelector('#stale').hidden ? '' : document.querySelector('#stale').innerText.replace(/\s+/g, ' '), whose: window.Piece && Piece.page })); };
+  const ready = p => p.waitForSelector('#page[aria-busy=false]', { state: 'attached', timeout: 8000 }).catch(() => {});
+  const phone = async sw => { const c = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: sw }); const p = await c.newPage(); p.on('pageerror', e => errors.push(String(e))); return p; };
+  const go = async (p, id) => { await p.evaluate(id => Shell.go(id), id); await ready(p); return see(p); };
+
+  let p = await phone('allow');
+  await p.goto(base); await ready(p);
+  await p.waitForFunction(async () => (await (await caches.open('harness-app')).keys()).length > 10, null, { timeout: 20000 });
+  out.kept = await p.evaluate(async () => (await (await caches.open('harness-app')).keys()).map(r => r.url.split('/').pop()));
+
+  // the page comes, its first piece does not: the phone's own stands in, and every page opens
+  cut = /app\.js\?page=/;
+  await p.goto(base + 'cost'); await ready(p);
+  out.stand_in = [await see(p), await go(p, 'trends'), await go(p, 'tonight'), await go(p, 'cost')];
+  // its second one does not: said, with a way on; there once the line is back
+  cut = /app\.js\?but=/;
+  await p.goto(base + 'cost'); await ready(p);
+  out.second = [await see(p), await go(p, 'tonight')];
+  cut = null;
+  await p.locator('#stale button').click(); await ready(p);
+  out.second.push(await see(p));
+  // no line at all
+  await p.context().setOffline(true);
+  await p.goto(base + 'cost'); await ready(p);
+  out.offline = [await see(p), await go(p, 'trends')];
+  await p.context().close();
+
+  // the harness was updated between the two pieces: no script of the new one runs beside the old
+  p = await phone('block');
+  other = /app\.js\?but=/;
+  await p.goto(base + 'cost'); await ready(p);
+  out.updated = [await see(p), await go(p, 'trends')];
+  other = null;
+  await p.locator('#stale button').click(); await p.waitForTimeout(300); await ready(p);
+  out.updated.push(await see(p));
+  await p.context().close();
+
+  // no copy on the phone, and the first piece is lost: the page itself says so
+  p = await phone('block');
+  cut = /app\.js\?page=/;
+  await p.goto(base + 'cost');
+  out.none = [await see(p)];
+  cut = null;
+  await p.locator('#stale button').click(); await p.waitForTimeout(300); await ready(p);
+  out.none.push(await see(p));
+  await browser.close();
+  proxy.close(); proxy.closeAllConnections();
+  console.log(JSON.stringify({ ...out, errors }));
+}).on('error', e => { console.error(e); process.exit(1); });
+process.on('unhandledRejection', e => { console.error(e); process.exit(1); });
+"""
+
 
 @unittest.skipUnless(playwright_here(), "node with Playwright is not installed")
 class Browser(unittest.TestCase):
-    PAGES = ["", "?night=2025-03-09", "sessions?session=big", *server.PAGES, "customer", "customer?step=approve"]
+    WORDS = ("thing", "nobody")                            # in what the sessions did; in what was decided
+    TAPS = [">cost", "cost>decisions"]                      # the moment the first one stands
+    PAGES = [*TAPS, "", "?night=2025-03-09", "sessions?session=big", *server.PAGES, "customer", "customer?step=approve"]
 
     @classmethod
     def setUpClass(cls):
@@ -553,10 +799,12 @@ class Browser(unittest.TestCase):
             late = [at for at, got in cls.speed.items() if got["useful"] > LIMIT_MS]
             if late:                       # the box is shared: a page that was late once is timed again, alone
                 cls.speed.update(timed(late))
-            run = subprocess.run(["node", "-e", GO, base], capture_output=True, text=True, timeout=120, env=env)
-        if run.returncode:
-            raise AssertionError(run.stderr[-2000:])
-        cls.got = json.loads(run.stdout)
+            lost = subprocess.run(["node", "-e", LOST, base], capture_output=True, text=True, timeout=120, env=env)
+            run = subprocess.run(["node", "-e", GO.replace("WORD_S", cls.WORDS[0]).replace("WORD_D", cls.WORDS[1]), base], capture_output=True, text=True, timeout=120, env=env)
+        for r in (lost, run):
+            if r.returncode:
+                raise AssertionError(r.stderr[-2000:])
+        cls.lost, cls.got = json.loads(lost.stdout), json.loads(run.stdout)
 
     def test_every_page_stands_within_three_seconds(self):
         for at, got in self.speed.items():
@@ -580,7 +828,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(asked.count("app.js?but=sessions"), 1)
 
     def test_another_page_waits_for_its_script_and_says_so(self):
-        self.assertEqual(self.got["waiting"], ["Opening Cost…", "true"])
+        self.assertEqual(self.got["waiting"], ["Adding up the tokens…", "true"])
         self.assertEqual(self.got["came"], self.got["other"])
         self.assertTrue(self.got["back"])
         self.assertEqual(self.got["left"], [True, []])               # nor is the one on screen read again for it
@@ -607,8 +855,62 @@ class Browser(unittest.TestCase):
             self.assertGreater(len(self.got["words"][at]["after"][1]), 8)
         self.assertRegex(self.got["words"]["decisions"]["failed"], r"cannot be reached\. .*\s+Try again$")
 
+    def test_a_page_gone_to_asks_for_its_reading_beside_the_script(self):
+        held, asked, head = self.got["ahead"]
+        self.assertEqual((held, asked, head), (["cost.json?first=1"], ["cost.json?first=1"], self.got["other"]))
+        self.assertEqual(self.got["old"], 2)                                       # one that was not taken is asked for again
+
+    def test_the_long_words_of_a_page_left_are_dropped_and_come_the_next_time(self):
+        self.assertEqual(self.got["dropped"], ["sessions.json"])
+        self.assertEqual(self.got["after_drop"][0], "")
+        self.assertNotEqual(self.got["after_drop"][1], "…")
+
+    def test_a_search_before_the_words_are_here_gives_no_count(self):
+        for at, got in self.got["search"].items():
+            with self.subTest(at):
+                self.assertRegex(got["real"], r"^\S+ .*match")
+                head, sub, counts, show, page = got["wait"]
+                self.assertEqual((head, sub, counts, show), ("Still reading the words to search…", "", "", "Still reading…"))
+                self.assertEqual(page, "What you look for is counted once every word is here.")
+                self.assertEqual(got["lost"][0], "Not every word could be searched.")
+                self.assertRegex(got["lost"][1], r"^In what was read: [A-Z\d].*\.$")
+                self.assertRegex(got["lost"][2], r"cannot be reached\. .*\s+Try again$")
+                self.assertEqual(got["then"], [got["real"], "", True])
+
+    def test_an_older_day_by_the_hour_and_the_single_sessions_come_with_the_whole(self):
+        self.assertEqual(self.got["hours"][:2], ["Still reading the hours of this day…", "They come right after the first figures."])
+        self.assertRegex(self.got["hours"][2], r"tokens on \d+ March")
+        self.assertEqual(self.got["hours"][3], 1)
+        self.assertIn("Each session comes right after the first figures…", self.got["single"][0])
+        self.assertNotIn("comes right after", self.got["single"][1])
+
+    def test_the_phones_own_copy_stands_in_for_a_lost_piece_and_no_page_waits_for_good(self):
+        self.assertIn("app.js?page=tonight", self.lost["kept"])
+        for got in self.lost["stand_in"]:
+            self.assertEqual((got["busy"], got["drawn"], got["says"], got["whose"]), ("false", True, "", "tonight"), got)
+        for got in self.lost["offline"]:
+            self.assertRegex(got["says"], r"(offline|cannot be reached)\. Try again$")
+            self.assertRegex(got["head"], r"cannot be shown\.$")
+
+    def test_a_lost_second_piece_is_said_and_comes_at_the_next_try(self):
+        first, tonight, then = self.lost["second"]
+        self.assertEqual((first["drawn"], first["says"], first["whose"]), (True, "", "cost"))
+        self.assertEqual((tonight["head"], tonight["busy"], tonight["says"]), ("Tonight cannot be shown.", "false", "The harness cannot be reached. Try again"))
+        self.assertEqual((then["drawn"], then["says"]), (True, ""))
+
+    def test_a_piece_of_another_version_does_not_run(self):
+        first, trends, then = self.lost["updated"]
+        self.assertTrue(first["drawn"])
+        self.assertEqual((trends["head"], trends["says"], trends["busy"]), ("Trends cannot be shown.", "The app has been updated. Load it", "false"))
+        self.assertEqual((then["drawn"], then["says"], then["whose"]), (True, "", "trends"))
+
+    def test_a_page_with_no_script_at_all_says_so(self):
+        first, then = self.lost["none"]
+        self.assertEqual((first["head"], first["says"]), ("This page cannot be shown.", "The harness cannot be reached. Try again"))
+        self.assertEqual((then["drawn"], then["says"], then["whose"]), (True, "", "cost"))
+
     def test_no_error_was_raised(self):
-        self.assertEqual(self.got["errors"], [])
+        self.assertEqual((self.got["errors"], self.lost["errors"]), ([], []))
 
 
 if __name__ == "__main__":

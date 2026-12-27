@@ -123,6 +123,8 @@ function drawList() {
   const n = night();
   view = L.view(log, filter, n, chosen.order);
   Shell.headline(view.headline, view.subLine);
+  let instead = null;                        // what stands in place of a search that cannot be told yet
+  if (filter.q.trim() && Shell.missing(log)) [view, instead] = Shell.unsure(view, log);
   Shell.behind(view.behind);
   ways = { earlier: view.earlier, later: view.later || (n && 'every') };       // after the newest night comes every night
   Shell.away(!!n);
@@ -133,7 +135,8 @@ function drawList() {
   $('#one').hidden = true;
   if (view.all.length) filters.draw(view, n ? 'The whole night' : 'Every session'); else filters.hide();
   const grid = el('div', 'grid');
-  if (view.all.length) grid.append(sizes(), list());
+  if (instead) grid.append(instead);
+  else if (view.all.length) grid.append(sizes(), list());
   else grid.append(el('p', 'none', 'Another night, or every night, is one tap away.'));
   $('#page').replaceChildren(grid);
 }
@@ -477,7 +480,7 @@ function open(was) {
     Shell.headline('Reading the session…');
   } else {
     if (was) Object.assign(chosen, was);
-    if (log) render(); else { Shell.drawNight(night(), { label: 'Every night' }); Shell.headline('Reading the sessions…'); }
+    if (log) render(); else { Shell.drawNight(night(), { label: 'Every night' }); Shell.waiting(); }
   }
   return load();
 }
@@ -506,6 +509,7 @@ async function load() {
     render();
   } catch (error) {
     if (mine !== reads) return;
+    if (log) log.lost = true;
     if (id && !data && kept.has(id)) data = kept.get(id);
     render();
     Shell.unread(error, id ? data && data.collected_at : log && log.collected_at);

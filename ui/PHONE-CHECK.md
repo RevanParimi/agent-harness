@@ -70,11 +70,12 @@ and names in `must` what has to open when the page is full.
 On Chrome's "Slow 4G" (562 ms before an answer begins, 180 KB a second) and a processor 4 times slower, at 390 x 844, a page must show its headline's answer and its first panel within
 **3,000 ms** of the tap, and move by less than 0.1 while it comes. The times mean something only on a quiet machine, so it goes through `run/box.sh`, like every browser:
 
-    echo '{"base": "http://127.0.0.1:8771/", "pages": ["", "cost"], "runs": 3, "second": true}' | NODE_PATH=<StockAgent>/node_modules node ui/phone_speed.js
+    echo '{"base": "http://127.0.0.1:8771/", "pages": ["", "cost", ">cost"], "runs": 3, "second": true, "total": true}' | NODE_PATH=<StockAgent>/node_modules node ui/phone_speed.js
 
-`useful` is the time that counts, the middle of the runs; `done` when also the last reading is there; `paint` the first thing drawn; `moved` the layout shift, with what moved in `shifts`;
-`kb` what came over the line; `second` the visit after it. With `SAY=1` each page is said as it is done. The same figures can be looked at with the DevTools tool:
-`emulate` with `networkConditions` "Slow 4G" and `cpuThrottlingRate` 4, then `performance_start_trace` with `reload`.
+`useful` is the time that counts, the middle of the runs; `done` when the page's first answer is drawn; `paint` the first thing drawn; `moved` the layout shift, with what moved in `shifts`;
+`kb` what came over the line until then; `total` (when asked for) what came in all, with the longer answer, the other scripts and the menu's reading, which come after it; `second` the visit after it.
+`">cost"` is a tap on Cost the moment Tonight stands, counted from the tap: also within 3,000 ms. With `SAY=1` each page is said as it is done.
+Only this script measures it: the DevTools tool's "Slow 4G" had no effect here on 27 Dec 2026, so a time read there is that of a fast line.
 It leaves out what lies between the phone and this machine: code-server's login and its proxy are not in it.
 
 ## Runs

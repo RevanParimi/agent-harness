@@ -303,7 +303,7 @@ function open(was) {
   if (got) render();
   else {
     $('#page').textContent = '';
-    Shell.headline('Reading the receipts…');
+    Shell.waiting();
   }
   const asked = own(), show = () => asked && got && own() === asked && !reading && read(asked);
   return Promise.all([show(), load().then(show)]);

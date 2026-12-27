@@ -355,7 +355,7 @@ function open(was) {
   else {
     document.querySelector('#page').textContent = '';
     Shell.drawNight(week(), { label: 'Every week', unit: 'week' });
-    Shell.headline('Comparing the weeks…');
+    Shell.waiting();
   }
   return load();
 }

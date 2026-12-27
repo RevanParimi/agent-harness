@@ -230,7 +230,7 @@ function open(was) {
   if (got) render();
   else {
     $('#page').textContent = '';
-    Shell.headline('Comparing the models…');
+    Shell.waiting();
   }
   const id = asked(), show = () => id && got && asked() === id && !reading && read(id);
   show();

@@ -144,7 +144,7 @@ function stepFor(top) {
 /* ---------- the filter bar: built once, so a slider being dragged or a word being typed stays ----------
    One bar and one filter for the whole app: what is chosen on a page is still chosen on the next.
    `changed` is called after every choice. `draw` takes a page's view: `facets` (its choices with their
-   counts), `sessions` (those in view; `show` and `find` are its own words for the sheet's button and the search, `to` what that button leads to), `filtered`, `narrowed`, and the hours `a` to `b` of `span`; a view with no
+   counts), `sessions` (those in view; `show` and `find` are its own words for the sheet's button and the search, `to` what that button leads to), `filtered`, `narrowed`, `waits` (its counts are not known yet), and the hours `a` to `b` of `span`; a view with no
    span has no hours. A page is offered only the groups that its `facets` hold; the others wait, unseen, for the page they
    were chosen on.
    On a phone the same choices are a sheet: `phone` gives the place of its button and the shell's `lift` and `lower`. */
@@ -300,9 +300,9 @@ function filterBar(root, changed, phone) {
         const { button: b, count: n } = f.options[o.key];
         b.hidden = false;
         b.querySelector('span').textContent = label(g, o.key);
-        n.textContent = o.count;
+        n.textContent = view.waits ? '' : o.count;          // not counted yet
         b.setAttribute('aria-pressed', o.on);
-        b.disabled = !o.count && !o.on;
+        b.disabled = !view.waits && !o.count && !o.on;
       }
     }
     if (bar.find.value.trim() !== filter.q.trim()) bar.find.value = filter.q;       // a page can fill it in too

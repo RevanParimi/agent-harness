@@ -229,6 +229,10 @@ function most(v) {
   head.append(el('h2', '', tasks ? 'The tasks that took the most' : 'The sessions that took the most'));
   if (both) head.append(Parts.segmented({ tasks: 'Tasks', sessions: 'Sessions' }, tasks ? 'tasks' : 'sessions', k => { chosen.most = k; chosen.shown = FEW; render(); }, 'List'));
   p.append(head);
+  if (!tasks && Shell.missing(log)) {                      // older ones are told together in the first answer
+    p.append(el('p', 'none', Shell.missing(log) === 'wait' ? 'Each session comes right after the first figures…' : 'The single sessions could not be read.'));
+    return p;
+  }
   p.append(el('p', 'mut', 'Each bar is measured against the largest here.'));
   const rows = el('div', 'rows');
   for (const o of list.slice(0, chosen.shown)) {
@@ -253,6 +257,11 @@ function draw() {
   const d = day();
   view = L.view(log, filter, d, chosen.split, Shell.phone() ? Infinity : undefined);
   Shell.headline(view.headline, view.subLine);
+  let instead = null;                        // what stands in place of figures that cannot be told yet
+  if (Shell.missing(log)) {
+    if (d && d < log.hourly) [view, instead] = Shell.unsure(view, log, 'hours');
+    else if (filter.q.trim()) [view, instead] = Shell.unsure(view, log);
+  }
   Shell.behind(view.behind);
   ways = { earlier: view.earlier, later: view.later || (d && 'every') };       // after the newest day comes every day
   Shell.away(!!d || !!param('task'));
@@ -261,7 +270,8 @@ function draw() {
   $('#one').hidden = true;
   if (log.rows.length) filters.draw(view, d ? 'The whole day' : 'Every token'); else filters.hide();
   const grid = el('div', 'grid');
-  if (view.total) grid.append(chart(view), kinds(view), made(view), purposes(view), sides(view), most(view));
+  if (instead) grid.append(instead);
+  else if (view.total) grid.append(chart(view), kinds(view), made(view), purposes(view), sides(view), most(view));
   else grid.append(el('p', 'none', view.filtered ? 'Clear a filter to see where the tokens went.' : log.rows.length ? 'Another day, or every day, is one tap away.' : 'It fills with the first session.'));
   $('#page').replaceChildren(grid);
 }
@@ -301,7 +311,7 @@ function open(was) {
   else {
     $('#page').textContent = '';
     Shell.drawNight(day(), { label: 'Every day', unit: 'day' });
-    Shell.headline('Adding up the tokens…');
+    Shell.waiting();
   }
   return load();
 }
@@ -321,6 +331,7 @@ async function load() {
     render();
   } catch (error) {
     if (mine !== reads) return;
+    if (log) log.lost = true;
     render();
     Shell.unread(error, log && log.collected_at);
     if (!log) { Shell.headline('The cost cannot be shown.'); filters.hide(); }

@@ -87,7 +87,7 @@ function menu(open) {
    What opens in steps (a list, one of it, that one's own list) says how deep it is, and each level has its own step, added by
    the tap that opened it. Never add one while going Back: Chrome's own Back then passes over the whole page, out of the app. */
 let layer = null;                          // { name, shut, step, address, depth }: step is true while the history holds its step
-let leaving = false, waiting = null;       // a step is being taken back (the browser does it a moment later), and what waits for that
+let leaving = false, waits = null;       // a step is being taken back (the browser does it a moment later), and what waits for that
 let popping = false;                       // Back is shutting what lies over the page
 const held = () => layer && layer.step ? (history.state && history.state.deep) || 1 : 0;      // how many steps the history holds for it
 
@@ -133,10 +133,10 @@ const over = (shut, address, depth) => shut ? lift('own', shut, address, depth) 
 const left = () => location.href !== at;
 
 function hold() {
-  const waits = !!layer && PHONE.matches;
-  $('#main').inert = $('#dock').inert = $('#stale').inert = waits;
-  $('#tabs').inert = waits && layer.name !== 'menu';       // the menu opens above them, and "All pages" shuts it
-  $('#scrim').hidden = !waits;
+  const behindIt = !!layer && PHONE.matches;
+  $('#main').inert = $('#dock').inert = $('#stale').inert = behindIt;
+  $('#tabs').inert = behindIt && layer.name !== 'menu';       // the menu opens above them, and "All pages" shuts it
+  $('#scrim').hidden = !behindIt;
 }
 
 /* What the thumb needs lies at the foot of a phone's screen: the night, the filter, what went wrong, the pages. */
@@ -212,6 +212,9 @@ function note(kind, text, label, act) {
 }
 
 const VERSION = $('meta[name=version]').content;
+/* what the scripts here say of themselves: of which page's first piece they are, their version, and what each page reads first (ui/packs.py). With no
+   connection the phone's own copy stands in, so it need not be the page or the version of the address */
+const PIECE = root.Piece || { page: $('meta[name=page]').content, version: VERSION, reads: {} };
 const PATIENCE_MS = 20000;
 const failure = (message, away) => Object.assign(new Error(message), { away });
 const reload = () => location.reload();
@@ -224,12 +227,27 @@ function early(address) {
   return first && first.address === address ? first.reply : null;
 }
 
+/* What a page reads beside what it shows: it is dropped when the page is left, so that the next one has the line to itself. */
+let beside = new AbortController(), spare = null;
+const aside = work => { spare = beside.signal; try { return work(); } finally { spare = null; } };
+const patience = extra => extra && AbortSignal.any ? AbortSignal.any([extra, AbortSignal.timeout(PATIENCE_MS)]) : AbortSignal.timeout(PATIENCE_MS);
+
+/* a page gone to before its script is here: its first reading is asked for beside the script, as the first page's is */
+function ahead(page) {
+  const [name, first] = (PIECE.reads[page.id] || '').split('?'), asks = location.search;
+  if (!name || /[?&]session=/.test(asks)) return;
+  const address = name + (page === Pages.list[0] ? asks : first && !asks ? '?' + first : '');
+  root.First = { address, reply: aside(() => fetch(address, { cache: 'no-store', signal: patience(spare) })) };
+  root.First.reply.catch(() => {});
+}
+
 /* Every page reads through this. With `send` it asks for something to be done (the server takes that from this page only). It gives the answer, or fails with words for the owner. `away`: nothing is wrong
    with the log, the phone just does not reach it. */
 async function read(address, send) {
+  const signal = patience(spare);
   let reply;
   try {
-    reply = await (!send && early(address)) || await fetch(address, { cache: 'no-store', signal: AbortSignal.timeout(PATIENCE_MS),
+    reply = await (!send && early(address)) || await fetch(address, { cache: 'no-store', signal,
       ...(send && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harness-Page': current.id }, body: JSON.stringify(send) }) });
   } catch (error) {
     throw failure(!navigator.onLine ? 'You are offline.' : error.name === 'TimeoutError' ? 'The harness does not answer.' : 'The harness cannot be reached.', 'reach');
@@ -240,7 +258,7 @@ async function read(address, send) {
   if (!got) throw failure('The harness does not answer.', 'reach');
   if (!reply.ok) throw failure(got.error || `The harness answered ${reply.status}.`);
   const version = reply.headers.get('X-Harness-App');
-  note('newer', version && version !== VERSION ? 'The app has been updated.' : null, 'Load it', reload);
+  note('newer', version && (version !== VERSION || version !== PIECE.version) ? 'The app has been updated.' : null, 'Load it', reload);
   return got;
 }
 
@@ -256,7 +274,21 @@ const ask = (name, log, seen) => name + (log && !log.brief ? '?seen=' + encodeUR
 let stands = Promise.resolve();              // when the page on screen has read what it shows
 function later(load) {
   const from = arrivals;
-  stands.then(() => setTimeout(() => { if (from === arrivals) load(); }, 0));
+  stands.then(() => setTimeout(() => { if (from === arrivals) aside(load); }, 0));
+}
+/* What was asked of the words that such an answer lacks is not known yet: 'wait' while they are read, 'lost' when they did not come (the page's log then
+   says so, `lost`), '' once all is here */
+const missing = log => !log || !log.brief ? '' : log.lost ? 'lost' : 'wait';
+/* A search before the words are here: no count is said, as it would be too low; if they do not come, what was found without them is told as that. Gives the
+   view as it may be shown, and whether there is nothing to show yet. `what` was asked for: the words, or on Cost the hours of an older day */
+function unsure(view, log, what = 'words') {
+  const state = missing(log);
+  if (state === 'wait') {
+    headline(what === 'words' ? 'Still reading the words to search…' : 'Still reading the hours of this day…', '');
+    return [{ ...view, waits: true, show: 'Still reading…' }, el('p', 'none', what === 'words' ? 'What you look for is counted once every word is here.' : 'They come right after the first figures.')];
+  }
+  headline(what === 'words' ? 'Not every word could be searched.' : 'The hours of this day could not be read.', what === 'words' ? `In what was read: ${view.headline}` : '');
+  return [view, what === 'words' ? null : el('p', 'none', 'Every day together, or a newer day, is one tap away.')];
 }
 
 /* a page's reading failed; `seen` is the time of the figures still on screen, `what` they are of. No error: all is well again */
@@ -269,7 +301,7 @@ function unread(error, seen, what = 'log') {
     b.disabled = false;
   };
   note('unread', error.message + (seen ? ` This is the ${what} as of ${when(seen)}.` : ''),
-    ...(error.away === 'login' ? ['Sign in', reload] : ['Try again', again]));
+    ...(error.away === 'login' ? ['Sign in', reload] : error.away === 'old' ? ['Load it', reload] : ['Try again', again]));
   $('#stale').classList.toggle('away', !!error.away);
 }
 
@@ -282,6 +314,9 @@ function headline(text, sub) {
   $('#sub').textContent = sub || '';
 }
 
+/* until a page's first answer is drawn: one sentence, the same from the first moment on (ui/packs.py puts it there) */
+const waiting = () => headline(current.wait);
+
 /* ---------- where am I ---------- */
 
 let at = null;                             // the address on screen
@@ -292,10 +327,10 @@ history.scrollRestoration = 'manual';      // the page is drawn after it is read
    address takes the place of this one. `state` stays with the new address (its `from`: the page it was opened from). `behind`: what lies
    over the page stays in the history as it is, steps and all, so that Back leads to it again: the page's `kept(true)` says what it was. */
 function move(address, then, { instead, state = null, behind } = {}) {
-  if (leaving) { waiting = () => move(address, then, { instead, state, behind }); return; }
+  if (leaving) { waits = () => move(address, then, { instead, state, behind }); return; }
   if (instead) history.replaceState(history.state, '', address);
   else if (layer && layer.step && !layer.address && !behind) {
-    if (held() > 1) { leaving = true; waiting = () => move(address, then, { instead, state }); history.go(1 - held()); return; }     // only its first step becomes the address
+    if (held() > 1) { leaving = true; waits = () => move(address, then, { instead, state }); history.go(1 - held()); return; }     // only its first step becomes the address
     layer.step = false;
     layer.shut(true);
     history.replaceState(state, '', address);
@@ -327,8 +362,8 @@ function popped(e) {
   if (leaving) {                           // the step of what was shut is gone
     leaving = false;
     at = location.href;
-    const then = waiting;
-    waiting = null;
+    const then = waits;
+    waits = null;
     if (then) then();
     else steps();                          // something else opened meanwhile
     return;
@@ -353,14 +388,13 @@ async function back(e) {
 
 /* ---------- the scripts of the other pages ----------
    The first page comes with its own script and what that leans on (ui/packs.py). The others come once it stands, or at once when one of
-   them is gone to before that. */
+   them is gone to before that. They are asked for by the name of the piece that is here, and run only beside one of their own version. */
 let others = null;
-const FIRST_PAGE = $('meta[name=page]').content;
 function rest() {
   others = others || new Promise((done, fail) => {
     const script = document.createElement('script');
-    script.src = 'app.js?but=' + FIRST_PAGE;
-    script.onload = done;
+    script.src = 'app.js?but=' + PIECE.page;
+    script.onload = () => PIECE.whole ? done() : fail(failure('The app has been updated.', 'old'));
     script.onerror = () => { others = null; script.remove(); fail(failure(navigator.onLine ? 'The harness cannot be reached.' : 'You are offline.', 'reach')); };
     document.head.append(script);
   });
@@ -368,8 +402,12 @@ function rest() {
 }
 /* a page whose script is not here yet: said, brought, then entered as any other */
 async function bring(page, kept) {
-  headline(`Opening ${page.name}…`);
-  try { await rest(); } catch (error) {
+  waiting();
+  ahead(page);
+  try {
+    await rest();
+    if (!pages[page.id]) throw failure('A part of the app is missing.', 'old');          // said, never waited for: nothing more will come
+  } catch (error) {
     if (current !== page) return;
     headline(`${page.name} cannot be shown.`);
     unread(error);
@@ -396,6 +434,9 @@ function enter(kept) {
   menu(false);
   if (current && current !== next) {
     if (own().close) own().close();
+    beside.abort();
+    beside = new AbortController();
+    root.First = null;                     // asked for that page and not taken: old by the time it is gone to again
     tip(null);
     unread(null);
     behind(null);
@@ -412,7 +453,7 @@ function enter(kept) {
   away(false);
   if (!current.ready) notBuilt();
   const done = own().open ? own().open(kept) : current.ready && bring(current, kept);
-  if (current !== Pages.list[0]) { const from = current; Promise.resolve(done).catch(() => {}).then(() => current === from && pulse()); }       // after the page's own reading, which has the line to itself
+  if (current !== Pages.list[0]) { const from = current; Promise.resolve(done).catch(() => {}).then(() => current === from && aside(pulse)); }       // after the page's own reading, which has the line to itself
   return done;
 }
 
@@ -467,6 +508,7 @@ function homeScreen() {
 }
 
 function start() {
+  $('#stale').hidden = true;               // the first words of index.html had given the scripts up
   buildMenu();
   homeScreen();
   place();
@@ -505,6 +547,6 @@ function start() {
     .then(() => { if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 
-root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, ask, later, unread, behind, reading, filters, title, headline, badge, status };
+root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, ask, later, missing, unsure, waiting, unread, behind, reading, filters, title, headline, badge, status };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

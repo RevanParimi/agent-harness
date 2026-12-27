@@ -396,6 +396,8 @@ function draw() {
   const n = night();
   view = L.view(log, filter, n, chosen.what, chosen.what === 'asks' ? chosen.state : 'all');
   Shell.headline(view.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0'), view.subLine);        // a number stays with its word
+  let instead = null;                        // what stands in place of a search that cannot be told yet
+  if (view.words.length && Shell.missing(log)) [view, instead] = Shell.unsure(view, log);
   Shell.behind(view.behind);
   ways = { earlier: view.earlier, later: view.later || (n && 'every') };       // after the newest night comes every night
   Shell.away(!!n);
@@ -405,7 +407,8 @@ function draw() {
   $('#one').hidden = true;
   if (log.entries.length) filters.draw(view, n ? 'The whole night' : 'Everything'); else filters.hide();
   const grid = el('div', 'grid');
-  if (log.entries.length) {
+  if (instead) grid.append(instead);
+  else if (log.entries.length) {
     const side = el('div', 'side1');
     if (L.most(view)) side.append(chart());        // nothing matches: no bar to draw
     if (view.tasks.length) side.append(tasks());
@@ -444,7 +447,7 @@ function open(was) {
   else {
     $('#page').textContent = '';
     Shell.drawNight(night(), { label: 'Every night' });
-    Shell.headline('Reading the decisions…');
+    Shell.waiting();
   }
   return load();
 }
@@ -464,6 +467,7 @@ async function load() {
     render();
   } catch (error) {
     if (mine !== reads) return;
+    if (log) log.lost = true;
     render();
     Shell.unread(error, log && log.collected_at);
     if (!log) { Shell.headline('The decisions cannot be shown.'); filters.hide(); }

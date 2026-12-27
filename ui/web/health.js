@@ -312,7 +312,7 @@ function open(was) {
   else {
     $('#page').textContent = '';
     Shell.drawNight(param(), { label: 'Now', unit: 'day' });
-    Shell.headline('Reading the machine’s logs…');
+    Shell.waiting();
   }
   return load();
 }

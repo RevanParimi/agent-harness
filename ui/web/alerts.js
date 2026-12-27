@@ -314,7 +314,7 @@ function open(was) {
   else {
     $('#page').textContent = '';
     Shell.drawNight(param(), { label: 'Every day', unit: 'day' });
-    Shell.headline('Reading what broke…');
+    Shell.waiting();
   }
   const id = asked('problem'), show = () => id && got && asked('problem') === id && !reading && read(id);
   show();

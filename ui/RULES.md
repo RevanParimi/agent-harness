@@ -74,13 +74,19 @@
 before; `PHONE-CHECK.md` says how it is measured). There every answer takes over half a second to begin, so what counts is how often one thing waits for another:
 - **One script per page.** `index.html` still names all scripts, in their order; the server gives one in their place, `app.js?page=<id>`, with the shared parts, the page's own script and
   what that leans on, which it reads from the scripts themselves (`Packs.needed`: `root.XLogic`, `XLogic.`). The others come in one more, `app.js?but=<id>`, once the page stands.
-  A page gone to before that says "Opening …" and brings them (`bring`, shell.js). So a script may use another only through its `…Logic` name, `Parts`, `Shell`, `Pages` or `Glass`.
+  A page gone to before that brings them (`bring`, shell.js), and asks for its own first reading beside them (`ahead`). So a script may use another only through its `…Logic` name, `Parts`, `Shell`, `Pages` or `Glass`.
+- **A lost piece never leaves a page waiting for good.** The first piece says of which page and version it is (`Piece`), as the phone's own copy, Tonight's, may stand in for any page's (`sw.js`). The second one
+  is asked for by that name, has no stand-in, and runs only beside a first one of its own version. What does not come is said, with a button: by the shell, or, when no script came at all (or none in 20 seconds), by the few words in `index.html`.
+- **One sentence stands there until the first answer is drawn** (`wait` in pages.js): the server puts it into the page, and the page says the same while it reads (`Shell.waiting`).
 - **The first reading is asked for by the page itself**, in the few words of script in `index.html`, while the scripts are still coming; `Shell.read` takes it when the page asks for the very same
   address (`packs.READS`, `first_reading`; a page with a new first reading changes that). Those words are the only ones that may run in the page: their sum stands in the security header.
 - **The first answer of a visit is lighter** on Sessions, Cost, Decisions and Trends (`?first=1`, `Shell.ask`): every row and every figure, but "…" (`night.LATER`) in place of long words that nobody sees yet: what older
-  sessions did, the decisions of older summaries. It says `brief`, and the page reads the whole right after (`Shell.later`), which also makes the search whole. A short log comes whole at once. On Estimate the first answer brings the estimate that would be asked for next.
+  sessions did, the decisions of older summaries. It says `brief`, and the page reads the whole right after (`Shell.later`), which also makes the search whole. A short log comes whole at once. On Cost older days are told in less room (`folded`, cost.py): before yesterday (`hourly`) by the day, and sessions of one day that are alike in all that can be chosen, and in their models,
+  as one with their number `n`; every figure of the page stays the same, and the answer grows by about a third of what the log does. On Estimate the first answer brings the estimate that would be asked for next.
   An address that asks for something (`?night=`) gets the whole at once.
-- **The page's own reading has the line to itself**: the menu's (`pulse`) begins after it.
+- **What was asked of words that are not here yet has no count** (`Shell.missing`, `Shell.unsure`): a search on Sessions, Cost or Decisions says "Still reading the words to search…", and if they do not come, that not every
+  word could be searched, with what was found in the rest. So do an older day of Cost by the hour, and its single sessions.
+- **The page's own reading has the line to itself**: the menu's (`pulse`) begins after it. When a page is left, its long words and the menu's reading are dropped if they are still on their way (`aside`).
 - **The font is asked for at once** too, as every page waits for it (the figures are measured with it).
 - **Files come packed, without the lines that are only a comment, and are not sent twice**: the browser asks whether its copy is still right (`ETag`, the app's version; Chrome asks that only of a server that speaks HTTP/1.1). A reading and the page itself are never kept (`no-store`).
 - **What can wait waits**: the other scripts, the glass, the phone's own copy of the app.

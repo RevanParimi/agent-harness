@@ -738,7 +738,7 @@ function openNight(kept) {
   leave();
   if (kept) Object.assign(chosen, kept);
   drawNight(asked() || shown.tonight);
-  Shell.headline('Reading the night…');
+  Shell.waiting();
   return load();
 }
 

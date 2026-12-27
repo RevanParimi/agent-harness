@@ -116,18 +116,53 @@ def read_all(path: Path, now: datetime) -> tuple[str | None, dict]:
         return collected, rows_of(db, now, collected)
 
 
+# What the first answer of a visit says of older sessions: those alike in all of this, on the same day and with the same models, are one with their number `n`
+ALIKE = ("kind", "story", "work", "result", "account", "recorded")
+
+
+def folded(rows: dict, now: datetime) -> dict:
+    """The whole answer in less than half the room, so that it does not grow past what a slow phone can take: before yesterday (`hourly`) only days are told,
+    not hours, and sessions that lie in one day and are alike are one. Every sum and every count stays what it was. What needs more waits for the whole answer,
+    right after this one: one of these days by the hour, a session by itself, and its words."""
+    line = (now + AHEAD - timedelta(days=1)).date().isoformat()          # "the last 24 hours" begins on that day or on this one
+    hours, days, used = rows["hours"], defaultdict(set), defaultdict(set)
+    for r in rows["rows"]:
+        days[r[0]].add(hours[r[1]][:10])
+        used[r[0]].add(r[2])
+    sessions, place, alike = [], [], {}
+    for i, s in enumerate(rows["sessions"]):
+        day = s["at"][:10]
+        if day >= line or days[i] - {day}:
+            place.append(len(sessions))
+            sessions.append({**s, "text": s["text"] and night.LATER})
+            continue
+        key = (day, frozenset(used[i]), *(s[k] for k in ALIKE))        # the page counts the sessions of a model, and none that used no token
+        if key not in alike:
+            alike[key] = len(sessions)
+            sessions.append({**{k: s[k] for k in ALIKE}, "at": day, "n": 0})
+        sessions[alike[key]]["n"] += 1
+        place.append(alike[key])
+    sums: dict[tuple, list[int]] = {}
+    for session, hour, model, helper, *figures in rows["rows"]:
+        at = hours[hour] if hours[hour] >= line else hours[hour][:10]
+        mine = sums.setdefault((at, place[session], model, helper), [0] * len(figures))
+        for k, n in enumerate(figures):
+            mine[k] += n
+    told = sorted({key[0] for key in sums})
+    index = {at: i for i, at in enumerate(told)}
+    turned = [[session, index[at], model, helper, *figures] for (at, session, model, helper), figures in sorted(sums.items())]
+    # like figures side by side take less room on the way: turned back by the page (costlogic.js, `upright`)
+    return {**rows, "brief": True, "hourly": line, "sessions": sessions, "hours": told, "rows": [], "turned": [list(column) for column in zip(*turned)]}
+
+
 def cost_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None, first: bool = False) -> dict:
-    """`seen` is the reading the page already has: when the log is no newer, only that is said. `first`: the phases without what they did, which here is only searched."""
+    """`seen` is the reading the page already has: when the log is no newer, only that is said. `first`: the older days in less room, and no words (`folded`)."""
     now = now or datetime.now(timezone.utc)
     collected, rows = night.kept(path, "cost " + night.night_of(now), lambda: read_all(path, now))
     head = {"now": stamp(now), "collected_at": collected}
     if seen and seen == collected:
         return {**head, "same": True}
-    if first and rows["rows"]:              # like figures side by side take less room on the way: turned back by the page (costlogic.js, `upright`)
-        head["turned"] = [list(column) for column in zip(*rows["rows"])]
-        rows = {**rows, "rows": []}
-    return {**head, **rows, **({"brief": True, "sessions": [{**s, "text": s["text"] and night.LATER} if s["kind"] == "phase" else s for s in rows["sessions"]]}
-                                                                                      if first and any(s["kind"] == "phase" and s["text"] for s in rows["sessions"]) else {})}
+    return {**head, **(folded(rows, now) if first and rows["rows"] else rows)}
 
 
 def main(argv: list[str] | None = None) -> int:

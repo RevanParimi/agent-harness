@@ -63,6 +63,9 @@
     return turned ? { ...rest, rows: turned[0].map((_, i) => turned.map(column => column[i])) } : data;
   }
 
+  /* how many sessions these are: in a first answer one may stand for several that are alike (cost.py, `folded`) */
+  const many = sessions => sessions.reduce((a, s) => a + (s.n || 1), 0);
+
   const read = new WeakMap();
   function rowsOf(data) {
     if (read.has(data)) return read.get(data);
@@ -135,7 +138,7 @@
       const pool = g === 'when' ? left([], rows) : left([g]);
       const of = g === 'model' ? r => r.model : r => r.s[g];
       const there = [...new Set((g === 'when' ? [] : timed).map(of))];
-      const counted = key => { const from = g === 'when' && since(key, data.now); return new Set(pool.filter(r => g === 'when' ? r.hour >= from : of(r) === key).map(r => r.s)).size; };      // the time is worked out once, not for every row
+      const counted = key => { const from = g === 'when' && since(key, data.now); return many([...new Set(pool.filter(r => g === 'when' ? r.hour >= from : of(r) === key).map(r => r.s))]); };      // the time is worked out once, not for every row
       facets[g] = (g === 'when' ? KEYS.when : inOrder([...new Set([...there, ...f[g]])], KEYS[g])).map(key => ({ key, on: f[g].includes(key), ...(g === 'work' && key === 'unknown' ? { name: S.NO_TASK } : {}),
         count: counted(key) }));
     }
@@ -185,7 +188,7 @@
       // with its helpers', as the tokens are
       models: [...by(mine, r => r.model)].map(([key, some]) => ({ key, tokens: sum(some, r => r.tokens) })).sort((a, b) => b.tokens - a.tokens) });
     const busiest = [...own].map(entry).sort((a, b) => b.tokens - a.tokens);
-    const tasks = [...by(busiest.filter(s => s.story), s => s.story)].map(([story, mine]) => ({ story, sessions: mine.length,
+    const tasks = [...by(busiest.filter(s => s.story), s => s.story)].map(([story, mine]) => ({ story, sessions: many(mine),
       works: inOrder([...new Set(mine.map(s => s.work))], KEYS.work).map(k => ({ key: k, tokens: sum(mine.filter(s => s.work === k), s => s.tokens) })),
       tokens: sum(mine, s => s.tokens),
       usd: mine.some(s => s.usd != null) ? sum(mine, s => s.usd || 0) : null })).sort((a, b) => b.tokens - a.tokens);
@@ -195,17 +198,18 @@
     const v = {
       key: inOrder(shown, KEYS[split === 'work' ? 'work' : 'model']).map(k => ({ key: k, name: NAME[k] || k })),
       day: day || null, unit, bars, now: data.now, total, usd, filtered: f.on, narrowed: false, facets, sessions: busiest, tasks,
-      untasked: total - sum(tasks, t => t.tokens), kinds, made, context, purposes, helpers,
+      count: many(busiest), untasked: total - sum(tasks, t => t.tokens), kinds, made, context, purposes, helpers,
       models: list('model', r => r.model, mine => ({ versions: [...new Set(mine.map(r => r.version).filter(Boolean))].sort() })).sort((a, b) => b.tokens - a.tokens),
       accounts: list('account', r => r.s.account, () => ({})).sort((a, b) => a.key < b.key ? -1 : 1),
       unpriced: { tokens: sum(unknown, r => r.tokens), models: [...new Set(unknown.map(r => r.model))] },
       // the model and the account of a phase with no session are not known, so neither can be asked of it
-      missing: f.model.length || f.account.length ? 0 : sessions.filter(s => !s.recorded && inTime(s.at, time) && fits(s, f, [])).length,
+      missing: f.model.length || f.account.length ? 0 : many(sessions.filter(s => !s.recorded && inTime(s.at, time) && fits(s, f, []))),
       earlier: (day ? days.filter(d => d < day) : days).slice(-1)[0] || null, later: day ? days.find(d => d > day) || null : null,
     };
+    v.show = v.count ? `Show ${some(v.count, 'session')}` : 'No session matches';
     v.headline = headline(v, f, { any: rows.length, total: sum(timed, r => r.tokens), first: days[0] });
     const t = data.collected_at && new Date(Date.parse(data.collected_at) + 330 * 60000);
-    v.subLine = (total ? `${usd == null ? 'No price in the log' : dollars(usd) + ' at API prices'}. ${some(busiest.length, 'session')}${helpers ? `, with ${busiest.length === 1 ? 'its' : 'their'} helpers` : ''}.` : '')
+    v.subLine = (total ? `${usd == null ? 'No price in the log' : dollars(usd) + ' at API prices'}. ${some(v.count, 'session')}${helpers ? `, with ${v.count === 1 ? 'its' : 'their'} helpers` : ''}.` : '')
       + (t ? ` Log read ${t.toUTCString().slice(0, 3)} ${t.toISOString().slice(11, 16)}.` : '');
     v.subLine = v.subLine.trim();
     v.behind = data.collected_at && Date.parse(data.now) - Date.parse(data.collected_at) > 3600000 ? data.collected_at : null;

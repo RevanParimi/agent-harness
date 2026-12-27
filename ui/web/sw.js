@@ -5,7 +5,8 @@
    The network always comes first; the kept copy is used only when there is no answer. The copy is changed as a
    whole, when every file of one version has arrived, so old and new files are never mixed. */
 'use strict';
-// all scripts in the two pieces of the first page (ui/packs.py); any other page's two pieces hold the same scripts, so these stand in for them
+// all scripts in the two pieces of the first page (ui/packs.py). Its first piece stands in for any other page's; the page then asks for the second one that
+// belongs to it, as the first says whose it is. Another page's second piece has no stand-in: a script would be missing, and the page would wait for good
 const APP = ['./', 'page.css', 'app.js?page=tonight', 'app.js?but=tonight', 'customer', 'customer.css', 'app.js?page=customer', 'app.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-full.png', 'outfit.woff2'];
 const KEPT = 'harness-app';
@@ -16,7 +17,7 @@ const versionOf = reply => reply && reply.headers.get('X-Harness-App');
 async function keep() {
   const all = [];
   let version = null;
-  // one after another, each read whole: the server answers one at a time, and an answer left unread would hold it
+  // one after another, each read whole: beside what the page itself asks for, this never takes more than one of the few answers the server gives at once
   for (const name of APP) {
     const reply = await fetch(address(name), { cache: 'no-store' });
     version = version || versionOf(reply);
@@ -32,7 +33,7 @@ async function keep() {
 
 /* every address of the harness's own pages is one page; the customer's screens are another */
 const pageOf = url => address(new URL(url).pathname.endsWith('/customer') ? 'customer' : './');
-const standIn = url => url.replace(/(\/app\.js\?(?:page|but)=)(?!customer$)\w+$/, '$1tonight');
+const standIn = url => url.replace(/(\/app\.js\?page=)(?!customer$)\w+$/, '$1tonight');
 const kept = async request => (await caches.open(KEPT)).match(request.mode === 'navigate' ? pageOf(request.url) : standIn(request.url));
 
 async function answer(event) {
