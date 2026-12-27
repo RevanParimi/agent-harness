@@ -559,11 +559,12 @@ class Settings(unittest.TestCase):
         """Every tap from the settings, five deep: an owner is there, the month holds what is used, and no token is forgotten."""
         taps = {"settings": ["people", "links", "usage", "home"], "people": ["invite", ["open", INES], ["open", None], "back"], "invite": [["send", INES], ["send", "x"], ["role", "decide"], "back"],
                 "person": [["role", "own"], "save", "accept", "old", "again", "remove", "suggest", "home"], "links": ["offCode", "offCloud", "lost", "cloud", "code", "back"], "usage": [["pick", 30], ["pick", 120], "save", "back", "home"],
-                "home": ["settings", "open", "later", ["pick", "speed"], ["wait", 0], ["drop", 0], "connect", "usage"], "goal": ["next"], "budget": ["start", "usage"], "working": ["later", "home"], "limit": ["usage", "stop"], "receipt": ["home"],
+                "home": ["settings", "open", "later", ["pick", "speed"], ["wait", 0], ["drop", 0], "connect", "usage"], "goal": ["next"], "budget": ["start", "usage"], "working": ["later", "stop", "home"], "limit": ["usage", "more", "stop", "home"], "receipt": ["home", "on"],
                 "approve": ["home"], "watching": ["home"], "connect": ["code", "read", "app", "offCode"], "github-code": ["yes", "all", "no"], "railway": ["yes", "no"], "reading": ["later"], "scan": ["home"], "own": ["home"], "sendback": ["home"]}
         _, busy = self.walk(self.team((NOOR, "own")), "home", *BACKUP, "home")
         _, stopped = self.walk(self.home(), "home", ["pick", "backup"], "next", ["limit", 10], "start", "later", "stop", "home")
-        seen, edge = 0, [("settings", self.home()), ("links", busy), ("usage", {**busy, "stands": "watching"}), ("links", stopped), ("people", busy)]
+        _, halted = self.walk(self.home(), "home", ["pick", "backup"], "next", ["limit", 30], "start", "stop", "home", "usage", ["pick", 30], "save", "home")
+        seen, edge = 0, [("settings", self.home()), ("links", busy), ("usage", {**busy, "stands": "watching"}), ("links", stopped), ("people", busy), ("home", halted)]
         for _ in range(5):
             after = {}
             for step, state in edge:

@@ -286,7 +286,7 @@ class Journey(unittest.TestCase):
         self.assertEqual(self.rights({**start, "code": "asked", "repo": "crumb-orders"})["connect"], ["code", "runs", "model"])          # asked for is not given
         _, state = self.walk(("offCode",), ("offCloud",), step="connect", state=both)
         self.assertEqual(self.rights(state), self.rights(start))
-        self.assertEqual((state["code"], state["repo"], state["cloud"], state["told"]), (None, None, None, "off-cloud"))
+        self.assertEqual((state["code"], state["repo"], state["cloud"], state["told"]), (None, None, None, "off-cloud-new"))
 
     def test_every_right_is_explained(self):
         for right in self.call("rights", self.call("start")):

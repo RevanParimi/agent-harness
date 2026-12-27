@@ -34,7 +34,7 @@ class Stop(unittest.TestCase):
         used = self.call("leg", busy)["now"]
         self.assertTrue(0 < used < min(busy["limit"], self.call("used", busy)))
         says = self.call("stopSays", busy)
-        for words in (self.call("tokens", used), self.call("dollars", used), "stay used", "kept"):
+        for words in (self.call("tokens", used), self.call("dollars", used), "You pay for those either way", "kept"):
             self.assertIn(words, says)
         step, state = self.walk(busy, "working", "stop")
         self.assertEqual((step, state["end"], self.call("used", state)), ("receipt", "stopped", used))          # not the limit, and not what it would have taken
@@ -74,16 +74,64 @@ class Stop(unittest.TestCase):
         # its older receipt knows that the work is kept
         self.assertTrue(home["kept"][0]["stopped"])
 
-    def test_the_month_may_have_no_room_left_when_it_goes_on(self):
+    def short(self, left):
+        """A goal stopped by hand, of which the month has only so much left; at home."""
         _, state, used = self.stopped("home")
-        state["month"] = 30
-        full = {**state, "log": [{**state["log"][0], "used": 30 - used}]}
-        self.assertEqual(self.call("left", full), 0)
-        step, on = self.walk(full, "home", ["wait", 0])
-        self.assertEqual((step, on["limit"], self.call("raised", on)), ("limit", used, used))          # it asks; nothing is started
-        some = {**state, "log": [{**state["log"][0], "used": 27 - used}]}
-        step, on = self.walk(some, "home", ["wait", 0])
-        self.assertEqual((step, on["limit"]), ("working", round(used + 3, 1)))
+        log = [{**state["log"][0], "used": round(30 - left - used, 1)}]
+        return {**state, "month": 30, "log": log}, used
+
+    def test_a_month_with_too_little_room_asks_and_the_limit_never_goes_down_by_itself(self):
+        state, used = self.short(3)
+        step, asks = self.walk(state, "home", ["wait", 0])
+        self.assertEqual((step, asks["limit"], asks["halt"], self.call("roomFor", asks)), ("limit", 20, used, round(used + 3, 1)))
+        self.assertEqual(self.call("shortSays", asks)["asks"], "Your month has room for 3M more")
+        self.assertIn("You had allowed 20M", self.call("shortSays", asks)["text"])
+        step, on = self.walk(asks, "limit", "more")          # at their word
+        self.assertEqual((step, on["limit"], on["from"], on["halt"]), ("working", round(used + 3, 1), used, None))
+        # a new load shows the same question
+        self.assertEqual(self.call("opened", "limit", asks)["state"], {**asks, "scanned": True})
+
+    def test_a_month_with_no_room_says_so_and_the_goal_stays_stopped_by_hand(self):
+        state, used = self.short(0)
+        step, asks = self.walk(state, "home", ["wait", 0])
+        self.assertEqual((step, self.call("shortSays", asks)["asks"], self.call("roomFor", asks)), ("limit", "Your month is used up", used))
+        self.assertEqual(self.walk(asks, "limit", "more")[0], "limit")
+        for acts in (["stop"], ["home"], ["usage", "home"]):          # left for later it is the same row as before
+            step, back = self.walk(asks, "limit", *acts)
+            self.assertEqual((step, back["stands"], [(k["halt"], k["limit"], k["stopped"]) for k in back["kept"]]), ("home", None, [(used, 20, True)]), acts)
+            self.assertEqual(self.call("monthUsed", back), 30)
+
+    def test_with_a_higher_month_the_whole_limit_is_back(self):
+        state, used = self.short(0)
+        _, asks = self.walk(state, "home", ["wait", 0])
+        step, use = self.walk(asks, "limit", "usage")
+        self.assertEqual((step, self.call("monthUsed", use)), ("usage", 30))
+        self.assertIn([30, True], self.call("months", use))          # what it is not yet allowed to use counts for nothing
+        step, more = self.walk(use, "usage", ["pick", 60], "save", "back")
+        self.assertEqual((step, self.call("roomFor", more), self.call("shortSays", more)["title"]), ("limit", 20, "Let it go on?"))
+        self.assertEqual(self.walk(more, "limit", "more")[1]["limit"], 20)
+
+    def test_what_was_live_once_is_not_said_never_to_have_been(self):
+        _, state = self.walk(self.read(), "scan", "choose", "next", "start", "stop")
+        self.assertEqual(self.call("wasLive", state), False)
+        _, state = self.walk(self.read(), "scan", "choose", "next", "start", "later", "live", "yes", "broke", "retry", "stop")
+        self.assertEqual(self.call("wasLive", state), True)
+
+    def test_a_connection_cut_before_the_first_reading_had_read_nothing(self):
+        both = {**self.call("start"), "by": "github", "code": "one", "repo": "crumb-orders", "cloud": True}
+        told = lambda act: self.call("toldOf", self.walk(both, "connect", act)[1])
+        self.assertEqual(told("offCode"), "GitHub is disconnected. It had read nothing.")
+        self.assertIn("Authorized apps", told("offCloud"))
+        self.assertNotIn("deleted", told("offCloud"))
+        # what a second tap would do is said as what would be
+        self.assertTrue(self.call("cutSays", self.home()).startswith("If you disconnect it, it can no longer read your code"))
+        self.assertNotIn("Only", self.call("cutSays", self.home()))
+        self.assertIn("Only maria@crumb.example can connect it again.", self.call("cutSays", {**self.home(), "codeBy": "maria@crumb.example"}))
+
+    def test_a_no_at_github_leaves_the_change_with_whom_it_waits_for(self):
+        _, state = self.walk(self.read(), "scan", "choose", "next", "start", "later", "live")
+        self.assertIn("still waits for you", self.call("toldOf", self.walk(state, "github-live", "no")[1]))
+        self.assertIn("still waits for the owner of crumb-orders", self.call("toldOf", self.walk(state, "github-live", "asked", "live", "no")[1]))
 
     def test_deleted_or_cut_off_it_keeps_what_was_used(self):
         _, state, used = self.stopped("home")

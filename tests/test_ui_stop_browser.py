@@ -23,13 +23,17 @@ KEY = "sk-ant-example"
 LONG = "A line of my own that is long enough to need a second row on a small phone, whatever its last word may be"
 WORK = ["There is no backup", "See what it takes", "Start"]
 STOP = [*WORK, "~", "Stop it now"]
+SHORT = ["There is no backup", "See what it takes", "30M", "Start", "~", "Stop it now", "Back to your app", "Change the limit", "30M", "Set it to 30M", "Back to your app", "Let it go on"]
 ASKED = ["Put it live", "~", "you are not the owner"]
-# every state of these screens, by its own taps; "=" writes, "~" opens what is folded away
+# every state of these screens, by its own taps; "=" writes, "~" opens what is folded away, "!" takes what is left of the month
 STATES = {
     "at work, stop open": ("home", [*WORK, "~"]),
     "stopped by hand": ("home", STOP),
     "home, one stopped": ("home", [*STOP, "Back to your app"]),
     "it goes on": ("home", [*STOP, "Let it go on from"]),
+    "the month is short": ("home", SHORT),
+    "the month is used up": ("home", [*SHORT, "!"]),
+    "on as far as the month allows": ("home", [*SHORT, "Go on up to"]),
     "deleted after that": ("home", [*STOP, "Back to your app", "~", "Delete it now"]),
     "the receipt of what was deleted": ("home", [*STOP, "Back to your app", "~", "Delete it now", "Stopped by you"]),
     "a budget": ("home", WORK[:2]),
@@ -65,6 +69,7 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
     for (const t of all) {
       if (t[0] === '=') await p.locator('#words').fill(t.slice(1));
       else if (t === '~') await p.evaluate(() => document.querySelectorAll('#screen details').forEach(d => { d.open = true; }));
+      else if (t === '!') await p.evaluate(() => { const h = structuredClone(history.state), s = h.state; s.log[0].used = +(s.month - s.halt).toFixed(1); history.replaceState(h, ''); dispatchEvent(new PopStateEvent('popstate', { state: h })); });
       else if (t[0] === '+') { const [, list, line] = /^\+(\w+):(.*)$/.exec(t); await p.locator(`[data-add=${list}]`).click(); await p.locator('#more').fill(line); await p.locator('.put').click(); }
       else if (t.endsWith(':cut')) await p.locator('#screen .link-to .gone', { hasText: t.slice(0, -4) }).locator('.delete').click();
       else await p.locator('#screen button, #screen label.pick', { hasText: t }).first().click();
@@ -85,6 +90,11 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
   out.stopped = [await step(p), await text(p, '#screen h2'), await text(p, '#screen .in'), await text(p, '.foot .main'), await text(p, '.foot .quiet')];
   await tap(p, 'Back to your app'); out.home = [await text(p, '.link-to')];
   await tap(p, 'Let it go on'); out.on = [await step(p), await text(p, '#screen h2'), await used(p)];
+  // the month has not the room for all they had allowed: it asks, and says what it may do; left for later it is the same row
+  await fresh(p, 'home', 'short'); await tap(p, ...states['the month is short'][1]);
+  out.short = [await step(p), await text(p, '.asks'), await text(p, '#screen .in'), await p.locator('.foot button').allInnerTexts()];
+  await tap(p, 'Go on up to'); out.short.push(await used(p)); await p.goBack(); await tap(p, '!');
+  out.empty = [await text(p, '#screen .in'), await p.locator('.foot button').allInnerTexts()]; await tap(p, 'Leave it for later'); out.empty.push(await text(p, '.link-to'));
   // the emails, stopped: home's strong button says that it goes on
   await fresh(p, 'budget', 'mail'); await tap(p, 'Start', '~', 'Stop it now', 'Back to your app'); out.mail = await text(p, '.foot .main');
   // 2. each limit and the month with its dollars
@@ -98,13 +108,14 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
   out.once = (await text(p, '#screen')).split('We email you when they answer').length - 1;
   await tap(p, 'Home'); out.waitsHome = [await panel(), await p.locator('.foot .main').count(), await text(p, '.asks'), await text(p, '.lead')];
   await tap(p, 'Look at the change', 'They said yes'); out.yes = await step(p);
+  await tap(p, '~', 'You go back without'); out.no = [await text(p, '.told-once'), await text(p, '.asks'), await text(p, '#screen .in')];
   // 4. Disconnect: two taps for each
   await fresh(p, 'connect', 'cut'); await tap(p, ...states['connected, both open'][1].slice(0, 4));
   out.cut = [];
   for (const tool of ['Railway', 'GitHub']) {
     const card = p.locator('.link-to', { hasText: tool }).filter({ has: p.locator('.gone') });
     await card.locator('summary').click(); out.cut.push([await p.locator('.link-to.on').count(), await card.locator('.gone p').innerText()]);
-    await p.waitForTimeout(600); await card.locator('.delete').click(); out.cut.push(await p.locator('.link-to.on').count());
+    await p.waitForTimeout(600); await card.locator('.delete').click(); out.cut.push(await p.locator('.link-to.on').count(), await text(p, '.told-once'));
   }
   // 5. left alone: a lock and no cross; Remove is a word, and takes its own line only
   await fresh(p, 'goal', 'lines'); await tap(p, ...states['a goal with lines of their own'][1], '+leave:The logo');
@@ -180,7 +191,7 @@ class Browser(unittest.TestCase):
         used = self.got["before"].split(" of ")[0]
         step, words = self.got["first"]
         self.assertEqual(step, "working")
-        for w in (f"It has used {used} tokens so far, about $", "They stay used", "What it did is kept"):
+        for w in (f"It has used {used} tokens so far, about $", "You pay for those either way", "What it did is kept"):
             self.assertIn(w, words)
         step, title, words, main, quiet = self.got["stopped"]
         self.assertEqual((step, title, main, quiet), ("receipt", "You stopped it. Nothing went live.", "Back to your app", f"Let it go on from {used}"))
@@ -193,6 +204,18 @@ class Browser(unittest.TestCase):
         number = lambda words: float(words.split("M of ")[0])
         self.assertGreater(number(now), number(self.got["before"]))
         self.assertEqual(self.got["mail"], "Go on with the order emails")
+
+    def test_a_short_month_never_lowers_the_limit_without_a_word(self):
+        step, asks, words, foot, used = self.got["short"]
+        self.assertEqual((step, asks.split("\n")[0]), ("limit", "Your month has room for 10M more"))
+        self.assertIn("You stopped it at 6.8M. You had allowed 30M for this goal.", words)
+        self.assertEqual(foot, ["Go on up to 16.8M", "Change the month’s limit", "Leave it for later"])
+        self.assertIn("of 16.8M", used)
+        words, foot, row = self.got["empty"]
+        self.assertIn("Your month is used up", words)
+        self.assertNotIn("stopped at your limit", words)
+        self.assertEqual(foot, ["Change the month’s limit", "Leave it for later"])
+        self.assertIn("You stopped it at 6.8M of 30M", row)
 
     def test_each_limit_and_the_month_have_their_dollars(self):
         self.assertEqual(self.got["limits"], ["10M\nabout $4", "20M\nabout $9", "30M\nabout $13"])
@@ -211,12 +234,21 @@ class Browser(unittest.TestCase):
         self.assertEqual((gradient, strong, lead), (False, 0, "Nothing is live yet. We email you when they answer."))
         self.assertIn("It waits for the owner", words)
         self.assertEqual(self.got["yes"], "github-live")
+        told, panel, words = self.got["no"]          # a no at GitHub: both say whose turn it is
+        self.assertIn("still waits for the owner of crumb-orders", told)
+        self.assertIn("waits for the owner of crumb-orders", panel)
+        self.assertIn("After that the owner has to say yes at GitHub", words)
+        for never in ("GitHub asks you", "After your yes"):
+            self.assertNotIn(never, words)
 
     def test_disconnect_takes_a_second_tap_and_says_what_goes_with_it(self):
-        (railway, said), after, (github, says), last = self.got["cut"]
+        (railway, said), after, told, (github, says), last, tells = self.got["cut"]
         self.assertEqual((railway, after, github, last), (2, 1, 1, 0))
         self.assertIn("Authorized apps", said)
-        self.assertIn("It has not read any yet", says)
+        self.assertIn("It has read nothing of it yet", says)
+        self.assertEqual((said.split(",")[0], says.split(",")[0]), ("If you disconnect it",) * 2)          # not as if it were done
+        self.assertEqual(tells, "GitHub is disconnected. It had read nothing.")
+        self.assertIn("Railway still lists Harness", told)
 
     def test_what_it_leaves_alone_has_a_lock_and_remove_is_a_word(self):
         (alone,), (done,) = self.got["marks"]

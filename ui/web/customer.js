@@ -471,7 +471,7 @@ const screens = {
   connect: s => {
     // what goes with it is said before the second tap; once there is a home, Connections says it
     const cut = (tool, way, text) => s.scanned ? quiet('Disconnect ' + tool, way) : fold('gone', 'Disconnect ' + tool, p('', text), button('delete', 'Disconnect it now', go(way)));
-    const cutCode = () => cut('GitHub', 'offCode', 'It can no longer read your code. It has not read any yet, so nothing has to be deleted. Your app runs as before.');
+    const cutCode = () => cut('GitHub', 'offCode', 'If you disconnect it, it can no longer read your code. It has read nothing of it yet. Your app runs as before.' + J.onlyThey(s));
     const ready = J.ready(s), left = !ready ? 'code' : !s.cloud && !s.runs ? 'cloud' : null, host = !ready && J.hostOf(s);
     const code = s.code === 'asked' ? link('GitHub', s.repo, 'Waits for its owner, whom GitHub has asked. You can close this page: we email you when they answer.', 'waits', add(el('div'), forOwner(s), quiet('Choose another repository', 'code')))
       : s.code === 'answered' ? link('GitHub', s.repo, 'Its owner said yes at GitHub. That alone connects nothing: you finish it here.', 'waits', null, 'Answered')
@@ -480,7 +480,7 @@ const screens = {
       : s.code === 'all' ? link('GitHub', s.repo, 'Your code. GitHub would also let it into your other repositories.', 'on', add(el('div'), quiet('Let it into one only', 'code'), cutCode()))
       : s.code ? link('GitHub', s.repo, s.codeBy ? `Your code, this one repository. ${s.codeBy} let it in.` : 'Your code, this one repository', 'on', cutCode())
       : link('GitHub', 'Your code', 'It is kept there in a folder called a repository. GitHub opens next: choose “Only select repositories”, then the one with your app. The others stay shut.', '', quiet('It is in somebody else’s account', 'whose'));
-    const cloud = s.cloud ? link('Railway', J.REPOS[0], 'Whether your live app runs, this one project', 'on', cut('Railway', 'offCloud', 'It can no longer see whether your app runs, and nothing can go live until you connect it again. Railway still lists Harness after that: take it off there under “Account settings”, “Authorized apps”.'))
+    const cloud = s.cloud ? link('Railway', J.REPOS[0], 'Whether your live app runs, this one project', 'on', cut('Railway', 'offCloud', 'If you disconnect it, it can no longer see whether your app runs, and nothing can go live until you connect it again. Railway still lists Harness after that: take it off there under “Account settings”, “Authorized apps”.'))
       : s.runs ? link(s.runs === 'Somewhere else' ? 'Another place' : s.runs, 'Your live app', 'It cannot be connected yet. It reads your code and works on a copy, but puts nothing live.', '', quiet('It runs at Railway after all', 'cloud'), 'Not possible yet')
       : link('Railway', 'Your live app', left === 'cloud' ? 'Whether it runs, and which version. Railway opens next: pick this one project, and no other. It shows us no errors.' : 'Whether it runs. You can add it after your code.', '',
         left === 'cloud' && fold('ask', 'It runs somewhere else', add(el('div', 'places'), ...J.PLACES.map(name => quiet(name, 'elsewhere', name)))));
@@ -680,7 +680,7 @@ const screens = {
     };
   },
 
-  limit: s => ({
+  limit: s => s.halt != null ? short(s) : ({
     asks: `It stopped at your limit, ${J.tokens(s.limit)}`,
     title: 'May it go on?',
     body: [add(el('blockquote'), p('', J.wordsOf(s))), list([['yes', 'The change is written and kept'], ['yes', 'The live app is as it was'], ['todo', 'Left: the last checks, and the second agent’s reading']]), meter(s, s.limit),
@@ -697,7 +697,7 @@ const screens = {
       body: [s.sent > 0 && whatIsNew(s), turn(g, s.sent > 0, nowhere || asked),
         nowhere && block('How it gets live', p('', `Your app runs at ${J.runsAt(s)}, where we cannot put anything live. Whoever looks after it there has to do that. The change and its files are kept here.`), forThem(s, g)),
         facts([['Risk', level(g.risk), (s.said.some(w => w.it) ? 'It broke once. That case is a check of its own now. ' : '') + `${g.why} At worst: ${g.worst[0].toLowerCase()}${g.worst.slice(1)}`],
-          !nowhere && ['Undo', 'One tap for 30 minutes', `After that ${host ? `${host} has to say yes at GitHub` : 'GitHub asks you first'}. Takes 2 minutes. ${g.stays}`],
+          !nowhere && ['Undo', 'One tap for 30 minutes', `After that ${host || asked ? `${host || 'the owner'} has to say yes at GitHub` : 'GitHub asks you first'}. Takes 2 minutes. ${g.stays}`],
           ['Cost', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)} tokens`, `${J.dollars(J.used(s)).replace('about', 'About')}. ${nowhere ? '' : `Going live uses nothing more. ${g.bill}`}`]].filter(Boolean)),
         host && asked && orElse([['host', `${host} says yes`]]),
         !nowhere && p('fine', 'It waits as long as you like. If your app changes meanwhile, every check runs again before you can put this live.')],
@@ -706,7 +706,7 @@ const screens = {
         block('Proved on its own copy', list([...(s.sent ? [['yes', s.said.at(-1).it ? 'What broke is now a check of its own' : 'What you sent back is now a check of its own', 'It failed before, and passes now']] : []), ...g.doneWhen.map((t, i) => ['yes', t, g.proved[i]]), ...s.more.map(t => ['yes', t, 'Also checked, as you asked']),
           ['yes', `${J.checked(s)[0]} checks passed, ${J.checked(s)[1]} of them new`, 'A second agent, which did not write it, read the change']])),
         block('Left alone', list([g.leaves, ...s.leave].map(t => ['left', t]))),
-        !nowhere && block(host ? 'After their yes' : 'After your yes', then([...(s.cloud ? [] : [['Railway asks you', 'It has to see whether your app runs. Without that nobody would notice if it stops.']]), [host ? `GitHub asks ${host}` : 'GitHub asks you', host ? 'The code is in their account, so only they can say yes there. The right is used for this change alone, and taken off 30 minutes after it is live.' : `Pick only ${J.REPOS[0]} there. GitHub then lets it change anything in it. We use that for this change alone, and take it off 30 minutes after it is live.`], ['It goes live', 'In about 2 minutes. Nobody has to stop ordering.'], ['It watches for 30 minutes', `${breaks(s)}, it puts the old version back by itself and tells you.${J.sees(s) ? '' : ' Errors it cannot see yet.'}`]])),
+        !nowhere && block(host || asked ? 'After their yes' : 'After your yes', then([...(s.cloud ? [] : [['Railway asks you', 'It has to see whether your app runs. Without that nobody would notice if it stops.']]), asked && !host ? ['You put it live here', 'GitHub lets us change this one repository then. We use that for this change alone, and take it off 30 minutes after it is live.'] : [host ? `GitHub asks ${host}` : 'GitHub asks you', host ? 'The code is in their account, so only they can say yes there. The right is used for this change alone, and taken off 30 minutes after it is live.' : `Pick only ${J.REPOS[0]} there. GitHub then lets it change anything in it. We use that for this change alone, and take it off 30 minutes after it is live.`], ['It goes live', 'In about 2 minutes. Nobody has to stop ordering.'], ['It watches for 30 minutes', `${breaks(s)}, it puts the old version back by itself and tells you.${J.sees(s) ? '' : ' Errors it cannot see yet.'}`]])),
         files(g)],
       foot: nowhere ? [main('I have handed it over', 'handed'), quiet(s.note ? 'Go on with what you wrote' : 'Send it back', 'back')]
         : asked ? [s.told !== 'asked-write' && p('fine next', 'We email you when they answer.'), quiet(host ? 'Ask again' : 'They said yes: put it live', 'live'), quiet(s.note ? 'Go on with what you wrote' : 'Send it back', 'back')]
@@ -775,7 +775,7 @@ const screens = {
       handed: { title: 'Done on a copy. We could not put it live.', now: state.confirmed.includes(s.goal) ? 'You said that you handed it over, and that you saw it work.' : `You said that you handed it over. Whether it is live there, we cannot see.${g.id === 'mail' ? ' Order something yourself and look.' : ' Look for yourself.'}`, left: 'The change and its files are kept here.' },
       dropped: { title: 'Not put live. Your app stayed as it was.', left: 'Nothing: you deleted the change. You can give it the same goal again.' },
       cut: { title: 'Ended when you disconnected GitHub. Nothing went live.', left: 'Nothing: what it had made from your code was deleted with it. You can give it the same goal again.' },
-      stopped: { title: `${s.halt != null ? 'You stopped it' : 'Stopped at your limit'}. Nothing went live.`, left: past ? 'Nothing: you deleted the change it wrote.' : 'The change so far is kept in its own copy. It can go on from there.' },
+      stopped: { title: `${s.halt != null ? 'You stopped it' : 'Stopped at your limit'}. ${J.wasLive(s) ? 'Nothing of it is live.' : 'Nothing went live.'}`, left: past ? 'Nothing: you deleted the change it wrote.' : 'The change so far is kept in its own copy. It can go on from there.' },
     }[s.end];
     if (after) return {
       title: `${{ broke: 'Put back', undone: 'Undone', dropped: 'Not put live', cut: 'Ended', stopped: 'Stopped', handed: 'Handed over' }[s.end]} on ${s.day}. ${!after.live ? { approve: 'It was changed, and waits for you.', limit: 'It stopped at your limit, and waits for you.' }[after.stands] || 'It is being worked on again.' : after.since ? `Live since ${after.since}.` : 'It is live now.'}`,
@@ -785,7 +785,7 @@ const screens = {
     const open = !!g.unseen && !state.confirmed.includes(s.goal);          // nobody has seen it work
     if (!live) return {
       title: gone.title,
-      body: [s.end === 'undone' && list([['yes', 'The old version is back'], ...(s.cloud === false ? [] : [['yes', 'Your app answers']])]), asked, gone.now && block(s.end === 'broke' ? 'What happened' : 'What that means', p('', gone.now)), s.end === 'handed' && !state.confirmed.includes(s.goal) && add(el('div', 'row'), quiet(g.mine || 'I looked, and it works', 'came')), block('What is left of it', p('', gone.left)), s.end === 'handed' && add(el('div'), forThem(s, g), files(g)), facts([use, may('Its right to change your app has ended.')].filter(Boolean))],
+      body: [s.end === 'undone' && list([['yes', 'The old version is back'], ...(s.cloud === false ? [] : [['yes', 'Your app answers']])]), asked, gone.now && block(s.end === 'broke' ? 'What happened' : 'What that means', p('', gone.now)), s.end === 'handed' && !state.confirmed.includes(s.goal) && add(el('div', 'row'), quiet(g.mine || 'I looked, and it works', 'came')), block('What is left of it', p('', gone.left)), s.end === 'handed' && add(el('div'), forThem(s, g), files(g)), facts([use, may(s.end !== 'stopped' ? 'Its right to change your app has ended.' : `It no longer works on its copy. ${J.wasLive(s) ? 'Your app is as it was.' : 'Your app was never touched.'}`)].filter(Boolean))],
       foot: past ? [back('Back')] : { stopped: s.halt != null ? [main('Back to your app', 'home'), quiet(`Let it go on from ${J.tokens(s.halt)}`, 'on')] : [main(`Go on from ${J.tokens(s.limit)}`, 'on'), quiet('Back to your app', 'home')], broke: [main('Let it put that right', 'retry'), quiet('Back to your app', 'home')],
         undone: [main('Say what was wrong', 'wrong'), quiet('Back to your app', 'home')] }[s.end],
     };
@@ -898,7 +898,7 @@ const screens = {
     const choose = s.code === 'all' && !seen, host = !seen && J.hostOf(s), waits = s.code === 'asked' ? 'Waits for its owner, whom GitHub has asked.' : s.code === 'answered' ? 'Its owner said yes. You finish it.' : host ? `Waits for ${s.host}, in whose account the code is.` : s.code === 'all' && 'GitHub lets it into all of them. Which one is your app?';
     const code = !seen ? link('GitHub', 'Your code', waits || (s.cut ? 'You disconnected it. What it had read is deleted, and at GitHub nothing is left to do.' : 'It cannot read your code.'), waits ? 'waits' : '', null, choose ? 'Choose one' : s.code === 'answered' && 'Answered')
       : link('GitHub', s.repo, s.code === 'all' ? 'Read your code. GitHub would also let it into your other repositories.' : 'Read your code, this one repository', 'on', add(el('div'), now('code'), tries('code', s.code === 'all' && quiet('Let it into one only', 'narrow')), !watched && cut('Disconnect GitHub', J.cutSays(s), 'offCode')), 'Works');
-    const cloud = s.cloud ? link('Railway', J.REPOS[0], 'See whether your app runs, this one project', 'on', add(el('div'), now('cloud'), tries('cloud'), !watched && cut('Disconnect Railway', 'It can no longer see whether your app runs, and what it had read there is deleted at once. It can still read the code and work on goals. Nothing goes live until you connect it again: nobody would notice if your app stops.', 'offCloud')), 'Works')
+    const cloud = s.cloud ? link('Railway', J.REPOS[0], 'See whether your app runs, this one project', 'on', add(el('div'), now('cloud'), tries('cloud'), !watched && cut('Disconnect Railway', 'If you disconnect it, it can no longer see whether your app runs, and what it had read there is deleted at once. It can still read the code and work on goals. Nothing goes live until you connect it again: nobody would notice if your app stops.', 'offCloud')), 'Works')
       : s.lost ? link('Railway', 'Your live app', `Since ${s.lost} Railway no longer lets it in. Somebody may have taken the right back there. It cannot see whether your app runs.`, 'waits', tries('cloud'), 'Ended')
       : link(s.runs === 'Somewhere else' ? 'Another place' : s.runs || 'Railway', 'Your live app', s.runs ? 'It cannot be connected yet, so nothing can go live from here.' : 'Whether it runs. Without it nothing can go live.', '', todo('cloud', 'Still to do at Railway', 'Our way in is deleted. Railway still lists Harness: take it off under “Account settings”, “Authorized apps”. Only you can.'));
     const means = 'Think with your key, up to your limits', old = todo('key', 'Still to do at Anthropic', `Our copy is deleted, but the ${s.todo.key === 'old' ? 'old ' : ''}key still works there. Delete it in the Console, under “API keys”.`);
@@ -938,6 +938,15 @@ const screens = {
   },
 };
 
+/* a goal they stopped by hand may go on, but the month has not the room for all they had allowed: nothing of that changes without their word */
+function short(s) {
+  const says = J.shortSays(s), room = J.roomFor(s), later = quiet('Leave it for later', 'stop'), raise = room < s.limit;
+  return {
+    asks: says.asks, title: says.title,
+    body: [add(el('blockquote'), p('', J.wordsOf(s))), p('lead', says.text), meter(s, s.halt)],
+    foot: room > s.halt ? [main(`Go on up to ${J.tokens(room)}`, 'more'), raise && quiet('Change the month’s limit', 'usage'), later] : [main('Change the month’s limit', 'usage'), later],
+  };
+}
 /* home while GitHub is disconnected: what it knew is gone, so it says only what it did */
 const blind = s => ({
   title: J.homeSays(s).title,
