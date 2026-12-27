@@ -353,6 +353,8 @@ class First(unittest.TestCase):
                 db.execute("INSERT INTO phases(run_id, session_id, started, ended, status, model, kind) VALUES(?, ?, ?, ?, 'DONE', 'opus', 'story')", (f"r-{n}", f"s-{n}", at, at))
                 db.execute("INSERT INTO summaries(id, ts, title, story, run_id, body) VALUES(?, ?, ?, ?, ?, ?)", (f"m-{n}", at, f"OLD-{n} · implement · light · done", f"OLD-{n}", f"r-{n}",
                            f"**What I did**\n- Thing {n}.\n**Decisions I took**\n- Kept {n}.\n- Left {n}.\n**Needs you**\n- Which of {n}?\n"))
+            db.execute("INSERT INTO sessions(session_id, kind, started, ended, model) VALUES('chat', 'manual', '2024-12-01T10:00:00Z', '2024-12-01T11:00:00Z', 'claude-opus-5-6')")
+            db.execute("INSERT INTO qa(session_id, n, asked_at, asked_by, question, answer, calls) VALUES('chat', 1, '2024-12-01T10:00:00Z', 'owner', 'Which colour is it?', 'Blue.', 1)")
             db.commit()
         night._kept.clear()
         self.now = datetime(2025, 3, 11, tzinfo=timezone.utc)
@@ -377,9 +379,12 @@ class First(unittest.TestCase):
             self.assertNotEqual(row["text"], night.LATER)
         for entry in decisions.decisions_data(self.path, now=self.now, first=True)["entries"]:
             self.assertNotIn(night.LATER, (entry["asks"] or {"items": []})["items"])                # no question waits
+        chats = 0
         for s in cost.cost_data(self.path, now=self.now, first=True)["sessions"]:
             if s["kind"] != "phase":
                 self.assertNotEqual(s["text"], night.LATER)                                          # a chat is called by its words
+                chats += s["text"] == "Which colour is it?"
+        self.assertEqual(chats, 1)
 
     def test_a_short_log_is_whole_at_once_and_nothing_new_stays_nothing_new(self):
         for read in (sessionlist.list_data, decisions.decisions_data, cost.cost_data):
