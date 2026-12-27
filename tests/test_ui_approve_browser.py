@@ -36,9 +36,9 @@ STATES = {
     "it works on the words": ("approve", BACK[:3]),
     "at GitHub": ("approve", ["Put it live"]),
     "being watched": ("approve", YES),
-    "it broke": ("approve", [*YES, "~", "something breaks"]),
-    "it puts that right": ("approve", [*YES, "~", "something breaks", "Let it put"]),
-    "asked after it broke": ("approve", [*YES, "~", "something breaks", "Let it put", "later"]),
+    "it broke": ("approve", [*YES, "~", "your app stops answering"]),
+    "it puts that right": ("approve", [*YES, "~", "your app stops answering", "Let it put"]),
+    "asked after it broke": ("approve", [*YES, "~", "your app stops answering", "Let it put", "later"]),
     "putting it back": ("approve", [*YES, "Undo now"]),
     "an undo that fails": ("approve", [*YES, "Undo now", "~", "old version does not start"]),
     "undone while it watched": ("approve", [*YES, "Undo now", "2 min later"]),
@@ -113,7 +113,7 @@ const out = { asked: [] }, errors = [];
   await tap(p, 'Put it live'); out.theirs = [await step(p), await text(p, '.top'), await p.locator('.top .logo, #screen .main').count()];
   await tap(p, '~', 'without allowing'); out.no = [await step(p), await text(p, '.told-once')];
   await tap(p, 'Put it live', 'you allow it'); out.watch = [await step(p), await text(p, '#screen .in')];
-  await tap(p, '~', 'something breaks'); out.broke = [await step(p), await text(p, '#screen .in')];
+  await tap(p, '~', 'your app stops answering'); out.broke = [await step(p), await text(p, '#screen .in')];
   await tap(p, 'Let it put that right'); out.right = [await step(p), await text(p, '#screen .in')];
   await tap(p, 'later'); out.putRight = await text(p, '#screen .in');
   // 4. undone at one tap while it is watched, what was wrong, and Back
@@ -237,7 +237,7 @@ class Browser(unittest.TestCase):
                       "Your bill at Railway stays as it is.", "A test order got its email after 8 seconds", "We made one fail", "214 checks passed, 6 of them new", "GitHub asks you", "Prices, payments"):
             self.assertIn(words, self.got["question"])
         self.assertIn("Next, GitHub asks for your yes.", self.got["foot"])
-        self.assertEqual((self.got["level"], self.got["files"]), (1, [False, 4]))
+        self.assertEqual((self.got["level"], self.got["files"]), (1, [False, 5]))
 
     def test_on_a_phone_what_one_decides_on_is_seen_before_the_first_scroll(self):
         for goal, seen in self.got["first"]:
@@ -276,7 +276,7 @@ class Browser(unittest.TestCase):
     def test_without_railway_the_yes_begins_there(self):
         button, first, steps = self.got["alone"]
         self.assertEqual((button, steps), ("Connect Railway first", 4))
-        self.assertIn("nobody would notice if something breaks", first)
+        self.assertIn("nobody would notice if it stops", first)
 
     def test_what_breaks_is_put_back_and_put_right(self):
         step, words = self.got["watch"]
@@ -300,7 +300,7 @@ class Browser(unittest.TestCase):
         step, words = self.got["undoing"]
         self.assertEqual(step, "undoing")
         self.assertIn("Until then your customers still see the new one.", words)
-        self.assertIn("The shop answers", self.got["checked"])
+        self.assertIn("Your app answers", self.got["checked"])
 
     def test_a_past_change_is_undone_with_a_new_yes(self):
         step, words = self.got["undo"]
@@ -323,7 +323,7 @@ class Browser(unittest.TestCase):
         self.assertIn("“Back up the orders every night, and prove that a backup can be restored”, live since Thursday, needs this one", told)
         self.assertIn("Your app works without this change", self.got["tested"])
         self.assertIn("Undone. Everything else it did stays live.", self.got["beside"])
-        self.assertIn("The shop answers", self.got["beside"])
+        self.assertIn("Your app answers", self.got["beside"])
 
     def test_an_old_receipt_says_that_it_is_live_again(self):
         self.assertIn("Undone on Wednesday. Live since Thursday.", self.got["old"])
@@ -335,7 +335,7 @@ class Browser(unittest.TestCase):
 
     def test_of_what_waits_the_broken_one_comes_first(self):
         first, second, opened = self.got["both"]
-        self.assertIn("order emails", first)
+        self.assertIn("Make sure every order gets its email", first)
         self.assertIn("Back up", second)
         self.assertIn("copied every night", opened)          # each card opens its own work
         self.assertEqual(self.got["oldWaits"], "Undone on Wednesday. It was changed, and waits for you.")

@@ -376,7 +376,7 @@ const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null
   goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], note: '', about: [], held: false, stopped: false, fell: null, paid: 0, recheck: false, stands: null,
   end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '', gone: null, tested: false,
   asker: null, people: [], who: null, guest: { mail: '', role: 'look' }, wish: null, month: MONTH, lost: null, cut: false, acts: [], turn: 0, was: null,
-  key: null, ends: null, hub: false, place: null, host: null, codeBy: null, runs: null, failing: false, pasted: '', tried: null, since: {}, todo: {} });
+  key: null, hub: false, place: null, host: null, codeBy: null, runs: null, failing: false, pasted: '', tried: null, since: {}, todo: {} });
 
 /* the step of the path that a screen belongs to */
 const stepOf = id => { const of = subs[id] ? subs[id].of : id; return of === 'home' ? HOME : find(of); };
@@ -795,7 +795,7 @@ const ways = {
     put: (s, typed) => {
       const key = (typed || '').trim();
       if (!/^sk-ant-\S+$/.test(key)) return ['key', { ...s, told: key ? 'odd-key' : 'no-key' }];
-      const next = joined({ ...s, key: 'on', ends: null, back: null, told: s.key ? 'key-new' : 'key', todo: s.key === 'on' ? { ...s.todo, key: 'old' } : s.key === 'refused' ? tidy(s.todo, 'key') : s.todo }, 'key');
+      const next = joined({ ...s, key: 'on', back: null, tried: 'key', told: s.key ? 'key-new' : 'key', todo: s.key === 'on' ? { ...s.todo, key: 'old' } : s.key === 'refused' ? tidy(s.todo, 'key') : s.todo }, 'key');
       const got = s.scanned ? did(next, s.key === 'on' || s.key === 'refused' ? 'You put in a new key for the model' : 'You put in a key for the model') : next;
       return s.back ? [s.back, got] : ready(got) ? toRead(got) : ['connect', got];
     },
@@ -976,7 +976,7 @@ const ways = {
     key: s => ['key', { ...s, back: 'links' }],
     try: (s, which) => ['links', { ...s, tried: which, told: (which === 'code' && ready(s)) || (which === 'cloud' && s.cloud) || (which === 'key' && hasKey(s)) ? 'tried' : 'still-no' }],
     // the goal at work stops where it is; a change that is watched does not need the key
-    offKey: s => ['links', s.key && s.key !== 'off' ? did({ ...s, key: 'off', ends: null, told: 'off-key', todo: { ...s.todo, key: 'off' } }, 'You took away the key for the model') : s],
+    offKey: s => ['links', s.key && s.key !== 'off' ? did({ ...s, key: 'off', told: 'off-key', todo: { ...s.todo, key: 'off' } }, 'You took away the key for the model') : s],
     refused: s => ['links', hasKey(s) ? did({ ...s, key: 'refused' }, 'Anthropic no longer takes the key') : s],
     done: (s, which) => ['links', { ...s, todo: tidy(s.todo, which) }],
     // while a change is watched it must be able to put the old version back

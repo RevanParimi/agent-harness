@@ -155,7 +155,7 @@ const out = { walks: {}, folded: {}, twice: {}, typing: {}, quick: {}, mouse: {}
     out.twice.slow = await step(p);
     // after a tap outside the screen a key still counts at once
     await p.locator('#walk button').last().tap();
-    await p.evaluate(() => document.querySelector('#screen .foot button').click());
+    await p.evaluate(() => { document.querySelector('#words').value = 'sk-ant-example'; document.querySelector('#screen .foot button').click(); });
     out.twice.key = await step(p);
   });
   jobs.push(async open => {
@@ -367,7 +367,7 @@ class ByTouch(unittest.TestCase):
         self.assertGreaterEqual(self.got["again"]["yes"], 0)          # also after it was sent back once
 
     def test_a_press_without_a_finger_always_counts(self):
-        self.assertEqual(self.got["twice"]["key"], "scan")
+        self.assertEqual(self.got["twice"]["key"], "reading")
 
     def test_two_quick_taps_that_stay_on_a_screen_are_one_too(self):
         self.assertEqual(self.got["quick"], {"under": "Back to settings", "at": "usage"})

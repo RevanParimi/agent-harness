@@ -43,7 +43,7 @@ STATES = {
     "only they can say yes": ("connect", [*OWNER, "Connect Railway", "you pick", "Next: a key", "=" + KEY, "Use this key", "later", "Start with", "See what", "Start", "later", "Ask them to"]),
     "the owner has answered": ("connect", ["Choose a repository", "~", "you are not the owner", "the owner says yes"]),
     "it runs elsewhere": ("connect", ["Choose a repository", "you pick", "~", "Amazon"]),
-    "nothing goes live from here": ("connect", ["Choose a repository", "you pick", "~", "Somewhere else", "Go on with the code", "=" + KEY, "Use this key", "later", "Start with", "See what", "Start", "later"]),
+    "nothing goes live from here": ("connect", ["Choose a repository", "you pick", "~", "Somewhere else", "Next: a key", "=" + KEY, "Use this key", "later", "Start with", "See what", "Start", "later"]),
     "the scan": ("scan", []),
     "lines that say nothing": ("scan", ["~", "=Listening on 8080", "Read these lines"]),
     "it is known to be broken": ("scan", ["~", "Example: a line to try", "Read these lines"]),
@@ -141,7 +141,8 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
     const p = await open('customer?size=full&step=home', 1280, 720);
     for (const [name, [first, taps]] of Object.entries(states)) for (const width of [1440, 960]) {
       await p.setViewportSize({ width, height: 900 });
-      await p.goto(base + 'customer?size=full&' + (name + width).replace(/\W/g, '') + '&step=' + first); await tap(p, ...taps);
+      await p.goto(base + 'customer?size=full&' + (name + width).replace(/\W/g, '') + '&step=' + first);
+      try { await tap(p, ...taps); } catch (e) { errors.push(name + ', on a computer: ' + String(e).slice(0, 200)); }
       out.full.push([name, width, await p.evaluate(() => {
         const box = s => { const e = document.querySelector(s); return e && e.getBoundingClientRect(); }, a = box('#screen .a'), b = box('#screen .b'), f = box('#screen .foot'), w = box('#screen');
         return { beside: !b || a.right <= b.left + 1, under: f.top >= a.bottom - 1 && f.bottom <= w.bottom + 1, wide: [...document.querySelectorAll('#screen *')].filter(e => e.getBoundingClientRect().right > w.right + 1).length, page: document.documentElement.scrollWidth <= innerWidth };
@@ -161,7 +162,8 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
     while (left.length) {
       const [width, height, deviceScaleFactor] = left.shift(), p = await open('customer', width, height, { ...phone, deviceScaleFactor });
       for (const [name, step, state] of kept) {
-        await p.evaluate(([step, state]) => { history.replaceState(state, '', '?step=' + step); dispatchEvent(new PopStateEvent('popstate', { state })); scrollTo(0, 0); }, [step, state]);
+        // from an empty page each time: a state older than the last change in the settings would be brought up to it, as Back does
+        await p.evaluate(([step, state]) => { history.replaceState(null, '', '?step=signin'); dispatchEvent(new PopStateEvent('popstate', { state: null })); history.replaceState(state, '', '?step=' + step); dispatchEvent(new PopStateEvent('popstate', { state })); scrollTo(0, 0); }, [step, state]);
         await p.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; }));
         out.checks.push([width, height, name, await p.evaluate(() => document.querySelector('#screen .in').dataset.step) === step, (await p.evaluate(run)).faults]);
       }

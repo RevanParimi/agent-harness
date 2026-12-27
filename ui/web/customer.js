@@ -507,8 +507,8 @@ const screens = {
     const { form, send } = lineOf('Their email address', 'ask', 'Invite them', { type: 'email', placeholder: 'maria@crumb.example', inputMode: 'email' });
     return {
       title: `The code is in ${s.place.name}’s own account`,
-      body: [p('lead', 'Only that person can let it in. GitHub does not even let you ask there.'), then([['You invite them', 'They get a link by email, and may only look at first.'], ['You make them an owner here', 'Only an owner can connect an app.'], ['They connect it', 'They pick this one repository at GitHub.']]), form,
-        add(el('div', 'row'), quiet('That account is mine', 'code'), other)],
+      body: [p('lead', 'Only that person can let it in. GitHub does not even let you ask there.'), form, add(el('div', 'row'), quiet('That account is mine', 'code'), other),          // the field stays over the keyboard
+        block('How they let it in', then([['You invite them', 'They get a link by email, and may only look at first.'], ['You make them an owner here', 'Only an owner can connect an app.'], ['They connect it', 'They pick this one repository at GitHub.']]))],
       foot: [send, quiet('Not now', 'back')],
     };
   },

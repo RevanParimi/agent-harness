@@ -70,6 +70,7 @@ class Tools(unittest.TestCase):
         step, new = self.walk(state, "key", ["put", KEY])
         self.assertEqual((step, new["key"], new["todo"]), ("links", "on", {"key": "old"}))
         self.assertIn("You put in a new key", new["acts"][-1]["text"])
+        self.assertEqual(new["tried"], "key")          # it was tried on the way in, so it does not say "last used at 14:10"
 
     def test_without_a_key_no_goal_starts_and_the_way_leads_back(self):
         _, off = self.walk(self.home(), "links", "offKey")
