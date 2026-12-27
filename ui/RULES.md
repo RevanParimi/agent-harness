@@ -55,7 +55,7 @@
   A small chart that a mouse would ask (Trends, by kind) has its figures written on the bars. The weeks under a chart are all written the same way, the day over the month.
 - **On the home screen:** `app.webmanifest`, the icons (the menu's mark on the menu's pale violet, drawn once with Chromium) and `sw.js`.
   The phone keeps the app's own files, so it opens with no connection. **It never keeps a reading of the log**: a copy on the phone would lie
-  outside the login. A new file of the app goes into `FILES` (server.py) and `APP` (sw.js); a test holds them together.
+  outside the login. A new file of the app goes into `FILES` (server.py), and into `APP` (sw.js) unless it is a script: those are kept in the three pieces that hold them all. A test holds them together.
   Where the browser does not offer to add it, "All pages" says how in words. Not tried on a real phone, nor through code-server's login.
 - **`#page` is `aria-busy`** until the page's `open()` has read what it shows, so `open()` gives its promise back.
 - **"Needs you" is an open question** (the panel). A session that ended because it could not go on without the owner reads
@@ -68,6 +68,22 @@
   stepping through ten sessions is still one Back.
 - **The night's tasks by name** are one line on a phone once there are more than two ("12 tasks: 9 finished, 3 not"); it opens them in a sheet, each with what its newest session says it did and how far the task is, in the words of its last summary when they say more than "done" (`ends`). The arrows of a session opened from one task stay within that task.
   A task there opens its session, or lists them when it has more than one; Back goes one step at a time, and nothing is filtered on the way.
+
+## How soon a page stands (`packs.py`, `phone_speed.js`; tests `tests/test_ui_speed.py`)
+**On a slow phone every page shows what it is for within 3 seconds** (Chrome's "Slow 4G", a processor 4 times slower, nothing kept from
+before; `PHONE-CHECK.md` says how it is measured). There every answer takes over half a second to begin, so what counts is how often one thing waits for another:
+- **One script per page.** `index.html` still names all scripts, in their order; the server gives one in their place, `app.js?page=<id>`, with the shared parts, the page's own script and
+  what that leans on, which it reads from the scripts themselves (`Packs.needed`: `root.XLogic`, `XLogic.`). The others come in one more, `app.js?but=<id>`, once the page stands.
+  A page gone to before that says "Opening …" and brings them (`bring`, shell.js). So a script may use another only through its `…Logic` name, `Parts`, `Shell`, `Pages` or `Glass`.
+- **The first reading is asked for by the page itself**, in the few words of script in `index.html`, while the scripts are still coming; `Shell.read` takes it when the page asks for the very same
+  address (`packs.READS`, `first_reading`; a page with a new first reading changes that). Those words are the only ones that may run in the page: their sum stands in the security header.
+- **The font is asked for at once** too, as every page waits for it (the figures are measured with it).
+- **Files come packed, and are not sent twice**: the browser asks whether its copy is still right (`ETag`, the app's version). A reading and the page itself are never kept (`no-store`).
+- **What can wait waits**: the other scripts, the glass, the phone's own copy of the app.
+- **Eight requests at once, one reading at a time** (`Few`, `readings`): a file never waits for a reading of the log. There are never more threads than that.
+- **What is worked out from the log is held until the log changes** (`night.kept`; the mark is SQLite's own count of changes). Nothing that depends on the time of day may lie in it: how old a question is, is worked out each time.
+  `main` reads everything once more by itself within a minute of a change (`read_ahead`), so that nobody waits for it. Health and Rules read files that change every minute, so they are read each time.
+- **A page may not move while it comes** (layout shift under 0.1).
 
 # The Tonight page's data: how a row becomes what the page shows
 
@@ -406,7 +422,7 @@ cannot be read is said, never shown as an empty plan. It is main's copy, read fr
 - **The filter** is the shared bar with two groups of its own (Priority, Lane), which no other page offers. A task chosen on another page comes along, to the list it is in.
 - **Done** has first what failed its check in the live app, then the file's order: the file does not say when each was finished in a form that can be sorted. Trends does, from the log.
 - **One task** opens beside the page, in a phone's sheet, with no address of its own (the page keeps what was open, not a link one can send); from it one goes on to what it needs and what waits for it, and to its tokens on Cost.
-- **The page's own reading goes before the menu's** (`shell.js`, every page): the server answers one at a time, and the night took 7 seconds where the plan took half of one.
+- **The page's own reading goes before the menu's** (`shell.js`, every page): the server makes one reading at a time, and the night took 7 seconds where the plan took half of one.
 - **Left:** this track's own list (`harness-ui/TASKS.md`) is not in the file, so not here. The texts are the autopilot's: only its backticks are left out and its state words
   ("in_progress") said as words.
 

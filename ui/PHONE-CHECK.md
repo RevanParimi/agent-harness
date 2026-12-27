@@ -66,6 +66,17 @@ and names in `must` what has to open when the page is full.
   overlap a little, or a plain block (not a picture) cut by its box. Look for these by eye.
 - Contrast and names for a screen reader are Lighthouse's part (step 5), in the state the page opens in.
 
+## How soon it stands
+On Chrome's "Slow 4G" (562 ms before an answer begins, 180 KB a second) and a processor 4 times slower, at 390 x 844, a page must show its headline's answer and its first panel within
+**3,000 ms** of the tap, and move by less than 0.1 while it comes. The times mean something only on a quiet machine, so it goes through `run/box.sh`, like every browser:
+
+    echo '{"base": "http://127.0.0.1:8771/", "pages": ["", "cost"], "runs": 3, "second": true}' | NODE_PATH=<StockAgent>/node_modules node ui/phone_speed.js
+
+`useful` is the time that counts, the middle of the runs; `done` when also the last reading is there; `paint` the first thing drawn; `moved` the layout shift, with what moved in `shifts`;
+`kb` what came over the line; `second` the visit after it. With `SAY=1` each page is said as it is done. The same figures can be looked at with the DevTools tool:
+`emulate` with `networkConditions` "Slow 4G" and `cpuThrottlingRate` 4, then `performance_start_trace` with `reload`.
+It leaves out what lies between the phone and this machine: code-server's login and its proxy are not in it.
+
 ## Runs
 A row per page. Fixed faults are named, so the next page does not repeat them.
 
