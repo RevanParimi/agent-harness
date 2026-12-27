@@ -82,7 +82,7 @@ const base = process.argv[1], out = {}, errors = [];
     p.on('pageerror', e => errors.push(String(e)));
     p.on('console', m => m.type() === 'error' && !/outfit|503|ERR_FAILED/.test(m.location().url + m.text()) && errors.push(m.text()));
     await p.route('**/cost.json*', async r => {
-      const got = await (await r.fetch()).json();
+      const got = await (await r.fetch({ url: r.request().url().replace('?first=1', '') })).json();          // the plain answer, whose rows can be changed; how the first one is packed: test_ui_speed
       got.now = '2025-03-09T11:05:00Z';
       await r.fulfill({ contentType: 'application/json', body: JSON.stringify(change(got)) });
     });

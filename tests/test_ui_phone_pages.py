@@ -34,9 +34,9 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
     p.setDefaultTimeout(8000);
     p.setDefaultNavigationTimeout(30000);
     p.on('pageerror', e => errors.push(String(e)));
-    if (answer) await p.route(answer[0], async r => r.fulfill({ json: answer[1](await (await r.fetch()).json()) || {} }));
+    if (answer) await p.route(answer[0], async r => r.fulfill({ json: answer[1](await (await r.fetch({ url: r.request().url().replace('?first=1', '') })).json()) || {} }));
     // the six invented weeks end on that day
-    if (path.startsWith(weeks)) await p.route(u => /\/(sessions|cost|trends)\.json/.test(u.href), async r => r.fulfill({ json: { ...await (await r.fetch()).json(), now: '2025-04-09T09:05:00Z' } }));
+    if (path.startsWith(weeks)) await p.route(u => /\/(sessions|cost|trends)\.json/.test(u.href), async r => r.fulfill({ json: { ...await (await r.fetch({ url: r.request().url().replace('?first=1', '') })).json(), now: '2025-04-09T09:05:00Z' } }));
     await p.goto(path.startsWith('http') ? path : base + path);
     await p.waitForSelector('#page[aria-busy=false]', { state: 'attached', timeout: 30000 });
     await p.waitForTimeout(150);
