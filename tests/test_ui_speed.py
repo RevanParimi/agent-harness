@@ -431,7 +431,7 @@ const base = process.argv[1], out = {}, errors = [];
   const cost = p => p.evaluate(() => Shell.go('cost'));
 
   // 1. what is read first is asked for once, before the page's script, and taken by the page
-  let p = await open('sessions');
+  let p = await open('sessions', p => p.route('**/app.js?page=*', async r => { await new Promise(done => setTimeout(done, 400)); out.early = p.asked.filter(a => /json/.test(a)); await r.continue(); }));
   await p.waitForTimeout(300);
   out.asked = p.asked.filter(a => /json|app\.js/.test(a));
   await cost(p); await ready(p);
@@ -519,7 +519,7 @@ class Browser(unittest.TestCase):
 
     def test_the_first_reading_is_asked_for_once_and_before_the_script(self):
         asked = self.got["asked"]
-        self.assertEqual(asked[:2], ["sessions.json?first=1", "app.js?page=sessions"])
+        self.assertEqual(self.got["early"], ["sessions.json?first=1"])                     # while the script was still held back
         self.assertEqual([a for a in asked if a.startswith("sessions.json")], ["sessions.json?first=1"])        # it was whole, so nothing is asked for twice
         self.assertLess(asked.index("sessions.json?first=1"), asked.index("night.json"))
         self.assertEqual(asked.count("app.js?but=sessions"), 1)
