@@ -320,8 +320,21 @@ class Tools(unittest.TestCase):
         self.assertEqual(self.call("monthUsed", home), used)          # what it used stays counted
         self.assertTrue(self.call("unsure", home, "mail"))
         self.assertEqual(self.walk(home, "home", ["look", 0], "undo")[0], "receipt")          # nothing of ours to undo
+        # it may never go live there, so home does not forget it
+        self.assertTrue(self.call("handedOver", home, "mail"))
+        self.assertEqual(self.call("homeSays", home)["title"], "The email fix is handed over. Three more things need care.")
+        self.assertIn("The email fix: handed over. We cannot see whether it is live.", self.call("liveSays", home))
+        _, seen = self.walk(home, "home", ["look", 0], "came")
+        self.assertEqual((seen["told"], self.call("unsure", seen, "mail"), self.call("handedOver", seen, "mail")), ("confirmed", False, False))
+        self.assertNotIn("handed over", self.call("homeSays", {**seen, "look": None})["title"])
         step, normal = self.walk(self.read(), "scan", "choose", "next", "start", "later", "handed")
         self.assertEqual((step, normal["log"]), ("approve", []))          # only where it cannot go live
+
+    def test_where_it_runs_elsewhere_no_right_is_promised_that_cannot_be_given(self):
+        for runs, away in (("Somewhere else", ["runs", "live"]), (None, [])):
+            rights = self.call("rights", self.connected(cloud=False, runs=runs))
+            self.assertEqual([r["id"] for r in rights if r["when"] == "away"], away)
+        self.assertNotIn("Railway then", str([r for r in self.call("rights", self.connected(cloud=False, runs="Vercel")) if r["when"] != "never"]))
 
     # ---- live, and nobody has seen that it works ----
 

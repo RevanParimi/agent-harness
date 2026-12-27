@@ -165,6 +165,7 @@ button.pick:hover{background:#FAF8FE}
 .did{border-top:1px solid var(--line)}
 .did .pick{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0}
 .did .live{margin:0;color:#0B7D70}
+.did .unsure{color:var(--ink2)}
 .did .undone,.did .stopped,.did .dropped,.did .broke{color:var(--ink2)}
 .track{display:flex}
 .track .may{background:#C9BCEC;border-radius:0 6px 6px 0}

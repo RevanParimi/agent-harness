@@ -140,6 +140,7 @@ const out = { asked: [], full: [], checks: [] }, errors = [];
   // 6b. where it cannot go live, and where somebody else has to say yes: no button promises what cannot be
   await fresh(p, 'connect', 'away'); await tap(p, ...states['nothing goes live from here'][1]); out.away = [await text(p, '#screen .in'), await text(p, '.foot'), await p.locator('.foot button:disabled').count()];
   await tap(p, 'I have handed it over'); out.away.push(await text(p, '.told-once'), await p.locator('.dot.unsure').count());
+  await tap(p, 'Done on a copy'); out.kept = [await text(p, '#screen .in'), await p.locator('#screen .files').count()]; await tap(p, 'I ordered, and', 'Back'); out.kept.push(await p.locator('.dot.unsure').count());
   await fresh(p, 'connect', 'theirs'); await tap(p, ...states['only they can say yes'][1]); out.theirs = [await text(p, '.asks'), await text(p, '.foot'), await p.locator('.foot .main').count()];
   // 7. by hand, when the owner does not answer
   await fresh(p, 'home', 'hand'); await tap(p, 'Make sure every', 'Undo this'); out.hand = [await p.locator('.hand').evaluate(e => e.open)];
@@ -288,6 +289,9 @@ class Browser(unittest.TestCase):
             self.assertNotIn(never, words)
         self.assertEqual((foot.split("\n")[0], shut, grey), ("I have handed it over", 0, 1))
         self.assertIn("kept", told)
+        words, files, grey = self.got["kept"]          # it can be opened again, and the customer can say that it works
+        self.assertIn("What you could write to them", words)
+        self.assertEqual((files, grey), (1, 0))
 
     def test_once_somebody_else_was_asked_it_says_so_and_does_not_ask_again(self):
         asks, foot, strong = self.got["theirs"]
