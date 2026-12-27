@@ -21,13 +21,15 @@ let adding = null;                                           // the list of the 
 const add = (e, ...all) => { e.append(...all.filter(Boolean)); return e; };
 const p = (cls, text) => el('p', cls, text);
 const icon = (d, cls) => { const s = svg('svg', { viewBox: '0 0 24 24', class: 'ic ' + (cls || ''), 'aria-hidden': 'true' }); svg('path', { d }, s); return s; };
-const NEXT = 'M9.5 6l6 6-6 6', TICK = 'M5 12.5l4.5 4.5L19 7.5', CROSS = 'M7 7l10 10M17 7L7 17', EYE = 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', WAIT = 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z';
-/* a list whose marks mean something: done, never, now, to come; a line can have a smaller one under it */
+const NEXT = 'M9.5 6l6 6-6 6', TICK = 'M5 12.5l4.5 4.5L19 7.5', CROSS = 'M7 7l10 10M17 7L7 17', EYE = 'M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', WAIT = 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', LOCK = 'M8 11V8a4 4 0 0 1 8 0v3M5.5 11h13v9h-13z';
+/* a list whose marks mean something: done, never, now, to come, left alone (a lock: a cross beside it would look like a button that takes the line away);
+   a line can have a smaller one under it */
+const MARKS = { yes: TICK, no: CROSS, left: LOCK, see: EYE, now: WAIT, todo: NEXT, done: TICK };
 function list(rows) {
   const ul = el('ul', 'marks');
   for (const [kind, text, more] of rows) {
     const li = el('li', kind);
-    li.append(icon({ yes: TICK, no: CROSS, see: EYE, now: WAIT, todo: NEXT, done: TICK }[kind]), add(el('span', '', text), more && el('small', '', more)));
+    li.append(icon(MARKS[kind]), add(el('span', '', text), more && el('small', '', more)));
     ul.append(li);
   }
   return ul;
@@ -250,7 +252,7 @@ const give = text => button('main', text, () => go('write', $('#words').value)()
 function first(s) {
   const mail = J.open(s).some(g => g.id === 'mail'), at = s.kept.findIndex(k => k.goal === 'mail');
   if (s.typed.trim()) return give('Give it this goal');
-  if (mail) return main({ undone: 'Say what was wrong with the emails', broke: 'See what broke' }[at < 0 ? '' : s.kept[at].fell] || (s.failing ? 'Fix the order emails' : 'See to the order emails'), ...(at < 0 ? ['pick', 'mail'] : ['wait', at]));
+  if (mail) return main({ undone: 'Say what was wrong with the emails', broke: 'See what broke' }[at < 0 ? '' : s.kept[at].fell] || (at >= 0 && s.kept[at].halt != null ? 'Go on with the order emails' : s.failing ? 'Fix the order emails' : 'See to the order emails'), ...(at < 0 ? ['pick', 'mail'] : ['wait', at]));
   if (!J.choices(s).length && s.kept.length) return main(s.kept[0].stopped || s.kept[0].fell ? 'Go on with the first one' : 'Open the first one', 'wait', 0);
   return give('Give it this goal');
 }
@@ -263,10 +265,9 @@ const tries = () => add(el('details', 'or'), add(el('summary'), el('span', '', '
 function growing(title, name, kind, rows, hint) {
   const own = now.state[name], ul = list(rows.map(t => [kind, t]));
   own.forEach((t, i) => {
-    const drop = button('drop', null, () => { flush(); stay(name, now.state[name].filter((_, n) => n !== i)); $(`#screen [data-add=${name}]`).focus({ preventScroll: true }); });
-    drop.append(icon(CROSS));
+    const drop = button('drop', 'Remove', () => { flush(); stay(name, now.state[name].filter((_, n) => n !== i)); $(`#screen [data-add=${name}]`).focus({ preventScroll: true }); });
     drop.setAttribute('aria-label', 'Remove: ' + t);
-    ul.append(add(el('li', kind + ' own'), icon(kind === 'yes' ? TICK : CROSS), el('span', '', t), drop));
+    ul.append(add(el('li', kind + ' own'), icon(MARKS[kind]), el('span', '', t), drop));
   });
   const box = block(title, ul);
   if (adding !== name) {
@@ -296,20 +297,20 @@ function opens(mark, name, text, way, given) {
   return add(b, mark, add(el('span'), el('b', '', name), text && el('small', '', text)), icon(NEXT));
 }
 const number = (g, n) => el('i', g.bad ? 'bad' : 'risk', n);
-const END = { live: [TICK, 'Live'], undone: ['M5 9h9a5 5 0 0 1 0 10h-3M5 9l4-4M5 9l4 4', 'Undone'], stopped: [CROSS, 'Stopped at its limit, work deleted'],
+const END = { live: [TICK, 'Live'], undone: ['M5 9h9a5 5 0 0 1 0 10h-3M5 9l4-4M5 9l4 4', 'Undone'], stopped: [CROSS, 'Stopped at its limit, work deleted'], halted: [CROSS, 'Stopped by you, work deleted'],
   handed: [TICK, 'Done on a copy, not live from here'], dropped: [CROSS, 'Not put live, work deleted'], cut: [CROSS, 'Ended with GitHub, work deleted'], broke: ['M5 9h9a5 5 0 0 1 0 10h-3M5 9l4-4M5 9l4 4', 'Put back by itself'] };
 
 /* a goal that waits for its start, or that stopped at its limit */
 function waits(s, k, i, numbers) {
   const e = el('div', 'link-to'), work = k.stopped || k.fell, busy = work && s.stands, name = J.wordsOf(k), n = numbers[k.goal];
-  const start = quiet(k.fell === 'undone' ? 'Say what was wrong' : k.fell ? 'See what broke' : k.stopped ? 'Go on with it' : s.stands ? 'Open' : 'Open and start', 'wait', i), drop = !work && quiet('Remove', 'drop', i);
+  const start = quiet(k.fell === 'undone' ? 'Say what was wrong' : k.fell ? 'See what broke' : k.stopped ? (k.halt != null ? 'Let it go on' : 'Go on with it') : s.stands ? 'Open' : 'Open and start', 'wait', i), drop = !work && quiet('Remove', 'drop', i);
   start.setAttribute('aria-label', start.textContent + ': ' + name);
   if (drop) drop.setAttribute('aria-label', 'Remove: ' + name);
   // what was paid for goes only after a second tap
   const gone = work && add(el('details', 'gone'), add(el('summary'), el('span', '', 'Delete this work'), icon('M6 9.5l6 6 6-6', 'more')),
-    p('', `This deletes the change it wrote. The ${J.tokens(k.fell ? k.paid : k.limit)} tokens stay used.`), button('delete', 'Delete it now', go('drop', i)));
+    p('', `This deletes the change it wrote. The ${J.tokens(k.fell ? k.paid : J.costOf(k))} tokens stay used.`), button('delete', 'Delete it now', go('drop', i)));
   return add(e, add(el('div', 'waiting'), n && number(J.goalOf(k), n), el('b', '', name)),
-    p('', work ? `${k.fell === 'undone' ? 'Undone' : k.fell ? 'It broke, and the old version was put back' : `Stopped at ${J.tokens(k.limit)}`}. What it did is kept.${busy ? ' It can go on when the other goal is done.' : ''}` : `${k.asker ? `Suggested by ${k.asker}. ` : ''}Not started. Its limit is ${J.tokens(k.limit)}.`),
+    p('', work ? `${k.fell === 'undone' ? 'Undone' : k.fell ? 'It broke, and the old version was put back' : k.halt != null ? `You stopped it at ${J.tokens(k.halt)} of ${J.tokens(k.limit)}` : `Stopped at ${J.tokens(k.limit)}`}. What it did is kept.${busy ? ' It can go on when the other goal is done.' : ''}` : `${k.asker ? `Suggested by ${k.asker}. ` : ''}Not started. Its limit is ${J.tokens(k.limit)}.`),
     (drop || !busy) && add(el('div', 'row'), !busy && start, drop), gone);
 }
 /* the app: where it needs care, what is mended, and where it works now */
@@ -468,15 +469,18 @@ const screens = {
   }),
 
   connect: s => {
+    // what goes with it is said before the second tap; once there is a home, Connections says it
+    const cut = (tool, way, text) => s.scanned ? quiet('Disconnect ' + tool, way) : fold('gone', 'Disconnect ' + tool, p('', text), button('delete', 'Disconnect it now', go(way)));
+    const cutCode = () => cut('GitHub', 'offCode', 'It can no longer read your code. It has not read any yet, so nothing has to be deleted. Your app runs as before.');
     const ready = J.ready(s), left = !ready ? 'code' : !s.cloud && !s.runs ? 'cloud' : null, host = !ready && J.hostOf(s);
     const code = s.code === 'asked' ? link('GitHub', s.repo, 'Waits for its owner, whom GitHub has asked. You can close this page: we email you when they answer.', 'waits', add(el('div'), forOwner(s), quiet('Choose another repository', 'code')))
       : s.code === 'answered' ? link('GitHub', s.repo, 'Its owner said yes at GitHub. That alone connects nothing: you finish it here.', 'waits', null, 'Answered')
       : host ? link('GitHub', 'Your code, in the account of ' + s.host, !host.in ? 'Only they can let it in. We sent them a link to this app.' : host.role !== 'own' ? 'They are here now. Only an owner can connect an app, so make them one.' : 'They can connect it now, from their own page. You can close this: we email you when it is done.', 'waits', quiet('The code is somewhere else', 'whose'))
       : s.code === 'all' && !s.repo ? link('GitHub', 'All your repositories', 'It needs only one. Which one is your app?', 'waits', which(s), 'Choose one')
-      : s.code === 'all' ? link('GitHub', s.repo, 'Your code. GitHub would also let it into your other repositories.', 'on', add(el('div', 'row'), quiet('Let it into one only', 'code'), quiet('Disconnect GitHub', 'offCode')))
-      : s.code ? link('GitHub', s.repo, s.codeBy ? `Your code, this one repository. ${s.codeBy} let it in.` : 'Your code, this one repository', 'on', quiet('Disconnect GitHub', 'offCode'))
+      : s.code === 'all' ? link('GitHub', s.repo, 'Your code. GitHub would also let it into your other repositories.', 'on', add(el('div'), quiet('Let it into one only', 'code'), cutCode()))
+      : s.code ? link('GitHub', s.repo, s.codeBy ? `Your code, this one repository. ${s.codeBy} let it in.` : 'Your code, this one repository', 'on', cutCode())
       : link('GitHub', 'Your code', 'It is kept there in a folder called a repository. GitHub opens next: choose “Only select repositories”, then the one with your app. The others stay shut.', '', quiet('It is in somebody else’s account', 'whose'));
-    const cloud = s.cloud ? link('Railway', J.REPOS[0], 'Whether your live app runs, this one project', 'on', quiet('Disconnect Railway', 'offCloud'))
+    const cloud = s.cloud ? link('Railway', J.REPOS[0], 'Whether your live app runs, this one project', 'on', cut('Railway', 'offCloud', 'It can no longer see whether your app runs, and nothing can go live until you connect it again. Railway still lists Harness after that: take it off there under “Account settings”, “Authorized apps”.'))
       : s.runs ? link(s.runs === 'Somewhere else' ? 'Another place' : s.runs, 'Your live app', 'It cannot be connected yet. It reads your code and works on a copy, but puts nothing live.', '', quiet('It runs at Railway after all', 'cloud'), 'Not possible yet')
       : link('Railway', 'Your live app', left === 'cloud' ? 'Whether it runs, and which version. Railway opens next: pick this one project, and no other. It shows us no errors.' : 'Whether it runs. You can add it after your code.', '',
         left === 'cloud' && fold('ask', 'It runs somewhere else', add(el('div', 'places'), ...J.PLACES.map(name => quiet(name, 'elsewhere', name)))));
@@ -617,7 +621,7 @@ const screens = {
     return {
       title: s.wrote || s.words || g.own ? 'Did it understand you?' : 'What should it do?',
       body: [s.wrote && p('fine', `You wrote “${s.wrote}” and chose “${J.WISH[g.id]}”. So the goal could say:`), add(el('div', 'write'), label, box), block(g.own ? 'How it is today' : 'What it saw', p('', g.seen))],
-      side: [growing('It is done when', 'more', 'yes', g.doneWhen, 'I see it on my own phone'), growing('It leaves alone', 'leave', 'no', g.leaves.split(/, | and /).map(t => t[0].toUpperCase() + t.slice(1)), 'The words on the order page')],
+      side: [growing('It is done when', 'more', 'yes', g.doneWhen, 'I see it on my own phone'), growing('It leaves alone', 'leave', 'left', g.leaves.split(/, | and /).map(t => t[0].toUpperCase() + t.slice(1)), 'The words on the order page')],
       foot: [main('See what it takes', 'next')],
     };
   },
@@ -626,7 +630,8 @@ const screens = {
     const g = J.goalOf(s), [low, high] = g.guess;
     const room = Object.fromEntries(J.limits(s)), [from, to] = J.hours(s), can = J.fits(s), ahead = can && J.ahead(s);
     const seg = segmented(Object.fromEntries(J.LIMITS.map(n => [n, J.tokens(n)])), String(s.limit), n => { stay('limit', +n); $(`#screen [data-k="Limit:${n}"]`).focus({ preventScroll: true }); }, 'Limit');
-    for (const b of seg.children) b.disabled = !room[b.dataset.k.slice(6)];
+    seg.classList.add('priced');
+    for (const b of seg.children) { const n = b.dataset.k.slice(6); b.disabled = !room[n]; b.append(el('small', '', J.dollars(+n))); }
     // its guess against the limit: the bar is the limit chosen, or the guess where that is more
     const top = Math.max(...J.LIMITS), bar = el('div', 'guess');
     const span = el('i'), line = el('u');
@@ -645,7 +650,7 @@ const screens = {
         !s.log.length && !s.under && p('fine', 'Is your account at Anthropic new? Then it lets less through at once, and a first goal can take longer.')],
       side: [block('It stops and asks you', list([['now', `When it reaches ${J.tokens(s.limit)}`], ['now', 'When it would have to touch something it leaves alone'], ['now', 'When a check fails three times']])),
         s.more.length > 0 && block('Done only when also, as you asked', list(s.more.map(t => ['yes', t]))),
-        block('It leaves alone', list([g.leaves, ...s.leave].map(t => ['no', t]))),
+        block('It leaves alone', list([g.leaves, ...s.leave].map(t => ['left', t]))),
         block('What it may do once you start', list([['yes', 'Change its own copy of your app'], ['no', 'Touch the live app: that needs your word']]))],
       foot: [can || s.under ? main(s.under ? 'Put it next' : J.hasKey(s) ? 'Start' : 'Put in a key first', 'start') : off(main('Start', 'start')), !s.under && quiet('Keep it for later', 'keep')],
     };
@@ -669,7 +674,8 @@ const screens = {
       title: { first: 'It is working', limit: 'It goes on where it stopped', sent: s.said.length && s.said.at(-1).it ? 'It puts that right' : 'It works on your words', again: 'It checks its change once more' }[kind],
       body: [kind === 'sent' && wentBack(s.said.at(-1)),
         p('lead', 'It needs nothing from you. You can close this: a message comes when it is ready, or if it needs you.'),
-        list(doing), meter(s, far), kind !== 'again' && orElse([['full', 'your own limit at Anthropic is reached'], ['refused', 'Anthropic no longer takes the key']])],
+        list(doing), meter(s, far),
+        kind !== 'again' && fold('gone stop', 'Stop this work', p('', J.stopSays(s)), button('delete', 'Stop it now', go('stop'))), kind !== 'again' && orElse([['full', 'your own limit at Anthropic is reached'], ['refused', 'Anthropic no longer takes the key']])],
       foot: [later(minutes)],
     };
   },
@@ -685,6 +691,7 @@ const screens = {
   approve: s => {
     const g = J.goalOf(s), host = J.yesBy(s), nowhere = J.nowhere(s), asked = s.asked && !nowhere;
     return {
+      quietly: asked,
       asks: nowhere ? 'Done on a copy. We cannot put it live.' : asked ? `Asked. It waits for ${J.askedOf(s)}.` : s.sent ? s.said.at(-1).it ? 'Put right. It waits for you.' : 'Changed as you asked. It waits for you.' : 'Ready. It waits for you.',
       title: J.wordsOf(s),
       body: [s.sent > 0 && whatIsNew(s), turn(g, s.sent > 0, nowhere || asked),
@@ -698,7 +705,7 @@ const screens = {
           list(J.changed(s).filter((t, i) => i !== s.sent - 1).map(t => ['yes', t]))),
         block('Proved on its own copy', list([...(s.sent ? [['yes', s.said.at(-1).it ? 'What broke is now a check of its own' : 'What you sent back is now a check of its own', 'It failed before, and passes now']] : []), ...g.doneWhen.map((t, i) => ['yes', t, g.proved[i]]), ...s.more.map(t => ['yes', t, 'Also checked, as you asked']),
           ['yes', `${J.checked(s)[0]} checks passed, ${J.checked(s)[1]} of them new`, 'A second agent, which did not write it, read the change']])),
-        block('Left alone', list([g.leaves, ...s.leave].map(t => ['no', t]))),
+        block('Left alone', list([g.leaves, ...s.leave].map(t => ['left', t]))),
         !nowhere && block(host ? 'After their yes' : 'After your yes', then([...(s.cloud ? [] : [['Railway asks you', 'It has to see whether your app runs. Without that nobody would notice if it stops.']]), [host ? `GitHub asks ${host}` : 'GitHub asks you', host ? 'The code is in their account, so only they can say yes there. The right is used for this change alone, and taken off 30 minutes after it is live.' : `Pick only ${J.REPOS[0]} there. GitHub then lets it change anything in it. We use that for this change alone, and take it off 30 minutes after it is live.`], ['It goes live', 'In about 2 minutes. Nobody has to stop ordering.'], ['It watches for 30 minutes', `${breaks(s)}, it puts the old version back by itself and tells you.${J.sees(s) ? '' : ' Errors it cannot see yet.'}`]])),
         files(g)],
       foot: nowhere ? [main('I have handed it over', 'handed'), quiet(s.note ? 'Go on with what you wrote' : 'Send it back', 'back')]
@@ -759,7 +766,7 @@ const screens = {
     const asked = block(s.asker ? `${s.asker} asked, and you started it` : 'You asked', p('', J.wordsOf(s))), use = ['Used', `${J.tokens(J.used(s))} of ${J.tokens(s.limit)} tokens`, `${J.dollars(J.used(s)).replace('about', 'About')}. Paid to Anthropic. The first reading is not in it.`];
     const may = words => !past && ['It may now', 'Read only', words], back = text => main(past ? 'Back' : text, 'home');
     // what did not stay live: what it is now, and what is left of the work
-    const rest = J.asBefore(state) ? 'Your app is as it was.' : 'Everything else it did stays live.', after = J.sequel(state), kept = state.kept.some(k => k.goal === s.goal && k.fell);
+    const rest = J.asBefore(state) ? 'Your app is as it was.' : 'Everything else it did stays live.', after = J.sequel(state), kept = state.kept.some(k => k.goal === s.goal && (k.fell || k.stopped));
     const waiting = kept ? 'The change is kept, and waits for you on your home page.' : 'You can give it the same goal again.';
     const gone = {
       undone: { title: `Undone. ${rest}`, now: g.returns, left: past ? waiting : 'The change is kept in its own copy. If you say what was wrong, it goes on from there, now or later.' },
@@ -768,7 +775,7 @@ const screens = {
       handed: { title: 'Done on a copy. We could not put it live.', now: state.confirmed.includes(s.goal) ? 'You said that you handed it over, and that you saw it work.' : `You said that you handed it over. Whether it is live there, we cannot see.${g.id === 'mail' ? ' Order something yourself and look.' : ' Look for yourself.'}`, left: 'The change and its files are kept here.' },
       dropped: { title: 'Not put live. Your app stayed as it was.', left: 'Nothing: you deleted the change. You can give it the same goal again.' },
       cut: { title: 'Ended when you disconnected GitHub. Nothing went live.', left: 'Nothing: what it had made from your code was deleted with it. You can give it the same goal again.' },
-      stopped: { title: 'Stopped at your limit. Nothing went live.', left: past ? 'Nothing: you deleted the change it wrote.' : 'The change so far is kept in its own copy. It can go on from there.' },
+      stopped: { title: `${s.halt != null ? 'You stopped it' : 'Stopped at your limit'}. Nothing went live.`, left: past ? 'Nothing: you deleted the change it wrote.' : 'The change so far is kept in its own copy. It can go on from there.' },
     }[s.end];
     if (after) return {
       title: `${{ broke: 'Put back', undone: 'Undone', dropped: 'Not put live', cut: 'Ended', stopped: 'Stopped', handed: 'Handed over' }[s.end]} on ${s.day}. ${!after.live ? { approve: 'It was changed, and waits for you.', limit: 'It stopped at your limit, and waits for you.' }[after.stands] || 'It is being worked on again.' : after.since ? `Live since ${after.since}.` : 'It is live now.'}`,
@@ -779,7 +786,7 @@ const screens = {
     if (!live) return {
       title: gone.title,
       body: [s.end === 'undone' && list([['yes', 'The old version is back'], ...(s.cloud === false ? [] : [['yes', 'Your app answers']])]), asked, gone.now && block(s.end === 'broke' ? 'What happened' : 'What that means', p('', gone.now)), s.end === 'handed' && !state.confirmed.includes(s.goal) && add(el('div', 'row'), quiet(g.mine || 'I looked, and it works', 'came')), block('What is left of it', p('', gone.left)), s.end === 'handed' && add(el('div'), forThem(s, g), files(g)), facts([use, may('Its right to change your app has ended.')].filter(Boolean))],
-      foot: past ? [back('Back')] : { stopped: [main(`Go on from ${J.tokens(s.limit)}`, 'on'), quiet('Back to your app', 'home')], broke: [main('Let it put that right', 'retry'), quiet('Back to your app', 'home')],
+      foot: past ? [back('Back')] : { stopped: s.halt != null ? [main('Back to your app', 'home'), quiet(`Let it go on from ${J.tokens(s.halt)}`, 'on')] : [main(`Go on from ${J.tokens(s.limit)}`, 'on'), quiet('Back to your app', 'home')], broke: [main('Let it put that right', 'retry'), quiet('Back to your app', 'home')],
         undone: [main('Say what was wrong', 'wrong'), quiet('Back to your app', 'home')] }[s.end],
     };
     return {
@@ -940,12 +947,12 @@ const blind = s => ({
   foot: [main(J.ready(s) ? 'Let it read your app' : s.code === 'all' ? 'Choose your app' : s.code ? 'See how it stands' : 'Connect GitHub again', 'connect')],
 });
 const thisMonth = s => block('This month', month(s), J.monthSays(s) && p('told', J.monthSays(s)), quiet('Change the limit', 'usage'));
-const didBlock = s => block('What it did', s.log.length ? add(el('div', 'did'), ...s.log.map((e, i) => opens(icon(END[e.end][0], e.end + (e.end === 'live' && s.done.includes(e.goal) && J.unsure(s, e.goal) ? ' unsure' : '')), J.wordsOf(e), `${END[e.end][1]}, ${e.day}. ${e.paid ? `${J.tokens(e.used - e.paid)} tokens more, ${J.tokens(e.used)} in all` : `${J.tokens(e.used)} tokens`}`, 'look', i)).reverse()) : p('', J.didSays(s)));
+const didBlock = s => block('What it did', s.log.length ? add(el('div', 'did'), ...s.log.map((e, i) => opens(icon(END[e.end][0], e.end + (e.end === 'live' && s.done.includes(e.goal) && J.unsure(s, e.goal) ? ' unsure' : '')), J.wordsOf(e), `${END[e.halt != null ? 'halted' : e.end][1]}, ${e.day}. ${e.paid ? `${J.tokens(e.used - e.paid)} tokens more, ${J.tokens(e.used)} in all` : `${J.tokens(e.used)} tokens`}`, 'look', i)).reverse()) : p('', J.didSays(s)));
 function lit(s) {
-  const { asks, title } = J.homeSays(s), key = J.keyTrouble(s), all = J.open(s), numbers = Object.fromEntries(all.map((g, i) => [g.id, i + 1])), free = all.filter(g => J.found(s).some(f => f.id === g.id)), broken = free.filter(g => g.id === 'mail'), care = free.filter(g => g.id !== 'mail');
+  const { asks, title } = J.homeSays(s), asked = s.stands === 'approve' && !!s.asked && !J.nowhere(s), key = J.keyTrouble(s), all = J.open(s), numbers = Object.fromEntries(all.map((g, i) => [g.id, i + 1])), free = all.filter(g => J.found(s).some(f => f.id === g.id)), broken = free.filter(g => g.id === 'mail'), care = free.filter(g => g.id !== 'mail');
   const more = J.choices(s).length > 0, live = J.liveSays(s), fault = broken.length > 0 && block(broken[0].bad ? 'Broken now' : 'May be broken', add(el('div', 'picks'), ...broken.map(g => opens(number(g, numbers[g.id]), g.title, g.seen, 'pick', g.id)))), leg = s.stands === 'working' && J.leg(s);
   const under = {
-    approve: () => [p('lead', 'Nothing goes live until you have looked at it.')],
+    approve: () => [p('lead', asked ? 'Nothing is live yet. We email you when they answer.' : 'Nothing goes live until you have looked at it.')],
     limit: () => [add(el('blockquote'), p('', J.wordsOf(s))), p('lead', 'The change so far is kept. The live app is as it was.')],
     working: () => [add(el('blockquote'), p('', J.wordsOf(s))), meter(s, leg.now), p('lead', key ? 'It stopped where it was. Nothing is lost, and until then nothing is used.' : 'This goal needs nothing from you. A message comes when it is ready, or if it needs you.')],
     watching: () => [add(el('blockquote'), p('', J.wordsOf(s))), p('lead', `${breaks(s)}, it puts the old version back and tells you.`)],
@@ -954,7 +961,7 @@ function lit(s) {
   const waiting = s.kept.length > 0 && block(s.stands ? 'Next, when you start it' : s.kept.some(k => k.stopped || k.fell) ? 'Waits for you' : 'Waits for your start', add(el('div', 'links'), ...s.kept.map((k, i) => [k, i]).sort((a, b) => (b[0].goal === 'mail') - (a[0].goal === 'mail')).map(([k, i]) => waits(s, k, i, numbers))));
   const soon = !s.stands && s.kept.some(k => k.goal === 'mail' && k.fell);
   return {
-    asks, title,
+    asks, title, quietly: asked,
     // what is broken stands first; but a question about a goal keeps that goal's own lines beside it
     body: [...(asks ? [...under(), fault] : under ? [fault, ...under()] : [fault, soon && waiting, field(s, 'What should it do next?'), more && tries()]),
       !soon && waiting,
@@ -963,7 +970,7 @@ function lit(s) {
       care.length > 0 && block('Could be better', add(el('div', 'picks'), ...care.map(g => opens(number(g, numbers[g.id]), g.title, null, 'pick', g.id)))),
       s.cloud === false && !(s.lost && !s.stands) && add(el('div', 'hint'), p('', s.lost ? `Since ${s.lost} Railway no longer lets it in. It cannot see whether your app runs, and can put nothing live.` : s.runs ? `Your app runs at ${J.runsAt(s)}, which cannot be connected yet. Nothing can go live from here.` : 'Railway is not connected. It cannot see whether your app runs, and can put nothing live.'), !s.runs && quiet(s.lost ? 'Connect it again' : 'Connect Railway', 'cloud')),
       thisMonth(s), didBlock(s)],
-    foot: key ? [s.key === 'full' ? main('Go on', 'on') : main(s.key === 'off' ? 'Put in a key' : 'Put in a new key', 'key'), s.stands && quiet('See how far it is', 'open')].filter(Boolean) : s.stands ? [main({ approve: 'Look at the change', limit: 'See what is left', working: 'See how far it is', watching: 'See what it watches' }[s.stands], 'open'), leg ? later(Math.ceil(leg.minutes * .4)) : s.stands === 'watching' && later(30)].filter(Boolean)
+    foot: key ? [s.key === 'full' ? main('Go on', 'on') : main(s.key === 'off' ? 'Put in a key' : 'Put in a new key', 'key'), s.stands && quiet('See how far it is', 'open')].filter(Boolean) : s.stands ? [(asked ? quiet : main)({ approve: 'Look at the change', limit: 'See what is left', working: 'See how far it is', watching: 'See what it watches' }[s.stands], 'open'), leg ? later(Math.ceil(leg.minutes * .4)) : s.stands === 'watching' && later(30)].filter(Boolean)
       : [s.lost ? main('Connect Railway again', 'cloud') : first(s)],
   };
 }
@@ -973,7 +980,7 @@ function month(s, ahead) {
   const n = J.monthUsed(s), m = el('div', 'meter'), bar = el('div', 'track'), part = (cls, v) => { const i = el('i', cls); i.style.width = Math.min(100, v / s.month * 100) + '%'; return i; };
   bar.append(part('', n));
   if (ahead) bar.append(part('may', ahead.most - n));
-  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(s.month)} tokens used`, ahead ? `, up to ${J.tokens(ahead.most)} with ${ahead.both ? 'both goals' : 'this goal'}` : `, ${J.costSays(s)}`), bar);
+  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(s.month)} tokens used`, ahead ? `, up to ${J.tokens(ahead.most)} with ${ahead.both ? 'both goals' : 'this goal'}. In dollars: ${J.costSays(s, ahead.most)}` : `, ${J.costSays(s)}`), bar);
 }
 
 /* tokens used against the limit, one bar */
@@ -987,7 +994,7 @@ function meter(s, n) {
 /* ---------- the screen, and the steps under it ---------- */
 
 function drawScreen() {
-  const box = $('#screen'), { asks, at: whose, title, body, side, foot } = screens[now.step](now.state);
+  const box = $('#screen'), { asks, quietly, at: whose, title, body, side, foot } = screens[now.step](now.state);
   const of = place(), { told } = now.state;
   const head = whose ? add(el('div', 'top theirs'), el('span', '', `${whose}’s own page`))
     : add(el('div', 'top'), svgLogo(), el('span', '', of.id === 'signin' || (of.id === 'connect' && !J.ready(now.state)) ? 'Harness' : APP),
@@ -997,7 +1004,7 @@ function drawScreen() {
   const once = told && !atField(now.state) && p('told-once', J.toldOf(now.state));          // an empty field says so itself
   if (once) { once.id = 'told'; once.tabIndex = -1; once.setAttribute('role', 'status'); }
   const beside = side && add(el('div', 'b'), ...side), wide = full && !NARROW.matches;
-  const inside = add(el('div', 'in'), add(el('div', 'a'), once, told === 'dropped' && now.state.taken && add(el('div', 'row'), quiet('Put it back', 'back')), asks ? add(el('div', 'asks'), p('', asks), now.step === 'approve' ? long(h2) : h2) : h2, ...body), beside);
+  const inside = add(el('div', 'in'), add(el('div', 'a'), once, told === 'dropped' && now.state.taken && add(el('div', 'row'), quiet('Put it back', 'back')), asks ? add(el('div', 'asks' + (quietly ? ' theirs' : '')), p('', asks), now.step === 'approve' ? long(h2) : h2) : h2, ...body), beside);
   box.className = (side ? 'two' : '') + (whose ? ' away' : '');
   box.dataset.on = inside.dataset.step = now.step;
   box.replaceChildren(head, inside, add(el('div', 'foot'), ...foot));

@@ -147,7 +147,8 @@ const out = { asked: [] }, errors = [];
   out.rights.push(await rights());
   await p.locator('.rights summary', { hasText: 'Read the code' }).click();
   out.right = await text(p, '.rights details[open]');
-  await p.locator('.link-to button', { hasText: 'Disconnect Railway' }).click();
+  const railway = p.locator('.link-to .gone', { hasText: 'Disconnect Railway' });
+  await railway.locator('summary').click(); await railway.locator('.delete').click();
   out.offCloud = [await told(), await rights(), await p.locator('.rights details[open]').count(), await text(p, '.foot .main')];
   // approving without the cloud account asks for it, then comes back; the same address again would be a new load, which keeps the state
   await p.goto(base + 'customer');
@@ -316,7 +317,7 @@ class Browser(unittest.TestCase):
         g = self.got
         self.assertEqual((g["back"][0], g["back2"][0]), ("watching", "github-live"))
         self.assertIn("probably stop at 10M", g["low"])
-        self.assertEqual(g["focusKept"], "10M")
+        self.assertEqual(g["focusKept"], "10Mabout $4")
         self.assertEqual(g["kept"], ["10M", "9 to 14M tokens"])
         self.assertIn("Your own words are carried along", g["own"])
 

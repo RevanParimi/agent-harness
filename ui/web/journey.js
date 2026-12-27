@@ -19,7 +19,8 @@
    under  the goal under way while another one is written        kept   goals that wait for their start, or that stopped at a limit
    taken  the goal just taken off the list, to be put back
    log    what was done, with what it used    look   the past receipt that is open
-   held   it waited before                    stopped  it stopped at its limit, and what it did is kept
+   held   it waited before                    stopped  it stopped at its limit, or by the customer's hand, and what it did is kept
+   halt   what was used when the customer stopped it by hand, null: it stopped at its limit, or did not stop
    fell   work that is kept after it was 'undone' or 'broke'      paid   how much of what was used is in the log already
    recheck  the change waits for its checks once more, as an older one was undone under it
    tested   the app was tested without the change that is being undone
@@ -376,7 +377,7 @@ function rights(state) {
 }
 
 const start = () => ({ by: null, mail: null, code: null, repo: null, cloud: null, scanned: false, told: null, back: null,
-  goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], note: '', about: [], held: false, stopped: false, fell: null, paid: 0, recheck: false, stands: null,
+  goal: 'mail', words: null, wrote: null, more: [], leave: [], limit: 20, from: 0, sent: 0, said: [], note: '', about: [], held: false, stopped: false, fell: null, halt: null, paid: 0, recheck: false, stands: null,
   end: null, done: [], under: null, kept: [], taken: null, log: [], look: null, typed: '', gone: null, tested: false,
   asker: null, people: [], who: null, guest: { mail: '', role: 'look' }, wish: null, month: MONTH, lost: null, cut: false, acts: [], turn: 0, was: null,
   key: null, hub: false, place: null, host: null, codeBy: null, runs: null, failing: false, pasted: '', tried: null, since: {}, todo: {}, pending: null, confirmed: [] });
@@ -407,7 +408,7 @@ function leg(state) {
     kind: !state.from ? 'first' : state.sent && state.from === needs({ ...state, sent: state.sent - 1 }) ? 'sent' : 'limit' };
 }
 const checked = state => goalOf(state).checks.map(n => n + state.sent);           // each sending back adds a check of its own
-const used = (state, step) => state.used != null ? state.used : step === 'limit' || state.end === 'stopped' ? Math.min(state.limit, needs(state)) : needs(state);          // a line of the log knows it
+const used = (state, step) => state.used != null ? state.used : state.end === 'stopped' && state.halt != null ? state.halt : step === 'limit' || state.end === 'stopped' ? Math.min(state.limit, needs(state)) : needs(state);          // a line of the log knows it
 
 function minutesOf(step, state) {
   if (step.id === 'working') return goalOf(state).minutes + AGAIN.minutes * state.sent;
@@ -489,12 +490,14 @@ function byHand(state) {
 /* ---------- one goal after the other, and the month ---------- */
 
 /* what belongs to one goal; the rest of the state belongs to the customer */
-const RUN = ['goal', 'asker', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'note', 'about', 'held', 'stopped', 'fell', 'paid', 'recheck', 'was', 'stands', 'asked'];
+const RUN = ['goal', 'asker', 'words', 'wrote', 'more', 'leave', 'limit', 'from', 'sent', 'said', 'note', 'about', 'held', 'stopped', 'halt', 'fell', 'paid', 'recheck', 'was', 'stands', 'asked'];
 const packed = state => Object.fromEntries(RUN.map(k => [k, state[k]]));
 
+/* millions used by a goal that stopped: at its limit, or before it by the customer's hand */
+const costOf = run => run.halt != null ? run.halt : run.limit;
 /* millions used by a goal that stands there */
 const spent = (run, stands) => !stands ? 0 : (stands === 'working' ? leg(run).now : used(run, stands)) - run.paid;
-const monthUsed = state => +([...state.log.map(e => e.used - e.paid), ...state.kept.filter(k => k.stopped).map(k => k.limit - k.paid)].reduce((a, b) => a + b, 0)
+const monthUsed = state => +([...state.log.map(e => e.used - e.paid), ...state.kept.filter(k => k.stopped).map(k => costOf(k) - k.paid)].reduce((a, b) => a + b, 0)
   + (state.under ? spent(state.under, state.under.stands) : 0) + spent(state, state.stands)).toFixed(1);
 const left = state => Math.max(0, +(state.month - monthUsed(state)).toFixed(1));
 /* what a goal under way may still take, up to its own limit */
@@ -506,7 +509,7 @@ const months = state => MONTHS.map(n => [n, n >= floor(state)]);
 function where(state) {
   const sum = {}, count = (run, n) => { if (n > 0) sum[run.goal] = { goal: run.goal, words: wordsOf(run), n: +((sum[run.goal] ? sum[run.goal].n : 0) + n).toFixed(1) }; };
   for (const e of state.log) count(e, e.used - e.paid);
-  for (const k of state.kept) if (k.stopped) count(k, k.limit - k.paid);
+  for (const k of state.kept) if (k.stopped) count(k, costOf(k) - k.paid);
   for (const run of [state.under, state]) if (run) count(run, spent(run, run.stands));
   return Object.values(sum).sort((a, b) => b.n - a.n);
 }
@@ -534,7 +537,7 @@ const raised = state => Math.max(state.limit, Math.min(state.limit + 10, Math.fl
 
 /* a goal from its beginning */
 function begin(state, goal, more) {
-  const next = { ...state, goal, asker: null, was: null, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, fell: null, paid: 0, recheck: false, stands: null, end: null, ...more };
+  const next = { ...state, goal, asker: null, was: null, words: null, wrote: null, more: [], leave: [], ...FRESH, held: false, stopped: false, fell: null, halt: null, paid: 0, recheck: false, stands: null, end: null, ...more };
   return { ...next, limit: firstLimit(next) };
 }
 const clear = state => { const [first] = [...found(state), ...choices(state)]; return begin(state, first ? first.id : state.goal); };
@@ -562,6 +565,13 @@ function fallen(state, fell) {
 }
 /* taken up again: never past what the month has left */
 const resumed = (state, run) => ({ ...state, ...run, fell: null, limit: Math.min(run.limit, +(left(state) + run.paid).toFixed(1)) });
+/* stopped work goes on from what it used: by hand at once, as its limit was agreed to; at the limit, or where the month has no room, it asks */
+function onward(state) {
+  if (state.halt == null) return ['limit', state];
+  const next = resumed(state, state), limit = Math.max(state.halt, next.limit);
+  return [limit > state.halt ? 'working' : 'limit', { ...next, limit, from: state.halt, halt: null }];
+}
+const stopSays = state => `It has used ${tokens(leg(state).now)} tokens so far, ${dollars(leg(state).now)}. They stay used. What it did is kept, and you can let it go on from there, today or later. Nothing goes live.`;
 const entry = (state, end, n) => ({ ...packed(state), stands: null, end, used: n, saw: reports(state), day: DAYS[state.log.length % DAYS.length] });          // saw: with the eyes it had that day
 /* what a receipt shows: the goal that just ended, or a past one */
 const shown = state => state.look == null ? state : { ...state, ...state.log[state.look] };
@@ -608,8 +618,8 @@ function homeSays(state) {
 /* the list of what was done, while it is empty */
 function didSays(state) {
   if (state.log.length) return null;
-  const at = state.stands || (state.kept.some(k => k.stopped) && 'limit');
-  return at ? `Nothing finished yet. One goal ${{ working: 'is at work', approve: 'waits for you', limit: 'stopped at its limit', watching: 'is live and being watched' }[at]}.` : 'Nothing yet. It has only read your app.';
+  const at = state.stands || (state.kept.some(k => k.stopped) && (state.kept.find(k => k.stopped).halt != null ? 'halt' : 'limit'));
+  return at ? `Nothing finished yet. One goal ${{ working: 'is at work', approve: 'waits for you', limit: 'stopped at its limit', halt: 'was stopped by you', watching: 'is live and being watched' }[at]}.` : 'Nothing yet. It has only read your app.';
 }
 const monthSays = state => limits(state).some(([, ok]) => ok) || state.stands ? null : `${tokens(left(state))} left: too little to start a goal this month.`;
 /* the most the month can come to with this goal, and with the one at work up to its own limit */
@@ -683,7 +693,7 @@ function mayNow(state) {
     links: state.key === 'refused' ? 'Anthropic no longer takes your key' : state.key === 'full' ? 'Your own limit at Anthropic is reached' : state.lost ? 'Railway no longer lets it in' : `It can read your code, and change ${copy ? 'only its own copy' : 'nothing'}` };
 }
 /* the month in dollars, beside the tokens and after them */
-const costSays = state => `about $${Math.round(monthUsed(state) * RATE)} of $${Math.round(state.month * RATE)}`;
+const costSays = (state, most) => `about $${Math.round(monthUsed(state) * RATE)} of $${Math.round(state.month * RATE)}` + (most ? `, up to $${Math.round(most * RATE)}` : '');          // most: with the goal that is looked at
 /* the settings on one page: a sentence, and how each part of them stands */
 function settingsSays(state) {
   const some = team(state).filter(mayDecide).length, others = state.people.filter(p => p.in).length, wait = state.people.length - others;
@@ -717,7 +727,7 @@ const madeOf = state => ({ now: ['working', 'limit', 'approve'].includes(state.s
 function cutCode(state) {
   const { now, kept } = madeOf(state), n = now ? +(spent(state, state.stands) + state.paid).toFixed(1) : 0;
   let log = now ? [...state.log, entry(state, 'cut', n)] : state.log;
-  for (const k of kept) if (k.stopped) log = [...log, entry({ ...k, log }, 'stopped', k.limit)];
+  for (const k of kept) if (k.stopped) log = [...log, entry({ ...k, log }, 'stopped', costOf(k))];
   const next = { ...state, log, kept: state.kept.filter(k => !kept.includes(k)), stands: null, code: null, repo: null, codeBy: null, host: null, place: null, failing: reports(state), cut: true, told: 'off-code' };
   return did(clear(next), 'You disconnected GitHub');
 }
@@ -871,6 +881,8 @@ const ways = {
     key: s => ['key', { ...s, back: 'working' }],
     full: s => ['working', hasKey(s) ? { ...s, key: 'full' } : s],
     refused: s => ['working', hasKey(s) ? { ...s, key: 'refused' } : s],
+    // by the customer's hand, at any time: not while only checks run, or while it stands still for want of a key
+    stop: s => s.recheck || waitsForKey(s) ? ['working', s] : ['receipt', { ...s, halt: leg(s).now, end: 'stopped' }],
     open: s => ['working', { ...s, told: 'opens' }],
     on: s => ['working', s.key === 'full' ? { ...s, key: 'on', told: 'known' } : s],
     home: s => ['home', { ...s, stands: 'working' }],
@@ -923,7 +935,7 @@ const ways = {
     report: s => { const to = s.look == null ? ended(s) : { ...s, look: null }; return choices(to).some(g => g.id === 'report') ? ways.home.pick(to, 'report') : ['receipt', s]; },
     newer: s => ['receipt', sequel(s) && sequel(s).at != null ? { ...s, look: sequel(s).at } : s],
     retry: s => s.end === 'broke' ? again(s, { text: goalOf(s).fault, about: [], it: true }) : ['receipt', s],
-    on: s => s.end === 'stopped' ? ['limit', { ...s, end: null }] : ['receipt', s],           // the work that stopped is still there
+    on: s => s.end === 'stopped' ? onward({ ...s, end: null }) : ['receipt', s],           // the work that stopped is still there
     home: s => ['home', s.look == null ? ended(s) : { ...s, look: null }],
   },
   home: {
@@ -939,14 +951,14 @@ const ways = {
       const next = { ...aside(s), ...goal, kept: without(s.kept, i) };
       if (goal.fell === 'undone') return ['sendback', { ...resumed(next, goal), end: 'undone' }];
       if (goal.fell) return ['receipt', { ...resumed(next, goal), end: 'broke' }];          // there it says what putting it right uses
-      if (goal.stopped) return ['limit', { ...next, stopped: false }];
+      if (goal.stopped) return onward({ ...next, stopped: false });
       const now = fitted(next);
       return ['budget', fits(now) ? now : { ...now, limit: firstLimit(now) }];
     },
     drop: (s, i) => {
       const goal = s.kept[i];
       if (!goal) return ['home', s];
-      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', goal.limit) }] : s.log, told: goal.stopped || goal.fell ? 'deleted' : 'dropped', gone: goal.fell ? goal.paid : goal.limit, taken: goal.stopped || goal.fell ? null : { goal, i } }];
+      return ['home', { ...s, kept: without(s.kept, i), log: goal.stopped ? [...s.log, { ...entry({ ...goal, log: s.log }, 'stopped', costOf(goal)) }] : s.log, told: goal.stopped || goal.fell ? 'deleted' : 'dropped', gone: goal.fell ? goal.paid : costOf(goal), taken: goal.stopped || goal.fell ? null : { goal, i } }];
     },
     back: s => ['home', s.taken && choices(s).some(g => g.id === s.taken.goal.goal) ? { ...s, kept: [...s.kept.slice(0, s.taken.i), s.taken.goal, ...s.kept.slice(s.taken.i)] } : s],
     look: (s, i) => s.log[i] ? ['receipt', { ...s, look: i }] : ['home', s],
@@ -1053,6 +1065,7 @@ function opened(step, kept) {
   if (step === 'ask') state.typed = state.typed || 'Make it better';
   if (step === 'mailed') state.mail = state.mail || MAIL;
   state.end = step === 'receipt' ? state.end || 'live' : step === 'undoing' ? state.end : of === 'receipt' ? 'live' : step === 'sendback' && state.end === 'undone' ? 'undone' : null;
+  if (state.end !== 'stopped') state.halt = null;
   if (['approve', 'watching', 'receipt'].includes(of) && state.end !== 'stopped') while (over(state)) state.limit += 10;
   if (state.from >= Math.min(needs(state), state.limit)) state.from = 0;
   return { step, state };
@@ -1070,7 +1083,7 @@ function returned(step, kept, at, state) {
 }
 const restoredAt = state => state.under ? restored(state) : state;
 
-const api = { askedOf, undoAsked, handedOver, runsAt, nowhere, unsure, READ, PLACES, hasKey, stuck, keyTrouble, waitsForKey, reports, sees, seen, hostOf, yesBy, madeBy, atGitHub, byHand, returned, mayNow, mayGo, costSays, ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
+const api = { costOf, stopSays, askedOf, undoAsked, handedOver, runsAt, nowhere, unsure, READ, PLACES, hasKey, stuck, keyTrouble, waitsForKey, reports, sees, seen, hostOf, yesBy, madeBy, atGitHub, byHand, returned, mayNow, mayGo, costSays, ROLES, roleOf, team, personOf, maySuggest, peopleSays, settingsSays, usageSays, floor, months, where, cutSays, goneSays, today, leads, steps, HOME, MONTH, subs, goals, choices, WISH, monthUsed, left, limits, fits, raised, hours, open, homeSays, liveSays, didSays, monthSays, ahead, shown, changed, backSays, undoSays, newer, asBefore, sequel, toldOf, AWAY, TOLD, REPOS, MAIL, mailOk, ready, rights, stepOf, MAY, LIMITS, start, find, goalOf, found, wordsOf, leg, checked, used, over, clock, at, sums, first, lasts, tokens, dollars, limitSays, act, opened };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else root.Journey = api;
 })(this);

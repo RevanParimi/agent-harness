@@ -98,7 +98,7 @@ li .may i{position:absolute;right:0;top:0;bottom:0;background:var(--violet)}
 .marks li{display:flex;gap:10px;line-height:1.34}
 .marks .ic{margin-top:1px}
 .marks .yes .ic,.marks .see .ic{color:var(--violet)}
-.marks .no .ic,.marks .todo .ic{color:var(--ink2)}
+.marks .no .ic,.marks .left .ic,.marks .todo .ic{color:var(--ink2)}
 .marks .todo{color:var(--ink2)}
 .foot{flex:none;display:grid;gap:4px;padding:12px 22px 16px;border-top:1px solid var(--line)}
 .main,.quiet,.later{min-height:48px;border-radius:12px;text-align:center;font-weight:500;padding:0 14px;width:100%}
@@ -114,6 +114,9 @@ li .may i{position:absolute;right:0;top:0;bottom:0;background:var(--violet)}
 .asks{padding:16px 18px 18px;border-radius:16px;color:#fff;background:linear-gradient(118deg,#6D44C9 0,#5B57CF 48%,#2B7BB0 100%)}
 .asks p{font-size:15px;margin-bottom:5px}
 .asks h2{font-size:22px}
+/* it waits for somebody else: said in the same place, without the gradient */
+.asks.theirs{color:var(--ink);background:var(--pale)}
+.asks.theirs p{color:var(--ink2)}
 blockquote{margin:0;padding:10px 14px;border-radius:12px;background:var(--pale);overflow-wrap:anywhere}
 
 .pick{display:flex;align-items:center;gap:13px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;min-height:60px}
@@ -142,9 +145,8 @@ button.pick:hover{background:#FAF8FE}
 .wrong{font-size:15px;margin-top:8px;padding-left:11px;border-left:3px solid var(--ink)}
 .marks .own{align-items:center;margin:-6px 0}
 .marks .own span{flex:1}
-.drop{flex:none;width:40px;height:40px;display:grid;place-items:center;border-radius:10px;margin:0 -10px 0 0}
-.drop:hover{background:var(--pale)}
-.marks .drop .ic{color:var(--ink2);width:17px;height:17px;margin:0}
+.drop{flex:none;min-width:40px;min-height:40px;font-size:15px;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:#8E86A8}
+.drop:hover{text-decoration-color:currentColor}
 [data-add]{margin-top:4px}
 .adder{display:flex;gap:8px;margin-top:10px}
 .adder input{flex:1;min-width:0;height:46px;font:inherit;font-size:16px;color:inherit;padding:0 12px;border:1px solid #8E86A8;border-radius:12px;background:#fff}
