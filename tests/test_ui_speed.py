@@ -448,6 +448,17 @@ const base = process.argv[1], out = {}, errors = [];
   out.other = await head(p);
   await p.close();
 
+  // the white sheet comes with what stands on it: an empty one would be pushed down by the headline
+  let night_go;
+  p = await c.newPage();
+  await p.route('**/night.json*', async r => { await new Promise(done => { night_go = done; }); await r.continue(); });
+  await p.goto(base); await p.waitForTimeout(200);
+  const sheet = () => p.locator('#page').evaluate(e => getComputedStyle(e).visibility);
+  out.sheet = [await sheet()];
+  night_go(); await ready(p);
+  out.sheet.push(await sheet());
+  await p.close();
+
   // 2. another page gone to before its script is here: said, brought, shown
   let let_go;
   p = await open('', p => p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); }));
@@ -463,8 +474,10 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('', p => p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); }));
   const at = await head(p);
   await cost(p); await p.waitForTimeout(100);
-  await p.goBack(); await ready(p); let_go(); await p.waitForTimeout(400);
-  out.left = await head(p) === at;
+  await p.goBack(); await ready(p); await p.waitForTimeout(100);
+  const asked = p.asked.length;
+  let_go(); await p.waitForTimeout(400);
+  out.left = [await head(p) === at, p.asked.slice(asked).filter(a => /json/.test(a))];
   await p.close();
 
   // 4. it does not come: said, and there at the next try
@@ -556,6 +569,9 @@ class Browser(unittest.TestCase):
             with self.subTest(at or "tonight"):
                 self.assertLess(got["moved"], STILL, got["shifts"])
 
+    def test_the_sheet_comes_with_what_stands_on_it(self):
+        self.assertEqual(self.got["sheet"], ["hidden", "visible"])
+
     def test_the_first_reading_is_asked_for_once_and_before_the_script(self):
         asked = self.got["asked"]
         self.assertEqual(self.got["early"], ["sessions.json?first=1"])                     # while the script was still held back
@@ -567,7 +583,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["waiting"], ["Opening Cost…", "true"])
         self.assertEqual(self.got["came"], self.got["other"])
         self.assertTrue(self.got["back"])
-        self.assertTrue(self.got["left"])
+        self.assertEqual(self.got["left"], [True, []])               # nor is the one on screen read again for it
 
     def test_a_script_that_does_not_come_is_said_and_comes_at_the_next_try(self):
         self.assertEqual(self.got["failed"][0], "Cost cannot be shown.")
