@@ -436,7 +436,6 @@ function enter(kept) {
     if (own().close) own().close();
     beside.abort();
     beside = new AbortController();
-    root.First = null;                     // asked for that page and not taken: old by the time it is gone to again
     tip(null);
     unread(null);
     behind(null);
