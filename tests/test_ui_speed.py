@@ -670,6 +670,19 @@ const base = process.argv[1], out = {}, errors = [];
     out.same.push([p.asked.filter(a => a === 'sessions.json?first=1').length, await said(p), await head(p)]);
     await p.close();
   }
+  // the same once the script is here and the page has taken that reading, which is still on its way
+  for (const [one, two] of [['sessions', 'trends'], ['trends', 'sessions'], ['sessions', 'tonight', 'sessions']].map(way => [way[0], way.slice(1)])) {
+    p = await open('', async p => {
+      await p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); });
+      await p.route('**/sessions.json?first=1', async r => { await new Promise(done => setTimeout(done, 900)); await r.continue().catch(() => {}); });
+    });
+    await p.evaluate(to => Shell.go(to), one); await p.waitForTimeout(150);
+    let_go(); await p.waitForTimeout(350);
+    for (const to of two) { await p.evaluate(to => Shell.go(to), to); await p.waitForTimeout(50); }
+    await ready(p); await p.waitForTimeout(200);
+    out.same.push([p.asked.filter(a => a === 'sessions.json?first=1').length, await said(p), await head(p)]);
+    await p.close();
+  }
 
   // a first answer without its words, as of a long log; `whole` lets the whole one through, `lost` breaks it off
   const lacking = async (at, rows, field, state, more = {}) => open(at, async p => {
@@ -938,6 +951,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["live"], 1)
 
     def test_a_reading_dropped_with_its_page_is_not_given_to_the_next(self):
+        self.assertEqual(len(self.got["same"]), 5)
         for asked, said, head in self.got["same"]:
             self.assertEqual((asked, said), (2, ""))
             self.assertNotRegex(head, "cannot|…$")

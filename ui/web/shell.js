@@ -238,7 +238,7 @@ function ahead(page) {
   if (!name || /[?&]session=/.test(asks)) return;
   const address = page === Pages.list[0] ? name + asks : first ? ask(name) : name;
   if (root.First && root.First.address === address) return;           // on its way already
-  const mine = root.First = { address, reply: aside(() => fetch(address, { cache: 'no-store', signal: patience(spare) })) };
+  const mine = root.First = { address, extra: true, reply: aside(() => fetch(address, { cache: 'no-store', signal: patience(spare) })) };
   mine.reply.catch(() => { if (root.First === mine) root.First = null; });
 }
 
@@ -247,13 +247,13 @@ function ahead(page) {
 function read(address, send) {
   if (send) return answer(address, send);
   if (!going.has(address)) {
-    const one = { extra: !!spare, done: answer(address) }, over = () => going.get(address) === one && going.delete(address);
+    const first = root.First, one = { extra: !!spare || !!(first && first.extra && first.address === address), done: answer(address) }, over = () => going.get(address) === one && going.delete(address);
     going.set(address, one);
     one.done.then(over, over);
   }
   return going.get(address).done;            // who asks for the same while it is on its way gets that one
 }
-const going = new Map();
+const going = new Map();                  // `extra`: it is broken off when the page is left, so nobody may get it after that
 async function answer(address, send) {
   const signal = patience(spare);
   let reply, text;
