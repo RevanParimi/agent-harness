@@ -71,6 +71,9 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     await p.context().close();
     p = await see('cost', 'cost', `#most [data-k="task:${ids.long}"]`);
     await p.locator('[data-k="List:sessions"]').click(); await ready(p);
+    // the name has the row's whole width on a phone, and the figures stand in columns
+    got.costRow = await p.locator('#most .part').evaluateAll(all => { const left = (e, s) => Math.round(e.querySelector(s).getBoundingClientRect().left);
+      return [Math.min(...all.map(e => e.querySelector('.name').getBoundingClientRect().width / e.getBoundingClientRect().width)), new Set(all.map(e => left(e, '.share') + ' ' + left(e, '.usd'))).size]; });
     got.costSession = await pair(p, `#most [data-k="open:${ids.longRun}"] .name`);
     await p.context().close();
     p = await see('costOne', 'cost?task=' + ids.short, 'h1');
@@ -184,6 +187,11 @@ class Titles(unittest.TestCase):
             self.assertEqual([a.split(" · ")[0] for a in of["asks"]], [f"{LONG} {self.ids['long']}", f"{SHORT} {self.ids['short']}"])
             self.assertEqual(of["read"][:2], [LONG, self.ids["long"]])
             self.assertEqual(of["found"][1], ["menu", "jumps"])
+
+    def test_on_a_phone_a_name_on_cost_has_the_whole_width_and_the_figures_stand_in_columns(self):
+        width, columns = self.got["sizes"]["360"]["costRow"]
+        self.assertGreater(width, .9)
+        self.assertEqual(columns, 1)
 
     def test_the_pages_raised_no_error(self):
         self.assertEqual(self.got["errors"], [])
