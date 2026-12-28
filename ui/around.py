@@ -16,6 +16,7 @@ import night
 import plan
 import receipts
 
+NAME = 60                  # characters of a task's name in the harness's own list: a longer one is a description
 DUE_DAYS = 7               # a check whose last day is no further off stands in the headline
 
 _last: dict[tuple[str, str], dict] = {}
@@ -58,16 +59,17 @@ def list_of(db: Path) -> Path:
 
 
 def names_in(text: str) -> dict[str, str]:
-    """What a list of tasks calls each of them: its tables' column "Name", wherever it stands. A table without one names none."""
-    out, at = {}, None
+    """What a list of tasks calls each of them: its tables' column "Name", wherever it stands. A table without one names none; nor does a row with more
+    or fewer cells than its table, where another cell stands in that place; nor one whose name is too long to be a name."""
+    out, at, wide = {}, None, 0
     for line in text.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.startswith("|") else []
         if not cells:
             at = None                        # the table is over
         elif cells[0] == "ID":
-            at = cells.index("Name") if "Name" in cells else None
-        elif at is not None and len(cells) > at:
-            out[cells[0]] = receipts.plain(cells[at])
+            at, wide = cells.index("Name") if "Name" in cells else None, len(cells)
+        elif at is not None and len(cells) == wide and len(name := receipts.plain(cells[at])) <= NAME:
+            out[cells[0]] = name
     return out
 
 

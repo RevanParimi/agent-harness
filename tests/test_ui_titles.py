@@ -112,7 +112,10 @@ class OwnTasks(Served):
     def test_only_a_column_called_name_names_a_task(self):
         row = "| API-9 | {} | - | done |\n"
         for text in ("| ID | Task | After | Status |\n|---|---|---|---|\n" + row.format("Build it: a very long story"), self.HEAD + "| API-9 |  | Build it | - | done |\n",
-                     self.HEAD + "| API-9 | API-9 | Build it | - | done |\n", self.HEAD + "\n| API-9 | Of no table | x | - | done |\n", self.HEAD + "| API-9 |\n", ""):
+                     self.HEAD + "| API-9 | API-9 | Build it | - | done |\n", self.HEAD + "\n| API-9 | Of no table | x | - | done |\n", self.HEAD + "| API-9 |\n", "",
+                     # a row written without its name: its description, or its status, would stand in that place; and one that is no name but a description
+                     self.HEAD + "| API-9 | Build it | - | done |\n", self.HEAD + "| API-9 | done |\n", self.HEAD + "| API-9 | One | two | three | - | done |\n",
+                     self.HEAD + "| API-9 | " + "n" * 61 + " | x | - | done |\n"):
             with self.subTest(text):
                 self.listed(text)
                 self.assertEqual(self.titles(), {"WEB-41": "The menu jumps"})
@@ -120,6 +123,10 @@ class OwnTasks(Served):
     def test_a_title_in_the_plan_that_only_repeats_the_id_gives_way_to_the_name(self):
         self.listed(self.HEAD + "| WEB-43 | The door stays shut | x | - | done |\n")
         self.assertEqual(self.titles()["WEB-43"], "The door stays shut")
+
+    def test_a_name_may_have_sixty_characters(self):
+        self.listed(self.HEAD + "| API-9 | " + "n" * 60 + " | x | - | done |\n")
+        self.assertEqual(self.titles()["API-9"], "n" * 60)
 
     def test_each_table_has_its_own_columns(self):
         self.listed("| ID | Task | Status |\n|---|---|---|\n| WEB-1 | words | done |\n\n| ID | Task | Name | Status |\n|---|---|---|---|\n| API-9 | words | The way in | done |\n")

@@ -205,8 +205,9 @@ that work: they are read from the plan file at each answer (a hundredth of a sec
 nothing moves. Only the tasks the answer names are sent (about 200 titles, 6 KB on the way). A title changed in the plan shows with the log's next reading.
 
 **The harness's own screens are not in the plan** (`list_of`, `names_in`): their names come from that track's list, `harness-ui/TASKS.md` beside the harness's folder, from the column
-"Name" of its tables, at most 60 characters. The plan goes first where both know a task. A row without a name, a table without that column and a list that cannot be read leave the id alone;
-a description is never cut into a name. "SCR-10R (by hand)" is called as SCR-10R is. Tonight has these names under `names`, apart from `tasks`: nothing else is known of such a task, so nothing is
+"Name" of its tables, at most 60 characters. The plan goes first where both know a task. A row without a name, one with more or fewer cells than
+its table (another cell would stand there), a name over 60 characters, a table without that column and a list that cannot be read leave the id alone; a description never becomes a name. The names
+say "harness", as the plan's titles beside them are of the product: "production" and "database" mean its own there. "SCR-10R (by hand)" is called as SCR-10R is. Tonight has these names under `names`, apart from `tasks`: nothing else is known of such a task, so nothing is
 said of whether it is finished or out. The Estimate page takes the same column first, and only for a list without one the beginning of its words.
 
 ## How a task is called
