@@ -300,11 +300,16 @@ class Health(unittest.TestCase):
         self.assertEqual([p.get("behind") for p in self.got["pushes"] if p["how"] == "out"], ["2 unfinished file(s): a.py, b.py", None])
 
     def test_what_waits_is_the_newest_word_since_the_last_push(self):
-        self.assertEqual(self.read()["waiting"], {"commits": 6, "at": "2027-03-09T19:40:00Z", "documents": False})
+        self.assertEqual(self.read()["waiting"], {"commits": 6, "at": "2027-03-09T19:40:00Z", "documents": False, "why": "hours"})
         for line, waits in (("pushed 6 commit(s) to main (fffffff); stayed behind: nothing", None), ("push: 7 commit(s) of documents only wait for the next code push; alone from 04:45 IST", (7, True)),
                             ("runner waits for a job-free window to push 8 commit(s); a start takes it over", (8, False))):
             got = self.read(runner=RUNNER + f"2027-03-10 11:20 IST  {line}\n")["waiting"]
             self.assertEqual(got and (got["commits"], got["documents"]), waits, line)
+
+    def test_why_it_waits_is_the_runners_own_newest_word(self):
+        for words, why in (("wait for a job-free window (push window: closes at Wed 10 Mar 11:20 IST, under 45 minutes from now)", "hours"), ("wait: a story's suite holds the box", "tests"),
+                           ("wait: a guarded run holds the box", "tests"), ("wait: something new", None), ("of documents only wait for the next code push; alone from 04:00 IST", "code")):
+            self.assertEqual(self.read(runner=RUNNER + f"2027-03-10 11:20 IST  push: 7 commit(s) {words}\n")["waiting"]["why"], why, words)
 
     def test_a_pause_has_its_account_and_ends_with_the_next_phase(self):
         got = [(p["start"][8:16], p["end"][8:16], p["account"], p["going"]) for p in self.read()["pauses"]]

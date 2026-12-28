@@ -284,7 +284,7 @@ class Browser(unittest.TestCase):
         self.assertRegex(words, r"Until \d\d:\d\d one tap takes it back")
         step, words = self.got["broke"]
         self.assertEqual(step, "receipt")
-        for told in ("Something broke, so it put the old version back", "Your app did not answer any more.", "can put that right", "about 2.1M more"):
+        for told in ("Something broke, so it put the old version back", "Your app did not answer any more.", "can put that right", "about 2.1M more, about $1"):
             self.assertIn(told, words)
         step, words = self.got["right"]
         self.assertEqual(step, "working")

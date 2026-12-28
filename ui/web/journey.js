@@ -458,7 +458,7 @@ function again(state, word) {
 }
 function backSays(state) {
   const more = needs({ ...state, sent: state.sent + 1 });
-  return `That uses about ${tokens(AGAIN.tokens)} more: ${tokens(needs(state))} so far, ` + (more > state.limit ? `and your limit is ${tokens(state.limit)}. It stops at ${tokens(state.limit)} and asks you.` : `about ${tokens(more)} of your ${tokens(state.limit)} then.`);
+  return `That uses about ${tokens(AGAIN.tokens)} more, ${dollars(AGAIN.tokens)}: ${tokens(needs(state))} so far, ` + (more > state.limit ? `and your limit is ${tokens(state.limit)}. It stops at ${tokens(state.limit)} and asks you.` : `about ${tokens(more)} of your ${tokens(state.limit)} then.`);
 }
 /* undoing a past change: something newer that is live stands on it, also while it is watched; and work under way was tried on it */
 const named = run => wordsOf(run).replace(/\.$/, '');          // inside a sentence

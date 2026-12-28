@@ -610,6 +610,7 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #gaps .name{font-size:16px;font-weight:500}
 #gaps .why{margin-top:2px}
 #gaps .rest{margin:6px 0 0}
+#pushes>.rest{margin:0 0 4px}
 #checks4{grid-column:span 5;align-self:start}
 #receipts{grid-column:1/-1;scroll-margin-top:16px}
 #receipts .all{width:100%;margin-top:12px}

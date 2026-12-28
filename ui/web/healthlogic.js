@@ -62,7 +62,10 @@
   /* ---------- pushes ---------- */
 
   const HOW = { out: ['done', 'Went out'], failed: ['failed', 'A test failed'], closed: ['', 'Too late'], held: ['', 'Not started'], refused: ['failed', 'Not sent'], going: ['running', 'Being tested'], none: ['', 'Not recorded'] };
-  const WHY = { failed: 'It stayed here, and goes out with a later one.', closed: 'The night’s window closed while the tests ran. It goes out with a later one.', refused: 'The runner could not send it.', going: 'It goes out once all tests have passed.', none: 'How it ended is not in the runner’s log.' };
+  const WHY = { failed: 'It stayed here, and goes out with a later one.', closed: 'The hours for it ended while the tests ran. It goes out with a later one.', refused: 'The runner could not send it.', going: 'It goes out once all tests have passed.', none: 'How it ended is not in the runner’s log.' };
+  /* what has not gone out, and what it waits for: the runner's own newest word. Whether it could go out by now is the Rules page's to say */
+  const waits = (w, now) => `${some(w.commits, 'commit')} ${w.commits === 1 ? 'waits' : 'wait'} ${{ code: 'for the next push of code: documents only', tests: 'for the machine: another run of the tests held it',
+    hours: 'for the next hours in which the app may go out' }[w.why] || 'to go out'}, as of ${when(w.at, now)}.`;
   function pushed(p, newest, d) {
     const how = p.how || (newest && (Date.parse(d.now) - Date.parse(p.began)) / MIN <= SUITE ? 'going' : 'none');
     const took = p.at && p.at !== p.began ? Math.round((Date.parse(p.at) - Date.parse(p.began)) / MIN) : null;
@@ -200,7 +203,7 @@
     });
   }
 
-  const api = { view, amount, and, clock, short, some, num, times, when, dur, TITLE, NAMES };
+  const api = { view, waits, amount, and, clock, short, some, num, times, when, dur, TITLE, NAMES };
   if (node) module.exports = api;
   else root.HealthLogic = api;
 })(this);

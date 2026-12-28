@@ -81,6 +81,7 @@ const out = { asked: [] }, errors = [];
   // 3. the limit is reached: it stops, asks, and goes on
   await tap(p, 'Start'); await tap(p, 'later');
   out.limit = [await at(p), await text(p, '.asks'), await text(p, '.meter')];
+  out.allows = await text(p, '.foot button');
   await tap(p, 'Allow up to 20M');
   out.goesOn = [await text(p, '.meter'), await text(p, '.foot .later')];
   await tap(p, 'later');
@@ -325,8 +326,9 @@ class Browser(unittest.TestCase):
         at, asks, used = self.got["limit"]
         self.assertEqual(at, ["limit", "limit", "working"])
         self.assertIn("It stopped at your limit, 10M", asks)
-        self.assertIn("10M of 10M tokens used", used)
-        self.assertEqual(self.got["goesOn"], ["10.8M of 20M tokens used", "Example: 12 min later"])         # on from where it stopped
+        self.assertIn("10M of 10M tokens used, about $4", used)
+        self.assertEqual(self.got["allows"], "Allow up to 20M, about $9")          # the moment more is agreed to: with its price
+        self.assertEqual(self.got["goesOn"], ["10.8M of 20M tokens used, about $5", "Example: 12 min later"])         # on from where it stopped
 
     def test_the_customers_words_are_text_and_come_back(self):
         g = self.got

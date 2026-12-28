@@ -247,7 +247,7 @@ function pushes(v) {
   const p = panel('pushes', v.day ? 'Pushes' : 'Pushes, and what became of the deploy'), d = v.deploys;
   if (v.unread.includes('runner')) { p.append(nil('The runner’s log cannot be read.')); return p; }
   if (!v.day) {
-    if (v.waiting) p.append(el('p', 'waits1', `${some(v.waiting.commits, 'commit')} ${v.waiting.commits === 1 ? 'waits' : 'wait'} for ${v.waiting.documents ? 'the next push of code: documents only' : 'the night’s window'}, as of ${L.when(v.waiting.at, v.now)}.`));
+    if (v.waiting) p.append(el('p', 'waits1', L.waits(v.waiting, v.now)), keyed('way:rules', button('rest', 'When the app may go out', () => Shell.visit('rules'))));
     p.append(el('p', 'mut', v.unread.includes('deploys') ? 'What sessions wrote on the deploys cannot be read now.'
       : d.of ? `The deploy itself is not in the machine’s logs. For ${d.known} of ${some(d.of, 'push', 'pushes')} a session wrote down how it went${d.known ? `: ${d.up === d.known ? (d.up === 1 ? 'it came up' : 'all came up') : `${d.up} came up, ${d.known - d.up} had not when it was read`}` : ''}.` : 'No push has gone out yet.'));
   }

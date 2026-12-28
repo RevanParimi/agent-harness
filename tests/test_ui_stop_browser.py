@@ -209,7 +209,7 @@ class Browser(unittest.TestCase):
         step, asks, words, foot, used = self.got["short"]
         self.assertEqual((step, asks.split("\n")[0]), ("limit", "Your month has room for 10M more"))
         self.assertIn("You stopped it at 6.8M. You had allowed 30M for this goal.", words)
-        self.assertEqual(foot, ["Go on up to 16.8M", "Change the month’s limit", "Leave it for later"])
+        self.assertEqual(foot, ["Go on up to 16.8M, about $7", "Change the month’s limit", "Leave it for later"])
         self.assertIn("of 16.8M", used)
         words, foot, row = self.got["empty"]
         self.assertIn("Your month is used up", words)

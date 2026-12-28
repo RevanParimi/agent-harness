@@ -497,6 +497,7 @@ is and which events hold the autopilot is the harness's own rule: `box_events.py
   so a written incident (`taskguard/incidents/20261130-0703-….md`, "40737 (starts refused)") counts too, at its own minute, once with what the log says of the same starts or the same day.
 - **A push** (`night.runs_of`, the same rule as Tonight's): it begins with its tests and ends with the runner's next word on it. With no such word within 90 minutes: how it ended is not recorded.
   "Not started" is a push the runner would not begin (unfinished files, a hold). Waiting for its hour is no try; what waits is the newest word since the last push.
+- **What has not gone out** is the runner's newest word on it, and so is why: the hours, another run of the tests on the machine, or documents that wait for code. Whether the app could go out by now is the Rules page's question, and the panel leads there.
 - **A push that a session sent** is not in the runner's log. It is read from git's own record of origin/main in the StockAgent copy beside the harness (`receipts.pushes_of`): moved there by this machine, and not one
   of the runner's. That record forgets after 90 days. On 24 Dec: 80 pushes, 69 by the runner and 11 by sessions.
 - **A pause for the usage limit** runs from the first "usage limit" line to 30 minutes after the last, or to the next phase. The runner writes no line when it goes on, so the end is an estimate of at most 30 minutes too long.

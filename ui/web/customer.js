@@ -689,7 +689,7 @@ const screens = {
     title: 'May it go on?',
     body: [add(el('blockquote'), p('', J.wordsOf(s))), list([['yes', 'The change is written and kept'], ['yes', 'The live app is as it was'], ['todo', 'Left: the last checks, and the second agent’s reading']]), meter(s, s.limit),
       p('fine', J.raised(s) > s.limit ? 'If it stops here, nothing goes live. You can take it up again later.' : `Your limit for the month is used up: ${J.tokens(J.left(s))} left of ${J.tokens(s.month)}, and this goal has them. Stop here and take it up again next month, or change the month’s limit.`)],
-    foot: J.raised(s) > s.limit ? [main(`Allow up to ${J.tokens(J.raised(s))}`, 'more'), quiet('Stop here', 'stop')] : [main('Stop here', 'stop'), quiet('Change the month’s limit', 'usage')],
+    foot: J.raised(s) > s.limit ? [main(`Allow up to ${J.tokens(J.raised(s))}, ${J.dollars(J.raised(s))}`, 'more'), quiet('Stop here', 'stop')] : [main('Stop here', 'stop'), quiet('Change the month’s limit', 'usage')],
   }),
 
   approve: s => {
@@ -948,7 +948,7 @@ function short(s) {
   return {
     asks: says.asks, title: says.title,
     body: [add(el('blockquote'), p('', J.wordsOf(s))), p('lead', says.text), meter(s, s.halt)],
-    foot: room > s.halt ? [main(`Go on up to ${J.tokens(room)}`, 'more'), raise && quiet('Change the month’s limit', 'usage'), later] : [main('Change the month’s limit', 'usage'), later],
+    foot: room > s.halt ? [main(`Go on up to ${J.tokens(room)}, ${J.dollars(room)}`, 'more'), raise && quiet('Change the month’s limit', 'usage'), later] : [main('Change the month’s limit', 'usage'), later],
   };
 }
 /* home while GitHub is disconnected: what it knew is gone, so it says only what it did */
@@ -1001,7 +1001,7 @@ function meter(s, n) {
   const m = el('div', 'meter'), bar = el('div', 'track'), i = el('i');
   i.style.width = Math.min(100, n / s.limit * 100) + '%';
   bar.append(i);
-  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(s.limit)} tokens used`), bar);
+  return add(m, add(p(''), el('b', '', J.tokens(n)), ` of ${J.tokens(s.limit)} tokens used, ${J.dollars(n)}`), bar);
 }
 
 /* ---------- the screen, and the steps under it ---------- */

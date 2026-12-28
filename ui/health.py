@@ -356,7 +356,8 @@ def waiting_of(rows: list[tuple[datetime, str]]) -> dict | None:
         if text.startswith("pushed "):
             return None
         if m := re.match(r"(?:push: (\d+) commit\(s\) (?:of documents only )?wait\b|runner waits for a job-free window to push (\d+) commit)", text):
-            return {"commits": int(m[1] or m[2]), "at": night.stamp(when), "documents": "documents only" in text}
+            return {"commits": int(m[1] or m[2]), "at": night.stamp(when), "documents": "documents only" in text,
+                    "why": "code" if "documents only" in text else "tests" if "holds the box" in text else "hours" if "window" in text else None}
     return None
 
 

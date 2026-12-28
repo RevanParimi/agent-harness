@@ -96,6 +96,15 @@ class Head(Page):
         self.assertEqual(self.quiet(pushes=failed)["headline"], "The machine is all right. The last push did not go out.")
 
 
+class Waits(Page):
+    def test_what_has_not_gone_out_says_what_it_waits_for(self):
+        """Whether the app may go out now is told on the Rules page: here never "the night's window", which it is not."""
+        for why, n, says in (("hours", 113, "113 commits wait for the next hours in which the app may go out, as of 10:51."), ("tests", 2, "2 commits wait for the machine: another run of the tests held it, as of 10:51."),
+                             ("code", 1, "1 commit waits for the next push of code: documents only, as of 10:51."), (None, 1, "1 commit waits to go out, as of 10:51.")):
+            run = subprocess.run(["node", "-e", RUN, str(LOGIC)], input=json.dumps(["waits", {"commits": n, "at": "2027-03-10T05:21:00Z", "why": why}, "2027-03-10T06:00:00Z"]), capture_output=True, text=True, timeout=30)
+            self.assertEqual(json.loads(run.stdout), says)
+
+
 class Now(Page):
     def test_each_edge_has_what_is_used_the_line_and_the_highest_of_a_day(self):
         memory, tasks, disk = self.quiet(disk={"used": 13393, "limit": 46610})["edges"]
