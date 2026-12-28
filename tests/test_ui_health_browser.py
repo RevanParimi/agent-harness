@@ -76,7 +76,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.counts = await texts(p, '#since dl div');
   out.unseen = await p.locator('#events .bd.you').count();
   out.pushes = [await p.locator('#pushes .pu').count(), await text(p, '[data-k="more:pushes"]'), await text(p, '.waits1'), await text(p, '#pushes > .mut')];
-  out.hours = await text(p, '[data-k="way:rules"]');
+  out.wayOut = await text(p, '[data-k="way:rules"]');
   await click(p, '[data-k="more:pushes"]');
   out.more = [await p.locator('#pushes .pu').count(), await p.evaluate(() => document.activeElement.tagName)];
   out.deploys = (await texts(p, '#pushes .dep')).filter(t => !t.startsWith('No word'));
@@ -216,7 +216,7 @@ class Browser(unittest.TestCase):
     def test_the_lists(self):
         self.assertIn("3 days", self.got["since"])
         self.assertEqual((len(self.got["events"]), self.got["counts"]), (4, ["ran out of memory once", "went over the memory line, warning given once", "went over the memory line, no warning given (since 8 Mar) never", "reached the process limit (since 8 Mar) never", "came close to it (since 8 Mar) once", "restarted once"]))
-        self.assertEqual(self.got["hours"], "When the app may go out")
+        self.assertEqual(self.got["wayOut"], "When the app may go out")
         self.assertEqual(self.got["pushes"][:3], [6, "Show the other 6", "6 commits wait for the next hours in which the app may go out, as of 01:10."])
         self.assertIn("For 2 of 8 pushes a session wrote down how it went: 1 came up, 1 had not when it was read.", self.got["pushes"][3])
         self.assertEqual(self.got["more"][0], 12)
