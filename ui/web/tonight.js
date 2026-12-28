@@ -167,7 +167,7 @@ function detail() {
 
   const siblings = view.all.filter(x => s.story && x.story === s.story).length;
   if (siblings > 1 && filter.story !== s.story && chosen.tasks !== s.story) {
-    const all = button('dall', `Show all ${siblings} sessions of ${s.story}`, () => {
+    const all = button('dall', `Show all ${siblings} sessions of this task`, () => {
       if (Shell.phone()) { into({ open: null, tasks: s.story, allQuestions: false }); return; }       // there they are a sheet, not a filter on the page behind it
       filters.clear();
       filter.story = s.story;
@@ -213,7 +213,9 @@ function needsYou() {
   }
   const open = chosen.allQuestions && !Shell.phone();
   p.append(el('p', 't', `${q.length} ${Logic.questionsSay(view)}`));
-  p.append(el('p', 'mut clamp', `${q[0].story}: ${q[0].items[0]}`), el('p', 'mut', askedWhen(q[0])));
+  const by = el('p', 'mut');
+  by.append(...called(q[0].story), ' · ' + askedWhen(q[0]));
+  p.append(el('p', 'mut clamp', q[0].items[0]), by);
   const b = button('', open ? 'Show less' : q.length === 1 ? 'Read it' : 'Read them', () => {
     chosen.allQuestions = !open;
     if (Shell.phone()) opener = 'questions';

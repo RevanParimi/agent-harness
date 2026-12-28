@@ -105,11 +105,21 @@ class Sessions(sessions_page.Page):
         self.assertEqual([o["count"] for o in got["facets"]["work"] if o["key"] == "build"], [1])
         self.assertEqual(self.ids(self.DATA, {"q": "web-41"}), ["a"])
 
+    def test_the_figures_are_said_of_the_session_never_of_its_task(self):
+        for peak, says in ((150000, "stayed within the budget, at 150K."), (217000, "grew to 217K, 17K past the budget.")):       # two sessions of one task
+            self.assertEqual(self.call("one", sessions_page.detail(peak=peak, filled=[], title="The menu jumps"))["headline"], f"“The menu jumps”: this session {says}")
+        self.assertEqual(self.call("one", sessions_page.detail(peak=150000, filled=[], title=None, kind="manual"))["headline"], "WEB-41: this chat stayed within the budget, at 150K.")
+
+    def test_on_a_phone_a_titled_headline_leaves_what_filled_it_to_its_panel(self):
+        both = [self.call("one", sessions_page.detail(title="The menu jumps"), short)["headline"] for short in (False, True)]
+        self.assertEqual(both, ["“The menu jumps”: this session grew to 383K, 183K past the budget. The files it read filled most of it.",
+                                "“The menu jumps”: this session grew to 383K, 183K past the budget."])
+
     def test_one_session_is_called_by_the_title_of_its_task(self):
         say = lambda **more: self.call("one", sessions_page.detail(filled=[], **more))["headline"]  # noqa: E731
-        self.assertEqual(say(title="The menu jumps"), "“The menu jumps” grew to 383K, 183K past the budget.")
-        self.assertEqual(say(title=LONG), "“The words that let an announcement change the menu are read …” grew to 383K, 183K past the budget.")
-        self.assertEqual(say(title=None), "WEB-41 grew to 383K, 183K past the budget.")
+        self.assertEqual(say(title="The menu jumps"), "“The menu jumps”: this session grew to 383K, 183K past the budget.")
+        self.assertEqual(say(title=LONG), "“The words that let an announcement change the menu are read …”: this session grew to 383K, 183K past the budget.")
+        self.assertEqual(say(title=None), "WEB-41: this session grew to 383K, 183K past the budget.")
         self.assertEqual(say(title=None, story=None), "This session grew to 383K, 183K past the budget.")
 
 
@@ -166,10 +176,10 @@ class Trends(trends_page.Page):
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class Cut(unittest.TestCase):
-    def test_a_title_is_cut_at_a_word_and_only_past_sixty_letters(self):
+    def test_a_title_is_cut_at_a_word_and_only_past_seventy_letters(self):
         run = "const L = require(process.argv[1]); process.stdout.write(JSON.stringify(JSON.parse(process.argv[2]).map(L.cutName)))"
-        got = json.loads(subprocess.run(["node", "-e", run, str(ROOT / "ui/web/logic.js"), json.dumps(["a" * 60, "a" * 58 + " bcd", LONG])], capture_output=True, text=True, check=True).stdout)
-        self.assertEqual(got, ["a" * 60, "a" * 58 + " …", "The words that let an announcement change the menu are read …"])
+        got = json.loads(subprocess.run(["node", "-e", run, str(ROOT / "ui/web/logic.js"), json.dumps(["a" * 65 + " bcd", "a" * 57 + " bc " + "d" * 10, LONG])], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(got, ["a" * 65 + " bcd", "a" * 57 + " …", "The words that let an announcement change the menu are read …"])
 
 
 if __name__ == "__main__":

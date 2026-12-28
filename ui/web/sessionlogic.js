@@ -165,8 +165,10 @@
   };
   const SELF = { phase: 'This session', manual: 'This chat', bench: 'This trial', subagent: 'This helper' };
 
-  function sentence(d) {
-    const who = (d.story && quoted({ [d.story]: d.title }, d.story)) || SELF[d.kind] || SELF.phase, budget = d.budget;
+  /* the figures are this session's, not its task's: another session of the same task can have gone past the budget. `short`: without what filled it */
+  function sentence(d, short) {
+    const self = SELF[d.kind] || SELF.phase, budget = d.budget;
+    const who = d.story ? `${quoted({ [d.story]: d.title }, d.story)}: ${self[0].toLowerCase()}${self.slice(1)}` : self;
     if (!d.has_session) return `${who} left no record of its size.`;
     if (d.peak == null) return `${who} made no call to a model.`;
     const going = d.result === 'running', over = d.peak - budget;
@@ -174,7 +176,7 @@
     const grew = over > 0 ? `${going ? 'has grown' : 'grew'} to ${size}, ${over < 1000 ? 'just' : tokens(over)} past the budget`
       : `${going ? 'is within' : 'stayed within'} the budget, at ${size}`;
     const top = d.filled[0], share = top ? top.tokens / d.peak : 0;
-    const by = top ? ` ${FILL[top.key][1]} ${share > .5 ? 'filled most of it' : 'filled the largest part'}.` : '';
+    const by = top && !short ? ` ${FILL[top.key][1]} ${share > .5 ? 'filled most of it' : 'filled the largest part'}.` : '';
     return `${who} ${grew}.${by}`;
   }
 
@@ -207,10 +209,10 @@
     return [...all.filter(f => f.share >= .01), { key: 'rest', name: `${small.length} smaller parts`, tokens, share: tokens / d.peak }];
   }
 
-  function one(d) {
+  function one(d, short) {
     const m = minutes(d), max = Math.max(d.peak || 0, d.budget);
     return {
-      headline: sentence(d), minutes: m, size: m == null ? null : long(m),
+      headline: sentence(d, short), minutes: m, size: m == null ? null : long(m),
       over: d.peak == null ? null : d.peak - d.budget,
       top: max * 1.06,
       filled: parts(d),

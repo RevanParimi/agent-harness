@@ -159,12 +159,12 @@ class One(Page):
         return self.call("one", detail(**more))["headline"]
 
     def test_the_headline_says_how_big_and_what_filled_it(self):
-        self.assertEqual(self.says(), "WEB-41 grew to 383K, 183K past the budget. The files it read filled most of it.")
+        self.assertEqual(self.says(), "WEB-41: this session grew to 383K, 183K past the budget. The files it read filled most of it.")
         self.assertEqual(self.says(filled=[{"key": "command", "tokens": 150000}]),
-                         "WEB-41 grew to 383K, 183K past the budget. The output of commands filled the largest part.")
+                         "WEB-41: this session grew to 383K, 183K past the budget. The output of commands filled the largest part.")
         self.assertEqual(self.says(peak=134000, story=None, kind="manual", filled=[]), "This chat stayed within the budget, at 134K.")
-        self.assertEqual(self.says(peak=200400, filled=[]), "WEB-41 grew to 200K, just past the budget.")
-        self.assertEqual(self.says(result="running", filled=[]), "WEB-41 has grown to 383K, 183K past the budget.")
+        self.assertEqual(self.says(peak=200400, filled=[]), "WEB-41: this session grew to 200K, just past the budget.")
+        self.assertEqual(self.says(result="running", filled=[]), "WEB-41: this session has grown to 383K, 183K past the budget.")
 
     def test_the_smallest_parts_are_one_line_and_the_sum_holds(self):
         parts = [("read", 380000), ("own", 2000), ("edit", 600), ("other", 400)]
@@ -173,8 +173,8 @@ class One(Page):
         self.assertEqual(len(self.call("one", detail(filled=[{"key": k, "tokens": n} for k, n in parts[:2]]))["filled"]), 2)
 
     def test_what_was_not_recorded_is_said(self):
-        self.assertEqual(self.says(has_session=False, peak=None), "WEB-41 left no record of its size.")
-        self.assertEqual(self.says(peak=None, filled=[]), "WEB-41 made no call to a model.")
+        self.assertEqual(self.says(has_session=False, peak=None), "WEB-41: this session left no record of its size.")
+        self.assertEqual(self.says(peak=None, filled=[]), "WEB-41: this session made no call to a model.")
 
     def test_a_bar_is_split_at_the_budget(self):
         got = self.call("one", detail(peak=400000, bars=[{"size": 100000}, {"size": 400000}]))

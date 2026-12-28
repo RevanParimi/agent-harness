@@ -164,10 +164,11 @@ class Titles(unittest.TestCase):
 
     def test_one_session_is_named_and_a_long_title_stands_whole_in_it(self):
         for got in self.each():
-            self.assertRegex(got["one"]["h1"], "^“The words that let an announcement change the menu are read …” ")
+            self.assertRegex(got["one"]["h1"], "^“The words that let an announcement change the menu are read …”: this session ")
             self.assertEqual(got["one"]["row"], [LONG, self.ids["long"], True])
             self.assertTrue(got["one"]["sub"].startswith(self.ids["long"] + " · "), got["one"]["sub"])
-            self.assertRegex(got["oneShort"]["h1"], f"^“{SHORT}” ")
+            self.assertRegex(got["oneShort"]["h1"], f"^“{SHORT}”: this session ")
+            self.assertEqual("filled" in got["oneShort"]["h1"], self.width == "1440")
             self.assertEqual((got["oneShort"]["whole2"], got["oneShort"]["title"]), (0, "Harness · " + SHORT))
             self.assertRegex(got["oneShort"]["same"], r"^See all \d+ sessions of this task$")
 

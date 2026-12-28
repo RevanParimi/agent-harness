@@ -404,7 +404,7 @@ function helpersPanel() {
 }
 
 function drawOne() {
-  const v = L.one(data);
+  const v = L.one(data, Shell.phone() && !!data.title);          // there a title takes the lines; the panel "What filled" says the rest
   view = log ? L.view(log, filter, listNight, chosen.order) : null;
   const step = data.step && data.step[0].toUpperCase() + data.step.slice(1);
   Shell.headline(v.headline, [data.title && data.story, step || (data.story ? '' : nameFor(data)), data.model ? nameOf('model', data.model) + (data.version ? ' ' + data.version : '') + (data.effort ? ` at ${EFFORT[data.effort] || data.effort} effort` : '') : '',

@@ -209,8 +209,10 @@ nothing moves. Only the tasks the answer names are sent (about 200 titles, 6 KB 
   own screens, watches and triage are not in the plan.
 - **An id is never broken** at its hyphen ("PR-" on one line, "24" on the next); the step after it may go to the next line. A title and its id stand whole in every row, whatever their length.
 - **On Cost, on a phone**, a name has the row's whole width and its three figures stand under it in columns: beside them a title took six lines.
-- **Inside a sentence** the title stands in quotes and is cut at a word past 60 characters (`Logic.quoted`); the id then opens the line under the headline. A title that was cut stands whole on
+- **Inside a sentence** the title stands in quotes and is cut at 60 characters, at a word, when it has more than 70 (`Logic.quoted`); the id then opens the line under the headline. A title that was cut stands whole on
   the same page: in the rows, and on one session at the head of what it did.
+- **One session's headline speaks of the session** ("“…”: this session grew to 287K"): another of the same task can have stayed within the budget. On a phone a headline with a title leaves
+  out what filled it, which the panel of that name says.
 - **The search** finds a task by a word of its title too.
 - **The phone's filter chip** has the beginning of the title and the whole id. The "Clear" button has the id only.
 - **A question that a later summary of the same task closed** says "by this task"; one closed by another names that one.

@@ -300,7 +300,7 @@ class Browser(unittest.TestCase):
     def test_one_session_answers_how_big_and_why(self):
         at, head, sub = self.got["one"]
         self.assertEqual(at, "sessions?session=big")
-        self.assertIn("WEB-7 grew to 360K, 160K past the budget.", head)
+        self.assertIn("WEB-7: this session grew to 360K, 160K past the budget.", head)
         self.assertEqual(sub, "Implement · Opus 5.6 at high effort · account b · Sun 9 Mar, 20:30 to 21:40")
         self.assertEqual(set(self.got["panels"]), {"did", "grow", "steps", "figures", "fill", "tools", "help", "asked"})
         self.assertRegex(self.got["fill"], "What it began with 40K ?11%")
@@ -360,7 +360,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["nobodyLeft"], [30, 0])
 
     def test_what_was_not_recorded_is_said(self):
-        self.assertEqual(self.got["noRecord"][0], "API-1 left no record of its size.")
+        self.assertEqual(self.got["noRecord"][0], "API-1: this session left no record of its size.")
         self.assertIn("The log has no session for this phase", self.got["noRecord"][1])
 
     def test_a_search_with_no_match_says_so(self):

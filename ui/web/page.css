@@ -219,7 +219,7 @@ h2,h3{font-size:16px;font-weight:500}
 .dayhead{display:flex;gap:4px 12px;align-items:baseline;flex-wrap:wrap;padding:8px 0 6px}
 .dayhead strong{font-weight:500;font-size:16px}
 #list>.all{width:100%;margin-top:14px}
-.ses,.sesh{position:relative;display:grid;grid-template-columns:62px minmax(0,1fr) 176px 124px;gap:3px 16px;align-items:start;padding:13px 14px 13px 22px;border-top:1px solid var(--line)}
+.ses,.sesh{position:relative;display:grid;grid-template-columns:58px minmax(0,1fr) 128px 124px;gap:3px 14px;align-items:start;padding:13px 14px 13px 22px;border-top:1px solid var(--line)}
 .day .ses:last-child{border-bottom:1px solid var(--line)}
 .ses::before{content:'';position:absolute;left:8px;top:14px;bottom:14px;width:4px;border-radius:2px;background:var(--c)}
 .ses>*{min-width:0}
@@ -230,18 +230,19 @@ h2,h3{font-size:16px;font-weight:500}
 .ses:hover .open{text-decoration:underline;text-underline-offset:3px}
 .ses .who,.ses .note{grid-column:2;color:var(--ink2);font-size:14px;line-height:1.35}
 .ses .who{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:2px}
-.ses .when,.ses .sum{grid-row:1/span 3;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums;line-height:1.35}
+.ses .note{grid-column:2/-1}             /* under the bar and the figures, whose rows end above it */
+.ses .when,.ses .sum{grid-row:1/span 2;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums;line-height:1.35}
 .when strong,.sum strong{display:block;color:var(--ink);font-size:15px}
 .ses .when{grid-column:1}
 .when strong{white-space:nowrap}
-.dated :is(.ses,.sesh){grid-template-columns:104px minmax(0,1fr) 160px 124px}
+.dated :is(.ses,.sesh){grid-template-columns:104px minmax(0,1fr) 128px 124px}
 :is(.ses,.sesh) .sum{grid-column:4;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:0 10px;text-align:right;width:auto;min-height:0;margin:0;padding:0;background:none;align-items:baseline}      /* Proof has a .sum too */
 .ses .sum .w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .sesh{border:0;padding-top:8px;padding-bottom:0;font-size:13px;color:var(--ink2)}
 .sesh .size,.sesh .sum{grid-row:1;display:grid;min-height:0;font-size:13px}
 .sesh .sum strong{font-size:13px;font-weight:400;color:inherit}
 .sesh .size{display:block;grid-column:3;text-align:right}
-.ses .size{grid-column:3;grid-row:1/span 3;display:flex;gap:10px;align-items:center;font-size:15px;font-variant-numeric:tabular-nums;min-height:20px}
+.ses .size{grid-column:3;grid-row:1/span 2;display:flex;gap:10px;align-items:center;font-size:15px;font-variant-numeric:tabular-nums;min-height:20px}
 .size strong{min-width:44px;text-align:right}
 .lvl{position:relative;flex:1;display:flex;height:10px;border-radius:5px;background:#F1EEF8}
 .lvl i{background:var(--violet);border-radius:5px}

@@ -354,8 +354,8 @@
     step >= (length > 500 ? 120 : length > 240 ? 60 : 30) && step / length * width >= label + 24) || 720;
 
   /* a task inside a sentence: its title in quotes, cut at a word when it is long (the page has it whole elsewhere), or its id when the plan has no title for it */
-  const NAME = 60;
-  const cutName = text => text.length <= NAME ? text : text.slice(0, NAME).replace(/[\s,:;.]+\S*$/, '').replace(/[,:;.]$/, '') + ' …';
+  const NAME = 60, WHOLE = 70;             // up to this it stays whole: a cut that saves a word is not worth its dots
+  const cutName = text => text.length <= WHOLE ? text : text.slice(0, NAME).replace(/[\s,:;.]+\S*$/, '').replace(/[,:;.]$/, '') + ' …';
   const quoted = (titles, id) => titles && titles[id] ? `“${cutName(titles[id])}”` : id;
 
   const api = { view, cutName, quoted, questionsSay, step, hours, ranFor, costText, barOf, hm, dur, labelSpot, roomFor, hoursApart, BUDGET };
