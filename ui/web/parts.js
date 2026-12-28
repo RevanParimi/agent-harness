@@ -82,8 +82,15 @@ function nameFor(s) {
   if (s.kind === 'subagent') return s.text || 'A helper';
   return s.result === 'running' ? 'Running, named when it ends' : 'Task not recorded';
 }
-/* a task by its title with the id small after it, or by its id alone while there is no title; `id` can hold the step too */
-const called = (title, id) => title ? [title, el('small', 'id', ' ' + id)] : [id];
+/* a task by its title with the id small after it, or by its id alone while there is no title; `id` can hold the step too. `write` puts a text in, where
+   what was searched for is marked. A `bdi`, as many a list has a look of its own for the spans in its rows */
+function called(title, id, write = (e, text) => { e.append(text); return e; }) {
+  if (!title) return [write(el('bdi'), id)];
+  const small = el('small', 'id', ' '), at = (id + ',').indexOf(',');
+  small.append(write(el('bdi', 'nb'), id.slice(0, at)));          // "PR-24" is never broken at its hyphen; the step after it may go to the next line
+  if (at < id.length) write(small, id.slice(at));
+  return [write(el('bdi', 'tt'), title), small];
+}
 /* a session likewise: `titles` are the plan's, by task */
 const named = (s, titles) => called(s.story && titles && titles[s.story], nameFor(s));
 /* a control that keeps the focus when the page is drawn again */

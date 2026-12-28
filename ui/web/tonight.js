@@ -276,7 +276,8 @@ function failed() {
 
 /* a session's name as a button, so the keyboard can open it too (the click reaches the card around it) */
 function opens(tag, s, where) {
-  const [name, id] = called(s.story, sessionName(s)), title = el(tag), b = button('open', name, null);
+  const [name, id] = called(s.story, sessionName(s)), title = el(tag), b = button('open', null, null);
+  b.append(name);
   b.dataset.k = `open:${where}:${s.id}`;
   title.append(b, id || '');
   return title;

@@ -39,8 +39,7 @@ const words = (parent, text) => {
 
 /* what a summary is about: its task by title with the id small after it, or its own name. What was searched for is marked in both */
 const about = (e, step) => {
-  const title = view.titles[e.story], id = L.begun(e.name) + (step && e.step ? ', ' + e.step : '');
-  return title ? [words(el('span'), title), words(el('small', 'id', ' '), id)] : [words(el('span'), id)];
+  return called(view.titles[e.story], L.begun(e.name) + (step && e.step ? ', ' + e.step : ''), words);
 };
 
 /* a link to the session that wrote it */

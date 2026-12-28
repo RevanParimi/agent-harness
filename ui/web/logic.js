@@ -355,7 +355,7 @@
 
   /* a task inside a sentence: its title in quotes, cut at a word when it is long (the page has it whole elsewhere), or its id when the plan has no title for it */
   const NAME = 60;
-  const cutName = text => text.length <= NAME ? text : text.slice(0, NAME).replace(/\s+\S*$/, '') + ' …';
+  const cutName = text => text.length <= NAME ? text : text.slice(0, NAME).replace(/[\s,:;.]+\S*$/, '').replace(/[,:;.]$/, '') + ' …';
   const quoted = (titles, id) => titles && titles[id] ? `“${cutName(titles[id])}”` : id;
 
   const api = { view, cutName, quoted, questionsSay, step, hours, ranFor, costText, barOf, hm, dur, labelSpot, roomFor, hoursApart, BUDGET };

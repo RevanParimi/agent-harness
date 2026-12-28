@@ -38,7 +38,7 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     p.setDefaultTimeout(15000);
     p.on('pageerror', e => errors.push(String(e)));
     // what stood in the headline and the first row at each change of the page
-    await p.addInitScript(() => { window.drawn = []; new MutationObserver(() => { const e = document.querySelector('#page [data-k^="open:"],#page [data-k^="task:"]'); if (e) { const t = e.querySelector('.id') ? 'title' : 'id'; if (drawn.at(-1) !== t) drawn.push(t); } }).observe(document, { subtree: true, childList: true }); });
+    await p.addInitScript(() => { window.drawn = []; new MutationObserver(() => { const e = document.querySelector('#page [data-k^="open:"],#page [data-k^="task:"]'); if (e) { const t = document.querySelector('#page .id') ? 'title' : 'id'; if (drawn.at(-1) !== t) drawn.push(t); } }).observe(document, { subtree: true, childList: true }); });
     await p.goto(base + path);
     await ready(p);
     return p;
@@ -47,10 +47,12 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
   const pair = (p, s) => p.locator(s).first().evaluate(e => { const id = e.querySelector('.id'), t = e.textContent.replace(/\s+/g, ' ').trim();
     return id ? [t.slice(0, t.length - id.textContent.trim().length).trim(), id.textContent.replace(/\s+/g, ' ').trim(), parseFloat(getComputedStyle(id).fontSize) >= 13 && parseFloat(getComputedStyle(id).fontSize) < parseFloat(getComputedStyle(e).fontSize)] : [t]; });
   // nothing sticks out sideways, and every title with its id is seen whole
-  const whole = p => p.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll('#page .id')].filter(e => e.offsetParent).every(e => {
+  const whole = p => p.evaluate(() => [document.documentElement.scrollWidth <= innerWidth || [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 4).map(e => e.tagName + '.' + e.className + ':' + e.textContent.slice(0, 40)), [...document.querySelectorAll('#page .id')].filter(e => e.offsetParent).every(e => {
+    // in a place too narrow for it an id still stands on one line
+    const unbroken = e => { Object.assign(e.style, { display: 'inline-block', width: '1em' }); const n = e.querySelector('.nb').getClientRects().length; e.style.display = e.style.width = ''; return n === 1; };
     const r = e.getBoundingClientRect(); let box = e.parentElement; const all = [];
     while (box && box.id !== 'page') { if (getComputedStyle(box).overflow !== 'visible') all.push(box); box = box.parentElement; }
-    return r.width > 0 && r.right <= innerWidth && all.every(b => b.getBoundingClientRect().bottom + 1 >= r.bottom); })]);
+    return r.width > 0 && r.right <= innerWidth && unbroken(e) && all.every(b => b.getBoundingClientRect().bottom + 1 >= r.bottom); })]);
   out.sizes = {};
   for (const width of [360, 1440]) {
     const got = out.sizes[width] = {};
@@ -69,7 +71,7 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     await p.context().close();
     p = await see('cost', 'cost', `#most [data-k="task:${ids.long}"]`);
     await p.locator('[data-k="List:sessions"]').click(); await ready(p);
-    got.costSession = await pair(p, `#most [data-k="open:${ids.longRun}"]`);
+    got.costSession = await pair(p, `#most [data-k="open:${ids.longRun}"] .name`);
     await p.context().close();
     p = await see('costOne', 'cost?task=' + ids.short, 'h1');
     got.costOne.same = await text(p, '#most [data-k=same]');
@@ -84,7 +86,7 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     await search('menu JUMPS');
     got.decisions.found = [await text(p, 'h1'), await p.locator('#took .open mark').evaluateAll(all => all.slice(0, 2).map(e => e.textContent))];
     await p.context().close();
-    p = await see('trends', 'trends?week=2025-03-03', `#ended [data-k="task:${ids.long}"] .name`);
+    p = await see('trends', 'trends?week=2025-02-24', `#ended [data-k="task:${ids.long}"] .name`);
     await p.context().close();
   }
   out.errors = errors;
@@ -102,6 +104,7 @@ def titled_log(folder: Path) -> tuple[Path, Path, dict]:
     for ident, story in db.execute("SELECT id, story FROM summaries ORDER BY ts"):
         runs.setdefault(story, ident)
     short, long = sorted(runs)[:2]
+    db.execute("UPDATE sessions SET context_peak = cache_read / 4")       # as large as its calls say, or a bar of what filled it is longer than its line
     asked = datetime.now(timezone.utc) - timedelta(hours=1)
     for n, story in enumerate((short, long)):
         db.execute("INSERT INTO summaries(id, ts, title, story, body) VALUES (?,?,?,?,?)", (f"now-{story}", night.stamp(asked + timedelta(minutes=n)), f"{story} · implement · light · done", story,
@@ -134,8 +137,8 @@ class Titles(unittest.TestCase):
 
     def each(self):
         for width, got in self.got["sizes"].items():
-            with self.subTest(width=width):
-                yield got
+            self.width = width
+            yield got
 
     def test_a_row_says_the_title_whole_and_the_id_small_after_it(self):
         for got in self.each():

@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const L = CostLogic;
-const { $, el, button, tip, ist, colour, nameOf, called, named, keyed, count, slides, slideHint } = Parts;
+const { $, el, button, tip, ist, colour, nameOf, called, keyed, count, slides, slideHint } = Parts;
 const { filters } = Shell, { filter } = filters;
 const DAYS = 45;                           // a phone draws the last ones: thinner bars cannot be told apart. As on Health
 const FEW = 8, MORE = 20;                  // tasks or sessions shown before "more"
@@ -240,7 +240,7 @@ function most(v) {
     const told = { tokens: o.tokens, share: o.tokens / v.total, usd: o.usd, bar: o.tokens / top };
     rows.append(tasks
       ? line({ ...told, name: called(v.titles[o.story], o.story), more: [count(o.sessions, 'session'), ...each(o.works, 'work')].join(' · ') }, { key: 'task:' + o.story, act: () => Shell.visit(addressOf(day(), o.story)) })
-      : line({ ...told, name: named(o, v.titles), more: [nameOf('kind', o.kind), short(o.at.slice(0, 10)), ...each(o.models, 'model')].join(' · ') },
+      : line({ ...told, name: Parts.named(o, v.titles), more: [nameOf('kind', o.kind), short(o.at.slice(0, 10)), ...each(o.models, 'model')].join(' · ') },
         { key: 'open:' + o.id, href: 'sessions?session=' + encodeURIComponent(o.id) }));
   }
   p.append(rows);
