@@ -330,7 +330,7 @@ class Browser(unittest.TestCase):
     def test_a_helper_is_a_session_and_leads_to_the_one_that_started_it(self):
         self.assertIn("This helper stayed within the budget, at 70K.", self.got["helper"][0])
         self.assertEqual(self.got["helper"][1], "Fresh review")
-        self.assertIn("WEB-7 grew", self.got["parent"])
+        self.assertIn("WEB-7: this session grew", self.got["parent"])
 
     def test_the_arrows_follow_the_filtered_list_and_one_back_leaves_them(self):
         self.assertEqual(self.got["found"], 11)                          # 1 and 10 to 19
