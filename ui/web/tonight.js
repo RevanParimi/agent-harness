@@ -17,7 +17,7 @@ const taskName = s => s.story || 'Task not recorded';
 const sessionName = s => s.step ? `${taskName(s)}, ${s.step}` : taskName(s);
 const titleOf = story => (story && view.titles[story]) || null;       // the plan's name for a task; null: it has none, or is not known yet
 /* a task by its title with the id small after it, or by its id alone; `more` goes with the id */
-const called = (story, id = story) => titleOf(story) ? [titleOf(story), el('small', 'id', id)] : [id];
+const called = (story, id = story) => titleOf(story) ? [titleOf(story) + ' ', el('small', 'id', id)] : [id];
 /* "Review by Opus", or what of it the log holds */
 const whoDid = s => {
   const model = s.model === 'unknown' ? '' : nameOf('model', s.model);

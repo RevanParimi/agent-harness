@@ -94,6 +94,10 @@ const base = process.argv[1], out = {}, errors = [];
   let p = await open('sessions');
   out.head = await text(p, 'h1');
   out.rows = [await see(p, '#list .ses')];
+  // the figures stand under their heads, and inside their row
+  out.columns = await p.evaluate(() => { const right = e => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().right); };
+    const head = document.querySelector('.sesh .sum'), rows = [...document.querySelectorAll('#list .ses .sum')];
+    return { head: right(head.lastElementChild), rows: [...new Set(rows.map(r => Math.round(r.getBoundingClientRect().right)))], edge: Math.round(document.querySelector('#list .ses').getBoundingClientRect().right) }; });
   out.bars = await p.locator('.col').evaluateAll(all => all.map(c => [+c.querySelector('b').textContent, c.querySelector('i').getBoundingClientRect().height]));
   out.oneSize = await (async () => { await click(p, '.col:has-text("200 to")'); const got = [await see(p, '#list .ses'), await text(p, 'h1'), await text(p, '.fbtn.on')]; await click(p, '.clear'); return got; })();
   await click(p, '[data-k=more]');
@@ -258,6 +262,11 @@ class Browser(unittest.TestCase):
         if run.returncode:
             raise AssertionError(run.stderr[-2000:])
         cls.got = json.loads(run.stdout)
+
+    def test_the_figures_end_inside_their_row_and_under_their_heads(self):
+        got = self.got["columns"]
+        self.assertEqual(got["rows"], [got["head"]])
+        self.assertLessEqual(got["head"], got["edge"])
 
     def test_the_list_says_how_many_and_how_many_went_over(self):
         self.assertEqual(self.got["head"], "49 sessions since 1 February. 2 went over the 200K budget.")

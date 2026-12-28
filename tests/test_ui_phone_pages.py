@@ -75,6 +75,16 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   let p = await open('?night=2025-03-09', 360, 800, ['**/night.json*', twelve]);
   const names = p.locator('#names'), rows = () => p.locator('#detail .tk').evaluateAll(all => all.map(b => ({ text: b.innerText.replace(/\s+/g, ' ').trim(), name: (b.querySelector('.name') || {}).textContent, tall: b.offsetHeight, cut: b.scrollHeight - b.offsetHeight, line: getComputedStyle(b.closest('.tkr') || b).borderTopWidth })));
   const now = async () => ({ hidden: await p.locator('#detail').isHidden(), title: await p.locator('#detail h2').first().innerText().catch(() => ''), back: await p.locator('#detail .dx').innerText().catch(() => ''), whole: await p.locator('#detail').evaluate(d => d.classList.contains('whole')), focus: await p.evaluate(() => document.activeElement.dataset.k || document.activeElement.tagName), url: p.url().split('/').pop(), filter: await p.locator('.chips').innerText() });
+  // two tasks with titles from the plan, one longer than the screen: it wraps
+  const few = g => { twelve(g); g.sessions = g.sessions.filter(x => ['t0', 't1'].includes(x.id));
+    g.around = { commits: 0, open: { words: 0, checks: 0, recent: 0 }, tasks: { 'API-10': { title: 'A long title that the plan gives this task, much longer than a phone is wide' }, 'API-11': { title: 'A short one' } } }; return g; };
+  out.titled = [];
+  for (const w of [360, 768]) {
+    const q = await open('?night=2025-03-09', w, 800, ['**/night.json*', few]);
+    out.titled.push(await q.evaluate(() => { const nn = [...document.querySelectorAll('#names .nn')]; return { over: document.querySelector('#main').scrollWidth - innerWidth, ends: Math.max(...nn.map(n => n.getBoundingClientRect().right)) <= innerWidth,
+      text: nn.map(n => n.innerText.replace(/\s+/g, ' ')), id: parseFloat(getComputedStyle(nn[0].querySelector('.id')).fontSize) }; }));
+    await shut(q);
+  }
   out.names = { tall: (await names.boundingBox()).height, say: (await names.innerText()).trim() };
   out.inline = await (async () => { const q = await open('?night=2025-03-09', 1440, 900); const t = (await q.locator('#names').innerText()).replace(/\s+/g, ' ').trim(); await shut(q); return t; })();
   await names.locator('button').first().tap(); await settle(p);
@@ -352,6 +362,13 @@ class PhonePages(unittest.TestCase):
                 self.assertIn(name.strip(), [row["name"] for row in opened["rows"]])
         self.assertEqual(opened["heads"], ["Finished", "Not finished"])
         self.assertTrue(opened["open"] and opened["held"])
+
+    def test_a_long_title_wraps_when_only_a_few_tasks_are_named(self):
+        for got in self.got["titled"]:
+            self.assertEqual(got["text"], ["A long title that the plan gives this task, much longer than a phone is wide API-10", "A short one API-11"])
+            self.assertTrue(got["ends"])
+            self.assertLessEqual(got["over"], 0)
+            self.assertGreaterEqual(got["id"], 13)
 
     def test_a_row_of_the_sheet_is_never_squashed_and_says_what_was_done(self):
         for row in self.got["namesOpen"]["rows"]:

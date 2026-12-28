@@ -48,11 +48,12 @@ h1:focus{outline:none}
 #sub{color:var(--ink2);font-size:16px;margin-top:8px}
 #out{color:var(--ink2);font-size:16px;margin-top:2px}
 #out button{min-height:40px;margin:-9px 0;padding:0 2px;color:var(--ink);text-decoration:underline;text-underline-offset:4px;font-size:16px}
-.id{font-size:.84em;font-weight:400;color:var(--ink2)}
+.id{font-size:max(13px,.84em);font-weight:400;color:var(--ink2)}
 #names{display:flex;flex-wrap:wrap;column-gap:22px;font-size:15px;margin:2px 0 -8px}
 #names .nn{white-space:nowrap}
-#names .nn .id{margin-left:7px;display:inline-block}
-#names .nn:has(.id){margin-right:14px}
+#names .nn .id{margin-left:3px;display:inline-block}
+#names .nn:has(.id){margin-right:14px;white-space:normal}      /* a title may be longer than a phone is wide */
+#names .nn:has(.id) button{text-align:left}
 @media (hover:hover) and (pointer:fine){#names .nn:has(.id) button{min-height:28px}}      /* with titles most stand on a line of their own */
 #names .nall,.slide,.like .mini b,.like .from2,#against .spans{display:none}      /* a phone's own */
 #names button:not(.nall){display:inline-block;min-width:40px;min-height:40px;padding:0;text-decoration:underline;text-underline-offset:4px;font-weight:500}
@@ -231,7 +232,7 @@ h2,h3{font-size:16px;font-weight:500}
 .ses .when{grid-column:1}
 .when strong{white-space:nowrap}
 .dated :is(.ses,.sesh){grid-template-columns:104px minmax(0,1fr) 160px 124px}
-:is(.ses,.sesh) .sum{grid-column:4;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:0 10px;text-align:right;margin:0;padding:0;background:none;align-items:baseline}
+:is(.ses,.sesh) .sum{grid-column:4;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:0 10px;text-align:right;width:auto;min-height:0;margin:0;padding:0;background:none;align-items:baseline}      /* Proof has a .sum too */
 .ses .sum .w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .sesh{border:0;padding-top:8px;padding-bottom:0;font-size:13px;color:var(--ink2)}
 .sesh .size,.sesh .sum{grid-row:1;display:grid;min-height:0;font-size:13px}
@@ -400,7 +401,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 #waits.folded .t{font-size:18px}
 #waits.folded .wfeet{margin-top:0}
 #you .still{display:flex;flex-direction:column;align-items:flex-start;gap:0;margin-top:auto;padding-top:8px;font-size:15px}
-#you .still button{min-height:40px;margin:0;padding:0;font-size:15px}
+#you .still button{min-height:40px;margin:0;padding:0;font-size:15px;text-align:left;text-wrap:balance}
 #you .quiet{padding:0;margin-top:2px;background:none;color:inherit;text-decoration:underline;text-underline-offset:4px;text-align:left}
 #detail h3.open-ask{display:inline-block;align-self:flex-start;padding:3px 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
 .wfeet{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:14px}
