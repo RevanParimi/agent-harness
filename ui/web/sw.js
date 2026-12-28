@@ -33,7 +33,7 @@ async function keep() {
 
 /* every address of the harness's own pages is one page; the customer's screens are another */
 const pageOf = url => address(new URL(url).pathname.endsWith('/customer') ? 'customer' : './');
-const standIn = url => url.replace(/(\/app\.js\?page=)(?!customer$)\w+$/, '$1tonight');
+const standIn = url => url.replace(/&again=\d+$/, '').replace(/(\/app\.js\?page=)(?!customer$)\w+$/, '$1tonight');
 const kept = async request => (await caches.open(KEPT)).match(request.mode === 'navigate' ? pageOf(request.url) : standIn(request.url));
 
 async function answer(event) {

@@ -127,7 +127,15 @@ class Served(unittest.TestCase):
             self.assertRegex(page["wait"], r"^[A-Z].*…$")
             self.assertIn("Shell.waiting()", (ROOT / "ui" / "web" / f"{page['id']}.js").read_text())
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_what_the_phones_copy_may_stand_in_for_what(self):
+        line = re.search(r"^const standIn = .*$", (ROOT / "ui" / "web" / "sw.js").read_text(), re.M)[0]
+        asked = ["page=cost", "page=tonight", "page=customer", "but=cost", "but=tonight", "but=tonight&again=2", "but=cost&again=3"]
+        got = subprocess.run(["node", "-e", line + " process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(a => standIn('http://h/app.js?' + a).split('?')[1])))", json.dumps(asked)], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(got), ["page=tonight", "page=tonight", "page=customer", "but=cost", "but=tonight", "but=tonight", "but=cost"])
+
     def test_no_other_piece_is_given(self):
+        self.assertEqual(self.get("/app.js?but=cost&again=2")[2], self.get("/app.js?but=cost")[2])                 # a later try, by another address
         for address in ("/app.js", "/app.js?page=nothing", "/app.js?but=../server", "/app.js?page="):
             self.assertEqual(self.get(address)[0], 404, address)
 
@@ -632,6 +640,7 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('', p => p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); }));
   await cost(p); await p.waitForTimeout(150);
   await cost(p); await p.waitForTimeout(100);                 // a second tap while it comes
+  await p.evaluate(() => dispatchEvent(new Event('online'))); await p.waitForTimeout(100);        // and the harness is asked for news
   out.ahead = [p.asked.filter(a => /cost\.json/.test(a))];
   let_go(); await ready(p); await p.waitForTimeout(200);
   out.ahead.push(p.asked.filter(a => /cost\.json/.test(a)), await head(p));
@@ -789,7 +798,7 @@ proxy.listen(0, '127.0.0.1', async () => {
   // its second piece never answers: given up after a while, and there at the next try
   hold = /app\.js\?but=/;
   await p.clock.install();
-  await p.goto(base); await ready(p);
+  await p.goto(base, { waitUntil: 'commit' }); await ready(p);
   const tapped = go(p, 'cost');
   await p.waitForTimeout(500); await p.clock.fastForward(25000);
   out.silent = [await tapped];
@@ -801,7 +810,7 @@ proxy.listen(0, '127.0.0.1', async () => {
   // the font never answers, or an answer breaks off: neither is taken for something else
   p = await phone('block');
   hold = /outfit/;
-  await p.goto(base + 'cost'); await ready(p);
+  await p.goto(base + 'cost', { waitUntil: 'commit' }); await ready(p);
   out.font = [await see(p)];
   hold = null; half = /cost\.json/;
   await p.goto(base + 'cost'); await ready(p);

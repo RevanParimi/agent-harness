@@ -402,12 +402,13 @@ async function back(e) {
 /* ---------- the scripts of the other pages ----------
    The first page comes with its own script and what that leans on (ui/packs.py). The others come once it stands, or at once when one of
    them is gone to before that. They are asked for by the name of the piece that is here, and run only beside one of their own version. */
-let others = null;
+let others = null, tries = 0;
 function rest() {
   others = others || new Promise((done, fail) => {
     const script = document.createElement('script');
     let late = 0;
-    script.src = 'app.js?but=' + PIECE.page;
+    // one that never answers keeps its address busy in the browser: a later try goes by another, or it would only wait behind it
+    script.src = 'app.js?but=' + PIECE.page + (tries++ ? '&again=' + tries : '');
     script.onload = () => {
       clearTimeout(late);
       if (PIECE.whole) done(); else fail(failure('The app has been updated.', 'old'));
@@ -498,7 +499,8 @@ async function pulse() {
   status(got ? Logic.view(got).runLine : why);
 }
 
-const tick = () => Promise.all([own().tick ? own().tick() : current && current.ready && !own().open && bringing !== current && reading(bring(current)), current && current !== Pages.list[0] && pulse()]);
+// nothing is read while a page's script is on its way: its first reading, asked for beside it, would be taken for the other's and be asked for twice
+const tick = () => bringing && bringing === current ? null : Promise.all([own().tick ? own().tick() : current && current.ready && !own().open && reading(bring(current)), current && current !== Pages.list[0] && pulse()]);
 
 /* ---------- on the phone's home screen ---------- */
 
