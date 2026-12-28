@@ -215,7 +215,7 @@ nothing moves. Only the tasks the answer names are sent (about 200 titles, 6 KB 
   out what filled it, which the panel of that name says.
 - **The search** finds a task by a word of its title too.
 - **The phone's filter chip** has the beginning of the title and the whole id. The "Clear" button has the id only.
-- **A question that a later summary of the same task closed** says "by this task"; one closed by another names that one.
+- **A question that a later summary of the same task closed** says "by this task"; one closed by another names that one, as does one of a chat, whose name others share.
 
 ## For the page
 A session's `end` and its context minutes can pass 840 (it ran past 08:00): the page clips them for drawing

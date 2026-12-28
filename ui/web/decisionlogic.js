@@ -198,7 +198,8 @@
   const inShort = e => begun(e.beside ? e.name.replace(/\s*\([^()]*\bnot an? [A-Z]\w+ task\)/, '') || e.name : e.name) + (e.step ? ', ' + e.step : '');
 
   /* what an entry is about, and which question a later summary closed, both by the plan's title where it has one */
-  const by = (e, titles) => e.asks.then.name === e.story ? 'this task' : titles && titles[e.asks.then.name] ? `${quoted(titles, e.asks.then.name)} (${e.asks.then.name})` : e.asks.then.name;
+  const TASK = /^[A-Z][A-Z0-9]*-\d+[A-Z]?$/;       // "Manual chat (account a)" is no task, and many a chat is called so
+  const by = (e, titles) => e.asks.then.name === e.story && TASK.test(e.story) ? 'this task' : titles && titles[e.asks.then.name] ? `${quoted(titles, e.asks.then.name)} (${e.asks.then.name})` : e.asks.then.name;
 
   /* a question in one row: the first thing asked, whole, and how many more. A lead ("three choices at its top:") and a remark in brackets
      ask nothing, so the row does not spend its words on them; all of it stands beside the page. `optional`: the row says so by a mark of its own */

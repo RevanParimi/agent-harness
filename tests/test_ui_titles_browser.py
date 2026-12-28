@@ -60,6 +60,7 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     const rows = async p => Promise.all([ids.short, ids.long].map(id => p.locator('#page').evaluate((e, id) => [...e.querySelectorAll('.id')].filter(x => x.textContent.includes(id)).length, id)));
     let p = await see('sessions', 'sessions', `[data-k="open:${ids.longRun}"]`);
     got.sessions.rows = await rows(p);
+    if (width > 1000) { await p.locator(`#list .ses:has([data-k="open:${ids.longRun}"])`).hover(); got.sessions.line = await p.locator(`[data-k="open:${ids.longRun}"]`).evaluate(e => [e, e.querySelector('.tt'), e.querySelector('.id')].map(x => getComputedStyle(x).textDecorationLine)); }
     p = await see('one', 'sessions?session=' + ids.longRun, '#did .whole');
     await p.context().close();
     p = await see('oneShort', 'sessions?session=' + ids.shortRun, 'h1');
@@ -193,6 +194,9 @@ class Titles(unittest.TestCase):
         width, columns = self.got["sizes"]["360"]["costRow"]
         self.assertGreater(width, .9)
         self.assertEqual(columns, 1)
+
+    def test_the_line_under_a_pointed_name_is_under_the_title_alone(self):
+        self.assertEqual(self.got["sizes"]["1440"]["sessions"]["line"], ["none", "underline", "none"])
 
     def test_the_pages_raised_no_error(self):
         self.assertEqual(self.got["errors"], [])

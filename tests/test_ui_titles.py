@@ -161,6 +161,8 @@ class Decisions(decisions_page.Page):
         self.assertEqual(self.call("became", done, TITLES), "Not asked again by this task, Wed 10 Mar 20:00.")
         other = {**done, "asks": {**done["asks"], "then": {**done["asks"]["then"], "name": "API-9", "named": True}}}
         self.assertEqual(self.call("became", other, TITLES), "Settled by “The words that let an announcement change the menu are read …” (API-9), Wed 10 Mar 20:00.")
+        chat = {**done, "story": "Manual chat (account a)", "asks": {**done["asks"], "then": {**done["asks"]["then"], "name": "Manual chat (account a)"}}}
+        self.assertEqual(self.call("became", chat, TITLES), "Not asked again by Manual chat (account a), Wed 10 Mar 20:00.")
         self.assertEqual(self.call("became", other, {}), "Settled by API-9, Wed 10 Mar 20:00.")
 
 
