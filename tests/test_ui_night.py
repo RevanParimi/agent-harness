@@ -396,6 +396,11 @@ class NeedsYou(Base):
         self.assertEqual((got[0]["story"], got[0]["id"], got[0]["asked_at"]),
                          ("WEB-41", "a", "2027-03-10T14:00:00Z"))
         self.assertEqual(got[0]["items"], ["Choose layout A or B, by Friday.", "And name it."])
+        self.assertFalse(got[0]["optional"])
+
+    def test_a_question_that_calls_itself_optional_is_marked(self):
+        self.ask("a", "2027-03-10T14:00:00Z", "WEB-41", "- Optional: a darker blue?")
+        self.assertTrue(self.read()["needs_you"][0]["optional"])
 
     def test_a_later_summary_of_the_same_task_settles_it_even_a_manual_one_days_later(self):
         self.ask("a", "2027-03-10T14:00:00Z", "WEB-41", "- Choose layout A or B.")

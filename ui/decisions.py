@@ -18,7 +18,7 @@ from pathlib import Path
 
 import night
 import sessionlist
-from night import parse, stamp
+from night import is_optional, parse, stamp
 
 OPEN_DAYS = 7              # a question this old with no answer on record is "old": it was mostly answered in a chat
 # a subject that names nothing: two entries called so are not about the same thing
@@ -54,12 +54,6 @@ def give_lanes(rows: list[dict]) -> None:
     for row in rows:
         if not row["lane"] and len(of.get(row["key"], ())) == 1:
             row["lane"] = next(iter(of[row["key"]]))
-
-
-def is_optional(items: list[str]) -> bool:
-    """Whether a question calls itself so: "(optional, …)" above all of it, or "Optional: …" at the head of everything it asks."""
-    says = lambda text: bool(re.match(r"\(?optional\b", text, re.I))  # noqa: E731
-    return says(items[0]) and (items[0].startswith("(") or all(says(i) or re.match(r"to know\b", i, re.I) for i in items))
 
 
 def remark(body: str) -> str | None:

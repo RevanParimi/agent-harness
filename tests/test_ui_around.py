@@ -5,6 +5,7 @@ import json
 import sys
 import threading
 import unittest
+from datetime import timedelta
 from http.client import HTTPConnection
 from pathlib import Path
 
@@ -14,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import around  # noqa: E402
 import health  # noqa: E402
+import night  # noqa: E402
 import server  # noqa: E402
 from test_ui_plan import state, task  # noqa: E402
 from test_ui_receipts import NOW, Proven  # noqa: E402
@@ -39,10 +41,22 @@ class Around(Proven):
         got = self.make()["tasks"]
         self.assertEqual({k: got["WEB-41"][k] for k in ("title", "push", "live")}, {"title": "The menu jumps", "push": "waits", "live": "waits"})
         self.assertEqual((got["WEB-42"]["push"], got["WEB-42"]["live"]), ("pushed", "seen"))
+        self.assertEqual([got[f"WEB-{n}"]["done"] for n in (41, 42, 43)], [True, True, False])
         self.assertEqual(got["WEB-43"]["push"], None)            # not begun: a title, and no receipt
 
     def test_what_waits_for_the_owner_is_counted_as_tasks_counts_it(self):
-        self.assertEqual(self.make()["open"], {"words": 1, "checks": 1, "recent": 0})
+        self.assertEqual(self.make()["open"], {"words": 1, "checks": 1, "recent": 0, "due": None})
+
+    def test_the_checks_due_within_seven_days_are_told_apart_with_their_last_day(self):
+        def due(*days, whose="The owner looks."):
+            self.plan_is(task("WEB-42", "done"), pending_production_checks=[{"id": f"W{i}", "story": "WEB-42", "status": "pending", "check": whose, "due_ist": f"deadline {d:%d %b %Y}"} for i, d in enumerate(days)])
+            return self.make()["open"]["due"]
+        today = NOW.astimezone(night.IST).date()
+        day = lambda n: today + timedelta(days=n)  # noqa: E731
+        self.assertEqual(due(day(3), day(7), day(8)), {"count": 2, "by": day(7).isoformat()})
+        self.assertEqual(due(day(-2), day(1)), {"count": 2, "by": day(1).isoformat()})
+        self.assertIsNone(due(day(8)))
+        self.assertIsNone(due(day(1), whose="Read the count."))
 
     def test_a_recent_question_is_one_that_decisions_calls_so(self):
         self.phase("p1", "2027-03-18T14:00:00Z", "2027-03-18T15:00:00Z")

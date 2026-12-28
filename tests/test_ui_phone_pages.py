@@ -82,7 +82,7 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   for (const w of [360, 768]) {
     const q = await open('?night=2025-03-09', w, 800, ['**/night.json*', few]);
     out.titled.push(await q.evaluate(() => { const nn = [...document.querySelectorAll('#names .nn')]; return { over: document.querySelector('#main').scrollWidth - innerWidth, ends: Math.max(...nn.map(n => n.getBoundingClientRect().right)) <= innerWidth,
-      text: nn.map(n => n.innerText.replace(/\s+/g, ' ')), id: parseFloat(getComputedStyle(nn[0].querySelector('.id')).fontSize) }; }));
+      text: nn.map(n => n.textContent), id: parseFloat(getComputedStyle(nn[0].querySelector('.id')).fontSize) }; }));
     await shut(q);
   }
   out.names = { tall: (await names.boundingBox()).height, say: (await names.innerText()).trim() };

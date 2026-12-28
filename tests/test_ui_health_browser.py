@@ -59,6 +59,18 @@ const base = process.argv[1], out = {}, errors = [];
   const fits = p => p.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, ...[...document.querySelectorAll('#page .p')].filter(e => [...e.querySelectorAll('*')].some(x => x.getClientRects().length && x.getBoundingClientRect().right > e.getBoundingClientRect().right + 1)).map(e => e.id)]);
   const pressBar = (p, s, i) => p.locator(s).evaluate((e, i) => { const r = e.children[i].getBoundingClientRect(); return [(r.left + r.right) / 2, r.bottom - 6]; }, i);
 
+  // 0. Tonight's "See the pushes" leads to them, the second time too, when Health is read already; and a new reading moves nothing
+  out.led = [];
+  for (const [w, h] of [[390, 844], [1440, 900]]) {
+    const q = await open('cost', w, h), at = () => q.evaluate(() => { const r = document.querySelector('#pushes h2').getBoundingClientRect(); return { seen: r.top >= 0 && r.bottom < innerHeight, focus: document.activeElement === document.querySelector('#pushes h2'), y: scrollY, to: !!history.state.to }; });
+    const go = async () => { await q.evaluate(() => Shell.visit('health', { state: { from: 'tonight', to: 'pushes' } })); await ready(q); await q.waitForTimeout(300); };
+    await go(); out.led.push(await at());
+    await q.goBack(); await ready(q); await go(); out.led.push(await at());
+    await q.evaluate(() => { scrollTo(0, 0); dispatchEvent(new Event('online')); }); await q.waitForTimeout(500);
+    out.led.push({ still: await q.evaluate(() => scrollY) });
+    await q.context().close();
+  }
+
   // 1. a computer, now
   let p = await open('health');
   out.head = [await text(p, 'h1'), await text(p, '#sub'), await p.title(), await p.locator('.fbtn:visible').count()];
@@ -197,6 +209,13 @@ class Browser(unittest.TestCase):
         if run.returncode:
             raise AssertionError(run.stderr[-2000:])
         cls.got = json.loads(run.stdout)
+
+    def test_the_way_from_tonight_ends_at_the_pushes(self):
+        for i in (0, 1, 3, 4):
+            got = self.got["led"][i]
+            self.assertEqual((got["seen"], got["focus"], got["to"]), (True, True, False), (i, got))
+            self.assertGreater(got["y"], 0)
+        self.assertEqual([self.got["led"][i]["still"] for i in (2, 5)], [0, 0])
 
     def test_the_headline_and_what_holds_the_autopilot(self):
         self.assertEqual(self.got["head"], ["The autopilot holds until you have seen this: a process was ended for want of memory, Tue 9 Mar, 11:30.", "Last reading 11:29. 3 days without a restart.", "Harness · Health", 0])

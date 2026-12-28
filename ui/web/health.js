@@ -245,6 +245,7 @@ function pauses(v) {
 
 function pushes(v) {
   const p = panel('pushes', v.day ? 'Pushes' : 'Pushes, and what became of the deploy'), d = v.deploys;
+  Object.assign(p.querySelector('h2'), { tabIndex: -1 }).dataset.k = 'h:pushes';       // Tonight leads here, and a new reading keeps the place
   if (v.unread.includes('runner')) { p.append(nil('The runner’s log cannot be read.')); return p; }
   if (!v.day) {
     if (v.waiting) p.append(el('p', 'waits1', L.waits(v.waiting, v.now)), keyed('way:rules', button('rest', 'When the app may go out', () => Shell.visit('rules'))));
@@ -291,6 +292,16 @@ function draw() {
   $('#page').replaceChildren(grid);
 }
 
+/* Tonight's "See the pushes" leads to them, not to the top of a long page. Once: a new reading moves nothing */
+function lead() {
+  const { to, ...rest } = history.state || {}, there = to && document.getElementById(to);
+  if (!there) return;
+  history.replaceState(rest, '');
+  const h = there.querySelector('h2');
+  h.focus({ preventScroll: true });
+  there.scrollIntoView({ block: 'start' });
+}
+
 function render() {
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
@@ -308,7 +319,7 @@ function leave() {
 function open(was) {
   leave();
   Object.assign(chosen, fresh, was);
-  if (log) render();
+  if (log) { render(); queueMicrotask(lead); }       // after the shell has gone to the top
   else {
     $('#page').textContent = '';
     Shell.drawNight(param(), { label: 'Now', unit: 'day' });
@@ -325,6 +336,7 @@ async function load() {
     log = got;
     Shell.unread(null);
     render();
+    lead();
   } catch (error) {
     if (mine !== reads) return;
     render();

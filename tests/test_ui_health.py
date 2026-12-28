@@ -312,6 +312,11 @@ class Health(unittest.TestCase):
                            ("wait: a guarded run holds the box", "tests"), ("wait: something new", None), ("of documents only wait for the next code push; alone from 04:00 IST", "code")):
             self.assertEqual(self.read(runner=RUNNER + f"2027-03-10 11:20 IST  push: 7 commit(s) {words}\n")["waiting"]["why"], why, words)
 
+    def test_a_pause_counts_whole_minutes_of_the_clock_as_tonight_does(self):
+        a, b = datetime(2027, 3, 8, 15, 4, 0, tzinfo=timezone.utc), datetime(2027, 3, 8, 15, 24, 54, tzinfo=timezone.utc)
+        self.assertEqual(health.minutes_of(a.timestamp(), b.timestamp()), 20)
+        self.assertEqual(health.minutes_of(a.timestamp(), b.timestamp()), night.paused_in([{"start": a, "end": b}], a, b))
+
     def test_a_pause_has_its_account_and_ends_with_the_next_phase(self):
         got = [(p["start"][8:16], p["end"][8:16], p["account"], p["going"]) for p in self.read()["pauses"]]
         self.assertEqual(got, [("10T05:40", "10T06:10", "a", True), ("07T18:00", "07T18:50", "b", False)])

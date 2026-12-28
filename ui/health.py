@@ -334,6 +334,11 @@ def runner_of(path: Path) -> list[tuple[datetime, str]]:
     return rows
 
 
+def minutes_of(start: float, end: float) -> int:
+    """By the clock's whole minutes, as Tonight counts a pause (night.paused_in)."""
+    return int(end // 60) - int(start // 60)
+
+
 def runs_of(log: Path, rows: list[tuple[datetime, str]]) -> tuple[list[dict], list[dict]]:
     """The tries to push and the pauses. The harness's log knows when the work went on after a pause, as on Tonight; without it the end is an estimate."""
     try:
@@ -511,7 +516,7 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
         one["restarts"] = box_health.restarts(events, start, end) if on_record else None
         one["kills"] = box_health.oom_kills(events, start, end) if on_record else None
         spans = [(max(start, p["start"].timestamp()), min(end, p["end"].timestamp(), now.timestamp())) for p in pauses]
-        one["paused"] = round(sum(b - a for a, b in spans if b > a) / 60) if rows and rows[0][0].timestamp() < end else None
+        one["paused"] = sum(minutes_of(a, b) for a, b in spans if b > a) if rows and rows[0][0].timestamp() < end else None
         days.append(one)
         day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
 

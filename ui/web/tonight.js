@@ -17,7 +17,7 @@ const taskName = s => s.story || 'Task not recorded';
 const sessionName = s => s.step ? `${taskName(s)}, ${s.step}` : taskName(s);
 const titleOf = story => (story && view.titles[story]) || null;       // the plan's name for a task; null: it has none, or is not known yet
 /* a task by its title with the id small after it, or by its id alone; `more` goes with the id */
-const called = (story, id = story) => titleOf(story) ? [titleOf(story) + ' ', el('small', 'id', id)] : [id];
+const called = (story, id = story) => titleOf(story) ? [titleOf(story), el('small', 'id', ' ' + id)] : [id];
 /* "Review by Opus", or what of it the log holds */
 const whoDid = s => {
   const model = s.model === 'unknown' ? '' : nameOf('model', s.model);
@@ -212,7 +212,7 @@ function needsYou() {
     return p;
   }
   const open = chosen.allQuestions && !Shell.phone();
-  p.append(el('p', 't', count(q.length, 'new question') + (q.length === 1 ? ' waits for you' : ' wait for you')));
+  p.append(el('p', 't', `${q.length} ${Logic.questionsSay(view)}`));
   p.append(el('p', 'mut clamp', `${q[0].story}: ${q[0].items[0]}`), el('p', 'mut', askedWhen(q[0])));
   const b = button('', open ? 'Show less' : q.length === 1 ? 'Read it' : 'Read them', () => {
     chosen.allQuestions = !open;
@@ -235,7 +235,7 @@ function questionsInFull() {
     const d = el('div', 'q'), head = el('p'), ul = el('ul');
     const name = el('strong');
     name.append(...called(one.story));
-    head.append(name, el('span', 'mut', ' ' + askedWhen(one)));
+    head.append(name, ' ', ...(one.optional ? [el('span', 'bd', 'Optional')] : []), el('span', 'mut', ' ' + askedWhen(one)));
     for (const item of one.items) ul.append(el('li', '', item));
     d.append(head, ul);
     if (view.all.some(s => s.id === one.id)) {
@@ -677,7 +677,7 @@ function names() {
   // "finished" is not "out": said right under it, with the way to what waits
   const out = $('#out');
   out.hidden = !view.out;
-  out.replaceChildren(...(view.out ? [view.out + ' ', keyed('out', button('', 'See the pushes', () => Shell.visit('health', { state: { from: 'tonight' } })))] : []));
+  out.replaceChildren(...(view.out ? [view.out + ' ', keyed('out', button('', 'See the pushes', () => Shell.visit('health', { state: { from: 'tonight', to: 'pushes' } })))] : []));
 }
 const keyed = (k, e) => { e.dataset.k = k; return e; };
 

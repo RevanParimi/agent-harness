@@ -196,7 +196,7 @@ The collector runs every 30 minutes, so the newest lines can be missing: `collec
 ## Around the night (`around.py`; tests `tests/test_ui_around.py`)
 What the log does not hold and the night's page needs: each task's title, what its tests, push and live check
 came to (the receipts' own states), the commits that wait, and what is open **now** (tasks for the owner's word,
-live checks, recent questions). The server makes it ahead, whenever the log, the plan file or the runner's log
+live checks, those of them due within 7 days or past their day, recent questions). The server makes it ahead, whenever the log, the plan file or the runner's log
 changes; `night.json` brings it along as `around`. It is `null` until it is made or when the plan cannot be read:
 the page then shows ids alone and leaves those lines out. The first answer never waits for it.
 
@@ -216,6 +216,12 @@ night, even if it ran into one.
 - **Titles:** a task is called by its title, its id small beside it; by its id alone while the plan is not read.
 - **"Out"** (`outLine`): which of the night's finished tasks are pushed, and seen live, with a way to Health's pushes.
   The states, worst first in words: live check failed, repaired since, seen live, out, not out yet (`reachOf`).
+- **A task the night left unfinished never reads "Out" alone** (`sinceOf`): the mark is of now, the list of that night. It says "Finished since, out",
+  or, while the plan has it open, "Not finished yet", with "part of it is out" when some was pushed.
+- **"See the pushes"** goes to that panel of Health (`state.to`), once: a new reading moves nothing.
+- **The headline** names the tasks that wait for the owner's word and the live checks **due within 7 days** (`due_of`), not all nine: a sentence that never
+  changes is not read. With neither: "Nothing is due in the next seven days." All stand under "Still open".
+- **On an earlier night** its questions "have no answer on record"; they do not "wait", as they may be long over. One that calls itself optional is marked.
 - **Still open** (`stillOpen`): under "Needs you", what waits today whichever night is on screen, each with its page. A
   condition in a question that is met since ("once pushed") is dropped from it (`met`). A past night with nothing open says "left no question open".
 - **Time worked** is the time any session was running (overlaps once), **without the pauses for the usage limit**, as a share of the night, or of the hours

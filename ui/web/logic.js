@@ -82,6 +82,7 @@
       : [{ from: x.from, to: p.start }, { from: p.end, to: x.to }].filter(y => y.to > y.from));
     return left;
   }
+  const istDay = at => new Date(Date.parse(at) + 19800000).toISOString().slice(0, 10);
   const length = parts => parts.reduce((a, p) => a + p.to - p.from, 0);
 
   function union(sessions) {
@@ -174,6 +175,10 @@
   const reachOf = t => t.live === 'seen' ? 'Seen live' : t.live === 'failed' ? 'Live check failed' : t.live === 'repaired' ? 'Repaired since' : t.push === 'pushed' ? 'Out'
     : ['waits', 'part', 'branch'].includes(t.push) ? 'Not out yet' : null;
 
+  /* the same for a task that this night left unfinished: what it reached came later, and "Out" alone would say that unfinished work went out */
+  const LATER = { Out: 'Finished since, out', 'Seen live': 'Finished since, seen live', 'Live check failed': 'Finished since, live check failed', 'Repaired since': 'Finished and repaired since', 'Not out yet': 'Finished since, not out yet' };
+  const sinceOf = t => t.done ? LATER[reachOf(t)] || 'Finished since' : 'Not finished yet' + (['pushed', 'part'].includes(t.push) ? ', part of it is out' : '');
+
   /* "Finished" is not "out": how many of the finished tasks are still to come to the live app. One that never runs there is not missed.
      null: there is nothing to say, or not of all of them */
   function outLine(done, tasks, commits) {
@@ -192,19 +197,25 @@
     return plan || recent ? { plan: plan || null, recent: recent ? plural(recent, 'recent question') : null, tasks: words + checks } : null;
   }
 
-  /* the same for the headline, where "nothing" would be untrue while any of it waits */
-  function stillSays({ words, checks }) {
-    const say = (n, word) => `${num(n)} ${word}${n > 1 ? 's' : ''}`, more = words + checks > 1;
-    return words && checks ? `${say(words, 'task')} and ${say(checks, 'live check').toLowerCase()} still wait for you.`
-      : words ? `${say(words, 'task')} still ${more ? 'wait' : 'waits'} for your word.` : `${say(checks, 'live check')} still ${more ? 'need' : 'needs'} you.`;
+  /* the same for the headline, where "nothing" would be untrue while a task waits for their word. Of the live checks only those due within seven
+     days (around.py): a sentence that is the same every morning is not read any more */
+  function stillSays({ words, due }, now) {
+    const say = (n, word) => `${num(n)} ${word}${n > 1 ? 's' : ''}`, today = istDay(now), away = due && Math.round((Date.parse(due.by) - Date.parse(today)) / 864e5);
+    const day = due && new Date(due.by).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }), one = due && due.count === 1;
+    const check = due && `${say(due.count, 'live check')} ${away < 0 ? (one ? 'is past its day' : 'are past their day')
+      : `${one ? 'is' : 'are'} due ${away === 0 ? 'today' : (one ? '' : 'by ') + (away === 1 ? 'tomorrow' : away === 7 ? 'next ' + day : one ? 'on ' + day : day)}`}`;
+    const word = words && `${say(words, 'task')} ${words > 1 ? 'wait' : 'waits'} for your word`;
+    return word && check ? `${word}, ${check[0].toLowerCase()}${check.slice(1)}.` : word || check ? `${word || check}.` : 'Nothing is due in the next seven days.';
   }
 
   /* "accepted if tonight's full suite passes", once it went out: nothing goes out before every test has passed */
   const met = (ends, t) => ends && t && t.push === 'pushed' ? ends.replace(/,? (?:if|once|when) [^,;]*\b(?:suite|tests?)\b[^,;]*$|, (?:the )?(?:full )?suite (?:is )?running$/i, '') : ends;
 
   /* questions of other sessions have no place on this page: then "nothing" is said of the autopilot only */
-  const calm = v => v.open && v.open.words + v.open.checks ? (v.night === v.tonight ? stillSays(v.open) : `${v.elsewhere ? 'The autopilot' : 'It'} left no question open.`)
+  const calm = v => v.open && v.open.words + v.open.checks ? (v.night === v.tonight ? stillSays(v.open, v.now) : `${v.elsewhere ? 'The autopilot' : 'It'} left no question open.`)
     : v.elsewhere ? 'The autopilot asks nothing new.' : 'Nothing new needs you.';
+
+  const questionsSay = v => { const one = v.questions.length === 1; return v.tonight && v.night < v.tonight ? `question${one ? ' has' : 's have'} no answer on record` : `new question${one ? ' waits' : 's wait'} for you`; };
 
   function headline(v) {
     if (v.notBegun) return 'This night has not begun.';
@@ -216,8 +227,8 @@
           : `${num(v.sessions.length)} session${v.sessions.length === 1 ? '' : 's'} ran${so}.`;
     const x = v.failed.length, q = v.questions.length;
     const failed = x ? `${num(x)} session${x === 1 ? '' : 's'} failed` : '';
-    // "new": only questions asked on this night are counted
-    const asked = q ? `${num(q).toLowerCase()} new question${q === 1 ? ' waits' : 's wait'} for you` : '';
+    // "new": only questions asked on this night are counted. On an earlier night they are not new, and may be long over
+    const asked = q ? `${num(q).toLowerCase()} ${questionsSay(v)}` : '';
     const second = x && q ? `${failed} and ${asked}.`
       : q ? `${asked[0].toUpperCase()}${asked.slice(1)}.`
         : x ? `${failed}. ${calm(v)}`
@@ -285,8 +296,8 @@
     const v = {
       open: around.open, still: around.open && stillOpen(around.open), out: outLine(done, around.tasks, around.commits),
       titles: Object.fromEntries(told.filter(([id, t]) => t.title && t.title !== id).map(([id, t]) => [id, t.title])),
-      reach: Object.fromEntries(told.map(([id, t]) => [id, reachOf(t)]).filter(([, r]) => r)),
-      elsewhere: data.elsewhere || 0,
+      reach: Object.fromEntries(told.map(([id, t]) => [id, !byTask.has(id) || isFinished(byTask.get(id)) ? reachOf(t) : sinceOf(t)]).filter(([, r]) => r)),
+      elsewhere: data.elsewhere || 0, now: data.now,
       night: data.night, tonight: data.tonight || null, earlier: data.earlier || null,
       // tonight may have no session yet, and must still be one step away from an earlier night
       later: data.later || (data.tonight && data.night < data.tonight ? data.tonight : null),
@@ -340,7 +351,7 @@
   const hoursApart = (length, width, label) => [30, 60, 120, 180, 360, 720].find(step =>
     step >= (length > 500 ? 120 : length > 240 ? 60 : 30) && step / length * width >= label + 24) || 720;
 
-  const api = { view, step, hours, ranFor, costText, barOf, hm, dur, labelSpot, roomFor, hoursApart, BUDGET };
+  const api = { view, questionsSay, step, hours, ranFor, costText, barOf, hm, dur, labelSpot, roomFor, hoursApart, BUDGET };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);

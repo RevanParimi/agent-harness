@@ -48,7 +48,7 @@ const base = process.argv[1], out = {};
 
   // 0. a computer's menu shows every page whole above what runs, also on a low screen; one that is touched keeps its 40 px and scrolls
   out.menu = {};
-  for (const [w, h, touch] of [[1440, 900], [1440, 789], [1366, 768], [1280, 720], [1024, 768, true]]) {
+  for (const [w, h, touch] of [[1440, 900], [1440, 789], [1366, 768], [1280, 720], [768, 1024, true], [1024, 768, true]]) {
     const c = await browser.newContext({ viewport: { width: w, height: h }, isMobile: !!touch, hasTouch: !!touch, serviceWorkers: 'block' }), m = await c.newPage();
     await m.goto(base); await m.waitForSelector('#page[aria-busy=false]', { state: 'attached' });
     out.menu[`${w}x${h}`] = await m.evaluate(() => {
@@ -275,7 +275,7 @@ class Browser(unittest.TestCase):
             with self.subTest(size):
                 touched = size == "1024x768"
                 self.assertEqual((got["n"], got["reached"]), (len(server.PAGES) + 1, True))
-                self.assertGreaterEqual(got["least"], 40 if touched else 28)
+                self.assertGreaterEqual(got["least"], 40 if touched or size == "768x1024" else 28)
                 self.assertTrue(got["whole"] or touched, got)
 
     def test_the_page_raised_no_error(self):

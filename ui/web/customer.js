@@ -432,7 +432,7 @@ const screens = {
     title: 'Look after your app without a developer',
     body: [p('lead', 'Connect the app you already have. It finds what is wrong, fixes it when you say so, and shows you the proof.'),
       block('Before you connect anything', list([['yes', 'It sees nothing of your app'], ['yes', 'No card for us, and no password to remember'], ['yes', 'Signing in gives it your name and email address, not your code']]))],
-    side: [block('What you get: your app as a map, and what is wrong with it', add(el('div', 'taste'), map({ mail: { text: 1, kind: 'risk' }, report: { text: 2, kind: 'risk' }, data: { text: 3, kind: 'risk' }, shop: { text: 4, kind: 'risk' } }, 'An example of such a map: the parts of an app, with four findings on them'),
+    side: [block('What you get: your app as a map, and what is wrong with it', add(el('div', 'taste'), map({ mail: { text: '!', kind: 'risk' }, report: { text: '!', kind: 'risk' }, data: { text: '!', kind: 'risk' }, shop: { text: '!', kind: 'risk' } }, 'An example of such a map: the parts of an app, with four findings on them'),
         p('fine', 'An example: order emails may not arrive, and nobody hears when something fails.'))),
       block('How you get there', then([['Connect', 'You let it read your app. It can change nothing.'], ['A key for the model', `You get it at Anthropic, with a card there, and pay them for what it uses. The first reading: up to ${J.tokens(J.READ.most)} tokens, ${J.dollars(J.READ.most)}.`], ['It reads', 'About 6 minutes. You can close the page.'], ['You choose', 'It shows what is wrong. You say what comes first, and what it may use.']]))],
     foot: [main('Continue with GitHub', 'github'), quiet('Continue with an email link', 'email')],

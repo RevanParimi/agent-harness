@@ -417,7 +417,7 @@ def needs_you(db: sqlite3.Connection, start: datetime) -> tuple[list[dict], dict
                                     (stamp(start), stamp(start + timedelta(hours=24))))}
     # counted from when the asking session started: its summary's heading time is often minutes later
     later = "SELECT count(*) FROM phases WHERE started > (SELECT started FROM phases WHERE run_id = ?)"
-    open_ones = [{"story": key, "id": row["run_id"], "asked_at": row["ts"], "items": items,
+    open_ones = [{"story": key, "id": row["run_id"], "asked_at": row["ts"], "items": items, "optional": is_optional(items),
                   "since": db.execute(later, (row["run_id"],)).fetchone()[0]}
                  for key, (row, items) in sorted(newest.items(), key=lambda kv: kv[1][0]["ts"])
                  if row["run_id"] in ran and not is_manual(row["title"]) and not is_nothing(items)]
@@ -440,6 +440,12 @@ def first_call_of(db: sqlite3.Connection):
         found = next((ts for ts, session in rows if session in ours), None)
         return parse(found) if found else None
     return ask
+
+
+def is_optional(items: list[str]) -> bool:
+    """Whether a question calls itself so: "(optional, …)" above all of it, or "Optional: …" at the head of everything it asks."""
+    says = lambda text: bool(re.match(r"\(?optional\b", text, re.I))  # noqa: E731
+    return says(items[0]) and (items[0].startswith("(") or all(says(i) or re.match(r"to know\b", i, re.I) for i in items))
 
 
 def paused_in(pauses: list[dict], start: datetime, end: datetime) -> int:

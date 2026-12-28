@@ -51,7 +51,7 @@ h1:focus{outline:none}
 .id{font-size:max(13px,.84em);font-weight:400;color:var(--ink2)}
 #names{display:flex;flex-wrap:wrap;column-gap:22px;font-size:15px;margin:2px 0 -8px}
 #names .nn{white-space:nowrap}
-#names .nn .id{margin-left:3px;display:inline-block}
+#names .nn .id{margin-left:7px;display:inline-block}
 #names .nn:has(.id){margin-right:14px;white-space:normal}      /* a title may be longer than a phone is wide */
 #names .nn:has(.id) button{text-align:left}
 @media (hover:hover) and (pointer:fine){#names .nn:has(.id) button{min-height:28px}}      /* with titles most stand on a line of their own */
@@ -1003,7 +1003,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #rail{padding:24px 8px 0;height:calc(100vh - 24px)}
   #logo{justify-content:center;padding:0 0 20px}
   #logo span{position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap}
-  #menu .pl{position:relative;flex-direction:column;justify-content:center;gap:5px;min-height:60px;padding:0 4px;font-size:14px}
+  #menu .pl{position:relative;flex-direction:column;justify-content:center;gap:3px;min-height:clamp(46px,calc((100vh - 330px)/var(--pages,14) - 2px),60px);padding:0 4px;font-size:14px}      /* all of them in sight on a tablet too */
   #menu .pl b{position:absolute;top:4px;left:calc(50% + 6px);margin:0}
   #later-pages{display:none}
   .aside-link{padding:12px 2px;text-align:center;font-size:14px;overflow-wrap:break-word}

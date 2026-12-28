@@ -7,19 +7,29 @@ and the night brings along what was made last. Until there is any, the page does
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import decisions
 import health
+import night
 import plan
 import receipts
+
+DUE_DAYS = 7               # a check whose last day is no further off stands in the headline
 
 _last: dict[tuple[str, str], dict] = {}
 
 
 def key_of(db: Path, plan_file: Path) -> tuple[str, str]:
     return str(Path(db).resolve()), str(Path(plan_file).resolve())
+
+
+def due_of(checks: list[dict], now: datetime) -> dict | None:
+    """The live checks for the owner whose last day comes within a week, or is over: how many, and the last of those days."""
+    until = (now.astimezone(night.IST).date() + timedelta(days=DUE_DAYS)).isoformat()
+    days = [c["last"] for c in checks if c["yours"] and c["last"] and c["last"] <= until]
+    return {"count": len(days), "by": max(days)} if days else None
 
 
 def make(db: Path, plan_file: Path, places: health.Places, now: datetime | None = None) -> dict:
@@ -31,10 +41,10 @@ def make(db: Path, plan_file: Path, places: health.Places, now: datetime | None 
         tasks = {}
         for t in book.state["tasks"]:
             row = book.rows.get(t["id"])
-            tasks[t["id"]] = {"title": receipts.plain(t.get("title") or "") or None, **{k: row["checks"][k]["state"] if row else None for k in ("tests", "push", "live")}}
+            tasks[t["id"]] = {"title": receipts.plain(t.get("title") or "") or None, "done": stand[t["id"]]["state"] == "done", **{k: row["checks"][k]["state"] if row else None for k in ("tests", "push", "live")}}
         waiting = health.waiting_now(places)
         got = {"tasks": tasks, "commits": waiting and waiting["commits"],
-               "open": {"words": sum(p["state"] == "waits" and p["why"]["kind"] == "you" for p in stand.values()), "checks": sum(c["yours"] for c in checks), "recent": decisions.recent(db, now)}}
+               "open": {"words": sum(p["state"] == "waits" and p["why"]["kind"] == "you" for p in stand.values()), "checks": sum(c["yours"] for c in checks), "recent": decisions.recent(db, now), "due": due_of(checks, now)}}
     except Exception:
         _last.pop(key, None)                 # what was so once is not told as if it still were
         raise

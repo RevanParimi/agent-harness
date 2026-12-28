@@ -424,13 +424,13 @@ class Pauses(Page):
 
 class Around(Page):
     """FIN-1: titles, what went out, and what still waits for the owner (ui/around.py), beside the night's own log."""
-    OPEN = {"words": 1, "checks": 9, "recent": 21}
+    OPEN = {"words": 1, "checks": 9, "recent": 21, "due": {"count": 3, "by": "2027-03-13"}}
 
-    def data(self, *states, open=OPEN, commits=113, ends=None, sessions=None, **more):
+    def data(self, *states, open=OPEN, commits=113, ends=None, sessions=None, done=True, finished=True, **more):
         """One finished task for each (push, live)."""
         ids = [f"WEB-{41 + i}" for i in range(len(states))]
-        runs = sessions or [{**session(f"s{i}", i * 40, i * 40 + 30, story=ident, finished=True), "ends": ends} for i, ident in enumerate(ids)]
-        tasks = {i: {"title": f"The title of {i}", "tests": "run", "push": push, "live": live} for i, (push, live) in zip(ids, states)}
+        runs = sessions or [{**session(f"s{i}", i * 40, i * 40 + 30, story=ident, finished=finished), "ends": ends} for i, ident in enumerate(ids)]
+        tasks = {i: {"title": f"The title of {i}", "done": done, "tests": "run", "push": push, "live": live} for i, (push, live) in zip(ids, states)}
         return {**night(*runs, **more), "tonight": "2027-03-10", "around": {"tasks": tasks, "commits": commits, "open": open}}
 
     def view(self, data, chosen=None):
@@ -472,14 +472,25 @@ class Around(Page):
         got = self.view(self.data(("waits", "waits"), ("pushed", "waits"), ("pushed", "seen"), ("pushed", "failed"), ("nothing", "unknown"), (None, None), ("pushed", "repaired")))["reach"]
         self.assertEqual(got, {"WEB-47": "Repaired since", "WEB-41": "Not out yet", "WEB-42": "Out", "WEB-43": "Seen live", "WEB-44": "Live check failed"})
 
+    def test_a_task_not_finished_that_night_never_reads_out_as_if_it_had_been(self):
+        reach = lambda *states, **more: list(self.view(self.data(*states, finished=False, **more))["reach"].values())  # noqa: E731
+        self.assertEqual(reach(("pushed", "waits"), ("pushed", "seen"), ("pushed", "failed"), ("pushed", "repaired"), ("waits", "waits"), ("nothing", "unknown")),
+                         ["Finished since, out", "Finished since, seen live", "Finished since, live check failed", "Finished and repaired since", "Finished since, not out yet", "Finished since"])
+        self.assertEqual(reach(("pushed", "waits"), ("part", "waits"), ("waits", "waits"), (None, None), done=False),
+                         ["Not finished yet, part of it is out", "Not finished yet, part of it is out", "Not finished yet", "Not finished yet"])
+
     def test_what_still_waits_is_counted_and_the_headline_does_not_say_nothing(self):
         got = self.view(self.data(("waits", "waits")))
         self.assertEqual(got["still"], {"plan": "1 task waits for your word, 9 live checks need you", "recent": "21 recent questions", "tasks": 10})
-        self.assertEqual(got["headline"], "One task finished. One task and nine live checks still wait for you.")
+        self.assertEqual(got["headline"], "One task finished. One task waits for your word, three live checks are due by Saturday.")
         say = lambda **o: self.view(self.data(("waits", "waits"), open={**self.OPEN, **o}))["headline"].split(". ")[1]  # noqa: E731
-        self.assertEqual(say(checks=0), "One task still waits for your word.")
-        self.assertEqual(say(words=0, checks=1), "One live check still needs you.")
-        self.assertEqual(say(words=0), "Nine live checks still need you.")
+        self.assertEqual(say(checks=0, due=None), "One task waits for your word.")
+        self.assertEqual(say(words=2, due=None), "Two tasks wait for your word.")
+        self.assertEqual(say(words=0, due={"count": 1, "by": "2027-03-11"}), "One live check is due today.")
+        self.assertEqual(say(words=0, due={"count": 2, "by": "2027-03-12"}), "Two live checks are due by tomorrow.")
+        self.assertEqual(say(words=0, due={"count": 2, "by": "2027-03-18"}), "Two live checks are due by next Thursday.")
+        self.assertEqual(say(words=0, due={"count": 1, "by": "2027-03-08"}), "One live check is past its day.")
+        self.assertEqual(say(words=0, due=None), "Nothing is due in the next seven days.")
         self.assertEqual(say(words=0, checks=0), "Nothing new needs you.")
 
     def test_a_new_question_comes_before_what_was_open_already(self):
@@ -490,6 +501,13 @@ class Around(Page):
         got = self.view({**self.data(("waits", "waits")), "tonight": "2027-03-14"})
         self.assertEqual(got["headline"], "One task finished. It left no question open.")
         self.assertIsNotNone(got["still"])
+
+    def test_a_question_of_an_earlier_night_does_not_wait_as_if_it_were_new(self):
+        asks = [ASK, ("WEB-45", "2027-03-10T21:00:00Z", "Say yes or no.")]
+        say = lambda needs, **more: self.view({**night(*more.get("runs", [session("a", 0, 30, finished=True)]), needs=needs), "tonight": "2027-03-14"})["headline"]  # noqa: E731
+        self.assertEqual(say(asks), "One task finished. Two questions have no answer on record.")
+        self.assertEqual(say(asks[:1]), "One task finished. One question has no answer on record.")
+        self.assertEqual(say(asks, runs=[session("a", 0, 30, result="failed")]), "No task finished. One session failed and two questions have no answer on record.")
 
     def test_no_line_for_what_is_not_there(self):
         self.assertIsNone(self.view(self.data(("waits", "waits"), open={"words": 0, "checks": 0, "recent": 0}))["still"])

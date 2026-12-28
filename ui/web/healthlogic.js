@@ -148,7 +148,7 @@
     const on = text => dayOf(text) === day;
     const pushes = d.pushes.map((p, n) => pushed(p, n === 0, d)), pauses = d.pauses.map(p => {
       const end = p.going ? d.now : p.end;
-      return { ...p, minutes: Math.round((Date.parse(end) - Date.parse(p.start)) / MIN), when: when(p.start, d.now), again: clock(p.end),
+      return { ...p, minutes: Math.floor(Date.parse(end) / MIN) - Math.floor(Date.parse(p.start) / MIN), when: when(p.start, d.now), again: clock(p.end),
         until: (dayOf(p.end) === dayOf(p.start) ? '' : dayOf(p.end) === today ? 'today, ' : short(dayOf(p.end)) + ', ') + clock(p.end) };
     });
     const v = { day: day || null, now: d.now, today, edges: edges(d), events: rows(d.events, d), pushes, pauses, waiting: d.waiting, restart: sinceRestart(d), counts: Object.fromEntries(Object.keys(TITLE).map(k => [k, d.events.filter(e => e.kind === k).length])),
