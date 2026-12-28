@@ -297,7 +297,7 @@
     const told = Object.entries(around.tasks), done = seen.filter(story => isDone(story)).sort();
     const v = {
       open: around.open, still: around.open && stillOpen(around.open), out: outLine(done, around.tasks, around.commits),
-      titles: Object.fromEntries(told.filter(([id, t]) => t.title && t.title !== id).map(([id, t]) => [id, t.title])),
+      titles: { ...around.names, ...Object.fromEntries(told.filter(([id, t]) => t.title && t.title !== id).map(([id, t]) => [id, t.title])) },
       reach: Object.fromEntries(told.map(([id, t]) => [id, !byTask.has(id) || isDone(id) ? reachOf(t) : sinceOf(t)]).filter(([, r]) => r)),
       elsewhere: data.elsewhere || 0, now: data.now,
       night: data.night, tonight: data.tonight || null, earlier: data.earlier || null,

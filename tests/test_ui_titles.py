@@ -27,7 +27,7 @@ LONG = "The words that let an announcement change the menu are read more exactly
 TITLES = {"WEB-41": "The menu jumps", "API-9": LONG, "WEB-9": LONG}
 
 
-class Sent(Proven):
+class Served(Proven):
     def setUp(self):
         super().setUp()
         around._last.clear()                 # nothing was made ahead: the titles do not wait for that
@@ -46,6 +46,8 @@ class Sent(Proven):
         conn.request("GET", "/" + address)
         return json.loads(conn.getresponse().read())
 
+
+class Sent(Served):
     def test_the_very_first_answer_has_the_titles_of_the_tasks_it_names_and_no_others(self):
         for page in ("sessions", "cost", "decisions"):
             for address in (f"{page}.json?first=1", f"{page}.json"):
@@ -76,6 +78,72 @@ class Sent(Proven):
         self.ask("sessions.json")
         self.plan_is(task("WEB-41", "done", title="The menu stands still"))
         self.assertEqual(self.ask("sessions.json")["titles"], {"WEB-41": "The menu stands still"})
+
+
+class OwnTasks(Served):
+    """The tasks of the harness's own screens are not in the plan: their names stand in that track's list, beside the harness (SCR-16)."""
+    HEAD = "| ID | Name | Task | After | Status |\n|---|---|---|---|---|\n"
+
+    def setUp(self):
+        super().setUp()
+        self.list = self.harness.path.parent / "harness-ui" / "TASKS.md"
+        self.list.parent.mkdir()
+        self.listed("# The list\nWords | with a bar.\n" + self.HEAD + "| API-9 | A shorter `way` in | Build it: a very long story | - | done |\n| WEB-41 | The list's own name | x | - | done |\n")
+
+    def listed(self, text):
+        self.list.write_text(text)
+
+    def titles(self, page="decisions.json"):
+        return self.ask(page)["titles"]
+
+    def test_the_very_first_answer_has_the_titles_of_the_tasks_it_names_and_no_others(self):
+        for page in ("sessions", "cost", "decisions"):
+            for address in (f"{page}.json?first=1", f"{page}.json"):
+                with self.subTest(address):
+                    self.assertEqual(self.titles(address), {"WEB-41": "The menu jumps", "API-9": "A shorter way in"})       # a task of both has the plan's title
+
+    def test_one_session_has_its_tasks_title(self):
+        self.assertEqual([self.ask(f"session.json?id=p{n}")["title"] for n in range(3)], ["The menu jumps", None, "A shorter way in"])
+
+    def test_a_plan_that_cannot_be_read_leaves_the_ids_and_the_page(self):
+        self.plan.write_text("{")
+        self.assertEqual(self.titles(), {"WEB-41": "The list's own name", "API-9": "A shorter way in"})
+
+    def test_only_a_column_called_name_names_a_task(self):
+        row = "| API-9 | {} | - | done |\n"
+        for text in ("| ID | Task | After | Status |\n|---|---|---|---|\n" + row.format("Build it: a very long story"), self.HEAD + "| API-9 |  | Build it | - | done |\n",
+                     self.HEAD + "| API-9 | API-9 | Build it | - | done |\n", self.HEAD + "\n| API-9 | Of no table | x | - | done |\n", self.HEAD + "| API-9 |\n", ""):
+            with self.subTest(text):
+                self.listed(text)
+                self.assertEqual(self.titles(), {"WEB-41": "The menu jumps"})
+
+    def test_a_title_in_the_plan_that_only_repeats_the_id_gives_way_to_the_name(self):
+        self.listed(self.HEAD + "| WEB-43 | The door stays shut | x | - | done |\n")
+        self.assertEqual(self.titles()["WEB-43"], "The door stays shut")
+
+    def test_each_table_has_its_own_columns(self):
+        self.listed("| ID | Task | Status |\n|---|---|---|\n| WEB-1 | words | done |\n\n| ID | Task | Name | Status |\n|---|---|---|---|\n| API-9 | words | The way in | done |\n")
+        self.assertEqual(self.titles()["API-9"], "The way in")
+
+    def test_a_list_that_is_gone_or_no_text_leaves_the_plans_titles(self):
+        self.list.write_bytes(b"\xff\xfe\x00| ID | Name |")
+        self.assertEqual(self.titles(), {"WEB-41": "The menu jumps"})
+        self.list.unlink()
+        self.assertEqual(self.titles(), {"WEB-41": "The menu jumps"})
+
+    def test_a_task_with_words_behind_its_id_is_that_task(self):
+        self.summary("p9", "2025-03-10T18:30:00Z", "API-9R (the screens, by hand) · done", "API-9R (the screens, by hand)", needs="- Blue or green?")
+        self.listed(self.HEAD + "| API-9R | The way in, mended | x | - | done |\n")
+        self.assertEqual(self.titles()["API-9R (the screens, by hand)"], "The way in, mended")
+
+    def test_a_night_has_the_names_of_what_the_plan_does_not_hold_and_no_word_of_how_far_it_is(self):
+        for hour, story in ((14, "API-9"), (15, "WEB-41")):
+            self.phase(story, f"2025-03-10T{hour}:00:00Z", f"2025-03-10T{hour}:30:00Z")
+            self.summary(story, f"2025-03-10T{hour}:30:00Z", f"{story} · implement · light · done", story)
+        self.assertIsNone(self.ask("night.json?night=2025-03-10")["around"])
+        around.make(self.path, self.plan, server.health.Places(self.harness.path, product=self.product.path))
+        got = self.ask("night.json?night=2025-03-10")["around"]
+        self.assertEqual((got["names"], "API-9" in got["tasks"]), ({"API-9": "A shorter way in"}, False))
 
 
 class Sessions(sessions_page.Page):

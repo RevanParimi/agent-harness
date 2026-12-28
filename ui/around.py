@@ -52,23 +52,54 @@ def make(db: Path, plan_file: Path, places: health.Places, now: datetime | None 
     return got
 
 
-def titles_of(plan_file: Path, stories) -> dict[str, str]:
-    """The plan's titles of these tasks, read here and now: that takes a hundredth of a second, so what a page says first has them already and nothing
-    moves when they come. A plan that cannot be read, or that does not know a task, leaves it with its id."""
+def list_of(db: Path) -> Path:
+    """The list of the harness's own screens, which the plan does not hold: it lies beside the harness, whose log this is."""
+    return Path(db).resolve().parent.parent.parent / "harness-ui" / "TASKS.md"
+
+
+def names_in(text: str) -> dict[str, str]:
+    """What a list of tasks calls each of them: its tables' column "Name", wherever it stands. A table without one names none."""
+    out, at = {}, None
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.startswith("|") else []
+        if not cells:
+            at = None                        # the table is over
+        elif cells[0] == "ID":
+            at = cells.index("Name") if "Name" in cells else None
+        elif at is not None and len(cells) > at:
+            out[cells[0]] = receipts.plain(cells[at])
+    return out
+
+
+def titles_of(db: Path, plan_file: Path, stories) -> dict[str, str]:
+    """The titles of these tasks, read here and now from the plan, and from the harness's own list what the plan does not name: that takes a hundredth
+    of a second, so what a page says first has them already and nothing moves when they come. A file that cannot be read, or that does not know a
+    task, leaves it with its id."""
+    known = {}
+    try:
+        known = names_in(list_of(db).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
     try:
         state, _ = plan.read(plan_file)
-        known = {t["id"]: receipts.plain(t.get("title") or "") for t in state["tasks"]}
+        known |= {t["id"]: name for t in state["tasks"] if (name := receipts.plain(t.get("title") or "")) and name != t["id"]}
     except Exception:  # noqa: BLE001 - these pages are of the log: they stand without the plan
-        return {}
-    return {i: known[i] for i in dict.fromkeys(stories) if known.get(i) and known[i] != i}
+        pass
+    out = {}
+    for story in dict.fromkeys(filter(None, stories)):
+        ident = story if story in known else story.split(" (")[0]            # "SCR-10R (harness screens)"
+        if known.get(ident) and known[ident] != ident:
+            out[story] = known[ident]
+    return out
 
 
-def titled(plan_file: Path, got: dict, rows: str) -> dict:
+def titled(db: Path, plan_file: Path, got: dict, rows: str) -> dict:
     """A page's answer with the titles of the tasks its rows name. One that only says "still the same" stays as it is."""
-    return got if got.get("same") else {**got, "titles": titles_of(plan_file, [r.get("story") for r in got[rows]])}
+    return got if got.get("same") else {**got, "titles": titles_of(db, plan_file, [r.get("story") for r in got[rows]])}
 
 
 def of(db: Path, plan_file: Path, stories: list[str | None]) -> dict | None:
     """What was made last, for these tasks. None: nothing yet, or the plan cannot be read."""
     got = _last.get(key_of(db, plan_file))
-    return got and {**got, "tasks": {i: got["tasks"][i] for i in dict.fromkeys(stories) if i in got["tasks"]}}
+    return got and {**got, "tasks": {i: got["tasks"][i] for i in dict.fromkeys(stories) if i in got["tasks"]},
+                    "names": titles_of(db, plan_file, [i for i in stories if i not in got["tasks"]])}         # of these nothing but the name is known

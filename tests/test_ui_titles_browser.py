@@ -101,8 +101,9 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
 
 
 def titled_log(folder: Path) -> tuple[Path, Path, dict]:
-    """The Cost page's log, its two tasks with a title each, each with a recent question and a decision."""
-    path = cost_log(folder)
+    """The Cost page's log, its two tasks with a title each, one from the plan and one from the list of the harness's own screens; each with a recent question and a decision."""
+    (folder / "harness" / "logs").mkdir(parents=True)
+    path = cost_log(folder / "harness" / "logs")
     db = sqlite3.connect(path)
     runs = {}
     for ident, story in db.execute("SELECT id, story FROM summaries ORDER BY ts"):
@@ -116,7 +117,9 @@ def titled_log(folder: Path) -> tuple[Path, Path, dict]:
     db.commit()
     db.close()
     plan = folder / "STATE.json"
-    plan.write_text(json.dumps(state(task(short, "done", title=SHORT), task(long, "done", title=LONG))))
+    plan.write_text(json.dumps(state(task(short, "done", title=SHORT))))
+    (folder / "harness-ui").mkdir()
+    (folder / "harness-ui" / "TASKS.md").write_text(f"| ID | Name | Task | Status |\n|---|---|---|---|\n| {long} | {LONG} | Build it | done |\n")
     return path, plan, {"short": short, "long": long, "shortRun": runs[short], "longRun": runs[long]}
 
 

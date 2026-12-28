@@ -202,13 +202,13 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 self.night_json(parse_qs(url.query).get("night", [None])[0])
             elif url.path == "/sessions.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: around.titled(plan_file, sessionlist.list_data(db, seen, first=first), "sessions"), "The sessions cannot be worked out.")
+                self.answer(lambda: around.titled(db, plan_file, sessionlist.list_data(db, seen, first=first), "sessions"), "The sessions cannot be worked out.")
             elif url.path == "/cost.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: around.titled(plan_file, cost.cost_data(db, seen, first=first), "sessions"), "The cost cannot be worked out.")
+                self.answer(lambda: around.titled(db, plan_file, cost.cost_data(db, seen, first=first), "sessions"), "The cost cannot be worked out.")
             elif url.path == "/decisions.json":
                 seen = parse_qs(url.query).get("seen", [None])[0]
-                self.answer(lambda: around.titled(plan_file, decisions.decisions_data(db, seen, first=first), "entries"), "The decisions cannot be worked out.")
+                self.answer(lambda: around.titled(db, plan_file, decisions.decisions_data(db, seen, first=first), "entries"), "The decisions cannot be worked out.")
             elif url.path == "/summary.json":
                 ident = parse_qs(url.query).get("id", [""])[0]
                 self.answer(lambda: decisions.summary_data(db, ident), "The summary cannot be worked out.")
@@ -294,7 +294,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
 
         def one(self, ident: str) -> dict:
             got = sessionlist.one_data(db, ident)
-            return {**got, "title": around.titles_of(plan_file, [got["story"]]).get(got["story"])}
+            return {**got, "title": around.titles_of(db, plan_file, [got["story"]]).get(got["story"])}
 
         def night_json(self, day: str | None) -> None:
             if day is not None:

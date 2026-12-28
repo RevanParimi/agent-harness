@@ -130,6 +130,11 @@ class Queue(Data):
             ("WEB-90", "A new menu: with pictures", "state", 3, "light"), ("WEB-91", "Pay by card", "state", 5, "decision"),
             ("SCR-90", "Shop window: what a customer sees first, and more words", "screens", None, None), ("SCR-92", "Shelf", "screens", None, None)])
 
+    def test_a_list_with_names_is_asked_for_them_first(self):
+        (self.box.folder / "screens" / "TASKS.md").write_text("| ID | Name | Task | Status |\n|---|---|---|---|\n| SCR-90 | The window of the whole shop: a first look | Shop window: words | todo |\n"
+                                                              "| SCR-92 |  | Shelf | todo |\n")
+        self.assertEqual([s["title"] for s in self.queue()["queue"] if s["id"].startswith("SCR")], ["The window of the whole shop: a first look", None])
+
     def test_a_lists_row_is_cut_to_a_name_that_still_says_something(self):
         for row, name in (("Approvals: what will change, cost, risk, undo; approve or send back", "Approvals: what will change, cost, risk, undo"),
                           ("The same task on every model, by job: tokens, time", "The same task on every model, by job"), ("Till", "Till"),

@@ -452,6 +452,12 @@ class Around(Page):
         data["around"]["tasks"]["WEB-41"]["title"] = "WEB-41"
         self.assertEqual(self.view(data)["titles"], {})
 
+    def test_a_task_the_plan_does_not_hold_has_its_name_and_nothing_is_said_of_how_far_it_is(self):
+        data = self.data(("waits", "waits"), sessions=[session("a", 0, 30, story="WEB-41", finished=True), session("b", 40, 70, story="SCR-9", finished=False)])
+        data["around"]["names"] = {"SCR-9": "The way in"}
+        got = self.view(data)
+        self.assertEqual((got["titles"], got["reach"]), ({"WEB-41": "The title of WEB-41", "SCR-9": "The way in"}, {"WEB-41": "Not out yet"}))
+
     def test_finished_is_not_out(self):
         w, p = ("waits", "waits"), ("pushed", "waits")
         self.assertEqual(self.out(w, w, w), "None of the three is in the live app yet. 113 commits wait.")

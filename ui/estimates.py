@@ -29,6 +29,7 @@ for folder in (HERE, HERE.parent):
     if str(folder) not in sys.path:
         sys.path.append(str(folder))
 
+import around  # noqa: E402
 from points import DB, Unread, points_data  # noqa: E402
 
 try:                            # the estimator's programs stand beside this folder; without them this page alone fails
@@ -84,7 +85,9 @@ def short(text: str) -> str:
 def titles(config: dict) -> dict[str, str]:
     out = {}
     for lane in config.get("lanes", []):
-        for line in est_data.lines(Path(lane["dir"], lane["list"])):
+        rows = est_data.lines(Path(lane["dir"], lane["list"]))
+        out.update({task: name for task, name in around.names_in("\n".join(rows)).items() if name and task not in out})
+        for line in rows:
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
             if line.startswith("|") and len(cells) > 2 and cells[1]:
                 out.setdefault(cells[0], short(cells[1]))

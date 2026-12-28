@@ -204,9 +204,14 @@ the page then shows ids alone and leaves those lines out. The first answer never
 that work: they are read from the plan file at each answer (a hundredth of a second) and come with the rows, already in the first answer of a visit. So nothing is drawn twice and
 nothing moves. Only the tasks the answer names are sent (about 200 titles, 6 KB on the way). A title changed in the plan shows with the log's next reading.
 
+**The harness's own screens are not in the plan** (`list_of`, `names_in`): their names come from that track's list, `harness-ui/TASKS.md` beside the harness's folder, from the column
+"Name" of its tables, at most 60 characters. The plan goes first where both know a task. A row without a name, a table without that column and a list that cannot be read leave the id alone;
+a description is never cut into a name. "SCR-10R (by hand)" is called as SCR-10R is. Tonight has these names under `names`, apart from `tasks`: nothing else is known of such a task, so nothing is
+said of whether it is finished or out. The Estimate page takes the same column first, and only for a list without one the beginning of its words.
+
 ## How a task is called
-- **Its title first, its id small after it** (`Parts.called`; a session with its step: `Parts.named`). By its id alone when the plan has no title for it, or cannot be read: the harness's
-  own screens, watches and triage are not in the plan.
+- **Its title first, its id small after it** (`Parts.called`; a session with its step: `Parts.named`). By its id alone when neither the plan nor the harness's own list has a name
+  for it, or they cannot be read: watches and triage have none.
 - **An id is never broken** at its hyphen ("PR-" on one line, "24" on the next); the step after it may go to the next line. A title and its id stand whole in every row, whatever their length.
 - **On Cost, on a phone**, a name has the row's whole width and its three figures stand under it in columns: beside them a title took six lines.
 - **Inside a sentence** the title stands in quotes and is cut at 60 characters, at a word, when it has more than 70 (`Logic.quoted`); the id then opens the line under the headline. A title that was cut stands whole on
