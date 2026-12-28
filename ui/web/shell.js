@@ -238,8 +238,8 @@ function ahead(page) {
   if (!name || /[?&]session=/.test(asks)) return;
   const address = page === Pages.list[0] ? name + asks : first ? ask(name) : name;
   if (root.First && root.First.address === address) return;           // on its way already
-  root.First = { address, reply: aside(() => fetch(address, { cache: 'no-store', signal: patience(spare) })) };
-  root.First.reply.catch(() => { root.First = null; });
+  const mine = root.First = { address, reply: aside(() => fetch(address, { cache: 'no-store', signal: patience(spare) })) };
+  mine.reply.catch(() => { if (root.First === mine) root.First = null; });
 }
 
 /* Every page reads through this. With `send` it asks for something to be done (the server takes that from this page only). It gives the answer, or fails with words for the owner. `away`: nothing is wrong
@@ -458,6 +458,7 @@ function enter(kept) {
   if (current && current !== next) {
     if (own().close) own().close();
     beside.abort();
+    bringing = root.First = null;          // the page left waits for no script any more, and what it asked for ahead is dropped with it
     for (const [address, one] of going) if (one.extra) going.delete(address);
     beside = new AbortController();
     tip(null);

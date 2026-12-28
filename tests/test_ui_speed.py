@@ -652,7 +652,24 @@ const base = process.argv[1], out = {}, errors = [];
   let_go(); await p.waitForTimeout(400);
   await cost(p); await ready(p);
   out.old = p.asked.filter(a => /cost\.json/.test(a)).length;
+  // and that page is as live as any other: news is asked for when the line is back
+  p.asked.length = 0;
+  await p.evaluate(() => dispatchEvent(new Event('online'))); await p.waitForTimeout(400);
+  out.live = p.asked.filter(a => /cost\.json/.test(a)).length;
   await p.close();
+  // two pages that read the same first, one left for the other while the script comes: the reading was dropped with the first, answered or not
+  out.same = [];
+  for (const slow of [0, 500]) {
+    p = await open('', async p => {
+      await p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); });
+      await p.route('**/sessions.json?first=1', async r => { await new Promise(done => setTimeout(done, slow)); await r.continue().catch(() => {}); });
+    });
+    await p.evaluate(() => Shell.go('sessions')); await p.waitForTimeout(300);
+    await p.evaluate(() => Shell.go('trends')); await p.waitForTimeout(100);
+    let_go(); await ready(p); await p.waitForTimeout(200);
+    out.same.push([p.asked.filter(a => a === 'sessions.json?first=1').length, await said(p), await head(p)]);
+    await p.close();
+  }
 
   // a first answer without its words, as of a long log; `whole` lets the whole one through, `lost` breaks it off
   const lacking = async (at, rows, field, state, more = {}) => open(at, async p => {
@@ -916,6 +933,14 @@ class Browser(unittest.TestCase):
         held, asked, head = self.got["ahead"]
         self.assertEqual((held, asked, head), (["cost.json?first=1"], ["cost.json?first=1"], self.got["other"]))
         self.assertEqual(self.got["old"], 2)                                       # one that was not taken is asked for again
+
+    def test_a_page_left_while_its_script_was_coming_is_live_when_it_is_opened_again(self):
+        self.assertEqual(self.got["live"], 1)
+
+    def test_a_reading_dropped_with_its_page_is_not_given_to_the_next(self):
+        for asked, said, head in self.got["same"]:
+            self.assertEqual((asked, said), (2, ""))
+            self.assertNotRegex(head, "cannot|…$")
 
     def test_the_long_words_of_a_page_left_are_dropped_and_come_the_next_time(self):
         self.assertEqual(self.got["dropped"], ["sessions.json"])
