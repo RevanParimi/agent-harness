@@ -189,6 +189,12 @@ def elsewhere(path: Path, day: str, now: datetime | None = None) -> int:
                for e in entries_of(rows, fate, now or datetime.now(timezone.utc)))
 
 
+def recent(path: Path, now: datetime | None = None) -> int:
+    """How many recent questions have no answer on record, as the headline of Decisions counts them: without those of other chats."""
+    _, rows, fate = read_all(path)
+    return sum(bool(e["asks"]) and e["asks"]["state"] == "open" and not e.get("beside") for e in entries_of(rows, fate, now or datetime.now(timezone.utc)))
+
+
 def parts_of(body: str) -> list[dict]:
     """A summary in its parts: what stands before the first name in bold has no title."""
     lines = re.sub(rf"{night.INLINE}(?=\*\*(?:{night.PARTS}):?\*\*)", "\n", body or "")

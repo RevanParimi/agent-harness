@@ -340,7 +340,7 @@ def phases_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[tu
     return out
 
 
-def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[dict]:
+def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime, pauses: list[dict], now: datetime) -> list[dict]:
     def minute(text: str) -> int:
         return int((parse(text) - start).total_seconds() // 60)
 
@@ -352,6 +352,7 @@ def sessions_of(db: sqlite3.Connection, start: datetime, end: datetime) -> list[
             "id": row["run_id"],
             "start": minute(row["started"]),
             "end": minute(row["ended"]) if row["ended"] else None,
+            "paused": paused_in(pauses, parse(row["started"]), parse(row["ended"]) if row["ended"] else now if told["result"] == "running" else parse(calls[-1][0]) if calls else parse(row["started"])),
             "model": row["model"],
             **told,
             "has_session": row["session_id"] is not None,
@@ -430,22 +431,48 @@ PUSH_ENDS = (              # how a push that began with its suite ended, from th
 PUSH_WAITS = re.compile(r"push: \d+ commit\(s\) (?:of documents only )?wait\b")      # its hour has not come: no try
 
 
-def runs_of(rows) -> tuple[list[dict], list[dict]]:
+def first_call_of(db: sqlite3.Connection):
+    """Asks for the autopilot's first call to a model in a stretch of time, its helpers' too: only that shows that a pause was over."""
+    ours = {r[0] for r in db.execute("SELECT session_id FROM phases UNION SELECT session_id FROM sessions WHERE parent_id IN (SELECT session_id FROM phases)")}
+
+    def ask(after: datetime, before: datetime) -> datetime | None:
+        rows = db.execute("SELECT ts, session_id FROM calls WHERE ts >= ? AND ts < ? ORDER BY ts", (stamp(after), stamp(before)))
+        found = next((ts for ts, session in rows if session in ours), None)
+        return parse(found) if found else None
+    return ask
+
+
+def paused_in(pauses: list[dict], start: datetime, end: datetime) -> int:
+    """How many minutes of this time were a pause, by the clock's whole minutes as every time is written."""
+    whole = lambda t: int(t.timestamp() // 60)  # noqa: E731
+    return sum(max(0, min(whole(end), whole(p["end"])) - max(whole(start), whole(p["start"]))) for p in pauses)
+
+
+def runs_of(rows, first_call=None) -> tuple[list[dict], list[dict]]:
     """Every try to push and every pause for the usage limit in the runner's lines [(when, text)], oldest first.
 
     A try: `began` (its suite), `at` (when it ended), `commits`, `sha`, `behind` (what stayed), `how`: out, failed, closed (the window),
-    held (`why` says it), refused, or None when the lines do not say. A pause: `start`, `end`, `account`."""
+    held (`why` says it), refused, or None when the lines do not say. A pause: `start`, `end`, `account`. The runner writes no line when
+    the work goes on: `first_call` (first_call_of) finds it, and without a call the end is an estimate."""
     tries: list[dict] = []
     pauses: list[dict] = []
     suite: dict | None = None                # the try whose suite runs
-    pause: list[datetime] | None = None      # first retry, last retry
+    pause: list[datetime] | None = None      # when the limit was met, and met again
     account = None
 
     def close(at: datetime | None) -> None:
         nonlocal pause
         if pause:
-            until = pause[1] + timedelta(minutes=LIMIT_RETRY_MIN)
-            pauses.append({"start": pause[0], "end": min(until, at) if at else until, "account": account})
+            until = pause[-1] + timedelta(minutes=LIMIT_RETRY_MIN)
+            until, own = min(until, at) if at else until, []
+            for met, then in zip(pause, [*pause[1:], until]):
+                # the limit's line stands to the minute: a call in that minute is the one that met it
+                end = first_call and first_call(met + timedelta(minutes=1), then) or then
+                if own and own[-1]["end"] == met:
+                    own[-1]["end"] = end
+                else:
+                    own.append({"start": met, "end": end, "account": account})
+            pauses.extend(p for p in own if p["end"] > p["start"])
             pause = None
 
     def ended(at: datetime, how: str | None, **more) -> None:
@@ -473,9 +500,9 @@ def runs_of(rows) -> tuple[list[dict], list[dict]]:
             else:
                 ended(at, None)
         elif text.startswith("usage limit"):
-            if pause and at - pause[1] > timedelta(minutes=LIMIT_RETRY_MIN + 15):
+            if pause and at - pause[-1] > timedelta(minutes=LIMIT_RETRY_MIN + 15):
                 close(None)
-            pause = [pause[0] if pause else at, at]
+            pause = [*(pause or ()), at]
         elif m := re.match(r"(?:phase \d+|runner) started(?:.* account ([ab])\b)?", text):
             if text.startswith("phase"):
                 close(at)
@@ -486,16 +513,22 @@ def runs_of(rows) -> tuple[list[dict], list[dict]]:
     return tries, pauses
 
 
-def events_of(db: sqlite3.Connection, start: datetime, end: datetime) -> tuple[list[dict], list[dict]]:
-    """The night's pushes and usage-limit pauses, in minutes from 18:00."""
+def pauses_of(db: sqlite3.Connection, since: datetime | None = None, until: datetime | None = None) -> tuple[list[dict], list[dict]]:
+    """runs_of() on the log's own copy of the runner's lines, all of them or those of a stretch of time."""
+    rows = db.execute("SELECT ts, text FROM events WHERE source = 'runner' AND ts >= ? AND ts < ? ORDER BY ts",
+                      (stamp(since) if since else "", stamp(until) if until else "~"))
+    return runs_of(((parse(ts), text) for ts, text in rows.fetchall()), first_call_of(db))
+
+
+def events_of(db: sqlite3.Connection, start: datetime, end: datetime, now: datetime) -> tuple[list[dict], list[dict], list[dict]]:
+    """The night's pushes and usage-limit pauses, in minutes from 18:00; and the pauses as they were, also past the night: a session can be in one then."""
     def minute(t: datetime) -> int:
         return max(0, min(MINUTES, int((t - start).total_seconds() // 60)))
 
-    tries, pauses = runs_of((parse(ts), text) for ts, text in db.execute(
-        "SELECT ts, text FROM events WHERE source = 'runner' AND ts >= ? AND ts < ? ORDER BY ts",
-        (stamp(start - timedelta(minutes=PUSH_SUITE_MIN)), stamp(end))))
-    return ([{"start": minute(t["began"]), "end": minute(t["at"]), "commits": t["commits"]} for t in tries if t["how"] == "out" and t["at"] >= start],
-            [{"start": minute(p["start"]), "end": minute(p["end"])} for p in pauses if p["end"] > start and p["start"] < end])
+    tries, pauses = pauses_of(db, start - timedelta(minutes=PUSH_SUITE_MIN), end + timedelta(hours=24))
+    pauses = [{**p, "end": min(p["end"], now)} for p in pauses if p["start"] < now]
+    return ([{"start": minute(t["began"]), "end": minute(t["at"]), "commits": t["commits"]} for t in tries if t["how"] == "out" and start <= t["at"] < end],
+            [{"start": minute(p["start"]), "end": minute(p["end"])} for p in pauses if p["end"] > start and p["start"] < end], pauses)
 
 
 def neighbours(db: sqlite3.Connection, day: str) -> tuple[str | None, str | None]:
@@ -511,8 +544,8 @@ def night_data(path: Path = DB, day: str | None = None, now: datetime | None = N
     start, end = window(day)
     with contextlib.closing(connect(path)) as db:
         db.execute("BEGIN")          # one moment of the log, also while the collector writes
-        sessions = sessions_of(db, start, end)
-        pushes, limits = events_of(db, start, end)
+        pushes, limits, pauses = events_of(db, start, end, now)
+        sessions = sessions_of(db, start, end, pauses, now)
         earlier, later = neighbours(db, day)
         collected = db.execute("SELECT value FROM meta WHERE key = 'last_collect'").fetchone()
         questions, became = needs_you(db, start)

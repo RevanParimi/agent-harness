@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import contextlib
 import functools
 import json
 import os
 import re
+import sqlite3
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -332,6 +334,15 @@ def runner_of(path: Path) -> list[tuple[datetime, str]]:
     return rows
 
 
+def runs_of(log: Path, rows: list[tuple[datetime, str]]) -> tuple[list[dict], list[dict]]:
+    """The tries to push and the pauses. The harness's log knows when the work went on after a pause, as on Tonight; without it the end is an estimate."""
+    try:
+        with contextlib.closing(night.connect(log)) as db:
+            return night.runs_of(rows, night.first_call_of(db))
+    except sqlite3.Error:
+        return night.runs_of(rows)
+
+
 @functools.lru_cache(maxsize=512)
 def commits_between(repo: Path, old: str, new: str) -> int:
     return int(receipts.git(repo, "rev-list", "--count", f"{old}..{new}"))
@@ -359,6 +370,21 @@ def waiting_of(rows: list[tuple[datetime, str]]) -> dict | None:
             return {"commits": int(m[1] or m[2]), "at": night.stamp(when), "documents": "documents only" in text,
                     "why": "code" if "documents only" in text else "tests" if "holds the box" in text else "hours" if "window" in text else None}
     return None
+
+
+def not_sent(waiting: dict | None, own: list[dict]) -> dict | None:
+    """What waits, unless it went out with a session's push."""
+    return None if waiting and any(night.stamp(t["at"]) >= waiting["at"] for t in own) else waiting
+
+
+def waiting_now(places: Places) -> dict | None:
+    """What waits for its hour, for a page that asks nothing else. Not known when the runner's lines or the repository cannot be read."""
+    try:
+        rows = runner_of(places.runner)
+        return not_sent(waiting_of(rows), by_sessions(places.product, night.runs_of(rows)[0]))
+    except Exception as exc:  # noqa: BLE001
+        print(f"health: waiting: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        return None
 
 
 def deploys(places: Places, tries: list[dict]) -> None:
@@ -436,11 +462,10 @@ def health_data(places: Places, now: datetime | None = None) -> dict:
     events, unseen = reading("events", lambda: events_of(places), ([], set()))
     rows = reading("runner", lambda: runner_of(places.runner), [])
     daily = reading("daily", lambda: {m[1]: m for m in map(DAILY.match, places.owner_log.read_bytes().decode("utf-8", "replace").split("\n")) if m}, {})
-    tries, pauses = night.runs_of(rows)
+    tries, pauses = runs_of(places.db, rows)
     waiting = waiting_of(rows)
     own = reading("sent", lambda: by_sessions(places.product, tries), [])
-    if waiting and any(night.stamp(t["at"]) >= waiting["at"] for t in own):
-        waiting = None                       # it went out with a session's push
+    waiting = not_sent(waiting, own)
     tries = sorted(tries + own, key=lambda t: t["began"])
     reading("deploys", lambda: deploys(places, tries), None)
 

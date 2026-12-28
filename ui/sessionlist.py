@@ -143,6 +143,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
         return {"peak": row["context_peak"], "tokens": row["tokens"] + more, "tools": row["tool_calls"],
                 "cost_usd": row["cost_usd"], "helpers": number}
 
+    pauses = night.pauses_of(db)[1]
     out, seen, answers = [], set(), last_answers(db)
     for row, told in (night.phases_of(db, parse(began), now + timedelta(days=1)) if began else []):
         seen.add(row["session_id"])
@@ -150,6 +151,7 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
         out.append({
             "id": row["run_id"], "kind": "phase", "start": row["started"],
             "end": row["ended"] or (real["ended"] if real else None),
+            "paused": paused(pauses, row["started"], row["ended"] or (real["ended"] if real else None)),
             "model": model_of(real["model"])[0] if real and real["model"] else row["model"],
             "story": told["story"], "step": told["step"], "work": told["work"], "result": told["result"],
             "finished": told["finished"], "to_opus": told["to_opus"], "shared": None, "asks": became.get(row["run_id"]), "text": short(told["note"] or FILED.sub("", answers.get(row["session_id"], "")), NOTE),
@@ -162,13 +164,18 @@ def rows_of(db: sqlite3.Connection, now: datetime, collected: str | None) -> lis
         bench = trial.get(ident)
         tasks = started_for(first.get(ident)) if row["kind"] == "manual" else []
         out.append({
-            "id": ident, "kind": row["kind"], "start": row["started"], "end": row["ended"], "model": model_of(row["model"])[0],
+            "id": ident, "kind": row["kind"], "start": row["started"], "end": row["ended"], "paused": 0, "model": model_of(row["model"])[0],
             "story": tasks[0] if len(tasks) == 1 else None, "shared": tasks if len(tasks) > 1 else None,       # of several, whose is not known
             "step": "beside the autopilot" if len(tasks) == 1 else None, "work": "outside" if len(tasks) == 1 else None, "finished": False, "to_opus": False, "asks": None,
             "result": "running" if still_open(row["cost_usd"], row["ended"], collected) else None,
             "text": trial_name(*(bench[k] if bench else None for k in ("run", "step", "folder")), row["project"]) if row["kind"] == "bench"
             else opening(first.get(ident)), **figures(ident)})
     return sorted(out, key=lambda s: (s["start"], s["id"]), reverse=True)
+
+
+def paused(pauses: list[dict], start: str | None, end: str | None) -> int:
+    """Of a phase's time, the minutes it only waited for the usage limit. A chat's own waits are in no log."""
+    return night.paused_in(pauses, parse(start), parse(end)) if start and end else 0
 
 
 def read_list(path: Path, now: datetime) -> tuple[str | None, list[dict]]:
@@ -331,7 +338,7 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
             "id": phase["run_id"] if phase else ident, "kind": "phase" if phase else row["is_a"],
             "start": phase["started"] if phase else row["started"],
             "end": (phase["ended"] if phase else None) or (row["ended"] if row else None),
-            "model": model or (phase["model"] if phase else None), "version": version,
+            "paused": 0, "model": model or (phase["model"] if phase else None), "version": version,
             "effort": (row["effort"] if row else None) or (phase["effort"] if phase else None),
             "account": (row["account"] if row else None) or (phase["account"] if phase else None),
             "has_session": row is not None, "story": None, "step": None, "work": None, "result": None, "finished": False,
@@ -342,6 +349,7 @@ def one_data(path: Path, ident: str, now: datetime | None = None) -> dict:
             began = parse(phase["started"])
             told = next(t for r, t in night.phases_of(db, began, began + timedelta(seconds=1)) if r["run_id"] == phase["run_id"])
             out.update({k: told[k] for k in ("story", "step", "work", "result", "finished", "done_items", "to_opus")})
+            out["paused"] = paused(night.pauses_of(db, began - timedelta(hours=24), parse(out["end"]) if out["end"] else now)[1], out["start"], out["end"])
             out["asks"] = night.needs_you(db, began)[1].get(phase["run_id"])
             out["needs_items"] = asked_by_it(db, phase["run_id"]) if out["asks"] or out["result"] == "you" else []
             if row and not out["done_items"]:

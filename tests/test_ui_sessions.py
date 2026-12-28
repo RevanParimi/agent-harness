@@ -62,6 +62,16 @@ class List(Log):
         self.assertEqual([(s["id"], s["kind"]) for s in got], [("chat", "manual"), ("trial", "bench"), ("p1", "phase")])
         self.assertEqual([s["helpers"] for s in got], [1, 0, 0])
 
+    def test_a_phase_says_how_much_of_it_was_a_pause_for_the_usage_limit_and_a_chat_beside_it_does_not(self):
+        self.phase("p1", "2027-03-10T14:00:00Z", "2027-03-10T17:00:00Z")
+        self.phase("p2", "2027-03-10T17:10:00Z", "2027-03-10T17:40:00Z")
+        self.session("chat", start="2027-03-10T14:00:00Z", end="2027-03-10T17:00:00Z")
+        for hour in ("14:20", "14:50"):
+            self.event(f"2027-03-10T{hour}:00Z", "usage limit; trying again in 30 min")
+        self.add("calls", session_id="s-p1", call_id="c", n=1, ts="2027-03-10T15:05:00Z", input=9)
+        self.assertEqual({s["id"]: s["paused"] for s in self.all()}, {"p1": 45, "p2": 0, "chat": 0})
+        self.assertEqual([self.one(i)["paused"] for i in ("p1", "p2", "chat")], [45, 0, 0])
+
     def test_a_helper_of_a_trial_is_a_helper_though_the_log_calls_it_a_trial(self):
         self.session("trial", kind="bench")
         self.session("trial.h", kind="bench", parent_id="trial", input=1000, cost_usd=None, end="2027-03-11T03:49:00Z")

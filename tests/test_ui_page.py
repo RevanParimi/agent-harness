@@ -364,6 +364,146 @@ class Filters(Page):
         self.assertEqual([(s["id"], s["hit"]) for s in got["bars"]], [("a", False), ("b", True), ("c", False)])
 
 
+class Pauses(Page):
+    """FIN-1: while the autopilot waits for the usage limit nobody works, though its session stays open."""
+    PAUSE = {"start": 30, "end": 270}
+
+    def data(self, **more):
+        a = {**session("a", 0, 300, cost=6.0, tools=60, context=[[10, 90000], [280, 150000]]), "paused": 240}
+        return night(a, session("b", 310, 340, story="WEB-42", cost=1.0), limits=[self.PAUSE], **more)
+
+    def view(self, data, chosen=None):
+        return self.call("view", data, chosen or {})
+
+    def test_the_pause_is_not_counted_as_work(self):
+        got = self.view(self.data())
+        self.assertEqual((got["busy"], got["paused"]), (90, 240))
+        self.assertAlmostEqual(got["rings"]["working"], 90 / 840)
+        self.assertTrue(got["subLine"].startswith("2 sessions, 1h 30m of work, 4h paused for the usage limit."), got["subLine"])
+
+    def test_a_session_says_what_it_worked_and_what_it_waited(self):
+        a = self.view(self.data())["sessions"][0]
+        self.assertEqual((a["ran"], a["paused"], a["worked"]), (300, 240, 60))
+        self.assertEqual(self.call("ranFor", a), "5h, 4h of it paused")
+        self.assertEqual(self.call("ranFor", self.view(self.data())["sessions"][1]), "30m")
+
+    def test_a_night_without_a_pause_says_nothing_of_one(self):
+        got = self.view(night(session("a", 0, 30)))
+        self.assertEqual(got["paused"], 0)
+        self.assertNotIn("paused", got["subLine"])
+
+    def test_the_cost_stands_still_while_nothing_runs(self):
+        got = self.view(self.data())
+        # slots are an hour apart: 60, 120, 180 and 240 lie in the pause, 300 is the end of the session
+        self.assertEqual([round(c, 6) for c in got["costLine"][:7]], [0, 3, 3, 3, 3, 6, 7])
+
+    def test_hours_inside_the_pause_hold_no_cost_and_no_work(self):
+        got = self.view(self.data(), {"a": 60, "b": 180})
+        self.assertEqual((got["busy"], got["paused"], got["cost"], got["rings"]["working"]), (0, 120, 0, 0))
+
+    def test_hours_that_cut_only_the_pause_hold_the_whole_cost(self):
+        (a,) = self.view(self.data(), {"a": 0, "b": 305})["sessions"]
+        self.assertEqual((a["cost"], a["part"]), (6.0, False))
+        (a,) = self.view(self.data(), {"a": 100, "b": 305})["sessions"]
+        self.assertEqual((a["cost"], a["part"], a["minutes"]), (3.0, True, 30))
+
+    def test_a_session_that_only_waited_costs_where_it_began(self):
+        data = night({**session("a", 40, 200, cost=0.5), "paused": 160}, limits=[self.PAUSE])
+        self.assertEqual((self.view(data)["cost"], self.view(data)["busy"], self.view(data)["costLine"][-1]), (0.5, 0, 0.5))
+        self.assertEqual(self.view(data, {"a": 0, "b": 60})["cost"], 0.5)
+        self.assertEqual(self.view(data, {"a": 60, "b": 180})["cost"], 0)
+
+    def test_a_filter_counts_only_the_pause_of_the_sessions_in_view(self):
+        self.assertIn("30m of work, filtered", self.view(self.data(), {"story": "WEB-42"})["subLine"])
+        self.assertIn("1h of work, 4h paused for the usage limit, filtered", self.view(self.data(), {"story": "WEB-41"})["subLine"])
+
+    def test_a_pause_between_two_sessions_counts_too(self):
+        got = self.view(night(session("a", 0, 30), session("b", 270, 300), limits=[self.PAUSE]))
+        self.assertEqual((got["busy"], got["paused"]), (60, 240))
+
+
+class Around(Page):
+    """FIN-1: titles, what went out, and what still waits for the owner (ui/around.py), beside the night's own log."""
+    OPEN = {"words": 1, "checks": 9, "recent": 21}
+
+    def data(self, *states, open=OPEN, commits=113, ends=None, sessions=None, **more):
+        """One finished task for each (push, live)."""
+        ids = [f"WEB-{41 + i}" for i in range(len(states))]
+        runs = sessions or [{**session(f"s{i}", i * 40, i * 40 + 30, story=ident, finished=True), "ends": ends} for i, ident in enumerate(ids)]
+        tasks = {i: {"title": f"The title of {i}", "tests": "run", "push": push, "live": live} for i, (push, live) in zip(ids, states)}
+        return {**night(*runs, **more), "tonight": "2027-03-10", "around": {"tasks": tasks, "commits": commits, "open": open}}
+
+    def view(self, data, chosen=None):
+        return self.call("view", data, chosen or {})
+
+    def out(self, *states, **more):
+        return self.view(self.data(*states, **more))["out"]
+
+    def test_nothing_is_said_of_all_this_while_it_is_not_known(self):
+        got = self.view(night(session("a", 0, 30, finished=True)))
+        self.assertEqual((got["out"], got["still"], got["titles"]), (None, None, {}))
+        self.assertEqual(got["headline"], "One task finished. Nothing new needs you.")
+
+    def test_a_task_has_its_title(self):
+        self.assertEqual(self.view(self.data(("waits", "waits")))["titles"], {"WEB-41": "The title of WEB-41"})
+
+    def test_a_title_that_says_only_the_name_is_none(self):
+        data = self.data(("waits", "waits"))
+        data["around"]["tasks"]["WEB-41"]["title"] = "WEB-41"
+        self.assertEqual(self.view(data)["titles"], {})
+
+    def test_finished_is_not_out(self):
+        w, p = ("waits", "waits"), ("pushed", "waits")
+        self.assertEqual(self.out(w, w, w), "None of the three is in the live app yet. 113 commits wait.")
+        self.assertEqual(self.out(w, w, commits=1), "Neither of the two is in the live app yet. 1 commit waits.")
+        self.assertEqual(self.out(w, commits=None), "It is not in the live app yet.")
+        self.assertEqual(self.out(w, p, ("part", "waits")), "Two of the three are not in the live app yet. 113 commits wait.")
+        self.assertEqual(self.out(p, p, p), "All three went out.")
+        self.assertEqual(self.out(p, ("pushed", "seen")), "Both went out.")
+        self.assertEqual(self.out(p), "It went out.")
+
+    def test_what_never_runs_in_the_live_app_is_not_missed_there(self):
+        self.assertIsNone(self.out(("waits", "unneeded")))
+        self.assertEqual(self.out(("waits", "unneeded"), ("waits", "waits"), ("branch", "waits")), "Two of the three are not in the live app yet. 113 commits wait.")
+        self.assertIsNone(self.out(("pushed", "unneeded"), ("pushed", "waits")), "the whole is not known to be out")
+        self.assertIsNone(self.out(("nothing", "unknown")))
+
+    def test_each_task_says_how_far_out_it_is(self):
+        got = self.view(self.data(("waits", "waits"), ("pushed", "waits"), ("pushed", "seen"), ("pushed", "failed"), ("nothing", "unknown"), (None, None)))["reach"]
+        self.assertEqual(got, {"WEB-41": "Not out yet", "WEB-42": "Out", "WEB-43": "Seen live", "WEB-44": "Live check failed"})
+
+    def test_what_still_waits_is_counted_and_the_headline_does_not_say_nothing(self):
+        got = self.view(self.data(("waits", "waits")))
+        self.assertEqual(got["still"], {"plan": "1 task waits for your word, 9 live checks need you", "recent": "21 recent questions", "tasks": 10})
+        self.assertEqual(got["headline"], "One task finished. One task and nine live checks still wait for you.")
+        say = lambda **o: self.view(self.data(("waits", "waits"), open={**self.OPEN, **o}))["headline"].split(". ")[1]  # noqa: E731
+        self.assertEqual(say(checks=0), "One task still waits for your word.")
+        self.assertEqual(say(words=0, checks=1), "One live check still needs you.")
+        self.assertEqual(say(words=0), "Nine live checks still need you.")
+        self.assertEqual(say(words=0, checks=0), "Nothing new needs you.")
+
+    def test_a_new_question_comes_before_what_was_open_already(self):
+        got = self.view(self.data(("waits", "waits"), needs=[ASK]))
+        self.assertEqual(got["headline"], "One task finished. One new question waits for you.")
+
+    def test_an_earlier_night_speaks_of_itself_only(self):
+        got = self.view({**self.data(("waits", "waits")), "tonight": "2027-03-14"})
+        self.assertEqual(got["headline"], "One task finished. It left no question open.")
+        self.assertIsNotNone(got["still"])
+
+    def test_no_line_for_what_is_not_there(self):
+        self.assertIsNone(self.view(self.data(("waits", "waits"), open={"words": 0, "checks": 0, "recent": 0}))["still"])
+        self.assertEqual(self.view(self.data(("waits", "waits"), open={"words": 0, "checks": 0, "recent": 1}))["still"], {"plan": None, "recent": "1 recent question", "tasks": 0})
+
+    def test_a_condition_that_was_met_is_dropped(self):
+        words = "accepted if tonight's full suite passes"
+        ends = lambda *state, **more: self.view(self.data(state, ends=more.get("ends", words)))["all"][0]["ends"]  # noqa: E731
+        self.assertEqual(ends("pushed", "waits"), "accepted")
+        self.assertEqual(ends("waits", "waits"), words, "the suite before the push is still to run")
+        self.assertEqual(ends("pushed", "waits", ends="built, waits for its review"), "built, waits for its review")
+        self.assertEqual(ends("pushed", "waits", ends="accepted if the owner agrees"), "accepted if the owner agrees")
+
+
 class EdgesOfTheFilter(Page):
     """Found by the second check of slice 3."""
     def view(self, data, chosen=None):

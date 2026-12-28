@@ -537,6 +537,60 @@ class Events(Base):
         self.event("2027-03-11T00:00:00Z", "usage limit; trying again in 30 min")
         self.assertEqual(self.read()["limits"], [{"start": 450, "end": 530}, {"start": 690, "end": 720}])
 
+    def limit(self, *times):
+        for ts in times:
+            self.event(f"2027-03-{ts}:00Z", "usage limit; trying again in 30 min")
+
+    def call(self, ts, session="s-p1", n=1):
+        self.add("calls", session_id=session, call_id=f"c-{ts}", n=n, ts=f"2027-03-{ts}Z", input=1000)
+
+    def test_a_pause_ends_at_the_first_call_to_a_model_after_the_retry(self):
+        self.phase("p1", "2027-03-10T13:30:00Z", "2027-03-10T15:30:00Z")
+        self.limit("10T14:00", "10T14:30")
+        self.call("10T14:00:40")                     # in the limit's own minute: the one that was refused, or just before it
+        self.call("10T14:48:10")
+        got = self.read()
+        self.assertEqual(got["limits"], [{"start": 90, "end": 138}])
+        self.assertEqual(got["sessions"][0]["paused"], 48)
+
+    def test_work_between_two_limits_is_no_pause(self):
+        self.phase("p1", "2027-03-10T13:30:00Z", "2027-03-10T15:30:00Z")
+        self.limit("10T14:00", "10T14:30")
+        self.call("10T14:10:00")
+        got = self.read()
+        self.assertEqual(got["limits"], [{"start": 90, "end": 100}, {"start": 120, "end": 150}])
+        self.assertEqual(got["sessions"][0]["paused"], 40)
+
+    def test_a_chats_call_does_not_end_the_autopilots_pause_and_a_helpers_does(self):
+        self.phase("p1", "2027-03-10T13:30:00Z", "2027-03-10T15:30:00Z")
+        self.add("sessions", session_id="chat", kind="manual")
+        self.add("sessions", session_id="helper", kind="subagent", parent_id="s-p1")
+        self.limit("10T14:00")
+        self.call("10T14:05:00", "chat")
+        self.assertEqual(self.read()["limits"], [{"start": 90, "end": 120}])
+        self.call("10T14:12:00", "helper")
+        self.assertEqual(self.read()["limits"], [{"start": 90, "end": 102}])
+
+    def test_a_session_knows_its_whole_pause_also_past_the_night(self):
+        self.phase("p1", "2027-03-11T02:00:00Z", "2027-03-11T04:00:00Z")       # 07:30 to 09:30
+        self.phase("p0", "2027-03-11T01:00:00Z", "2027-03-11T01:30:00Z")
+        self.limit("11T02:20", "11T02:50")
+        self.call("11T03:10:00")
+        got = self.read(now="2027-03-11T06:00:00Z")
+        self.assertEqual(got["limits"], [{"start": 830, "end": 840}])
+        self.assertEqual({s["id"]: s["paused"] for s in got["sessions"]}, {"p0": 0, "p1": 50})
+
+    def test_a_pause_that_still_goes_on_counts_up_to_now(self):
+        self.phase("p1", "2027-03-10T13:30:00Z", None, status=None, cost=None)
+        self.limit("10T14:00")
+        got = self.read(now="2027-03-10T14:12:00Z")
+        self.assertEqual((got["limits"], got["sessions"][0]["paused"]), ([{"start": 90, "end": 102}], 12))
+
+    def test_a_push_that_went_out_after_eight_is_not_this_nights(self):
+        self.event("2027-03-11T02:00:00Z", "push: full suite on abc1234 before pushing 3 commit(s)")
+        self.event("2027-03-11T02:40:00Z", "pushed 3 commit(s) (abc1234)")
+        self.assertEqual(self.read()["pushes"], [])
+
 
 class ReadOnly(Base):
     def test_reading_changes_nothing_and_cannot(self):

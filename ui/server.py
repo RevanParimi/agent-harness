@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import alerts  # noqa: E402
+import around  # noqa: E402
 import cost  # noqa: E402
 import decisions  # noqa: E402
 import estimates  # noqa: E402
@@ -300,7 +301,7 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                     return
             def work() -> dict:
                 got = night.night_data(db, day)
-                return {**got, "elsewhere": decisions.elsewhere(db, got["night"])}
+                return {**got, "elsewhere": decisions.elsewhere(db, got["night"]), "around": around.of(db, plan_file, [s["story"] for s in got["sessions"]])}
 
             self.answer(work, "The night cannot be worked out.")
 
@@ -355,6 +356,11 @@ def read_ahead(works: list, look, every: float = AHEAD_S, stop: threading.Event 
             return
 
 
+def changed(path: Path) -> float | None:
+    """When a file was last written; one that is gone is a change too."""
+    return path.stat().st_mtime if path.exists() else None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Serve the harness's Tonight page on this machine.")
     ap.add_argument("--port", type=int, default=PORT)
@@ -365,10 +371,11 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     httpd = make_server(args.port, db=args.db, font=args.font, plan_file=args.plan, estimator=args.estimator)
     db = args.db
-    works = [lambda: night.night_data(db), lambda: decisions.decisions_data(db), lambda: sessionlist.list_data(db), lambda: cost.cost_data(db),
-             lambda: receipts.receipts_data(db, args.plan), lambda: health.health_data(health.Places(db.parent.parent, product=receipts.root_of(args.plan))),
+    places = health.Places(db.parent.parent, product=receipts.root_of(args.plan))
+    works = [lambda: night.night_data(db), lambda: around.make(db, args.plan, places), lambda: decisions.decisions_data(db), lambda: sessionlist.list_data(db), lambda: cost.cost_data(db),
+             lambda: receipts.receipts_data(db, args.plan), lambda: health.health_data(places),
              lambda: rules.rules_data(rules.Places(db.parent.parent, receipts.root_of(args.plan)))]
-    threading.Thread(target=read_ahead, args=(works, lambda: night.mark(db)), daemon=True).start()
+    threading.Thread(target=read_ahead, args=(works, lambda: (night.mark(db), changed(args.plan), changed(places.runner))), daemon=True).start()
     print(f"Tonight page on http://127.0.0.1:{httpd.server_address[1]}/", flush=True)
     try:
         httpd.serve_forever()

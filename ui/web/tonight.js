@@ -15,6 +15,9 @@ let data = null, view = null, drawChart = null, opener = null;
 
 const taskName = s => s.story || 'Task not recorded';
 const sessionName = s => s.step ? `${taskName(s)}, ${s.step}` : taskName(s);
+const titleOf = story => (story && view.titles[story]) || null;       // the plan's name for a task; null: it has none, or is not known yet
+/* a task by its title with the id small after it, or by its id alone; `more` goes with the id */
+const called = (story, id = story) => titleOf(story) ? [titleOf(story), el('small', 'id', id)] : [id];
 /* "Review by Opus", or what of it the log holds */
 const whoDid = s => {
   const model = s.model === 'unknown' ? '' : nameOf('model', s.model);
@@ -33,10 +36,11 @@ const segmented = (options, current, pick, label) => Parts.segmented(options, cu
 
 function tip(session, x, y) {
   if (!session) { Parts.tip(null); return; }
-  const parts = [hm(session.t0), dur(session.ran), (RESULT[session.result] || session.result).toLowerCase()];
+  const parts = [hm(session.t0), Logic.ranFor(session), (RESULT[session.result] || session.result).toLowerCase()];
   if (session.cost != null) parts.push(Logic.costText(session) + (session.part ? ' in these hours' : ''));
   if (session.peak != null) parts.push(session.peak + 'K context');
-  Parts.tip(sessionName(session), parts.join(', '), x, y);
+  const title = titleOf(session.story);
+  Parts.tip(title || sessionName(session), (title ? sessionName(session) + ' · ' : '') + parts.join(', '), x, y);
 }
 
 /* ---------- one session in detail ---------- */
@@ -111,7 +115,9 @@ function detail() {
   if (asks || tasks) {
     back.dataset.k = 'd:back';
     top.append(back);
-    root.append(top, el('h2', '', asks ? 'Needs you' : chosen.tasks === ALL ? count(view.done.length + view.notDone.length, 'task') : chosen.tasks), ...(asks ? [...questionsInFull().children] : tasks));
+    const h = el('h2');
+    h.append(...(asks ? ['Needs you'] : chosen.tasks === ALL ? [count(view.done.length + view.notDone.length, 'task')] : called(chosen.tasks)));
+    root.append(top, h, ...(asks ? [...questionsInFull().children] : tasks));
     root.scrollTop = same ? scrolled : 0;
     return;
   }
@@ -127,12 +133,14 @@ function detail() {
   const result = el('p');
   result.append(badgeOf(s));
   const when = s.result === 'running' ? `since ${hm(s.t0)}` : `${hm(s.t0)} to ${hm(s.endAt)}`;
-  root.append(top, result, el('h2', '', sessionName(s)), el('p', 'mut', `${whoDid(s)}, ${when}`));
+  const name = el('h2');
+  name.append(...called(s.story, sessionName(s)));
+  root.append(top, result, name, el('p', 'mut', `${whoDid(s)}, ${when}${s.paused ? `, ${dur(s.paused)} of it paused for the usage limit` : ''}`));
   if (s.toOpus) root.append(el('p', 'mut', 'The work needed Opus, so it was handed to the next session.'));
 
   const figures = el('dl', 'dnum');
   for (const [value, name] of [
-    [dur(s.ran), s.result === 'running' ? 'so far' : 'worked'],
+    [dur(s.worked), s.result === 'running' ? 'so far' : 'worked'],
     [s.cost != null ? money(s.cost) : s.result === 'running' ? 'Not yet' : 'Not recorded', 'at API prices'],
     [s.peak != null ? s.peak + 'K' : 'Not recorded', 'highest context'],
     [s.tools != null ? String(s.tools) : 'Not recorded', 'tool calls'],
@@ -155,6 +163,7 @@ function detail() {
   const whole = button('dall', 'See what filled it', () => Shell.visit('sessions?session=' + encodeURIComponent(s.id), { state: { from: 'tonight' } }));
   whole.dataset.k = 'd:whole';
   if (s.peak != null) root.append(whole);
+  if (view.reach[s.story]) root.append(receipt(s.story, 'dall', `${view.reach[s.story]}: see its receipt`));
 
   const siblings = view.all.filter(x => s.story && x.story === s.story).length;
   if (siblings > 1 && filter.story !== s.story && chosen.tasks !== s.story) {
@@ -172,7 +181,24 @@ function detail() {
   root.scrollTop = same ? scrolled : 0;
 }
 
+/* how far out a task is, and the way to all that shows it */
+function receipt(story, look, text) {
+  const b = button(look, text, () => Shell.visit('proof?task=' + encodeURIComponent(story), { state: { from: 'tonight' } }));
+  b.dataset.k = 'receipt:' + story;
+  return b;
+}
+
 /* ---------- the page ---------- */
+
+/* what waits from any night, with the way to it: always there, or a night without a question would read as "nothing to do" */
+function stillOpen() {
+  if (!view.still) return '';
+  const p = el('p', 'still'), way = (k, text, to) => { const b = button('quiet', text, () => Shell.visit(to, { state: { from: 'tonight' } })); b.dataset.k = 'still:' + k; return b; };
+  p.append(el('span', '', 'Still open:'));
+  if (view.still.plan) p.append(way('plan', view.still.plan, 'tasks'));
+  if (view.still.recent) p.append(way('recent', view.still.recent, 'decisions'));
+  return p;
+}
 
 function needsYou() {
   const q = view.questions, p = el('section', 'p' + (q.length ? '' : ' calm'));
@@ -182,7 +208,7 @@ function needsYou() {
   const others = view.elsewhere ? button('quiet', `${count(view.elsewhere, 'question')} from other sessions`, () => Shell.visit('decisions?night=' + view.night, { state: { from: 'tonight', list: 'asks' } })) : '';
   if (others) others.dataset.k = 'elsewhere';
   if (!q.length) {
-    p.append(el('p', 't', others ? 'The autopilot asks nothing new' : 'Nothing new needs you'), el('p', 'mut', others ? `${view.elsewhere > 1 ? 'Others have' : 'One other has'} no answer on record.` : 'No question from this night is open. Earlier nights are not counted.'), others);
+    p.append(el('p', 't', others ? 'The autopilot asks nothing new' : 'Nothing new needs you'), el('p', 'mut', others ? `${view.elsewhere > 1 ? 'Others have' : 'One other has'} no answer on record.` : 'No question from this night is open.' + (view.open ? '' : ' Earlier nights are not counted.')), others, stillOpen());
     return p;
   }
   const open = chosen.allQuestions && !Shell.phone();
@@ -196,7 +222,7 @@ function needsYou() {
   });
   b.dataset.k = 'questions';
   b.setAttribute('aria-expanded', open);
-  p.append(b, others);
+  p.append(b, others, stillOpen());
   return p;
 }
 
@@ -207,7 +233,9 @@ function questionsInFull() {
   box.setAttribute('aria-label', 'Every question in full');
   for (const one of view.questions) {
     const d = el('div', 'q'), head = el('p'), ul = el('ul');
-    head.append(el('strong', '', one.story), el('span', 'mut', ' ' + askedWhen(one)));
+    const name = el('strong');
+    name.append(...called(one.story));
+    head.append(name, el('span', 'mut', ' ' + askedWhen(one)));
     for (const item of one.items) ul.append(el('li', '', item));
     d.append(head, ul);
     if (view.all.some(s => s.id === one.id)) {
@@ -248,9 +276,9 @@ function failed() {
 
 /* a session's name as a button, so the keyboard can open it too (the click reaches the card around it) */
 function opens(tag, s, where) {
-  const title = el(tag), b = button('open', sessionName(s), null);
+  const [name, id] = called(s.story, sessionName(s)), title = el(tag), b = button('open', name, null);
   b.dataset.k = `open:${where}:${s.id}`;
-  title.append(b);
+  title.append(b, id || '');
   return title;
 }
 
@@ -416,20 +444,6 @@ function chart(canvas, budgetKey) {
       g.fillStyle = '#655F80'; g.textAlign = 'left';
       g.fillText(text, a, 12);
     };
-    for (const pause of view.limits) {
-      const a = X(Math.max(from, pause.start)), b = X(Math.min(to, pause.end));
-      if (b - a < 4) continue;
-      g.fillStyle = '#F5F2FB';
-      g.beginPath(); g.roundRect(a, top, b - a, base - top, 10); g.fill();
-      if (b - a > 58) {
-        g.fillStyle = '#655F80'; g.textAlign = 'center';
-        g.fillText('Paused', (a + b) / 2, (top + base) / 2 - 9);
-        g.fillText(dur(pause.end - pause.start), (a + b) / 2, (top + base) / 2 + 9);
-      } else {
-        const text = 'Paused ' + dur(pause.end - pause.start);
-        above(text, (a + b) / 2 - g.measureText(text).width / 2);
-      }
-    }
     if (now != null) {
       g.setLineDash([3, 4]); g.strokeStyle = '#655F80'; g.lineWidth = 1.2;
       g.beginPath(); g.moveTo(now, 22); g.lineTo(now, base); g.stroke(); g.setLineDash([]);
@@ -466,6 +480,30 @@ function chart(canvas, budgetKey) {
         g.fillStyle = '#fff'; g.fillRect(x, Y(BUDGET / max) - 1, w, 2);
         g.restore();
       }
+      g.globalAlpha = 1;
+    }
+    // over the bars: a session stays open through a pause, and nobody works in it. Its outline still shows that it was open
+    const quiet = [];
+    for (const pause of view.limits) {
+      const a = X(Math.max(from, pause.start)), b = X(Math.min(to, pause.end));
+      if (b - a < 4) continue;
+      g.fillStyle = 'rgba(245,242,251,.86)';
+      g.beginPath(); g.roundRect(a, top, b - a, base - top, Math.min(10, (b - a) / 2)); g.fill();
+      if (b - a > 58) {
+        let y = (top + base) / 2;
+        if (tag && tag.area[0] < (a + b) / 2 + 34 && tag.area[2] > (a + b) / 2 - 34 && Math.abs(tag.y - y) < 34) y = tag.y < y ? tag.y + 36 : tag.y - 36;
+        g.fillStyle = '#4A4466'; g.textAlign = 'center';
+        g.fillText('Paused', (a + b) / 2, y - 9);
+        g.fillText(dur(pause.end - pause.start), (a + b) / 2, y + 9);
+        quiet.push([(a + b) / 2 - 34, y - 18, (a + b) / 2 + 34, y + 18]);
+      } else {
+        const text = 'Paused ' + dur(pause.end - pause.start);
+        above(text, (a + b) / 2 - g.measureText(text).width / 2);
+      }
+    }
+    for (const s of drawn) {
+      const [x, w] = box(s), y = base - height(s);
+      g.globalAlpha = focus && focus.id !== s.id ? .34 : 1;
       if (s.hit && marked(s) && !(focus && focus.id === s.id)) {
         const cx = x + w / 2, cy = y - 13;
         g.beginPath(); g.arc(cx, cy, 9, 0, 7);
@@ -482,7 +520,7 @@ function chart(canvas, budgetKey) {
       g.beginPath(); g.moveTo(left, Y(BUDGET / max)); g.lineTo(W - right, Y(BUDGET / max)); g.stroke(); g.setLineDash([]);
       g.font = '500 13px F, system-ui, sans-serif';
       const text = `Budget ${BUDGET}K`, w = g.measureText(text).width, y = Y(BUDGET / max) - 11;
-      const taken = tag ? [tag.area] : [];
+      const taken = [...quiet, ...(tag ? [tag.area] : [])];
       for (const s of drawn) {
         const [x, wide] = box(s), tip = base - height(s);
         taken.push([x, tip, x + wide, base]);
@@ -560,7 +598,7 @@ function sessionList() {
     card.style.setProperty('--c', paint(s.result));
     card.onclick = () => openSession(s.id, `open:card:${s.id}`);
     const row = el('div', 'r');
-    row.append(badgeOf(s), `${hm(s.t0)}, ${dur(s.ran)}`, el('em', '', Logic.costText(s) || (s.result === 'running' ? '' : 'cost not recorded')));
+    row.append(badgeOf(s), `${hm(s.t0)}, ${Logic.ranFor(s)}`, el('em', '', Logic.costText(s) || (s.result === 'running' ? '' : 'cost not recorded')));
     card.append(row, opens('strong', s, 'card'));
     if (s.note) card.append(el('p', 'note clamp', s.note));
     card.append(el('div', 'r', whoDid(s)));
@@ -585,7 +623,9 @@ function namesInFull() {
   const row = (k, act, name, did, sub) => {
     const b = button('tk', null, act);
     b.dataset.k = k;
-    b.append(el('span', 'name', name), ...(did ? [el('span', 'told2', did)] : []), el('span', 'sub', sub));
+    const n = el('span', 'name');
+    n.append(...[].concat(name));
+    b.append(n, ...(did ? [el('span', 'told2', did)] : []), el('span', 'sub', sub));
     return b;
   };
   const its = chosen.tasks === ALL ? [] : own(chosen.tasks);
@@ -598,7 +638,10 @@ function namesInFull() {
     for (const story of list) {
       const of = own(story), last = of.findLast(s => s.did.length), ends = of.at(-1).ends;
       // "Finished the first part" under "Not finished" reads as a contradiction, and so does "Started it" under "Finished": how it ended stands with it
-      all.push(row('task:' + story, () => into(of.length > 1 ? { tasks: story } : { open: of[0].id }), story, last && last.did[0], count(of.length, 'session') + (ends ? ': ' + ends : '')));
+      const one = el('div', 'tkr');
+      one.append(row('task:' + story, () => into(of.length > 1 ? { tasks: story } : { open: of[0].id }), called(story), last && last.did[0], count(of.length, 'session') + (ends ? ': ' + ends : '')));
+      if (view.reach[story]) one.append(receipt(story, 'far', view.reach[story]));
+      all.push(one);
     }
   }
   return all.length ? all : null;
@@ -620,7 +663,8 @@ function names() {
     const group = el('span', 'ng');
     group.append(title + ': ');
     list.slice(0, NAMED).forEach((story, i) => {
-      const b = button('', story, () => { filters.clear(); filter.story = story; chosen.allSessions = true; render(); });
+      const b = button('', null, () => { filters.clear(); filter.story = story; chosen.allSessions = true; render(); });
+      b.append(...called(story));
       b.dataset.k = 'name:' + story;
       const one = el('span', 'nn');                      // the comma stays on the line of its name
       one.append(b, i < Math.min(list.length, NAMED) - 1 ? ',' : '');
@@ -630,7 +674,12 @@ function names() {
     box.append(group);
   }
   box.hidden = !box.children.length;
+  // "finished" is not "out": said right under it, with the way to what waits
+  const out = $('#out');
+  out.hidden = !view.out;
+  out.replaceChildren(...(view.out ? [view.out + ' ', keyed('out', button('', 'See the pushes', () => Shell.visit('health', { state: { from: 'tonight' } })))] : []));
 }
+const keyed = (k, e) => { e.dataset.k = k; return e; };
 
 function render() {
   if (!data) return;
@@ -731,7 +780,7 @@ function leave() {
   Shell.over();
   $('#page').textContent = '';
   filters.hide();
-  $('#names').hidden = true;
+  $('#names').hidden = $('#out').hidden = true;
 }
 
 function openNight(kept) {

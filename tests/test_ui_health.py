@@ -1,6 +1,7 @@
 """The Health page's data (SCR-8): ui/health.py on invented box logs, and the runner's lines as night.py reads them."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -315,6 +316,21 @@ class Health(unittest.TestCase):
         got = [(p["start"][8:16], p["end"][8:16], p["account"], p["going"]) for p in self.read()["pauses"]]
         self.assertEqual(got, [("10T05:40", "10T06:10", "a", True), ("07T18:00", "07T18:50", "b", False)])
         self.assertEqual([self.days[d]["paused"] for d in ("03-05", "03-07", "03-08", "03-10")], [None, 30, 20, 20])         # over midnight; up to now
+
+    def test_a_pause_ends_at_the_first_call_after_the_retry_as_tonight_counts_it(self):
+        self.read()
+        with contextlib.closing(sqlite3.connect(self.places.db)) as db:
+            db.execute("INSERT INTO phases(run_id, session_id, started) VALUES ('0307-2301-p1', 's', '2027-03-07T17:31:00Z')")
+            db.execute("INSERT INTO calls(session_id, call_id, n, ts) VALUES ('s', 'c', 1, '2027-03-07T18:40:00Z')")
+            db.commit()
+        got = health.health_data(self.places, NOW)
+        self.assertEqual([p["end"][8:16] for p in got["pauses"]], ["10T06:10", "07T18:40"])
+        self.assertEqual({d["day"][5:]: d["paused"] for d in got["days"]}["03-08"], 10)
+
+    def test_without_the_log_a_pause_still_has_its_estimated_end(self):
+        self.read()
+        self.places.db.unlink()
+        self.assertEqual([p["end"][8:16] for p in health.health_data(self.places, NOW)["pauses"]], ["10T06:10", "07T18:50"])
 
     # --- pushes that a session sent
     def test_a_push_that_the_runner_did_not_send_is_told_too(self):

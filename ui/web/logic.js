@@ -52,6 +52,7 @@
       model: s.model || 'unknown', result: s.result, finished: !!s.finished, note: s.note || null, ends: s.ends || null, asks: s.asks || null,
       t0, t1, minutes: t1 - t0,                          // inside the night: what is drawn and added up
       endAt: end, ran: Math.max(0, end - s.start),       // as it was: what is said
+      paused: s.paused || 0, worked: Math.max(0, end - s.start - (s.paused || 0)),       // of that, waiting for the usage limit, and the rest
       cost: s.cost_usd == null ? null : s.cost_usd,
       peak: s.peak_context == null ? null : Math.round(s.peak_context / 1000),
       top: s.peak_context == null ? null : s.peak_context / 1000,   // unrounded, for "over the budget"
@@ -70,6 +71,18 @@
     }
     return done;
   }
+
+  /* "11h 2m, 9h 56m of it paused": how long a session was open */
+  const ranFor = s => dur(s.ran) + (s.paused ? `, ${dur(s.paused)} of it paused` : '');
+
+  /* what is left of a stretch of time when the pauses for the usage limit are taken out: nobody worked in those */
+  function without(from, to, pauses) {
+    let left = [{ from, to }];
+    for (const p of pauses) left = left.flatMap(x => p.end <= x.from || p.start >= x.to ? [x]
+      : [{ from: x.from, to: p.start }, { from: p.end, to: x.to }].filter(y => y.to > y.from));
+    return left;
+  }
+  const length = parts => parts.reduce((a, p) => a + p.to - p.from, 0);
 
   function union(sessions) {
     let total = 0, upto = 0;
@@ -101,15 +114,17 @@
     return inHours(s, f);
   }
 
-  /* A session as it falls inside the chosen hours. One that the hours cut counts its share of the cost
-     and the tool calls by time (the log holds only its totals), and the highest context seen inside. */
-  function cut(s, f) {
+  /* A session as it falls inside the chosen hours, with the parts of it that were work. One that the hours cut counts its share of the
+     cost and the tool calls by the time it worked (the log holds only its totals), and the highest context seen inside. One that did
+     nothing but wait has them where it began. */
+  function cut(s, f, pauses) {
     const from = Math.max(s.t0, f.a), to = Math.max(from, Math.min(s.t1, f.b));
-    const share = f.narrowed && s.minutes ? (to - from) / s.minutes : 1;
-    if (share >= 1) return { ...s, from, to, part: false };
+    const parts = without(from, to, pauses), whole = length(without(s.t0, s.t1, pauses)), minutes = length(parts);
+    const share = !f.narrowed || !s.minutes ? 1 : whole ? minutes / whole : s.t0 >= f.a && s.t0 < f.b ? 1 : 0;
+    if (share >= 1) return { ...s, from, to, parts, minutes, part: false };
     const inside = s.context.filter(([m]) => m >= f.a && m <= f.b).map(c => c[1]);
     const top = s.top == null || !inside.length ? null : Math.max(...inside);
-    return { ...s, from, to, part: true, minutes: to - from, wholeCost: s.cost,
+    return { ...s, from, to, parts, part: true, minutes, wholeCost: s.cost,
       cost: s.cost == null ? null : s.cost * share,
       tools: s.tools == null ? null : Math.round(s.tools * share),
       top, peak: top == null ? null : Math.round(top) };
@@ -153,8 +168,43 @@
     return `${head} ${tail}`;
   }
 
+  const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+
+  /* how far out a task is, as its receipt has it; null: not on record */
+  const reachOf = t => t.live === 'seen' ? 'Seen live' : t.live === 'failed' ? 'Live check failed' : t.push === 'pushed' ? 'Out'
+    : ['waits', 'part', 'branch'].includes(t.push) ? 'Not out yet' : null;
+
+  /* "Finished" is not "out": how many of the finished tasks are still to come to the live app. One that never runs there is not missed.
+     null: there is nothing to say, or not of all of them */
+  function outLine(done, tasks, commits) {
+    const all = done.length, due = done.filter(i => tasks[i] && tasks[i].live !== 'unneeded' && reachOf(tasks[i]));
+    const missing = due.filter(i => reachOf(tasks[i]) === 'Not out yet').length;
+    if (!due.length || !missing && due.length < all) return null;
+    if (!missing) return all === 1 ? 'It went out.' : all === 2 ? 'Both went out.' : `All ${num(all).toLowerCase()} went out.`;
+    const of = num(all).toLowerCase();
+    return (missing < all ? `${num(missing)} of the ${of} ${missing > 1 ? 'are' : 'is'} not in the live app yet.` : all === 1 ? 'It is not in the live app yet.'
+      : `${all === 2 ? 'Neither' : 'None'} of the ${of} is in the live app yet.`) + (commits ? ` ${plural(commits, 'commit')} ${commits > 1 ? 'wait' : 'waits'}.` : '');
+  }
+
+  /* all that waits for the owner, whichever night it is from: the tasks and live checks as Tasks counts them, the questions as Decisions does */
+  function stillOpen({ words, checks, recent }) {
+    const plan = [words && `${plural(words, 'task')} ${words > 1 ? 'wait' : 'waits'} for your word`, checks && `${plural(checks, 'live check')} ${checks > 1 ? 'need' : 'needs'} you`].filter(Boolean).join(', ');
+    return plan || recent ? { plan: plan || null, recent: recent ? plural(recent, 'recent question') : null, tasks: words + checks } : null;
+  }
+
+  /* the same for the headline, where "nothing" would be untrue while any of it waits */
+  function stillSays({ words, checks }) {
+    const say = (n, word) => `${num(n)} ${word}${n > 1 ? 's' : ''}`, more = words + checks > 1;
+    return words && checks ? `${say(words, 'task')} and ${say(checks, 'live check').toLowerCase()} still wait for you.`
+      : words ? `${say(words, 'task')} still ${more ? 'wait' : 'waits'} for your word.` : `${say(checks, 'live check')} still ${more ? 'need' : 'needs'} you.`;
+  }
+
+  /* "accepted if tonight's full suite passes", once it went out: nothing goes out before every test has passed */
+  const met = (ends, t) => ends && t && t.push === 'pushed' ? ends.replace(/,? (?:if|once|when) [^,;]*\b(?:suite|tests?)\b[^,;]*$/i, '') : ends;
+
   /* questions of other sessions have no place on this page: then "nothing" is said of the autopilot only */
-  const calm = v => v.elsewhere ? 'The autopilot asks nothing new.' : 'Nothing new needs you.';
+  const calm = v => v.open && v.open.words + v.open.checks ? (v.night === v.tonight ? stillSays(v.open) : `${v.elsewhere ? 'The autopilot' : 'It'} left no question open.`)
+    : v.elsewhere ? 'The autopilot asks nothing new.' : 'Nothing new needs you.';
 
   function headline(v) {
     if (v.notBegun) return 'This night has not begun.';
@@ -180,11 +230,12 @@
     const read = Math.round((Date.parse(data.now) - Date.parse(data.from)) / 60000);
     const going = read >= 0 && read < span;
     const elapsed = going ? read : span;
-    const all = data.sessions.map(s => session(s, Math.max(0, Math.min(span, read)), span));
+    const around = data.around || { tasks: {}, commits: null, open: null };
+    const all = data.sessions.map(s => session(s, Math.max(0, Math.min(span, read)), span)).map(s => ({ ...s, ends: met(s.ends, around.tasks[s.story]) }));
     const f = filterOf(chosen, span);
-    const sessions = all.filter(s => matches(s, f)).map(s => cut(s, f));
+    const sessions = all.filter(s => matches(s, f)).map(s => cut(s, f, data.limits));
     // the chart draws every session of the hours, and fades the ones the filter leaves out
-    const bars = all.filter(s => inHours(s, f)).map(s => ({ ...cut(s, f), hit: matches(s, f) }));
+    const bars = all.filter(s => inHours(s, f)).map(s => ({ ...cut(s, f, data.limits), hit: matches(s, f) }));
 
     // a task is judged on all its sessions of the night, whichever of them are in view
     const byTask = new Map();
@@ -206,15 +257,18 @@
     const highest = peaks.length ? Math.max(...peaks) : null;
     // past the budget in tokens, not in the rounded thousands
     const over = sessions.filter(s => s.top > BUDGET).length;
-    const busy = union(sessions);
+    const busy = union(sessions.flatMap(s => s.parts));
     const hours = Math.max(0, Math.min(f.b, elapsed) - f.a);      // of the chosen hours, those gone
+    // how long the autopilot waited for the usage limit: in all these hours, or, when only some sessions are looked at, while those were open
+    const among = f.q || f.story || GROUPS.some(g => f[g].length) ? sessions : [{ from: f.a, to: f.a + hours }];
+    const paused = union(data.limits.flatMap(p => among.map(s => ({ from: Math.max(p.start, s.from), to: Math.min(p.end, s.to) })).filter(x => x.to > x.from)));
     const reviews = sessions.filter(s => s.work === 'review' && (s.result === 'done' || s.result === 'back'));
     const accepted = reviews.filter(s => s.result === 'done').length;
 
     const slot = i => f.a + i * (f.b - f.a) / (SLOTS - 1);
-    // each session's cost spread evenly over the time it ran
+    // each session's cost spread evenly over the time it worked: it stands still in a pause
     const costLine = Array.from({ length: SLOTS }, (_, i) => sessions.reduce((a, s) => {
-      const share = s.minutes ? Math.max(0, Math.min(slot(i), s.to) - s.from) / s.minutes : (slot(i) >= s.from ? 1 : 0);
+      const share = s.minutes ? s.parts.reduce((t, p) => t + Math.max(0, Math.min(slot(i), p.to) - p.from), 0) / s.minutes : (slot(i) >= s.from ? 1 : 0);
       return a + (s.cost || 0) * share;
     }, 0));
     const half = (f.b - f.a) / (SLOTS - 1) / 2;
@@ -227,20 +281,24 @@
       facets[g] = keys.map(key => ({ key, on: f[g].includes(key), count: all.filter(s => s[g] === key && matches(s, f, g)).length }));
     }
 
+    const told = Object.entries(around.tasks), done = seen.filter(story => isFinished(byTask.get(story))).sort();
     const v = {
+      open: around.open, still: around.open && stillOpen(around.open), out: outLine(done, around.tasks, around.commits),
+      titles: Object.fromEntries(told.filter(([id, t]) => t.title && t.title !== id).map(([id, t]) => [id, t.title])),
+      reach: Object.fromEntries(told.map(([id, t]) => [id, reachOf(t)]).filter(([, r]) => r)),
       elsewhere: data.elsewhere || 0,
       night: data.night, tonight: data.tonight || null, earlier: data.earlier || null,
       // tonight may have no session yet, and must still be one step away from an earlier night
       later: data.later || (data.tonight && data.night < data.tonight ? data.tonight : null),
       span, a: f.a, b: f.b, narrowed: f.narrowed, filtered: f.on,
       going, elapsed, notBegun: read < 0, all, sessions, bars, facets, tasks, finished, questions, failed, running, runningAll, cost, uncosted,
-      done: seen.filter(story => isFinished(byTask.get(story))).sort(),
+      done,
       notDone: seen.filter(story => !isFinished(byTask.get(story))).sort(),
       // where, in minutes of the night, the log was last read: the page marks it while the night runs
       // (a reading from before the night began marks nothing, or the whole chart would be greyed)
       readAt: going && data.collected_at && Date.parse(data.collected_at) >= Date.parse(data.from)
         ? Math.min(read, Math.round((Date.parse(data.collected_at) - Date.parse(data.from)) / 60000)) : null,
-      highest, over, busy, reviews: { accepted, judged: reviews.length }, costLine, contextLine,
+      highest, over, busy, paused, reviews: { accepted, judged: reviews.length }, costLine, contextLine,
       rings: {
         finished: tasks ? finished / tasks : null,
         working: hours ? Math.min(1, busy / hours) : null,
@@ -258,7 +316,7 @@
     const some = n => `${n} session${n === 1 ? '' : 's'}`;
     const now = data.running_now ?? runningAll;          // of the whole log: chats too, and what began by day
     v.runLine = (now ? `${some(now)} running` : 'No session running') + (read_at ? ` at ${read_at.time}` : '');
-    const work = `${some(sessions.length)}, ${dur(busy)} of work${running ? `, ${running} still running` : ''}`;
+    const work = `${some(sessions.length)}, ${dur(busy)} of work${paused ? `, ${dur(paused)} paused for the usage limit` : ''}${running ? `, ${running} still running` : ''}`;
     const shared = sessions.some(s => s.part) ? ' A session cut by the hours counts its share by time.' : '';
     v.subLine = (v.filtered && all.length ? (sessions.length ? `${work}, filtered.${shared}` : 'No session matches the filter.')
       : sessions.length ? `${work}.` : 'No session between 18:00 and 08:00.') + (read_at ? ` Log read ${read_at.day} ${read_at.time}.` : '');
@@ -282,7 +340,7 @@
   const hoursApart = (length, width, label) => [30, 60, 120, 180, 360, 720].find(step =>
     step >= (length > 500 ? 120 : length > 240 ? 60 : 30) && step / length * width >= label + 24) || 720;
 
-  const api = { view, step, hours, costText, barOf, hm, dur, labelSpot, roomFor, hoursApart, BUDGET };
+  const api = { view, step, hours, ranFor, costText, barOf, hm, dur, labelSpot, roomFor, hoursApart, BUDGET };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Logic = api;
 })(this);
