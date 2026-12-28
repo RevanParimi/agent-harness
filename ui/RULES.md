@@ -207,7 +207,8 @@ night, even if it ran into one.
 
 ## What the page says (`web/logic.js`, drawn by `web/tonight.js`; tests `tests/test_ui_page.py`)
 - **A task** is every session of one task id on this night. It is **finished** if one of them finished it and no
-  later one was sent back, failed or needs the owner. A session with no task recorded counts as a session only.
+  later one was sent back, failed or needs the owner. **And the plan does not have it open** (`around`'s `done`): a session filed
+  under a task can do another job and end well. Until the plan is read, the log alone decides. Trends counts by the log. A session with no task recorded counts as a session only.
 - **Headline:** tasks finished, sessions failed, questions waiting. "New question" and "Nothing new needs you":
   only questions asked on this night are counted; earlier ones stay on their own night.
 - Under it, the tasks **by name**, finished and not finished (six of each at most); a name shows its sessions.

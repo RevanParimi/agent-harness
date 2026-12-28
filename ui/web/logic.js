@@ -254,8 +254,10 @@
       if (!byTask.has(s.story)) byTask.set(s.story, []);
       byTask.get(s.story).push(s);
     }
+    // the plan has the last word on "finished": a session filed under a task may have done another job, and ended well
+    const isDone = id => isFinished(byTask.get(id)) && !(around.tasks[id] && around.tasks[id].done === false);
     const seen = [...new Set(sessions.map(s => s.story).filter(Boolean))];
-    const tasks = seen.length, finished = seen.filter(story => isFinished(byTask.get(story))).length;
+    const tasks = seen.length, finished = seen.filter(story => isDone(story)).length;
 
     // "Needs you" and "Failed" come first, whatever the filter
     const questions = [...data.needs_you].sort((a, b) => b.asked_at.localeCompare(a.asked_at));
@@ -292,11 +294,11 @@
       facets[g] = keys.map(key => ({ key, on: f[g].includes(key), count: all.filter(s => s[g] === key && matches(s, f, g)).length }));
     }
 
-    const told = Object.entries(around.tasks), done = seen.filter(story => isFinished(byTask.get(story))).sort();
+    const told = Object.entries(around.tasks), done = seen.filter(story => isDone(story)).sort();
     const v = {
       open: around.open, still: around.open && stillOpen(around.open), out: outLine(done, around.tasks, around.commits),
       titles: Object.fromEntries(told.filter(([id, t]) => t.title && t.title !== id).map(([id, t]) => [id, t.title])),
-      reach: Object.fromEntries(told.map(([id, t]) => [id, !byTask.has(id) || isFinished(byTask.get(id)) ? reachOf(t) : sinceOf(t)]).filter(([, r]) => r)),
+      reach: Object.fromEntries(told.map(([id, t]) => [id, !byTask.has(id) || isDone(id) ? reachOf(t) : sinceOf(t)]).filter(([, r]) => r)),
       elsewhere: data.elsewhere || 0, now: data.now,
       night: data.night, tonight: data.tonight || null, earlier: data.earlier || null,
       // tonight may have no session yet, and must still be one step away from an earlier night
@@ -304,7 +306,7 @@
       span, a: f.a, b: f.b, narrowed: f.narrowed, filtered: f.on,
       going, elapsed, notBegun: read < 0, all, sessions, bars, facets, tasks, finished, questions, failed, running, runningAll, cost, uncosted,
       done,
-      notDone: seen.filter(story => !isFinished(byTask.get(story))).sort(),
+      notDone: seen.filter(story => !isDone(story)).sort(),
       // where, in minutes of the night, the log was last read: the page marks it while the night runs
       // (a reading from before the night began marks nothing, or the whole chart would be greyed)
       readAt: going && data.collected_at && Date.parse(data.collected_at) >= Date.parse(data.from)

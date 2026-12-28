@@ -502,6 +502,15 @@ class Around(Page):
         self.assertEqual(got["headline"], "One task finished. It left no question open.")
         self.assertIsNotNone(got["still"])
 
+    def test_a_task_that_the_plan_has_open_is_not_finished_whatever_its_session_did(self):
+        data = self.data(("pushed", "waits"), ("pushed", "waits"))
+        data["around"]["tasks"]["WEB-42"]["done"] = False            # its session did another job, and ended well
+        got = self.view(data)
+        self.assertEqual((got["done"], got["notDone"], got["finished"], got["tasks"]), (["WEB-41"], ["WEB-42"], 1, 2))
+        self.assertEqual(got["headline"].split(". ")[0], "One task finished")
+        self.assertEqual(got["reach"], {"WEB-41": "Out", "WEB-42": "Not finished yet, part of it is out"})
+        self.assertEqual(got["out"], "It went out.")
+
     def test_a_question_of_an_earlier_night_does_not_wait_as_if_it_were_new(self):
         asks = [ASK, ("WEB-45", "2027-03-10T21:00:00Z", "Say yes or no.")]
         say = lambda needs, **more: self.view({**night(*more.get("runs", [session("a", 0, 30, finished=True)]), needs=needs), "tonight": "2027-03-14"})["headline"]  # noqa: E731
