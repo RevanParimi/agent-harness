@@ -44,7 +44,7 @@ def bare(text: str) -> str:
 def first_reading(page: str, query: str) -> str:
     """The address the page will read first, or nothing where its own address says more than is known here."""
     asked = parse_qs(query)
-    if page in LIGHT and not query:
+    if page in LIGHT and (not query or page == "cost"):          # Cost has all but the hours of an older day and the single sessions in it
         return READS[page] + ".json?first=1"
     if page == "tonight" and query:
         return f"night.json?{query}" if re.fullmatch(r"night=\d{4}-\d\d-\d\d", query) else ""
@@ -111,7 +111,7 @@ class Packs:
             return None
         text = "\n".join(f"/* {n} */\n{bare(self.text(n))}" for n in names)
         if page != "customer":
-            text = (f'if (window.Piece && Piece.version === "{self.version}") {{ Piece.whole = true;\n{text}\n}}' if rest else
+            text = (f'if (window.Piece && !Piece.whole && Piece.version === "{self.version}") {{ Piece.whole = true;\n{text}\n}}' if rest else
                     f"var Piece = {json.dumps({'page': page, 'version': self.version, 'reads': {p: first_reading(p, '') for p in READS}}, separators=(',', ':'))};\n{text}")
         return packed(text.encode())
 

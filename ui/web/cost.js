@@ -258,10 +258,7 @@ function draw() {
   view = L.view(log, filter, d, chosen.split, Shell.phone() ? Infinity : undefined);
   Shell.headline(view.headline, view.subLine);
   let instead = null;                        // what stands in place of figures that cannot be told yet
-  if (Shell.missing(log)) {
-    if (d && d < log.hourly) [view, instead] = Shell.unsure(view, log, 'hours');
-    else if (filter.q.trim()) [view, instead] = Shell.unsure(view, log);
-  }
+  if (filter.q.trim() && Shell.missing(log)) [view, instead] = Shell.unsure(view, log);
   Shell.behind(view.behind);
   ways = { earlier: view.earlier, later: view.later || (d && 'every') };       // after the newest day comes every day
   Shell.away(!!d || !!param('task'));
@@ -271,10 +268,13 @@ function draw() {
   if (log.rows.length) filters.draw(view, d ? 'The whole day' : 'Every token'); else filters.hide();
   const grid = el('div', 'grid');
   if (instead) grid.append(instead);
-  else if (view.total) grid.append(chart(view), kinds(view), made(view), purposes(view), sides(view), most(view));
+  else if (view.total) grid.append(d && d < log.hourly && Shell.missing(log) ? noHours() : chart(view), kinds(view), made(view), purposes(view), sides(view), most(view));
   else grid.append(el('p', 'none', view.filtered ? 'Clear a filter to see where the tokens went.' : log.rows.length ? 'Another day, or every day, is one tap away.' : 'It fills with the first session.'));
   $('#page').replaceChildren(grid);
 }
+
+/* the first answer tells an older day whole, not by the hour */
+const noHours = () => panel('days', 'Hour by hour', el('p', 'none', Shell.missing(log) === 'wait' ? 'Still reading the hours of this day…' : 'The hours of this day could not be read.'));
 
 function render() {
   const held = document.activeElement && document.activeElement.dataset.k;

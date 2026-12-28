@@ -215,7 +215,7 @@ const VERSION = $('meta[name=version]').content;
 /* what the scripts here say of themselves: of which page's first piece they are, their version, and what each page reads first (ui/packs.py). With no
    connection the phone's own copy stands in, so it need not be the page or the version of the address */
 const PIECE = root.Piece || { page: $('meta[name=page]').content, version: VERSION, reads: {} };
-const PATIENCE_MS = 20000;
+const PATIENCE_MS = 20000, FONT_MS = 2000;
 const failure = (message, away) => Object.assign(new Error(message), { away });
 const reload = () => location.reload();
 
@@ -236,23 +236,36 @@ const patience = extra => extra && AbortSignal.any ? AbortSignal.any([extra, Abo
 function ahead(page) {
   const [name, first] = (PIECE.reads[page.id] || '').split('?'), asks = location.search;
   if (!name || /[?&]session=/.test(asks)) return;
-  const address = name + (page === Pages.list[0] ? asks : first && !asks ? '?' + first : '');
+  const address = page === Pages.list[0] ? name + asks : first ? ask(name) : name;
+  if (root.First && root.First.address === address) return;           // on its way already
   root.First = { address, reply: aside(() => fetch(address, { cache: 'no-store', signal: patience(spare) })) };
-  root.First.reply.catch(() => {});
+  root.First.reply.catch(() => { root.First = null; });
 }
 
 /* Every page reads through this. With `send` it asks for something to be done (the server takes that from this page only). It gives the answer, or fails with words for the owner. `away`: nothing is wrong
    with the log, the phone just does not reach it. */
-async function read(address, send) {
+function read(address, send) {
+  if (send) return answer(address, send);
+  if (!going.has(address)) {
+    const one = { extra: !!spare, done: answer(address) }, over = () => going.get(address) === one && going.delete(address);
+    going.set(address, one);
+    one.done.then(over, over);
+  }
+  return going.get(address).done;            // who asks for the same while it is on its way gets that one
+}
+const going = new Map();
+async function answer(address, send) {
   const signal = patience(spare);
-  let reply;
+  let reply, text;
   try {
     reply = await (!send && early(address)) || await fetch(address, { cache: 'no-store', signal,
       ...(send && { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harness-Page': current.id }, body: JSON.stringify(send) }) });
+    text = await reply.text();               // it can break off half way too
   } catch (error) {
     throw failure(!navigator.onLine ? 'You are offline.' : error.name === 'TimeoutError' ? 'The harness does not answer.' : 'The harness cannot be reached.', 'reach');
   }
-  const got = await reply.json().catch(() => null);
+  let got = null;
+  try { got = JSON.parse(text); } catch (error) { /* no answer of the harness */ }
   // code-server's login page answers in place of the harness
   if (reply.status === 401 || reply.status === 403 || (reply.ok && !got)) throw failure('You are signed out.', 'login');
   if (!got) throw failure('The harness does not answer.', 'reach');
@@ -268,9 +281,9 @@ const when = text => {
   return (day(text) === day(Date.now()) ? '' : `${day(text)}, `) + ist(text, { hour: '2-digit', minute: '2-digit' });
 };
 
-/* The address of a page's reading. `log` is what the page holds, `seen` its mark: then only news is asked for. The first of a visit asks for what is shown at
+/* The address of a page's reading. Cost's first answer serves for every address of its own (ui/packs.py). `log` is what the page holds, `seen` its mark: then only news is asked for. The first of a visit asks for what is shown at
    once; where its answer says `brief`, long words are still missing ("…"), and the page reads again with `later`. */
-const ask = (name, log, seen) => name + (log && !log.brief ? '?seen=' + encodeURIComponent(seen || '') : log || location.search ? '' : '?first=1');
+const ask = (name, log, seen) => name + (log && !log.brief ? '?seen=' + encodeURIComponent(seen || '') : log || (location.search && name !== 'cost.json') ? '' : '?first=1');
 let stands = Promise.resolve();              // when the page on screen has read what it shows
 function later(load) {
   const from = arrivals;
@@ -280,15 +293,15 @@ function later(load) {
    says so, `lost`), '' once all is here */
 const missing = log => !log || !log.brief ? '' : log.lost ? 'lost' : 'wait';
 /* A search before the words are here: no count is said, as it would be too low; if they do not come, what was found without them is told as that. Gives the
-   view as it may be shown, and whether there is nothing to show yet. `what` was asked for: the words, or on Cost the hours of an older day */
-function unsure(view, log, what = 'words') {
+   view as it may be shown, and what stands in place of what it found, if that is not known yet */
+function unsure(view, log) {
   const state = missing(log);
   if (state === 'wait') {
-    headline(what === 'words' ? 'Still reading the words to search…' : 'Still reading the hours of this day…', '');
-    return [{ ...view, waits: true, show: 'Still reading…' }, el('p', 'none', what === 'words' ? 'The result comes as soon as all the words are here.' : 'They come right after the first figures.')];
+    headline('Still reading the words to search…', '');
+    return [{ ...view, waits: true, show: 'Still reading…' }, el('p', 'none', 'The result comes as soon as all the words are here.')];
   }
-  headline(what === 'words' ? 'Not every word could be searched.' : 'The hours of this day could not be read.', what === 'words' ? `In what was read: ${view.headline}` : '');
-  return [view, what === 'words' ? null : el('p', 'none', 'Every day together, or a newer day, is one tap away.')];
+  headline('Not every word could be searched.', `In what was read: ${view.headline}`);
+  return [view, null];
 }
 
 /* a page's reading failed; `seen` is the time of the figures still on screen, `what` they are of. No error: all is well again */
@@ -393,15 +406,22 @@ let others = null;
 function rest() {
   others = others || new Promise((done, fail) => {
     const script = document.createElement('script');
+    let late = 0;
     script.src = 'app.js?but=' + PIECE.page;
-    script.onload = () => PIECE.whole ? done() : fail(failure('The app has been updated.', 'old'));
-    script.onerror = () => { others = null; script.remove(); fail(failure(navigator.onLine ? 'The harness cannot be reached.' : 'You are offline.', 'reach')); };
+    script.onload = () => {
+      clearTimeout(late);
+      if (PIECE.whole) done(); else fail(failure('The app has been updated.', 'old'));
+    };
+    script.onerror = e => { clearTimeout(late); others = null; script.remove(); fail(failure(!navigator.onLine ? 'You are offline.' : e ? 'The harness cannot be reached.' : 'The harness does not answer.', 'reach')); };
+    late = setTimeout(() => { script.onerror(); }, PATIENCE_MS);          // a line can also be lost without a word
     document.head.append(script);
   });
   return others;
 }
 /* a page whose script is not here yet: said, brought, then entered as any other */
+let bringing = null;
 async function bring(page, kept) {
+  bringing = page;
   waiting();
   ahead(page);
   try {
@@ -409,11 +429,13 @@ async function bring(page, kept) {
     if (!pages[page.id]) throw failure('A part of the app is missing.', 'old');          // said, never waited for: nothing more will come
   } catch (error) {
     if (current !== page) return;
+    bringing = null;
     headline(`${page.name} cannot be shown.`);
     unread(error);
     return;
   }
   if (current !== page) return;
+  bringing = null;
   unread(null);
   if (own().open) return own().open(kept);
 }
@@ -435,6 +457,7 @@ function enter(kept) {
   if (current && current !== next) {
     if (own().close) own().close();
     beside.abort();
+    for (const [address, one] of going) if (one.extra) going.delete(address);
     beside = new AbortController();
     tip(null);
     unread(null);
@@ -475,7 +498,7 @@ async function pulse() {
   status(got ? Logic.view(got).runLine : why);
 }
 
-const tick = () => Promise.all([own().tick ? own().tick() : current && current.ready && !own().open && reading(bring(current)), current && current !== Pages.list[0] && pulse()]);
+const tick = () => Promise.all([own().tick ? own().tick() : current && current.ready && !own().open && bringing !== current && reading(bring(current)), current && current !== Pages.list[0] && pulse()]);
 
 /* ---------- on the phone's home screen ---------- */
 
@@ -539,7 +562,7 @@ function start() {
   setInterval(() => { if (!document.hidden) tick(); }, RELOAD_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   for (const change of ['online', 'offline']) addEventListener(change, tick);
-  const ready = document.fonts.load('500 14px F').catch(() => {});
+  const ready = Promise.race([document.fonts.load('500 14px F').catch(() => {}), new Promise(done => setTimeout(done, FONT_MS))]);        // the figures are measured with it, but no page waits for it for good
   // the page first, then the glass behind it: drawing the glass can take a second without a graphics chip
   // Nothing that can wait shares the line with what the page needs: the other pages' scripts come after it, and then the phone's own copy of
   // the app, so that it opens with no connection too (sw.js: the app's files, never the log)

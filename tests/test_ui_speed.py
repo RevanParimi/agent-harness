@@ -117,6 +117,7 @@ class Served(unittest.TestCase):
         ran = lambda version: json.loads(subprocess.run(["node", "-e", run], input=json.dumps([code[2].decode(), version]), capture_output=True, text=True, timeout=30, check=True).stdout)
         self.assertEqual(ran(code[1]["X-Harness-App"]), [True, True])
         self.assertEqual(ran("another"), [False, False])
+        self.assertIn(b"if (window.Piece && !Piece.whole && ", code[2])               # nor twice, when one that was given up comes after all
 
     def test_until_the_first_answer_there_is_one_sentence(self):
         """What the server puts there is what the page says itself while it reads."""
@@ -180,6 +181,7 @@ class Served(unittest.TestCase):
         self.assertEqual(self.first("/sessions"), "sessions.json?first=1")
         self.assertEqual(self.first("/sessions?night=2025-03-09"), "sessions.json")
         self.assertEqual(self.first("/sessions?session=big"), "session.json?id=big")
+        self.assertEqual({self.first("/cost" + asked) for asked in ("", "?task=WEB-1", "?day=2025-03-09", "?day=2025-03-09&task=WEB-1")}, {"cost.json?first=1"})
         for page in server.PAGES:
             address = self.first("/" + page)
             self.assertRegex(address, r"^[a-z]+\.json(\?first=1)?$")
@@ -197,7 +199,7 @@ class Served(unittest.TestCase):
     def test_no_word_of_an_address_comes_into_the_page(self):
         for address in ("/?night=%22%3E%3Cscript%3Ealert(1)%3C/script%3E", "/?night=2025-03-09&x=%22onload=1", "/sessions?session=%22%3E%3Cb%3E", "/sessions?session=a%26b", "/cost?%22%3E%3Cb%3E"):
             page = self.get(address)[2].decode()
-            self.assertIn(self.first(address), ("", "cost.json"), address)
+            self.assertIn(self.first(address), ("", "cost.json?first=1"), address)
             for word in ("alert(1)", "onload=1", '"><b>', "a&b"):
                 self.assertNotIn(word, page)
 
@@ -472,13 +474,17 @@ class Folded(unittest.TestCase):
         story = max((s["story"] for s in self.rows["sessions"] if s["story"]), key=[s["story"] for s in self.rows["sessions"]].count)
         asked = [[f, None, split, most] for split in ("work", "model") for most in (62, 9999)
                  for f in ({}, {"when": ["d1"]}, {"when": ["d7"]}, {"when": ["d30"]}, {"work": ["review"]}, {"result": ["back"], "when": ["d7"]}, {"model": ["sonnet"]}, {"kind": ["manual"]}, {"account": ["b"], "kind": ["phase"]}, {"story": story})]
-        asked += [[{}, day, "work", 62] for day in ("2027-03-10", "2027-03-11")]                         # the two that are told by the hour
+        asked += [[f, day, "work", 62] for f in ({}, {"story": story}, {"kind": ["manual"]}) for day in ("2027-03-10", "2027-03-11", "2027-03-08", "2027-01-20")]
         whole, first = json.loads(subprocess.run(["node", "-e", self.VIEW, str(ROOT / "ui" / "web" / "costlogic.js")], input=json.dumps([self.answers(self.rows), asked]), capture_output=True, text=True, timeout=60, check=True).stdout)
         self.maxDiff = 2000
         for given, a, b in zip(asked, whole, first):
             with self.subTest(given):
-                self.assertGreater(a["count"], 0)
-                self.assertGreater(a["missing"] + a["helpers"], 0)
+                if given[1] and given[1] < "2027-03-10":                 # by the hour only the two newest are told: of the others the page draws no hours yet
+                    for v in (a, b):
+                        v["bars"] = v["key"] = None
+                elif not given[1]:
+                    self.assertGreater(a["count"], 0)
+                    self.assertGreater(a["missing"] + a["helpers"], 0)
                 self.assertEqual(sorted(a.pop("tasks"), key=lambda t: t["story"]), sorted(b.pop("tasks"), key=lambda t: t["story"]))         # of two alike the order is open
                 self.assertEqual(a, b)
 
@@ -624,7 +630,8 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 7. gone to before its script is here: its first reading is asked for beside the script, and taken once
   p = await open('', p => p.route('**/app.js?but=*', async r => { await new Promise(done => { let_go = done; }); await r.continue(); }));
-  await cost(p); await p.waitForTimeout(250);
+  await cost(p); await p.waitForTimeout(150);
+  await cost(p); await p.waitForTimeout(100);                 // a second tap while it comes
   out.ahead = [p.asked.filter(a => /cost\.json/.test(a))];
   let_go(); await ready(p); await p.waitForTimeout(200);
   out.ahead.push(p.asked.filter(a => /cost\.json/.test(a)), await head(p));
@@ -680,7 +687,8 @@ const base = process.argv[1], out = {}, errors = [];
     p = await lacking(at, rows, field, state);
     got.before = counts(p) && await head(p);
     await look(p, word); await p.waitForTimeout(100);
-    got.wait = [await head(p), await p.locator('#sub').innerText(), await counts(p), await show(p), await p.locator('#page').innerText()];
+    if (at === 'decisions') out.still = await p.locator('#waits').count();
+    got.wait = [await head(p), await p.locator('#sub').innerText(), await counts(p), await show(p), await p.locator('#page > .grid > .none').innerText()];
     state.lost = true; state.whole(); await p.waitForTimeout(400);
     got.lost = [await head(p), await p.locator('#sub').innerText(), await said(p)];
     state.done = true;
@@ -695,9 +703,10 @@ const base = process.argv[1], out = {}, errors = [];
   await p.locator('#most .seg button', { hasText: 'Sessions' }).click().catch(() => {});
   out.single = [await p.locator('#most').innerText()];
   await p.locator('#earlier').click(); await p.waitForTimeout(150);
-  out.hours = [await head(p), await p.locator('#page').innerText()];
+  out.hours = [await head(p), await p.locator('#days').innerText(), await p.locator('#kinds').count()];
+  out.shared = p.asked.filter(a => a === 'cost.json').length;
   state.done = true; state.whole && state.whole(); await p.waitForTimeout(600);
-  out.hours.push(await head(p), await p.locator('#days').count());
+  out.hours.push(await head(p), await p.locator('#days .bars').count());
   await p.goBack(); await p.waitForTimeout(200);
   out.single.push(await p.locator('#most').innerText());
   await p.close();
@@ -711,16 +720,18 @@ const base = process.argv[1], out = {}, errors = [];
 LOST = r"""
 const { chromium } = require('playwright'), http = require('http');
 const real = new URL(process.argv[1]), out = {}, errors = [];
-let cut = null, other = null;              // what is broken off; of which version what matches is said to be
+let cut = null, other = null, hold = null, half = null;      // what is broken off; of which version what matches is said to be; what never answers; what breaks off half way
 const proxy = http.createServer((q, r) => {
   if (cut && cut.test(q.url)) { q.socket.destroy(); return; }
+  if (hold && hold.test(q.url)) return;
   const headers = { ...q.headers }; delete headers['accept-encoding']; delete headers['if-none-match'];
   http.request({ host: real.hostname, port: real.port, path: q.url, method: q.method, headers }, a => {
     const all = [];
     a.on('data', d => all.push(d)).on('end', () => {
       let body = Buffer.concat(all);
       if (other && other.test(q.url)) body = Buffer.from(body.toString().replace(/(Piece\.version === ")\w+/, '$1000000000000'));
-      r.writeHead(a.statusCode, { ...a.headers, 'content-length': body.length }); r.end(body);
+      r.writeHead(a.statusCode, { ...a.headers, 'content-length': body.length });
+      if (half && half.test(q.url)) { r.write(body.subarray(0, body.length >> 1)); setTimeout(() => q.socket.destroy(), 50); } else r.end(body);
     });
   }).on('error', () => q.socket.destroy()).end();
 });
@@ -774,6 +785,38 @@ proxy.listen(0, '127.0.0.1', async () => {
   cut = null;
   await p.locator('#stale button').click(); await p.waitForTimeout(300); await ready(p);
   out.none.push(await see(p));
+
+  // its second piece never answers: given up after a while, and there at the next try
+  hold = /app\.js\?but=/;
+  await p.clock.install();
+  await p.goto(base); await ready(p);
+  const tapped = go(p, 'cost');
+  await p.waitForTimeout(500); await p.clock.fastForward(25000);
+  out.silent = [await tapped];
+  hold = null;
+  await p.locator('#stale button').click(); await p.waitForTimeout(300); await ready(p);
+  out.silent.push(await see(p));
+  await p.context().close();
+
+  // the font never answers, or an answer breaks off: neither is taken for something else
+  p = await phone('block');
+  hold = /outfit/;
+  await p.goto(base + 'cost'); await ready(p);
+  out.font = [await see(p)];
+  hold = null; half = /cost\.json/;
+  await p.goto(base + 'cost'); await ready(p);
+  out.half = await see(p);
+  half = null;
+  // the look is lost once, then for good
+  let lost = 0;
+  await p.route('**/page.css', r => lost++ ? r.continue() : r.abort());
+  await p.goto(base + 'cost'); await ready(p);
+  const look = async () => [await p.evaluate(() => getComputedStyle(document.body).marginTop), await p.evaluate(() => document.body.firstElementChild.innerText)];
+  out.look = [await look()];
+  await p.unroute('**/page.css'); await p.route('**/page.css', r => r.abort());
+  await p.goto(base + 'cost'); await ready(p); await p.waitForTimeout(200);
+  out.look.push(await look());
+  await p.context().close();
   await browser.close();
   proxy.close(); proxy.closeAllConnections();
   console.log(JSON.stringify({ ...out, errors }));
@@ -786,7 +829,7 @@ process.on('unhandledRejection', e => { console.error(e); process.exit(1); });
 class Browser(unittest.TestCase):
     WORDS = ("thing", "nobody")                            # in what the sessions did; in what was decided
     TAPS = [">cost", "cost>decisions"]                      # the moment the first one stands
-    PAGES = [*TAPS, "", "?night=2025-03-09", "sessions?session=big", *server.PAGES, "customer", "customer?step=approve"]
+    PAGES = [*TAPS, "cost?task=WEB-1", "cost?day=2025-03-09", "", "?night=2025-03-09", "sessions?session=big", *server.PAGES, "customer", "customer?step=approve"]
 
     @classmethod
     def setUpClass(cls):
@@ -882,10 +925,14 @@ class Browser(unittest.TestCase):
                 self.assertRegex(got["lost"][2], r"cannot be reached\. .*\s+Try again$")
                 self.assertEqual(got["then"], [got["real"], "", True])
 
+    def test_what_waits_for_the_owner_does_not_hang_on_the_search(self):
+        self.assertEqual(self.got["still"], 1)
+
     def test_an_older_day_by_the_hour_and_the_single_sessions_come_with_the_whole(self):
-        self.assertEqual(self.got["hours"][:2], ["Still reading the hours of this day…", "They come right after the first figures."])
-        self.assertRegex(self.got["hours"][2], r"tokens on \d+ March")
-        self.assertEqual(self.got["hours"][3], 1)
+        first, hours, kinds, then, bars = self.got["hours"]
+        self.assertRegex(first, r"tokens on \d+ March")                      # the day as a whole is known
+        self.assertEqual((hours.split("\n")[-1], kinds, then, bars), ("Still reading the hours of this day…", 1, first, 1))
+        self.assertEqual(self.got["shared"], 1)                              # the whole answer was on its way, and is not asked for twice
         self.assertIn("Each session comes right after the first figures…", self.got["single"][0])
         self.assertNotIn("comes right after", self.got["single"][1])
 
@@ -913,6 +960,19 @@ class Browser(unittest.TestCase):
         first, then = self.lost["none"]
         self.assertEqual((first["head"], first["says"], first["busy"]), ("This page cannot be shown.", "The harness cannot be reached. Try again", "false"))
         self.assertEqual((then["drawn"], then["says"], then["whose"]), (True, "", "cost"))
+
+    def test_what_never_answers_is_given_up(self):
+        first, then = self.lost["silent"]
+        self.assertEqual((first["head"], first["says"], first["busy"]), ("Cost cannot be shown.", "The harness does not answer. Try again", "false"))
+        self.assertEqual((then["drawn"], then["says"]), (True, ""))
+        self.assertEqual((self.lost["font"][0]["drawn"], self.lost["font"][0]["says"]), (True, ""))
+
+    def test_an_answer_that_breaks_off_is_not_taken_for_signed_out(self):
+        self.assertEqual((self.lost["half"]["head"], self.lost["half"]["says"]), ("The cost cannot be shown.", "The harness cannot be reached. Try again"))
+
+    def test_a_lost_look_is_asked_for_again_and_then_said(self):
+        (margin, _), (bare, words) = self.lost["look"]
+        self.assertEqual((margin, bare != margin, words), ("0px", True, "The look of this page did not come."))
 
     def test_no_error_was_raised(self):
         self.assertEqual((self.got["errors"], self.lost["errors"]), ([], []))

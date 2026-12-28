@@ -407,7 +407,7 @@ function draw() {
   $('#one').hidden = true;
   if (log.entries.length) filters.draw(view, n ? 'The whole night' : 'Everything'); else filters.hide();
   const grid = el('div', 'grid');
-  if (instead) grid.append(instead);
+  if (instead) grid.append(waits(), instead);            // what waits for the owner does not hang on the search
   else if (log.entries.length) {
     const side = el('div', 'side1');
     if (L.most(view)) side.append(chart());        // nothing matches: no bar to draw

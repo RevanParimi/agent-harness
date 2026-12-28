@@ -32,8 +32,8 @@ def one_unbuilt(folder: Path):
     """The app as it is on the day a page is in the list and not built yet: every page is built now, and the next one will not be at first."""
     shutil.copytree(ROOT / "ui" / "web", folder / "web")
     pages = (folder / "web" / "pages.js").read_text()
-    assert "name: 'Rules', ready: true" in pages
-    (folder / "web" / "pages.js").write_text(pages.replace("name: 'Rules', ready: true", "name: 'Rules'"))
+    assert "wait: 'Reading the rules…', ready: true" in pages
+    (folder / "web" / "pages.js").write_text(pages.replace("wait: 'Reading the rules…', ready: true", "wait: 'Reading the rules…'"))
     (folder / "web" / "rules.js").write_text("")
     return mock.patch.object(server, "HERE", folder)
 
