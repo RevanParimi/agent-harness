@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const L = typeof module !== 'undefined' && module.exports ? require('./logic.js') : root.Logic;
-  const { dur } = L;
+  const { dur, cutName, quoted } = L;
   const HOUR = 3600000, DAY = 24 * HOUR;
   const GROUPS = ['work', 'result', 'model', 'kind', 'size', 'when'];
   // how high the context went; the budget (200K) lies between two of them
@@ -55,13 +55,16 @@
     return f;
   }
 
-  function matches(s, f, skip) {
+  /* the words by which a session is found: its task by id and by title, its step and what it did */
+  const wordsIn = (s, titles) => `${s.story || ''} ${s.step || ''} ${s.text || ''} ${(titles || {})[s.story] || ''}`.toLowerCase();
+
+  function matches(s, f, skip, titles) {
     for (const g of GROUPS) {
       if (g === skip || !f[g].length) continue;
       if (g === 'when' ? !f.when.some(k => s.age <= WHEN[k]) : !f[g].includes(s[g])) return false;
     }
     if (f.story && s.story !== f.story) return false;
-    return !f.q || `${s.story || ''} ${s.step || ''} ${s.text || ''}`.toLowerCase().includes(f.q);
+    return !f.q || wordsIn(s, titles).includes(f.q);
   }
 
   const ORDER = {
@@ -70,12 +73,13 @@
     tokens: (a, b) => (b.tokens ?? -1) - (a.tokens ?? -1) || b.at - a.at,
   };
 
-  function headline(v, budget) {
+  function headline(v, budget, f) {
     const n = v.sessions.length;
     if (!v.all.length) return v.night ? `No session began on the night of ${date(v.night)}.` : 'The log holds no session yet.';
     if (!n) return 'Nothing matches. Loosen a filter to see the sessions again.';
     const past = `the ${budget / 1000}K budget`;
-    const where = v.filtered ? (n === 1 ? ' matches' : ' match') : v.night ? ` on the night of ${date(v.night)}` : ` since ${date(dayOf(v.all.reduce((a, s) => s.at < a.at ? s : a).start))}`;
+    const alone = f.story && !f.q && !GROUPS.some(g => f[g].length);      // a task alone is named
+    const where = alone ? ` of ${quoted(v.titles, f.story)}${v.night ? ` on the night of ${date(v.night)}` : ''}` : v.filtered ? (n === 1 ? ' matches' : ' match') : v.night ? ` on the night of ${date(v.night)}` : ` since ${date(dayOf(v.all.reduce((a, s) => s.at < a.at ? s : a).start))}`;
     const over = !v.over ? `None went over ${past}` : n === 1 ? `It went over ${past}`
       : v.over === n ? `All went over ${past}` : `${v.over.toLocaleString('en-US')} went over ${past}`;
     return `${some(n, 'session')}${where}. ${over}.`;
@@ -83,13 +87,13 @@
 
   /* `night`: only the sessions that began on it (18:00 to 08:00), null for every session */
   function view(data, chosen, night, order) {
-    const now = Date.parse(data.now), f = filterOf(chosen);
+    const now = Date.parse(data.now), f = filterOf(chosen), titles = data.titles || {};
     // on one night "the last 7 days" says nothing: it is not offered, and not applied
     if (night) { f.when = []; f.on = !!(f.story || f.q || GROUPS.some(g => f[g].length)); }
     const every = data.sessions.map(s => ({ ...s, at: Date.parse(s.start), age: now - Date.parse(s.start), minutes: minutes(s),
       work: s.work || 'unknown', model: s.model || 'unknown', result: s.result || 'none', size: sizeOf(s.peak) }));
     const all = night ? every.filter(s => nightOf(s.start) === night) : every;
-    const sessions = all.filter(s => matches(s, f)).sort(ORDER[order] || ORDER.late);
+    const sessions = all.filter(s => matches(s, f, null, titles)).sort(ORDER[order] || ORDER.late);
 
     const facets = {};
     const KEYS = { result: ['done', 'you', 'failed', 'back', 'handed', 'running', 'none'], work: ['build', 'review', 'care', 'unknown'],
@@ -98,14 +102,14 @@
       if (g === 'when' && night) continue;
       const there = new Set(all.map(s => s[g]));
       const keys = g === 'when' ? KEYS.when : [...new Set([...KEYS[g].filter(k => there.has(k) || f[g].includes(k)), ...there, ...f[g]])];
-      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), ...(g === 'work' && key === 'unknown' ? { name: NO_TASK } : {}), count: all.filter(s => (g === 'when' ? s.age <= WHEN[key] : s[g] === key) && matches(s, f, g)).length }));
+      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), ...(g === 'work' && key === 'unknown' ? { name: NO_TASK } : {}), count: all.filter(s => (g === 'when' ? s.age <= WHEN[key] : s[g] === key) && matches(s, f, g, titles)).length }));
     }
 
     const over = sessions.filter(s => s.peak > data.budget).length;
     const total = sessions.reduce((a, s) => a + (s.tokens || 0), 0);
     const nights = [...new Set(every.map(s => nightOf(s.start)).filter(Boolean))].sort();
     const v = {
-      night: night || null, all, sessions, facets, filtered: f.on, narrowed: false, over, tokens: total,
+      night: night || null, all, sessions, titles, facets, filtered: f.on, narrowed: false, over, tokens: total,
       // from "every night" the arrow leads to the newest one
       earlier: (night ? nights.filter(n => n < night) : nights).pop() || null,
       later: night ? nights.find(n => n > night) || null : null,
@@ -116,12 +120,12 @@
     };
     for (const [key] of SIZES) if (!v.sizes.some(o => o.key === key)) v.sizes.push({ key, on: false, count: 0 });
     v.sizes.sort((a, b) => 'smlxu'.indexOf(a.key[0]) - 'smlxu'.indexOf(b.key[0]));
-    v.headline = headline(v, data.budget);
+    v.headline = headline(v, data.budget, f);
     const of = kind => sessions.filter(s => s.kind === kind).length, helpers = sessions.reduce((a, s) => a + s.helpers, 0);
     const kinds = [[of('phase'), n => `${n.toLocaleString('en-US')} by the autopilot`], [of('manual'), n => some(n, 'chat')], [of('bench'), n => some(n, 'bench trial')]]
       .filter(([n]) => n).map(([n, say]) => say(n));
     const t = data.collected_at && local(data.collected_at);
-    v.subLine = (sessions.length ? `${kinds.join(', ')}${helpers ? `, with ${some(helpers, 'helper')}` : ''}. ${tokens(total)} tokens.` : '')
+    v.subLine = (f.story && titles[f.story] ? f.story + ' · ' : '') + (sessions.length ? `${kinds.join(', ')}${helpers ? `, with ${some(helpers, 'helper')}` : ''}. ${tokens(total)} tokens.` : '')
       + (t ? ` Log read ${t.toUTCString().slice(0, 3)} ${t.toISOString().slice(11, 16)}.` : '');
     v.behind = data.collected_at && now - Date.parse(data.collected_at) > HOUR ? data.collected_at : null;
     return v;
@@ -162,7 +166,7 @@
   const SELF = { phase: 'This session', manual: 'This chat', bench: 'This trial', subagent: 'This helper' };
 
   function sentence(d) {
-    const who = d.story || SELF[d.kind] || SELF.phase, budget = d.budget;
+    const who = (d.story && quoted({ [d.story]: d.title }, d.story)) || SELF[d.kind] || SELF.phase, budget = d.budget;
     if (!d.has_session) return `${who} left no record of its size.`;
     if (d.peak == null) return `${who} made no call to a model.`;
     const going = d.result === 'running', over = d.peak - budget;
@@ -230,7 +234,7 @@
     return path ? [s.target.slice(s.target.lastIndexOf('/') + 1), s.target.slice(0, s.target.lastIndexOf('/'))] : [s.target || s.tool, null];
   }
 
-  const api = { about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
+  const api = { cutName, quoted, wordsIn, about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SessionLogic = api;
 })(this);

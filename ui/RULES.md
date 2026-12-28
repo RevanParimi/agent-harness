@@ -200,6 +200,19 @@ live checks, those of them due within 7 days or past their day, recent questions
 changes; `night.json` brings it along as `around`. It is `null` until it is made or when the plan cannot be read:
 the page then shows ids alone and leaves those lines out. The first answer never waits for it.
 
+**The titles on Sessions, Cost, Decisions and Trends** (`titles_of`, `titled`; tests `tests/test_ui_titles.py`, `tests/test_ui_titles_browser.py`) do not wait for
+that work: they are read from the plan file at each answer (a hundredth of a second) and come with the rows, already in the first answer of a visit. So nothing is drawn twice and
+nothing moves. Only the tasks the answer names are sent (about 200 titles, 6 KB on the way). A title changed in the plan shows with the log's next reading.
+
+## How a task is called
+- **Its title first, its id small after it** (`Parts.called`; a session with its step: `Parts.named`). By its id alone when the plan has no title for it, or cannot be read: the harness's
+  own screens, watches and triage are not in the plan.
+- **Inside a sentence** the title stands in quotes and is cut at a word past 60 characters (`Logic.quoted`); the id then opens the line under the headline. A title that was cut stands whole on
+  the same page: in the rows, and on one session at the head of what it did.
+- **The search** finds a task by a word of its title too.
+- **The phone's filter chip** has the beginning of the title and the whole id. The "Clear" button has the id only.
+- **A question that a later summary of the same task closed** says "by this task"; one closed by another names that one.
+
 ## For the page
 A session's `end` and its context minutes can pass 840 (it ran past 08:00): the page clips them for drawing
 and for "time worked", and says the real length and end in words. A session that began before 18:00 is on no

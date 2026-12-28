@@ -321,11 +321,11 @@ class Words(Page):
         self.assertEqual(self.call("marked", "Kept", " "), [["Kept", False]])
 
     def test_what_became_of_a_question(self):
-        self.assertEqual(self.call("became", DONE), "Not asked again by WEB-41, Wed 10 Mar 20:00.")
+        self.assertEqual(self.call("became", DONE), "Not asked again by this task, Wed 10 Mar 20:00.")
         named = {**DONE, "asks": {**DONE["asks"], "then": {**DONE["asks"]["then"], "named": True}}}
-        self.assertEqual(self.call("became", named), "Settled by WEB-41, Wed 10 Mar 20:00.")
+        self.assertEqual(self.call("became", named), "Settled by this task, Wed 10 Mar 20:00.")
         again = {**DONE, "asks": {**DONE["asks"], "state": "again"}}
-        self.assertEqual(self.call("became", again), "Asked again by WEB-41, Wed 10 Mar 20:00.")
+        self.assertEqual(self.call("became", again), "Asked again by this task, Wed 10 Mar 20:00.")
         self.assertEqual(self.call("became", OLD), "No answer on record.")
         self.assertIsNone(self.call("became", ONE))
 

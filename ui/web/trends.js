@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const L = TrendLogic, { tokens, date } = SessionLogic, { percent, axis } = CostLogic;
-const { el, button, tip, ist, colour, nameOf, nameFor, keyed, count } = Parts;
+const { el, button, tip, ist, colour, nameOf, called, named, keyed, count } = Parts;
 const { filters } = Shell, { filter } = filters;
 const FEW = 8, MORE = 20;                  // of a list, shown before "more"
 const NAMED = 7;                           // so many weeks have room for a figure over each bar
@@ -263,8 +263,8 @@ function finished(w) {
   const p = panel('ended', 'The tasks that finished', w.tasks.length ? el('p', 'mut', 'Largest first, with all their sessions, also those of weeks before.') : el('p', 'mut', 'None.'));
   const top = w.tasks.length ? w.tasks[0].tokens : 0;
   some(p, w.tasks, 'tasks', t => {
-    const e = keyed('task:' + t.story, link(el('a', 'part'), 'cost?task=' + encodeURIComponent(t.story))), name = el('span', 'name', t.story), meter = el('span', 'meter');
-    name.append(el('small', '', [count(t.sessions, 'session'), ...t.works.map(x => `${nameOf('work', x.key)}${t.works.length > 1 ? ' ' + tokens(x.tokens) : ''}`)].join(' · ')));
+    const e = keyed('task:' + t.story, link(el('a', 'part'), 'cost?task=' + encodeURIComponent(t.story))), name = el('span', 'name'), meter = el('span', 'meter');
+    name.append(...called(view.titles[t.story], t.story), el('small', '', [count(t.sessions, 'session'), ...t.works.map(x => `${nameOf('work', x.key)}${t.works.length > 1 ? ' ' + tokens(x.tokens) : ''}`)].join(' · ')));
     for (const x of t.works) { const i = el('i'); i.style.width = x.tokens / top * 100 + '%'; i.style.background = colour('work', x.key); meter.append(i); }
     e.append(name, el('b', '', t.tokens == null ? 'Not recorded' : tokens(t.tokens)), meter);
     return e;
@@ -291,7 +291,9 @@ function list(w, key) {
   const p = panel('l-' + key, RATE[key][0], el('p', 'mut', `${count(w.lists[key].length, 'session')}, newest first.`));
   return some(p, w.lists[key], key, s => {
     const e = keyed('open:' + s.id, link(el('a', 'tool'), 'sessions?session=' + encodeURIComponent(s.id)));
-    e.append(el('strong', '', nameFor(s)), el('b', '', s.tokens == null ? '' : tokens(s.tokens)), el('span', '', `${ist(s.start, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${s.to_opus ? ' · to Opus' : ''}`));
+    const name = el('strong');
+    name.append(...named(s, view.titles));
+    e.append(name, el('b', '', s.tokens == null ? '' : tokens(s.tokens)), el('span', '', `${ist(s.start, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${s.to_opus ? ' · to Opus' : ''}`));
     return e;
   });
 }

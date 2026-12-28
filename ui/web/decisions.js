@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const L = DecisionLogic;
-const { $, el, button, tip, ist, count, nameOf, colour, keyed } = Parts;
+const { $, el, button, tip, ist, count, nameOf, colour, called, keyed } = Parts;
 const { filters } = Shell, { filter } = filters;
 const step = () => Shell.phone() ? 10 : 20;   // and how many more at a press: a slow phone draws ten in time
 const page = () => Shell.phone() ? 6 : 20;   // summaries before "more"; few on a phone, where the bars and the tasks come after them
@@ -35,6 +35,12 @@ const panel = (id, title, ...more) => {
 const words = (parent, text) => {
   for (const [part, hit] of L.marked(text, view.words)) parent.append(hit ? el('mark', '', part) : part);
   return parent;
+};
+
+/* what a summary is about: its task by title with the id small after it, or its own name. What was searched for is marked in both */
+const about = (e, step) => {
+  const title = view.titles[e.story], id = L.begun(e.name) + (step && e.step ? ', ' + e.step : '');
+  return title ? [words(el('span'), title), words(el('small', 'id', ' '), id)] : [words(el('span'), id)];
 };
 
 /* a link to the session that wrote it */
@@ -84,7 +90,7 @@ const optional = e => e.asks.optional ? [el('span', 'bd', 'Optional'), ' '] : []
 function brief(e) {
   const key = 'q:' + e.id, b = keyed(key, button('tk op pill', null, () => showAll({ from: key, at: e.id })));
   const sub = el('span', 'sub');
-  sub.append(...optional(e), `${L.begun(e.name)} · ${L.moment(e.at)}`);
+  sub.append(...optional(e), ...about(e), ` · ${L.moment(e.at)}`);
   b.append(el('span', 'name clamp3', L.asking(e.asks.items, e.asks.optional)), sub);
   return b;
 }
@@ -93,7 +99,9 @@ function question(e) {
   card.dataset.id = e.id;
   const when = el('p', 'mut');
   when.append(...optional(e), 'asked ' + L.moment(e.at));
-  card.append(el('h3', '', L.begun(e.name)), when);
+  const name = el('h3');
+  name.append(...about(e));
+  card.append(name, when);
   for (const item of e.asks.items) said.append(el('p', '', L.begun(item)));
   card.append(said);
   card.append(e.session ? toSession(e.session, 'ask:' + e.id, 'go', 'Open the session') : toSummary(e.id, 'ask:' + e.id, 'go', 'Read the summary'));
@@ -144,7 +152,9 @@ function summary(root) {
   top.append(keyed('d:back', button('dx', all ? 'Back to the questions' : 'Back to the decisions', shutSummary)));
   root.append(top);
   if (!data) { root.append(el('p', 'mut', error || 'Reading the summary…')); return; }
-  root.append(el('h2', '', L.begun(data.name)), el('p', 'mut', [L.moment(data.at), data.step].filter(Boolean).join(' · ')));
+  const name = el('h2');
+  name.append(...(view.titles[data.name] ? called(view.titles[data.name], data.name) : [L.begun(data.name)]));
+  root.append(name, el('p', 'mut', [L.moment(data.at), data.step].filter(Boolean).join(' · ')));
   for (const part of data.parts) {
     if (part.title) root.append(el('h3', part.title === 'Needs you' ? 'open-ask' : '', part.title));
     const ul = el('ul');
@@ -184,14 +194,15 @@ function decided(text) {
 }
 
 const hour = (e, day) => { const when = el('p', 'when'); when.append(el('strong', '', time(e.at)), ...(day ? [el('span', '', day)] : [])); return when; };
-const titled = e => L.begun(e.name) + (e.step ? ', ' + e.step : '');
 
 /* light work in short: what it was and how much it decided; a press opens it where it stands, and only that is drawn */
 function lined(e, day) {
   const card = el('article', 'dec line'), b = keyed('line:' + e.id, button('one', null, () => unfold(card, e, day, true)));
   card.style.setProperty('--c', colour('work', e.work));
   b.setAttribute('aria-expanded', false);
-  b.append(el('span', 'name', L.inShort(e)), ' ', el('span', 'dot', '· '), el('span', 'sub', count(e.texts.length, e.draft ? 'proposal' : 'decision')));
+  const name = el('span', 'name');
+  name.append(...(view.titles[e.story] ? about(e, true) : [L.inShort(e)]));
+  b.append(name, ' ', el('span', 'dot', '· '), el('span', 'sub', count(e.texts.length, e.draft ? 'proposal' : 'decision')));
   card.append(hour(e, day), b);
   return card;
 }
@@ -205,8 +216,8 @@ function row(e, day) {
   if (e.line && !chosen.whole['line' + e.id]) return lined(e, day);
   const card = el('article', 'dec'), title = el('h3'), who = el('p', 'who'), when = hour(e, day);
   card.style.setProperty('--c', colour('work', e.work));
-  const name = words(el('span'), titled(e));
-  title.append(e.session ? toSession(e.session, 'open:' + e.id, 'open', name) : toSummary(e.id, 'open:' + e.id, 'open', name));
+  const name = about(e, true);
+  title.append(e.session ? toSession(e.session, 'open:' + e.id, 'open', ...name) : toSummary(e.id, 'open:' + e.id, 'open', ...name));
   if (view.what === 'asks') who.append(el('span', 'bd ' + (e.asks.state === 'open' ? 'you' : e.asks.state), STATE[e.asks.state]), ...optional(e));
   who.append(el('span', '', [e.kind === 'phase' ? nameOf('kind', 'phase') : e.kind === 'manual' ? 'Outside the autopilot' : '',
     e.work === 'unknown' ? '' : nameOf('work', e.work)].filter(Boolean).join(' · ')));
@@ -222,7 +233,7 @@ function row(e, day) {
   }
   if (e.line) card.append(keyed('line:' + e.id, button('rest', 'In short again', () => unfold(card, e, day, false))));
   if (e.left) card.append(el('p', 'mut', `${count(e.left, 'more decision')} of this summary ${e.left > 1 ? 'do' : 'does'} not match.`));
-  const became = view.what === 'asks' && e.asks.then && L.became(e);
+  const became = view.what === 'asks' && e.asks.then && L.became(e, view.titles);
   if (became) {
     const p = el('p', 'then');
     p.append(e.asks.then.session ? toSession(e.asks.then.session, 'then:' + e.id, '', became) : became);
@@ -381,7 +392,9 @@ function tasks() {
     meter.setAttribute('aria-hidden', 'true');
     bar.style.width = t.count / v.tasks[0].count * 100 + '%';
     meter.append(bar);
-    b.append(el('span', 'name', L.begun(t.story)), el('b', '', t.count), meter);
+    const name = el('span', 'name');
+    name.append(...called(view.titles[t.story], L.begun(t.story)));
+    b.append(name, el('b', '', t.count), meter);
     p.append(b);
   }
   if (n > TASKS) {

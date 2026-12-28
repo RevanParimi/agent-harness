@@ -52,6 +52,22 @@ def make(db: Path, plan_file: Path, places: health.Places, now: datetime | None 
     return got
 
 
+def titles_of(plan_file: Path, stories) -> dict[str, str]:
+    """The plan's titles of these tasks, read here and now: that takes a hundredth of a second, so what a page says first has them already and nothing
+    moves when they come. A plan that cannot be read, or that does not know a task, leaves it with its id."""
+    try:
+        state, _ = plan.read(plan_file)
+        known = {t["id"]: receipts.plain(t.get("title") or "") for t in state["tasks"]}
+    except Exception:  # noqa: BLE001 - these pages are of the log: they stand without the plan
+        return {}
+    return {i: known[i] for i in dict.fromkeys(stories) if known.get(i) and known[i] != i}
+
+
+def titled(plan_file: Path, got: dict, rows: str) -> dict:
+    """A page's answer with the titles of the tasks its rows name. One that only says "still the same" stays as it is."""
+    return got if got.get("same") else {**got, "titles": titles_of(plan_file, [r.get("story") for r in got[rows]])}
+
+
 def of(db: Path, plan_file: Path, stories: list[str | None]) -> dict | None:
     """What was made last, for these tasks. None: nothing yet, or the plan cannot be read."""
     got = _last.get(key_of(db, plan_file))

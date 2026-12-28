@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const L = SessionLogic;
-const { $, el, button, badge, tip, money, count, ist, RESULT, colour, nameOf, paint, nameFor, keyed } = Parts;
+const { $, el, button, badge, tip, money, count, ist, RESULT, colour, nameOf, paint, nameFor, called, named, keyed } = Parts;
 const { filters } = Shell, { filter } = filters;
 const PAGE = 30, FEW = 3, ROWS = 6, STEPS = 6, TALK = 6;       // shown before "more": sessions, points, tools, calls, questions
 const WIDE = matchMedia('(min-width:1121px)');
@@ -50,7 +50,8 @@ function level(peak, scale) {
 function row(s) {
   const card = el('article', 'ses tap');
   card.style.setProperty('--c', s.result === 'none' ? '#C9C5D8' : paint(s.result));
-  const link = keyed('open:' + s.id, el('a', 'open', nameFor(s)));
+  const link = keyed('open:' + s.id, el('a', 'open'));
+  link.append(...named(s, view.titles));
   link.href = addressOf(s.id);
   const go = () => Shell.visit(link.getAttribute('href'), { state: { from: 'sessions' } });
   card.addEventListener('click', e => {
@@ -185,6 +186,11 @@ function did() {
   if (data.result) head.append(badgeOf(data));
   head.append(el('span', '', byWhom(data)));
   p.append(head);
+  if (data.title && L.cutName(data.title) !== data.title) {              // the headline has only its beginning
+    const whole = el('p', 'whole');
+    whole.append(...called(data.title, data.story));
+    p.append(whole);
+  }
   if (data.kind === 'subagent') {
     const up = keyed('up', button('rest', 'Open the session that started it', () => Shell.visit(addressOf(data.parent), { state: { from: 'sessions' } })));
     p.append(el('h2', '', 'It was asked to'), el('p', 'said', data.text || 'What it was asked is not recorded.'), up);
@@ -212,7 +218,7 @@ function did() {
   if (data.done_items.length) p.append(...points(data.done_items, 'did').filter(Boolean));
   else if (!data.last_answer) p.append(el('p', 'mut', 'No summary was recorded for this session.'));
   const same = data.story && log ? log.sessions.filter(s => s.story === data.story).length : 0;
-  if (same > 1) p.append(keyed('same', button('rest', `See all ${same} sessions of ${data.story}`, () => {
+  if (same > 1) p.append(keyed('same', button('rest', `See all ${same} sessions of this task`, () => {
     filters.clear();
     filter.story = data.story;
     Object.assign(chosen, { order: 'late', shown: PAGE });
@@ -401,10 +407,10 @@ function drawOne() {
   const v = L.one(data);
   view = log ? L.view(log, filter, listNight, chosen.order) : null;
   const step = data.step && data.step[0].toUpperCase() + data.step.slice(1);
-  Shell.headline(v.headline, [step || (data.story ? '' : nameFor(data)), data.model ? nameOf('model', data.model) + (data.version ? ' ' + data.version : '') + (data.effort ? ` at ${EFFORT[data.effort] || data.effort} effort` : '') : '',
+  Shell.headline(v.headline, [data.title && data.story, step || (data.story ? '' : nameFor(data)), data.model ? nameOf('model', data.model) + (data.version ? ' ' + data.version : '') + (data.effort ? ` at ${EFFORT[data.effort] || data.effort} effort` : '') : '',
     data.account ? `account ${data.account}` : '', `${day(data.start)}, ${time(data.start)}${data.result === 'running' ? ', still running' : data.end ? ' to ' + (L.dayOf(data.end) === L.dayOf(data.start) ? '' : day(data.end) + ', ') + time(data.end) : ''}`].filter(Boolean).join(' · '));
   Shell.behind(data.collected_at && Date.parse(data.now) - Date.parse(data.collected_at) > 3600000 ? data.collected_at : null);
-  Shell.title(nameFor(data).slice(0, 60));
+  Shell.title(L.cutName(data.title || nameFor(data)));
   drawWays();
   const say = did(), all = { did: say };
   if (data.has_session) {

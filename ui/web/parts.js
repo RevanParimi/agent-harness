@@ -82,6 +82,10 @@ function nameFor(s) {
   if (s.kind === 'subagent') return s.text || 'A helper';
   return s.result === 'running' ? 'Running, named when it ends' : 'Task not recorded';
 }
+/* a task by its title with the id small after it, or by its id alone while there is no title; `id` can hold the step too */
+const called = (title, id) => title ? [title, el('small', 'id', ' ' + id)] : [id];
+/* a session likewise: `titles` are the plan's, by task */
+const named = (s, titles) => called(s.story && titles && titles[s.story], nameFor(s));
 /* a control that keeps the focus when the page is drawn again */
 const keyed = (key, e) => { e.dataset.k = key; return e; };
 
@@ -325,13 +329,15 @@ function filterBar(root, changed, phone) {
 
     /* on a phone the choices are out of sight: say on the page what is chosen, each removable with one tap */
     bar.chips.textContent = '';
-    const chip = (text, remove) => {
-      const c = button('chip', text + ' ×', () => { remove(); changed(); bar.button.focus({ preventScroll: true }); });
-      c.setAttribute('aria-label', 'Remove ' + text);
+    const chip = (text, remove, title) => {
+      const c = button('chip', null, () => { remove(); changed(); bar.button.focus({ preventScroll: true }); });
+      if (title) c.append(el('span', 'ct', title), ' ');
+      c.append(text + ' ×');
+      c.setAttribute('aria-label', `Remove ${title ? title + ' ' : ''}${text}`);
       bar.chips.append(c);
     };
     for (const g in GROUPS) for (const k of view.facets[g] ? filter[g] : []) chip(label(g, k), () => filter[g] = filter[g].filter(x => x !== k));
-    if (filter.story) chip(filter.story, () => filter.story = null);
+    if (filter.story) chip(filter.story, () => filter.story = null, (view.titles || {})[filter.story]);
     if (filter.q.trim()) chip(`“${filter.q.trim()}”`, () => { filter.q = ''; bar.find.value = ''; });
     if (view.narrowed) chip(`${hm(view.a)} to ${hm(view.b)}`, () => { filter.a = 0; filter.b = null; });
     const chosen = bar.chips.children.length;
@@ -357,6 +363,6 @@ function filterBar(root, changed, phone) {
   return { filter, clear, closeMenus, draw, hide, place };
 }
 
-root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, keyed, slides, slideHint,
+root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, called, named, keyed, slides, slideHint,
   RESULT, MARK, NAMES, colour, nameOf, paint };
 })(this);

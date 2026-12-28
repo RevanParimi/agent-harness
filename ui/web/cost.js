@@ -4,7 +4,7 @@
 (function () {
 'use strict';
 const L = CostLogic;
-const { $, el, button, tip, ist, colour, nameOf, nameFor, keyed, count, slides, slideHint } = Parts;
+const { $, el, button, tip, ist, colour, nameOf, called, named, keyed, count, slides, slideHint } = Parts;
 const { filters } = Shell, { filter } = filters;
 const DAYS = 45;                           // a phone draws the last ones: thinner bars cannot be told apart. As on Health
 const FEW = 8, MORE = 20;                  // tasks or sessions shown before "more"
@@ -166,7 +166,8 @@ function line(o, { act, href, key, cls } = {}) {
   if (cls) e.classList.add(cls);
   if (o.open != null) e.setAttribute('aria-expanded', o.open);
   if (o.on != null) { e.setAttribute('aria-pressed', o.on); e.classList.toggle('on', o.on); }
-  const name = el('span', 'name', o.name);
+  const name = el('span', 'name');
+  name.append(...[].concat(o.name));
   if (o.sub) name.append(el('small', '', o.sub));
   e.append(name, el('b', '', tokens(o.tokens)), el('span', 'share', percent(o.share)));
   if ('usd' in o) e.append(el('span', 'usd', usd(o.usd)));
@@ -238,14 +239,14 @@ function most(v) {
   for (const o of list.slice(0, chosen.shown)) {
     const told = { tokens: o.tokens, share: o.tokens / v.total, usd: o.usd, bar: o.tokens / top };
     rows.append(tasks
-      ? line({ ...told, name: o.story, more: [count(o.sessions, 'session'), ...each(o.works, 'work')].join(' · ') }, { key: 'task:' + o.story, act: () => Shell.visit(addressOf(day(), o.story)) })
-      : line({ ...told, name: nameFor(o), more: [nameOf('kind', o.kind), short(o.at.slice(0, 10)), ...each(o.models, 'model')].join(' · ') },
+      ? line({ ...told, name: called(v.titles[o.story], o.story), more: [count(o.sessions, 'session'), ...each(o.works, 'work')].join(' · ') }, { key: 'task:' + o.story, act: () => Shell.visit(addressOf(day(), o.story)) })
+      : line({ ...told, name: named(o, v.titles), more: [nameOf('kind', o.kind), short(o.at.slice(0, 10)), ...each(o.models, 'model')].join(' · ') },
         { key: 'open:' + o.id, href: 'sessions?session=' + encodeURIComponent(o.id) }));
   }
   p.append(rows);
   const left = list.length - chosen.shown, feet = el('div', 'feet');
   if (left > 0) feet.append(keyed('more', button('all', `Show ${Math.min(MORE, left)} more of ${left}`, () => { chosen.shown += MORE; render(); })));
-  if (filter.story) feet.append(keyed('same', button('all', `Open ${filter.story} on the Sessions page`, () => Shell.visit('sessions'))));
+  if (filter.story) feet.append(keyed('same', button('all', 'Open this task on the Sessions page', () => Shell.visit('sessions'))));
   if (feet.children.length) p.append(feet);
   if (tasks && v.untasked) p.append(el('p', 'mut foot', `${tokens(v.untasked)} more, ${percent(v.untasked / v.total)}, belongs to no task: chats, trials and phases with none recorded.`));
   return p;
@@ -263,7 +264,7 @@ function draw() {
   ways = { earlier: view.earlier, later: view.later || (d && 'every') };       // after the newest day comes every day
   Shell.away(!!d || !!param('task'));
   Shell.drawNight(d, { ...ways, label: 'Every day', today: d && 'Every day', unit: 'day' });
-  Shell.title(['Cost', param('task'), d && Shell.dateOf(d)].filter(Boolean).join(', '));
+  Shell.title(['Cost', param('task') && L.cutName(view.titles[param('task')] || param('task')), d && Shell.dateOf(d)].filter(Boolean).join(', '));
   $('#one').hidden = true;
   if (log.rows.length) filters.draw(view, d ? 'The whole day' : 'Every token'); else filters.hide();
   const grid = el('div', 'grid');

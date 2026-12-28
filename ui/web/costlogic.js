@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const S = typeof module !== 'undefined' && module.exports ? require('./sessionlogic.js') : root.SessionLogic;
-  const { tokens, date, dayOf } = S;
+  const { tokens, date, dayOf, quoted, wordsIn } = S;
   const DAY = 86400000;
   const GROUPS = ['work', 'result', 'model', 'kind', 'account', 'when'];
   const DAYS = { d7: 7, d30: 30 };         // whole days of the owner's clock, today the last of them; d1 is 24 hours
@@ -50,10 +50,10 @@
   }
 
   const ofSession = ['work', 'result', 'kind', 'account'];
-  function fits(s, f, skip) {
+  function fits(s, f, skip, titles) {
     for (const g of ofSession) if (!skip.includes(g) && f[g].length && !f[g].includes(s[g])) return false;
     if (f.story && s.story !== f.story) return false;
-    return !f.q || `${s.story || ''} ${s.step || ''} ${s.text || ''}`.toLowerCase().includes(f.q);
+    return !f.q || wordsIn(s, titles).includes(f.q);
   }
 
   /* the rows as things with names; done once for a reading */
@@ -102,7 +102,7 @@
     if (!all.total) return `No token was used${when}.`;
     if (!v.total) return 'Nothing matches. Loosen a filter to see the tokens again.';
     const task = f.story && !f.q && !GROUPS.some(g => g !== 'when' && f[g].length);      // a task alone is named
-    if (f.picks) return `${task ? `${f.story} used ${tokens(v.total)} tokens` : `${tokens(v.total)} tokens match`}${when}, ${percent(v.total / all.total)} of all${when ? ' in that time' : ''}.`;
+    if (f.picks) return `${task ? `${quoted(v.titles, f.story)} used ${tokens(v.total)} tokens` : `${tokens(v.total)} tokens match`}${when}, ${percent(v.total / all.total)} of all${when ? ' in that time' : ''}.`;
     const top = v.purposes.filter(p => p.leaf).reduce((a, p) => p.tokens > a.tokens ? p : a), share = top.tokens / v.total;
     const part = percent(share), went = `went to ${WENT[top.key] || top.key}`;
     return `${tokens(v.total)} tokens${when || ` since ${date(all.first)}`}. ` + (part === '50%' ? `Half ${went}.` : share > .5 ? `${part} ${went}.` : `The largest part, ${part}, ${went}.`);
@@ -124,11 +124,11 @@
 
   /* `most`: more days than this are drawn by the week. `day`: only that day of the owner's clock, null for the whole log; `split`: the bars by model or by work */
   function view(data, chosen, day, split, most = WEEKS_FROM) {
-    const f = filterOf(chosen, day), { sessions, rows } = rowsOf(data);
+    const f = filterOf(chosen, day), { sessions, rows } = rowsOf(data), titles = data.titles || {};
     const time = { day, from: since(f.when[0], data.now) };
     const timed = rows.filter(r => inTime(r.hour, time));
     // what a filter leaves; the groups in `skip` are left out of it, for a list that offers them
-    const left = (skip, from = timed) => from.filter(r => (skip.includes('model') || !f.model.length || f.model.includes(r.model)) && fits(r.s, f, skip));
+    const left = (skip, from = timed) => from.filter(r => (skip.includes('model') || !f.model.length || f.model.includes(r.model)) && fits(r.s, f, skip, titles));
     const seen = left([]), total = sum(seen, r => r.tokens);
     const days = [...new Set(data.hours.map(h => h.slice(0, 10)))].sort();
 
@@ -197,13 +197,13 @@
     const shown = [...new Set(bars.flatMap(b => b.parts.map(p => p.key)))];
     const v = {
       key: inOrder(shown, KEYS[split === 'work' ? 'work' : 'model']).map(k => ({ key: k, name: NAME[k] || k })),
-      day: day || null, unit, bars, now: data.now, total, usd, filtered: f.on, narrowed: false, facets, sessions: busiest, tasks,
+      day: day || null, titles, unit, bars, now: data.now, total, usd, filtered: f.on, narrowed: false, facets, sessions: busiest, tasks,
       count: many(busiest), untasked: total - sum(tasks, t => t.tokens), kinds, made, context, purposes, helpers,
       models: list('model', r => r.model, mine => ({ versions: [...new Set(mine.map(r => r.version).filter(Boolean))].sort() })).sort((a, b) => b.tokens - a.tokens),
       accounts: list('account', r => r.s.account, () => ({})).sort((a, b) => a.key < b.key ? -1 : 1),
       unpriced: { tokens: sum(unknown, r => r.tokens), models: [...new Set(unknown.map(r => r.model))] },
       // the model and the account of a phase with no session are not known, so neither can be asked of it
-      missing: f.model.length || f.account.length ? 0 : many(sessions.filter(s => !s.recorded && inTime(s.at, time) && fits(s, f, []))),
+      missing: f.model.length || f.account.length ? 0 : many(sessions.filter(s => !s.recorded && inTime(s.at, time) && fits(s, f, [], titles))),
       earlier: (day ? days.filter(d => d < day) : days).slice(-1)[0] || null, later: day ? days.find(d => d > day) || null : null,
     };
     v.show = v.count ? `Show ${some(v.count, 'session')}` : 'No session matches';
@@ -211,7 +211,7 @@
     const t = data.collected_at && new Date(Date.parse(data.collected_at) + 330 * 60000);
     v.subLine = (total ? `${usd == null ? 'No price in the log' : dollars(usd) + ' at API prices'}. ${some(v.count, 'session')}${helpers ? `, with ${v.count === 1 ? 'its' : 'their'} helpers` : ''}.` : '')
       + (t ? ` Log read ${t.toUTCString().slice(0, 3)} ${t.toISOString().slice(11, 16)}.` : '');
-    v.subLine = v.subLine.trim();
+    v.subLine = (f.story && titles[f.story] ? f.story + ' · ' : '') + v.subLine.trim();
     v.behind = data.collected_at && Date.parse(data.now) - Date.parse(data.collected_at) > 3600000 ? data.collected_at : null;
     return v;
   }
@@ -241,7 +241,7 @@
     return out;
   }
 
-  const api = { upright, view, told, hour: hourOf, barName, axis, dollars, percent, tokens, monday, plus, WENT, WEEKS_FROM };
+  const api = { cutName: S.cutName, upright, view, told, hour: hourOf, barName, axis, dollars, percent, tokens, monday, plus, WENT, WEEKS_FROM };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CostLogic = api;
 })(this);

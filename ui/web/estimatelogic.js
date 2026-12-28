@@ -5,7 +5,7 @@
   const node = typeof module !== 'undefined' && module.exports;
   const S = node ? require('./sessionlogic.js') : root.SessionLogic, C = node ? require('./costlogic.js') : root.CostLogic;
   const P = node ? require('./pointlogic.js') : root.PointLogic, R = node ? require('./rulelogic.js') : root.RuleLogic;
-  const { some, and, sized } = P, { percent } = C, { modelName } = R;
+  const { cutName } = S, { some, and, sized } = P, { percent } = C, { modelName } = R;
   const JOBS = ['start', 'plan', 'build', 'check', 'fix', 'review'], JOB = P.JOB;
   const DOING = { start: 'starting the sessions', plan: 'planning', build: 'building', check: 'checking', fix: 'fixing', review: 'reviewing' };
   const FEW = 10;                          // cases, or runs that share no story: the estimator's own line
@@ -108,13 +108,11 @@
     return and(kinds.map(m => `${modelName(m)} ${and(jobs.filter(j => models[j] === m).map(j => DOING[j]))}`));
   }
 
-  const NAME = 60;
-  const cut = text => text.length <= NAME ? text : text.slice(0, NAME).replace(/\s+\S*$/, '') + ' …';
   const titled = (q, id) => { const x = (q.queue || []).find(x => x.id === id); return x && x.title && x.title !== id ? x.title.replace(/`/g, '') : null; };
   /* what the figure is of */
   function subject(q, s, e) {
     if (s.mode === 'typed') return 'what you typed';
-    if (e.count === 1) { const title = titled(q, e.ids[0]); return title ? `“${cut(title)}”` : e.ids[0]; }
+    if (e.count === 1) { const title = titled(q, e.ids[0]); return title ? `“${cutName(title)}”` : e.ids[0]; }
     return s.stories ? `these ${e.count} tasks` : `the ${e.count} tasks not begun yet`;
   }
   const upper = text => text[0].toUpperCase() + text.slice(1);

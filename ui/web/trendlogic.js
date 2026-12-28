@@ -44,8 +44,9 @@
     f.on = !!(f.work.length || f.model.length || f.story || f.q);
     return f;
   }
+  const KIND_OF = /^[a-z]{2,}-$/;          // "fix-" asks for a kind of task, by its id
   const fits = (s, f, skip) => (skip === 'work' || !f.work.length || f.work.includes(s.work)) && (skip === 'model' || !f.model.length || f.model.includes(s.model))
-    && (!f.story || s.story === f.story) && (!f.q || (s.story || '').toLowerCase().includes(f.q));
+    && (!f.story || s.story === f.story) && (!f.q || `${s.story || ''} ${KIND_OF.test(f.q) ? '' : s.title || ''}`.toLowerCase().includes(f.q));
 
   /* The finished tasks, each in the week that finished it. Judged on all their sessions; the filter then takes its part of the tokens */
   function tasksOf(all, f) {
@@ -122,7 +123,7 @@
   }
 
   /* the search for one kind of task, as the page's own rows fill it in: "FIX-" */
-  const onlyKind = f => !f.work.length && !f.model.length && !f.story && /^[a-z]{2,}-$/.test(f.q) ? f.q.slice(0, -1).toUpperCase() : null;
+  const onlyKind = f => !f.work.length && !f.model.length && !f.story && KIND_OF.test(f.q) ? f.q.slice(0, -1).toUpperCase() : null;
 
   /* whose tokens the headline speaks of */
   const PART = { build: 'The build part', review: 'The review part', care: 'The upkeep part', opus: 'Opus’s part', sonnet: 'Sonnet’s part', haiku: 'Haiku’s part' };
@@ -165,7 +166,7 @@ const head = `${subject(f)} ${tokens(c.now)} tokens`;
   function view(data, chosen, week) {
     const f = filterOf(chosen), today = monday(dayOf(data.now));
     // the autopilot's own, and what was started beside it for a task: that counts with its task and nowhere else
-    const every = data.sessions.filter(s => s.kind === 'phase' || s.kind === 'manual' && (s.story || s.shared)).map(s => ({ ...s, work: s.kind === 'phase' ? s.work || 'unknown' : 'outside', model: s.model || 'unknown', week: weekOf(s) }))
+    const every = data.sessions.map(s => ({ ...s, title: (data.titles || {})[s.story] })).filter(s => s.kind === 'phase' || s.kind === 'manual' && (s.story || s.shared)).map(s => ({ ...s, work: s.kind === 'phase' ? s.work || 'unknown' : 'outside', model: s.model || 'unknown', week: weekOf(s) }))
       .sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : a.id < b.id ? -1 : 1);
     const all = every.filter(s => s.kind === 'phase'), seen = all.filter(s => fits(s, f)), { tasks, upkeep } = tasksOf(every, f);
     const over = (from, to) => figures(tasks.filter(t => t.week >= from && t.week <= to), seen.filter(s => s.week >= from && s.week <= to));
@@ -193,7 +194,7 @@ const head = `${subject(f)} ${tokens(c.now)} tokens`;
       ...(key === 'unknown' ? { name: 'Not recorded' } : {}), count: all.filter(s => s[group] === key && fits(s, f, group)).length }));
     const ran = [...new Set(all.map(s => s.week))];
     const v = {
-      weeks, older, total: seen.length, kinds, fair, missing: { n: drawn.filter(s => !s.story || s.tokens == null).length, of: drawn.length }, otherKinds: mine.length - sum(kinds, k => k.n), now, before,
+      titles: data.titles || {}, weeks, older, total: seen.length, kinds, fair, missing: { n: drawn.filter(s => !s.story || s.tokens == null).length, of: drawn.length }, otherKinds: mine.length - sum(kinds, k => k.n), now, before,
       spans: [`${span(start, plus(half, -1))}`, `${date(half)} to today`],
       compare: compare(before, now, all.some(s => s.week < half)),
       facets: { work: facet('work', WORK), model: facet('model', MODEL) }, filtered: f.on, narrowed: false, sessions: seen,
