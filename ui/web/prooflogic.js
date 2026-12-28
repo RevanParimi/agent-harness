@@ -52,6 +52,7 @@
       waits: ['To come', 'It has not been looked at in the live app yet.'],
       unknown: ['Not on record', 'Whether it works in the live app is not on record.'],
       failed: ['Failed', 'Its check in the live app failed.'],
+      repaired: ['Repaired', 'Its check in the live app failed. What was made to repair it was seen working there.'],
     },
   };
   const GAP = { missing: { tests: 'no test came with its code', review: 'it is on the decision path and no review is on record' }, back: { review: 'its last review sent it back' },

@@ -35,7 +35,7 @@ function linkTo(page) {
   a.dataset.page = page.id;
   const n = el('b');
   n.hidden = true;
-  a.append(icon(page.icon), page.name, n);
+  a.append(icon(page.icon), page.name, n, el('small', 'pq', page.question));       // the question: on a phone's sheet of all pages
   a.addEventListener('click', e => {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;    // a new tab is the browser's
     e.preventDefault();
@@ -188,11 +188,18 @@ function drawNight(night, { earlier, later, today, label, unit = 'night' } = {})
 const away = is => { for (const a of document.querySelectorAll('a.pl')) a.classList.toggle('away', is && a.dataset.page === current.id); };
 
 /* the count beside a page's name: what waits there. 0 or nothing known hides it */
-function badge(id, n) {
-  for (const b of document.querySelectorAll(`a[data-page=${id}] b`)) {
+function badge(id, n, where = '') {
+  for (const b of document.querySelectorAll(`${where}a[data-page=${id}] b`)) {
     b.textContent = n || 0;
     b.hidden = !n;
   }
+}
+
+/* what waits on Tasks and Decisions, whichever night it is from; not known: no count */
+function open(around) {
+  const o = (around && around.open) || {};
+  badge('tasks', (o.words || 0) + (o.checks || 0));
+  badge('decisions', o.recent || 0, '#side ');       // not in the phone's bar: a count that never goes there would hide Tonight's
 }
 
 const status = text => $('#run').replaceChildren(el('strong', '', text));
@@ -498,6 +505,7 @@ async function pulse() {
   try { got = await read('night.json'); } catch (error) { why = error.message; }
   if (current !== from) return;            // the page since opened says it itself
   badge('tonight', got && got.tonight_asks);
+  if (got) open(got.around);
   status(got ? Logic.view(got).runLine : why);
 }
 
@@ -578,6 +586,6 @@ function start() {
     .then(() => { if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 
-root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, ask, later, missing, unsure, waiting, unread, behind, reading, filters, title, headline, badge, status };
+root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, ask, later, missing, unsure, waiting, unread, behind, reading, filters, title, headline, badge, open, status };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

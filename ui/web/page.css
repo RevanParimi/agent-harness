@@ -19,6 +19,7 @@ body{font-family:'F',system-ui,sans-serif;color:var(--ink);background:#B9B4E6;-w
 .pl:hover{background:#F3F0FB}
 .pl.on{background:#E7E0F8;font-weight:500}
 .pl svg,#more svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.pl .pq{display:none}
 .pl b{margin-left:auto;background:var(--you);font-size:13px;font-weight:600;min-width:22px;height:22px;border-radius:11px;display:grid;place-items:center}
 .aside-link{display:block;margin-top:10px;padding:10px 12px;border-radius:10px;border-top:1px solid var(--line);color:inherit;text-decoration:none;font-size:15px;line-height:1.3}
 .aside-link small{display:block;font-size:13px;color:var(--ink2)}
@@ -45,8 +46,14 @@ header{display:grid;grid-template-columns:1fr auto;gap:8px 24px;align-items:star
 h1{font-size:34px;font-weight:500;letter-spacing:-.022em;line-height:1.14;text-wrap:balance}
 h1:focus{outline:none}
 #sub{color:var(--ink2);font-size:16px;margin-top:8px}
+#out{color:var(--ink2);font-size:16px;margin-top:2px}
+#out button{min-height:40px;margin:-9px 0;padding:0 2px;color:var(--ink);text-decoration:underline;text-underline-offset:4px;font-size:16px}
+.id{font-size:.84em;font-weight:400;color:var(--ink2)}
 #names{display:flex;flex-wrap:wrap;column-gap:22px;font-size:15px;margin:2px 0 -8px}
 #names .nn{white-space:nowrap}
+#names .nn .id{margin-left:7px;display:inline-block}
+#names .nn:has(.id){margin-right:14px}
+@media (hover:hover) and (pointer:fine){#names .nn:has(.id) button{min-height:28px}}      /* with titles most stand on a line of their own */
 #names .nall,.slide,.like .mini b,.like .from2,#against .spans{display:none}      /* a phone's own */
 #names button:not(.nall){display:inline-block;min-width:40px;min-height:40px;padding:0;text-decoration:underline;text-underline-offset:4px;font-weight:500}
 #when{display:flex;gap:8px;align-items:center}
@@ -166,6 +173,8 @@ h2,h3{font-size:16px;font-weight:500}
 .s{border:1px solid var(--line);border-radius:14px;padding:13px 16px 13px 26px;position:relative}
 .s::before{content:'';position:absolute;left:12px;top:14px;bottom:14px;width:4px;border-radius:2px;background:var(--c)}
 .s strong{display:block;font-weight:500;font-size:16px;line-height:1.25;margin:7px 0 3px}
+.s strong .id,#bad strong .id,.q strong .id{display:block;font-size:14px;margin-top:1px}
+#detail h2 .id{display:block;font-size:16px;letter-spacing:0;margin-top:4px}
 .s .r{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--ink2)}
 .s .r em{margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
 .s .note{font-size:14px;line-height:1.35;margin-bottom:4px}
@@ -207,7 +216,7 @@ h2,h3{font-size:16px;font-weight:500}
 .dayhead{display:flex;gap:4px 12px;align-items:baseline;flex-wrap:wrap;padding:8px 0 6px}
 .dayhead strong{font-weight:500;font-size:16px}
 #list>.all{width:100%;margin-top:14px}
-.ses{position:relative;display:grid;grid-template-columns:62px minmax(0,1fr) 176px 104px;gap:3px 16px;align-items:start;padding:13px 14px 13px 22px;border-top:1px solid var(--line)}
+.ses,.sesh{position:relative;display:grid;grid-template-columns:62px minmax(0,1fr) 176px 124px;gap:3px 16px;align-items:start;padding:13px 14px 13px 22px;border-top:1px solid var(--line)}
 .day .ses:last-child{border-bottom:1px solid var(--line)}
 .ses::before{content:'';position:absolute;left:8px;top:14px;bottom:14px;width:4px;border-radius:2px;background:var(--c)}
 .ses>*{min-width:0}
@@ -221,8 +230,13 @@ h2,h3{font-size:16px;font-weight:500}
 .when strong,.sum strong{display:block;color:var(--ink);font-size:15px}
 .ses .when{grid-column:1}
 .when strong{white-space:nowrap}
-.dated .ses{grid-template-columns:104px minmax(0,1fr) 160px 104px}
-.ses .sum{grid-column:4;text-align:right}
+.dated :is(.ses,.sesh){grid-template-columns:104px minmax(0,1fr) 160px 124px}
+:is(.ses,.sesh) .sum{grid-column:4;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:0 10px;text-align:right;margin:0;padding:0;background:none;align-items:baseline}
+.ses .sum .w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.sesh{border:0;padding-top:8px;padding-bottom:0;font-size:13px;color:var(--ink2)}
+.sesh .size,.sesh .sum{grid-row:1;display:grid;min-height:0;font-size:13px}
+.sesh .sum strong{font-size:13px;font-weight:400;color:inherit}
+.sesh .size{display:block;grid-column:3;text-align:right}
 .ses .size{grid-column:3;grid-row:1/span 3;display:flex;gap:10px;align-items:center;font-size:15px;font-variant-numeric:tabular-nums;min-height:20px}
 .size strong{min-width:44px;text-align:right}
 .lvl{position:relative;flex:1;display:flex;height:10px;border-radius:5px;background:#F1EEF8}
@@ -385,6 +399,8 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 #waits.folded{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding:14px 22px}
 #waits.folded .t{font-size:18px}
 #waits.folded .wfeet{margin-top:0}
+#you .still{display:flex;flex-direction:column;align-items:flex-start;gap:0;margin-top:auto;padding-top:8px;font-size:15px}
+#you .still button{min-height:40px;margin:0;padding:0;font-size:15px}
 #you .quiet{padding:0;margin-top:2px;background:none;color:inherit;text-decoration:underline;text-underline-offset:4px;text-align:left}
 #detail h3.open-ask{display:inline-block;align-self:flex-start;padding:3px 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
 .wfeet{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin-top:14px}
@@ -554,6 +570,10 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 #live,.plain{padding:18px 20px 14px}
 .tk{position:relative;display:block;width:calc(100% + 16px);margin:0 -8px;padding:10px 8px;min-height:44px;border-radius:9px;overflow-wrap:anywhere;line-height:1.35}
 .tk>span{display:block}
+.tk .name .id{display:block;font-size:14px}
+.tkr{display:flex;align-items:flex-start;gap:8px}
+.tkr .tk{flex:1;min-width:0;width:auto;margin-right:0}
+.tkr .far{flex:none;min-height:44px;padding:0 4px;font-size:14px;text-decoration:underline;text-underline-offset:4px}
 .tk .name{font-size:16px;font-weight:500}
 .tk .sub{font-size:14px;color:var(--ink2);margin-top:1px}
 .tk .why{font-size:15px;margin-top:4px}
@@ -975,7 +995,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   h1:not(.bare){min-height:0}
 }
 /* beside the menu there is no room for a figure and its chart, two in a row */
-@media(max-width:920px){.four,.nogap .four{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:62px minmax(0,1fr) 136px 98px;column-gap:12px}.dated .ses{grid-template-columns:100px minmax(0,1fr) 120px 98px}}
+@media(max-width:920px){.four,.nogap .four{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,#for,.sides{grid-column:1/-1}.ses,.sesh{grid-template-columns:62px minmax(0,1fr) 128px 116px;column-gap:12px}.dated :is(.ses,.sesh){grid-template-columns:100px minmax(0,1fr) 112px 116px}}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
@@ -1024,6 +1044,10 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #logo{display:none}
   #side.open #later-pages ul{display:grid;grid-template-columns:1fr 1fr}
   .pl{min-height:44px}
+  #side.open .pl{display:grid;grid-template-columns:21px minmax(0,1fr) auto;gap:0 13px;padding:5px 12px;line-height:1.25}
+  #side.open .pl svg{grid-row:1/span 2}
+  #side.open .pl b{grid-column:3;grid-row:1/span 2}
+  #side.open .pl .pq{display:block;grid-column:2;grid-row:2;font-size:14px;font-weight:400;color:var(--ink2)}
   #home{display:block;margin-top:14px;padding:0 12px 4px}
   .add{width:100%}
   #home .mut{margin-top:8px}
@@ -1033,13 +1057,15 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #names{margin:0}
   #names.many .ng{display:none}
   #detail>*{flex-shrink:0}                         /* a full sheet scrolls, it squashes nothing */
-  #detail>.tk{border-top:1px solid #EEEBF5;border-radius:0;padding:12px 8px}
+  #detail>.tk,#detail>.tkr{border-top:1px solid #EEEBF5;border-radius:0}
+  #detail>.tk,#detail>.tkr .tk{padding:12px 8px}
   .told2{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:15px}
   #names .nall{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:500;text-decoration:underline;text-underline-offset:4px}
   .slide{display:block;margin-top:2px;font-size:14px}
   .p:has(.bars.picked) .slide{display:none}
   h1{font-size:30px;font-weight:560}
   #sub{color:#2E2557;margin-top:5px}
+  #out{color:#2E2557}
 
   /* what is chosen, at the head of the page */
   #bar{position:relative;background:#fff;border-radius:22px 22px 0 0;margin:0;padding:12px calc(16px + var(--beside)) 8px}
@@ -1092,7 +1118,9 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .ses,.dated .ses{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:14px 2px 14px 16px}
   .ses::before{left:2px}
   .ses .when,.ses .sum{grid-row:1;display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
-  .ses .sum{grid-column:2;text-align:left;width:auto;min-height:0;margin:0;padding:0;background:none}      /* Proof has a .sum too */
+  .sesh{display:none}
+  .ses .sum .w{position:static;width:auto;height:auto;clip-path:none}
+  .ses .sum{grid-column:2;text-align:right;width:auto;min-height:0;margin:0;padding:0;background:none}      /* Proof has a .sum too */
   .ses h3,.ses .who,.ses .note,.ses .size{grid-column:1/-1;grid-row:auto}
   .ses .size{margin-top:3px}
   .plot{height:190px}

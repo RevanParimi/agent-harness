@@ -206,7 +206,7 @@ const EVIDENCE = {
   live(r) {
     const out = [];
     if (r.live_said) out.push(el('p', 'words', whole(begun(plain(r.live_said)))));
-    if (r.checks.live.state === 'failed') {
+    if (r.led_to.length) {
       for (const t of r.led_to) if (view.all.some(x => x.id === t.id)) out.push(keyed('led:' + t.id, button('rest led', `Open ${t.id}`, () => read(t.id))));
     }
     return out;

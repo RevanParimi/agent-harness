@@ -89,27 +89,27 @@
   const took = (what, v) => amount(what, v) + (what === 'tokens' ? ' tokens' : ' of work');
 
   function headline(v, f, what) {
-    const chose = f.on, sizes = f.points.length > 0, lead = f.other ? 'Among these stories, ' : '', w = { ...WHAT[what], by: lead ? lead + WHAT[what].by.toLowerCase() : WHAT[what].by };     // under a filter it never speaks of our points as a whole
-    if (!v.all.length) return 'No finished story has points yet.';
-    if (!v.sessions.length) return 'Nothing matches. Loosen a filter to see the stories again.';
+    const chose = f.on, sizes = f.points.length > 0, lead = f.other ? 'Among these tasks, ' : '', w = { ...WHAT[what], by: lead ? lead + WHAT[what].by.toLowerCase() : WHAT[what].by };     // under a filter it never speaks of our points as a whole
+    if (!v.all.length) return 'No finished task has points yet.';
+    if (!v.sessions.length) return 'Nothing matches. Loosen a filter to see the tasks again.';
     if (f.on && v.sessions.length === 1) {
       const s = v.sessions[0], start = `${s.id} took ${took(what, s.value)}`;
-      return s.ratio == null ? `${start}. Too few stories have ${sized(s.points)} to say what is typical.` : `${start}, ${against(s.ratio)} what is typical of ${sized(s.points)}.`;
+      return s.ratio == null ? `${start}. Too few tasks have ${sized(s.points)} to say what is typical.` : `${start}, ${against(s.ratio)} what is typical of ${sized(s.points)}.`;
     }
     if (f.points.length === 1) {
       const r = v.rows.find(r => r.on && !r.few);
-      return r ? `${lead ? lead + 'a' : 'A'} typical ${r.points}-point story took ${took(what, r.typical)}. The middle half took ${amount(what, r.low)} to ${amount(what, r.high)}.`
-        : `${some(v.sessions.length, 'story')} of ${sized(f.points[0])} are too few to say what is typical.`;
+      return r ? `${lead ? lead + 'a' : 'A'} typical ${r.points}-point task took ${took(what, r.typical)}. The middle half took ${amount(what, r.low)} to ${amount(what, r.high)}.`
+        : `${some(v.sessions.length, 'task')} of ${sized(f.points[0])} are too few to say what is typical.`;
     }
     const rows = v.spoken, next = rows.slice(1).map((r, i) => apart(rows[i], r));
-    if (rows.length < 2) return rows.length ? `Only ${sized(rows[0].points)} has enough stories, so there is no other size to compare.` : 'Too few stories of any one size to say what a point means.';
+    if (rows.length < 2) return rows.length ? `Only ${sized(rows[0].points)} has enough tasks, so there is no other size to compare.` : 'Too few tasks of any one size to say what a point means.';
     if (f.points.length && rows.length === 2) {
       const [{ a, b, says, share }] = next, of = `${Math.round(share * 100)} of 100 pairs`;
-      return says === 'same' ? `${lead}${a}- and ${b}-point stories cannot be told apart by ${w.their}: ${of}.`
-        : `${lead}${b}-point stories clearly took ${says === 'more' ? w.more : `${w.fewer} ${w.more.slice(5)}`} than ${a}-point ones: ${says === 'more' ? 'in' : 'they took more in only'} ${of}.`;
+      return says === 'same' ? `${lead}${a}- and ${b}-point tasks cannot be told apart by ${w.their}: ${of}.`
+        : `${lead}${b}-point tasks clearly took ${says === 'more' ? w.more : `${w.fewer} ${w.more.slice(5)}`} than ${a}-point ones: ${says === 'more' ? 'in' : 'they took more in only'} ${of}.`;
     }
     const less = next.find(p => p.says === 'less');
-    if (less) return `${w.by}, more points do not mean more: stories of ${sized(less.b)} took ${w.fewer} than those of ${less.a}.`;
+    if (less) return `${w.by}, more points do not mean more: tasks of ${sized(less.b)} took ${w.fewer} than those of ${less.a}.`;
     if (next.every(p => p.says === 'more')) return `${w.by}, ${sizes ? 'each of these sizes' : chose ? 'each size' : 'our points mean something: each size'} took clearly more than the one below it.`;
     const runs = runsOf(rows), last = runs[runs.length - 1], names = list => and(list.map(r => r.points)), rises = run => run.length > 2 && apart(run[0], run[run.length - 1]).says !== 'same';
     const alike = `${names(last)}${chose && runs.length === 1 ? ' points' : ''} cannot be told from each other`;
@@ -119,7 +119,7 @@
     }
     if (last.length > 1 && runs.slice(0, -1).every(run => run.length === 1) && !rises(last)) {
       if (runs.length > 2) return `${w.by}, ${and([...runs.slice(0, -1).map(([r]) => r.points), last[0].points])} points differ, but ${alike}.`;
-      const alone = `${runs[0][0].points}-point stories`;
+      const alone = `${runs[0][0].points}-point tasks`;
       return `${w.by}, ${sizes ? `of these sizes only ${alone} stand apart` : chose ? `only ${alone} stand apart` : `our points only set ${alone} apart`}: ${alike}.`;
     }
     return `${w.by}, ${sizes ? 'only some of these sizes stand apart' : chose ? 'only some sizes stand apart' : 'our points set only some sizes apart'}: not ${next.filter(p => p.says === 'same').map(p => `${p.a} from ${p.b} points`).join(', nor ')}.`;
@@ -206,17 +206,17 @@
     const causes = Object.keys(JOB).map(job => ({ job, n: over.filter(s => s.cause.job === job).length })).filter(x => x.n)
       .sort((a, b) => b.n - a.n || over.findIndex(s => s.cause.job === a.job) - over.findIndex(s => s.cause.job === b.job));
     const told = data.foretell[what], judged = seen.filter(s => s.ratio != null).length, broke = over.length + under.length, one = broke && Math.round(judged / broke);
-    const brokeLine = judged < LEAST ? '' : `${broke || 'None'} of ${some(judged, 'story')}${one > 1 && judged >= 10 ? `, about one in ${COUNT[one] || one},` : ''} took more than twice or less than half of what is typical of their size.`;
+    const brokeLine = judged < LEAST ? '' : `${broke || 'None'} of ${some(judged, 'task')}${one > 1 && judged >= 10 ? `, about one in ${COUNT[one] || one},` : ''} took more than twice or less than half of what is typical of their size.`;
 
-    const v = { what, all, sessions: seen, facets, filtered: f.on, narrowed: false, find: 'Task or word', to: '#pt-broke', show: seen.length ? `Show ${some(seen.length, 'story')}` : 'No story matches',
+    const v = { what, all, sessions: seen, facets, filtered: f.on, narrowed: false, find: 'Task or word', to: '#pt-broke', show: seen.length ? `Show ${some(seen.length, 'task')}` : 'No task matches',
       rows, top, few: large.length ? groups.filter(g => g.list.length < LEAST).map(g => ({ points: g.points, n: g.list.length })) : [], untimed: data.stories.length - timed.length,
       pairs, spoken, dearer, judged, broke, brokeLine, overall: whole.share, compared: whole.n, weighed: weighed.share, over, under, causes, left: data.left, rule: ruleOf(data.stories, what), foretell: told && { ...told, head: HEAD[told.says] } };
     v.headline = headline(v, f, what);
     const read = data.collected_at, clock = new Date(read).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
     const other = what === 'tokens' ? 'hours' : 'tokens', mine = overall(seen, s => s.points, s => s.value), its = overall(seen.filter(s => s[other] != null), s => s.points, s => s[other]);
     const share = o => Math.round(o.share * 100);
-    v.subLine = [spoken.length > 1 ? `Of two stories of different size, the larger took ${WHAT[what].more} in ${share(mine)} of 100 pairs${its.n ? `, and ${WHAT[other].more} in ${share(its)}` : ''}. By chance it would be 50.` : '',
-      `${some(seen.length, 'finished story')}${read ? `, from the log as of ${date(dayOf(read))}, ${clock}` : ''}.`].filter(Boolean).join(' ');
+    v.subLine = [spoken.length > 1 ? `Of two tasks of different size, the larger took ${WHAT[what].more} in ${share(mine)} of 100 pairs${its.n ? `, and ${WHAT[other].more} in ${share(its)}` : ''}. By chance it would be 50.` : '',
+      `${some(seen.length, 'finished task')}${read ? `, from the log as of ${date(dayOf(read))}, ${clock}` : ''}.`].filter(Boolean).join(' ');
     return v;
   }
 

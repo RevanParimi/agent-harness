@@ -200,8 +200,8 @@ class Driven(unittest.TestCase):
 
     def test_it_answers_the_question_and_nothing_went_wrong_in_the_browser(self):
         head, sub, title, menu = self.got["head"]
-        self.assertEqual(head, "Not yet: even ten stories together have too wide a range to rely on.")
-        self.assertTrue(sub.startswith("4 stories are judged; the test takes at least 100. So far 2 used more than estimated, 1 less and 1 the same. Together they used"), sub)
+        self.assertEqual(head, "Not yet: even ten tasks together have too wide a range to rely on.")
+        self.assertTrue(sub.startswith("4 tasks are judged; the test takes at least 100. So far 2 used more than estimated, 1 less and 1 the same. Together they used"), sub)
         self.assertIn("From the log as of 11 March, 08:30. 1 more has finished or left its list since.", sub)
         self.assertEqual((title, menu), ("Harness · Track record", "Record"))
         self.assertEqual(self.got["errors"], [])
@@ -230,7 +230,7 @@ class Driven(unittest.TestCase):
 
     def test_the_hours_are_another_answer_and_an_empty_choice_goes_back_to_all(self):
         head, rows, focus = self.got["hours"]
-        self.assertEqual(head, "Too few to say: 4 stories are judged; the test takes at least 100. So far all 4 took more than estimated.")
+        self.assertEqual(head, "Too few to say: 4 tasks are judged; the test takes at least 100. So far all 4 took more than estimated.")
         self.assertEqual((rows, focus), (4, "Measure:hours"))
 
     def test_the_past_runs_stand_in_their_own_range(self):
@@ -244,25 +244,25 @@ class Driven(unittest.TestCase):
 
     def test_the_line_and_the_past(self):
         self.assertEqual(len(self.got["test"]), 2)
-        self.assertIn("No group is full yet: 4 stories are judged, and it takes 10 groups of ten.", self.got["test"][0])
+        self.assertIn("No group is full yet: 4 tasks are judged, and it takes 10 groups of ten.", self.got["test"][0])
         self.assertEqual(self.got["states"][0], "open")
-        self.assertIn("Runs of 10 stories Typically", self.got["past"][0])
+        self.assertIn("Runs of 10 tasks Typically", self.got["past"][0])
         self.assertEqual(self.got["past"][1], 90)
 
     def test_what_is_not_judged_is_grouped(self):
         self.assertEqual(self.got["groups"], ["Finished or off its list 1", "Under way 1", "Waiting to begin 5"])
 
     def test_why_stories_of_every_size_have_one_estimate_and_the_way_there_and_back(self):
-        self.assertEqual(self.got["same"], ["Every story counts the same for now, whatever its points: only the day of the estimate makes a difference. See why on the Estimate page"])
+        self.assertEqual(self.got["same"], ["Every task counts the same for now, whatever its points: only the day of the estimate makes a difference. See why on the Estimate page"])
         address, said = self.got["why"]
         self.assertEqual((address, self.got["home"]), ("estimate", "record"))
         self.assertIn("With points only 4 could be tried so far; it takes 10. By lane only 4 could be tried so far; it takes 10.", said)
-        self.assertIn("Tried on 10 March, on 38 finished stories.", self.got["past"][0])
+        self.assertIn("Tried on 10 March, on 38 finished tasks.", self.got["past"][0])
 
     def test_one_story_and_its_ways(self):
         address, text, focus = self.got["story"]
         self.assertEqual((address, focus), ("record?story=WEB-100", "dx"))
-        for said in ("Judged The new part 0", "9.0 times the", "That is above its range.", "Where it differed", "from 73 finished stories", "See its sessions and tokens", "See its proof"):
+        for said in ("Judged The new part 0", "9.0 times the", "That is above its range.", "Where it differed", "from 73 finished tasks", "See its sessions and tokens", "See its proof"):
             self.assertIn(said, text)
         self.assertEqual([m["edge"] for m in self.got["big"]], [True, False])
         self.assertEqual((self.got["cost"], self.got["again"], self.got["shut"]), ("cost?task=WEB-100", ["record?story=WEB-100", True], ["record", True]))
@@ -276,7 +276,7 @@ class Driven(unittest.TestCase):
         self.assertRegex(self.got["found"], r"^WEB-101 used .+, as estimated\.$")
         self.assertRegex(self.got["none"][0], r"^WEB-106 is estimated at .+ and cannot be judged yet\.$")
         self.assertEqual(self.got["none"][1:], [1, 0])
-        self.assertEqual(self.got["nothing"], ["Nothing matches. Loosen a filter to see the stories again.", "No story fits what is chosen."])
+        self.assertEqual(self.got["nothing"], ["Nothing matches. Loosen a filter to see the tasks again.", "No task fits what is chosen."])
         self.assertIn("No estimate was kept for NO-1.", self.got["unknown"])
 
     def test_a_phone(self):
@@ -284,12 +284,12 @@ class Driven(unittest.TestCase):
         self.assertEqual((self.got["sheet"], self.got["back"]), (["record?story=WEB-101", True, 0], ["record", True]))
 
     def test_with_nothing_judged_the_past_stands_first(self):
-        self.assertEqual(self.got["early"], ["Not yet: even ten stories together have too wide a range to rely on.", 1, 0, 1, ["Finished or off its list 1", "Under way 1", "Waiting to begin 9"]])
+        self.assertEqual(self.got["early"], ["Not yet: even ten tasks together have too wide a range to rely on.", 1, 0, 1, ["Finished or off its list 1", "Under way 1", "Waiting to begin 9"]])
         self.assertEqual(self.got["stuck"], 1)
 
     def test_data_that_cannot_be_read_or_is_empty_says_so(self):
         self.assertEqual(self.got["broken"], ["The track record cannot be shown.", "The estimator’s data cannot be read.", False])
-        self.assertEqual(self.got["empty"], ["No estimate has been kept yet.", "It fills once a story that waits has an estimate.", False])
+        self.assertEqual(self.got["empty"], ["No estimate has been kept yet.", "It fills once a task that waits has an estimate.", False])
 
 
 if __name__ == "__main__":

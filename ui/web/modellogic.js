@@ -144,7 +144,7 @@
     const short = cells.filter(e => !e.tasks || e.tasks[0]), notes = [];
     const small = d.jobs.filter(j => j.story && j.models[d.base] && j.story[what] > SMALL * j.models[d.base][what]);
     if (small.length) {
-      notes.push(`The tasks are small. A try took ${nameOf(d.base)} ${and(small.map((j, i) => `${i ? amount(what, j.models[d.base][what]) : long(what, j.models[d.base][what])} ${to(j.job)}`))}. The middle one of our finished stories took ${and(small.map(j => `${amount(what, j.story[what])} ${to(j.job)}`))}.`);
+      notes.push(`The tasks are small. A try took ${nameOf(d.base)} ${and(small.map((j, i) => `${i ? amount(what, j.models[d.base][what]) : long(what, j.models[d.base][what])} ${to(j.job)}`))}. The middle one of our finished tasks took ${and(small.map(j => `${amount(what, j.story[what])} ${to(j.job)}`))}.`);
     }
     // our own work at another effort than the tries: by its units, all of it or most of it
     const tried = d.effort.length === 1 ? d.effort[0] : null, at = new Map();
@@ -188,7 +188,7 @@
       const most = all.filter(j => j.paid.every(p => p.key === least[0].key || p.m.result.units < j.paid.find(q => q.key === least[0].key).m.result.units)).map(j => to(j.job));
       says = `In dollars ${nameOf(least[0].key)} cost the least for every job${most.length ? `, though it took the most units ${and(most)}` : ''}.`;
     } else if (whole) says = `In dollars the cheapest was ${and(least.map(x => `${nameOf(x.key)} ${to(x.job)}`))}.`;
-    const jump = d.models.filter(m => m.over).map(m => `${nameOf(m.key)}’s price is ${+m.over.times.toFixed(1)} times higher in calls above ${tokens(m.over.prompt)} tokens.${d.prompt > m.over.prompt ? ` A call in our own stories reads ${tokens(d.prompt)} on average, so there it would cost more than this.` : ''}`).join(' ');
+    const jump = d.models.filter(m => m.over).map(m => `${nameOf(m.key)}’s price is ${+m.over.times.toFixed(1)} times higher in calls above ${tokens(m.over.prompt)} tokens.${d.prompt > m.over.prompt ? ` A call in our own tasks reads ${tokens(d.prompt)} on average, so there it would cost more than this.` : ''}`).join(' ');
     return { says, jump, heads: d.models.map(m => nameOf(m.key)), rows: all.map(j => ({ name: jobOf(j.job), cells: j.paid.map(p => p.dollars == null ? 'not priced' : '$' + p.dollars.toFixed(2)) })) };
   }
 

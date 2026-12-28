@@ -265,7 +265,7 @@ def question(path: Path, query: dict[str, list[str]]) -> dict:
         models[job] = model
     planned = query.get("planned", [None])[0]
     if planned is not None and not (re.fullmatch(r"\d{1,3}", planned) and 1 <= int(planned) <= MANY):
-        raise Refused(f"A number of planned stories is between 1 and {MANY}.")
+        raise Refused(f"A number of planned tasks is between 1 and {MANY}.")
     return {"stories": [s for s in query.get("stories", [""])[0].split(",") if s], "models": models, "planned": int(planned) if planned else None}
 
 

@@ -362,6 +362,16 @@ class Whole(Proven):
         self.plan_is(task("WEB-41", "done", production_verification={**failed, "status": "verified"}), task("WEB-42", "done"))
         self.assertEqual(self.one()["led_to"], [])
 
+    def test_a_failed_live_check_whose_card_was_seen_working_is_repaired_as_on_tasks(self):
+        failed = {"status": "failed", "evidence": "It still jumps: card WEB-42."}
+        for card, state in ((task("WEB-42", "done", production_verification={"status": "verified"}), ("repaired", "good")), (task("WEB-42", "done", production_verification={"status": "pending"}), ("failed", "gap")),
+                            (task("WEB-42", production_verification={"status": "verified"}), ("failed", "gap")), (task("WEB-7"), ("failed", "gap"))):
+            self.plan_is(task("WEB-41", "done", production_verification=failed), card)
+            live = self.one()["checks"]["live"]
+            self.assertEqual((live["state"], live["level"]), state)
+        self.plan_is(task("WEB-41", "done", production_verification=failed), task("WEB-42", "done", production_verification={"status": "verified"}))
+        self.assertEqual([t["id"] for t in self.one()["led_to"]], ["WEB-42"])
+
     def test_the_worst_check_names_the_receipt(self):
         def says(level):
             return {"level": level}

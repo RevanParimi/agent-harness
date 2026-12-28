@@ -78,7 +78,7 @@ function jobs() {
   if (got.base) box.append(axis(base.name));
   p.append(box, el('p', 'mut foot', (chosen.what === 'units' ? 'Units weigh tokens the same way for every model: 1 unit is as much as a million fresh input tokens. They are not a price. ' : 'Working time is a model or its tools at work, without waiting. ')
     + 'A passed result pays for the failed tries too.'));
-  if (got.base) p.append(way('to:estimate', 'Estimate a story with these figures', 'estimate'));
+  if (got.base) p.append(way('to:estimate', 'Estimate a task with these figures', 'estimate'));
   return p;
 }
 

@@ -246,6 +246,8 @@ class Checks(Page):
         got = self.view(of("done", "verified"))
         self.assertEqual((got["failed"], self.ids(got["repaired"]), got["repaired"][0]["live_says"]), ([], ["B-1"], "Live check failed, then repaired by B-2"))
         self.assertTrue(got["subLine"].startswith("2 tasks."))
+        both = self.view(state(*of("done", "verified")["tasks"], task("B-3", "done", production_verification={"status": "failed"})))
+        self.assertTrue(both["subLine"].startswith("2 finished tasks failed their check in the live app, 1 is repaired since. 3 tasks."), both["subLine"])
         for status, live in (("in_progress", None), ("done", "pending_deployment"), ("done", "failed")):
             got = self.view(of(status, live))
             self.assertEqual((got["failed"][0]["id"], got["repaired"], got["failed"][0]["live_says"]), ("B-1", [], "Live check failed"))

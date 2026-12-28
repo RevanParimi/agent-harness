@@ -181,9 +181,9 @@ class Driven(unittest.TestCase):
 
     def test_it_answers_the_question_and_nothing_went_wrong_in_the_browser(self):
         head, sub, title, menu = self.got["head"]
-        self.assertEqual(head, "By tokens, our points only set 1-point stories apart: 2 and 3 cannot be told from each other.")
-        self.assertRegex(sub, r"^Of two stories of different size, the larger took more tokens in \d\d of 100 pairs, and more working time in \d\d\. By chance it would be 50\. 72 finished stories, from the log as of 11 March, 08:30\.$")
-        self.assertEqual((title, menu), ("Harness · Story points", "Points"))
+        self.assertEqual(head, "By tokens, our points only set 1-point tasks apart: 2 and 3 cannot be told from each other.")
+        self.assertRegex(sub, r"^Of two tasks of different size, the larger took more tokens in \d\d of 100 pairs, and more working time in \d\d\. By chance it would be 50\. 72 finished tasks, from the log as of 11 March, 08:30\.$")
+        self.assertEqual((title, menu), ("Harness · Points", "Points"))
         self.assertEqual(self.got["errors"], [])
 
     def test_every_mark_stands_where_its_figure_is(self):
@@ -204,7 +204,7 @@ class Driven(unittest.TestCase):
             self.assertAlmostEqual(int(said.split(" of 100")[0].split()[-1]) / 100, width, delta=.01)
 
     def test_what_is_not_drawn_is_said(self):
-        self.assertEqual(self.got["foot"], "Not drawn, as too few: 1 story of 8 points. Left out: 1 finished task that never had points.")
+        self.assertEqual(self.got["foot"], "Not drawn, as too few: 1 task of 8 points. Left out: 1 finished task that never had points.")
 
     def test_the_stories_that_broke_the_pattern_and_why(self):
         self.assertEqual(self.got["list"], ["The large one API-90 · 3 points Fixing took 300M, usually 6.4M. 400M 13 times the typical",
@@ -215,7 +215,7 @@ class Driven(unittest.TestCase):
 
     def test_whether_they_help_and_the_written_rule(self):
         self.assertIn("Do they help to estimate? Knowing the points", self.got["better"][0])
-        self.assertIn("Two models sized 68 stories from the cards by one written rule", self.got["better"][1])
+        self.assertIn("Two models sized 68 tasks from the cards by one written rule", self.got["better"][1])
 
     def test_a_mouse_names_a_dot_and_past_the_edge_the_largest(self):
         self.assertRegex(self.got["tip"], r"^WEB-\d+ 45\.0M\. The work of WEB-\d+$")
@@ -236,20 +236,20 @@ class Driven(unittest.TestCase):
 
     def test_a_size_is_a_filter_and_the_other_sizes_stay(self):
         head, pressed, menu, rows, side = self.got["size"]
-        self.assertTrue(head.startswith("A typical 3-point story took 32.0M tokens."), head)
+        self.assertTrue(head.startswith("A typical 3-point task took 32.0M tokens."), head)
         self.assertEqual((pressed, menu, rows), ("true", "3 points", 3))
-        self.assertTrue(side.startswith("These two are always of all stories."))
+        self.assertTrue(side.startswith("These two are always of all tasks."))
 
     def test_the_search_and_text_that_looks_like_html(self):
         self.assertEqual(self.got["found"], ["WEB-7 took 27.0M tokens, 90% of what is typical of 2 points.", 1, 0])
         self.assertTrue(self.got["offered"][0].startswith("WEB-7: 27.0M."), self.got["offered"])
         self.assertEqual(self.got["offered"][1:], [True, "27.0M the only one"])
         self.assertEqual([t.split()[0] for t in self.got["turned"]], ["API-91"])       # the list turns to the side that has it
-        self.assertEqual(self.got["nothing"], ["Nothing matches. Loosen a filter to see the stories again.", "No story fits what is chosen."])
+        self.assertEqual(self.got["nothing"], ["Nothing matches. Loosen a filter to see the tasks again.", "No task fits what is chosen."])
         self.assertEqual(self.got["direct"], ["A <b>menu</b> in a/long/path/that/has/no/space/in/it/anywhere/at_all.py", 0])
 
     def test_a_story_that_is_not_here_is_said(self):
-        self.assertIn("NO-1 is not among the finished stories that had points before their work began.", self.got["unknown"])
+        self.assertIn("NO-1 is not among the finished tasks that had points before their work began.", self.got["unknown"])
 
     def test_a_phone_names_a_dot_and_offers_it(self):
         self.assertEqual(self.got["wide"], 0)
@@ -264,8 +264,8 @@ class Driven(unittest.TestCase):
         self.assertEqual(set(self.got["lines"]), {1})                    # "48 stories" does not break in two on the smallest phone
 
     def test_data_that_cannot_be_read_or_is_empty_says_so(self):
-        self.assertEqual(self.got["broken"], ["The story points cannot be shown.", "The estimator’s data cannot be read.", False])
-        self.assertEqual(self.got["empty"], ["No finished story has points yet.", "It fills once stories with points have finished.", False])
+        self.assertEqual(self.got["broken"], ["The points cannot be shown.", "The estimator’s data cannot be read.", False])
+        self.assertEqual(self.got["empty"], ["No finished task has points yet.", "It fills once tasks with points have finished.", False])
 
 
 if __name__ == "__main__":

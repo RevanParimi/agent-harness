@@ -64,7 +64,7 @@ function tick(k, on, title, sub, act, name) {
 function chooser(v) {
   const listing = s.mode === 'waits' && v.of > 0;
   const p = panel('es-pick', 'What to estimate', ...(listing ? [said('sub', `${v.picked} of ${v.of}`), keyed('every', button('es-all', v.picked ? 'Clear all' : 'Pick all', () => set(v.picked ? { ...s, stories: [] } : L.whole(q, s, null))))] : [])), sum = el('p', 'es-sum');
-  if (q.split) p.append(segmented({ waits: 'Stories that wait', typed: 'A new requirement' }, s.mode, mode => { if (mode === s.mode) return; const was = s; set({ ...other, mode, models: s.models }); other = was; }, 'Of'));
+  if (q.split) p.append(segmented({ waits: 'Not begun yet', typed: 'A new requirement' }, s.mode, mode => { if (mode === s.mode) return; const was = s; set({ ...other, mode, models: s.models }); other = was; }, 'Of'));
   if (s.mode === 'typed') typed(p, v); else listed(p, v);
   if (v.ranges.length) {
     // on a phone the answer is above, out of sight while one picks
@@ -78,7 +78,7 @@ function chooser(v) {
 function listed(p, v) {
   if (!q.queue) { p.append(el('p', 'mut', 'The lists of what waits cannot be read.')); return; }
   if (q.missing.length) p.append(el('p', 'mut', `Not here: ${q.missing.join(', ')}, as its list is missing.`));
-  if (!v.groups.length) p.append(el('p', 'mut', 'No story waits.'));
+  if (!v.groups.length) p.append(el('p', 'mut', 'Every task has begun.'));
   for (const g of v.groups) {
     const box = el('div', 'es-group'), head = el('div', 'es-head'), all = g.picked === g.stories.length;
     head.append(el('h3', '', g.name), said('sub', `${g.picked} of ${g.stories.length}`), keyed('all:' + g.where, button('es-all', all ? 'None' : 'All', () => set(L.whole(q, s, g.where)))));
@@ -117,7 +117,7 @@ function typed(p, v) {
     line.append(said('', 'In which code?'), segmented(Object.fromEntries(how.repos.map(r => [r, r[0].toUpperCase() + r.slice(1)])), repo || how.repos[0], r => { repo = r; draw(); }, 'Code'));
     p.append(line);
   }
-  const go = keyed('split', button('es-go', runs ? 'Splitting it…' : 'Split it into stories', ask));
+  const go = keyed('split', button('es-go', runs ? 'Splitting it…' : 'Split it into tasks', ask));
   go.disabled = runs;
   p.append(go);
   if (trouble) { const t = el('p', 'es-trouble', trouble); t.setAttribute('role', 'alert'); p.append(t); }
@@ -149,7 +149,7 @@ async function follow() {
     const news = !split || split.state !== got.state;
     split = got;
     if (got.state === 'running') poll = setTimeout(follow, POLL_MS);
-    if (got.state === 'failed') { words = words || got.words; trouble = 'The model gave no stories that can be used. Try again, or say it in other words.'; }
+    if (got.state === 'failed') { words = words || got.words; trouble = 'The model gave no tasks that can be used. Try again, or say it in other words.'; }
     if (news) { draw(); await work(); }
   } catch (error) {
     if (s.split !== id) return;

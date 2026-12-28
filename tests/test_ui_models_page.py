@@ -269,7 +269,7 @@ class Sure(Page):
     def test_what_is_left_open(self):
         notes = self.view()["sure"]["notes"]
         self.assertEqual(notes, [
-            "The tasks are small. A try took Opus 0.36 units to build and 0.16 to review. The middle one of our finished stories took 1.3 to build and 1.3 to review.",
+            "The tasks are small. A try took Opus 0.36 units to build and 0.16 to review. The middle one of our finished tasks took 1.3 to build and 1.3 to review.",
             "All our own reviewing and most of our planning and building ran at xhigh effort, these tries at high. Whether the figures hold there is not measured.",
             "Every model found every planted fault, so nothing here says which one finds the harder ones.",
             "Opus graded the plans and reviews, without being told which model wrote them. It may still favour its own.",
@@ -319,7 +319,7 @@ class Beside(Page):
     def test_dollars_come_last_and_the_order_they_give_is_said(self):
         got = self.view()["money"]
         self.assertEqual(got["says"], "In dollars Haiku cost the least for every job, though it took the most units to build and to review.")
-        self.assertEqual(got["jump"], "Haiku’s price is 5 times higher in calls above 100K tokens. A call in our own stories reads 180K on average, so there it would cost more than this.")
+        self.assertEqual(got["jump"], "Haiku’s price is 5 times higher in calls above 100K tokens. A call in our own tasks reads 180K on average, so there it would cost more than this.")
         self.assertEqual(self.view(but(lambda d: d.update(prompt=90_000)))["money"]["jump"], "Haiku’s price is 5 times higher in calls above 100K tokens.")
         self.assertEqual((got["heads"], got["rows"][1]), (["Opus", "Sonnet", "Haiku"], {"name": "Building", "cells": ["$1.58", "$0.74", "$0.48"]}))
 

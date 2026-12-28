@@ -115,22 +115,22 @@
   function subject(q, s, e) {
     if (s.mode === 'typed') return 'what you typed';
     if (e.count === 1) { const title = titled(q, e.ids[0]); return title ? `“${cut(title)}”` : e.ids[0]; }
-    return s.stories ? `these ${e.count} stories` : `the ${e.count} stories that wait`;
+    return s.stories ? `these ${e.count} tasks` : `the ${e.count} tasks not begun yet`;
   }
   const upper = text => text[0].toUpperCase() + text.slice(1);
 
   function nothing(q, s, split, e) {
     if (s.mode === 'typed') {
-      if (!s.split || !split) return ['Say what you want, and see what it would take.', 'A model splits it into stories. Past stories then say what so many of them take.'];
-      if (split.state === 'running') return ['Splitting it into stories…', 'It goes on when you leave this page.'];
-      if (split.state === 'failed') return ['The model gave no stories that can be used.', 'Try again, or say it in other words.'];
-      if (!left(s, split).length) return ['Pick the planned stories you want an estimate of.', ''];
+      if (!s.split || !split) return ['Say what you want, and see what it would take.', 'A model splits it into tasks. Past tasks then say what so many of them take.'];
+      if (split.state === 'running') return ['Splitting it into tasks…', 'It goes on when you leave this page.'];
+      if (split.state === 'failed') return ['The model gave no tasks that can be used.', 'Try again, or say it in other words.'];
+      if (!left(s, split).length) return ['Pick the planned tasks you want an estimate of.', ''];
     } else {
       if (!q.queue) return ['The lists of what waits cannot be read.', q.split ? 'A new requirement can still be typed.' : ''];
-      if (!q.queue.length) return ['No story waits, so there is nothing to estimate.', q.split ? 'A new requirement can be typed.' : ''];
-      if (s.stories && !s.stories.length) return ['Pick the stories you want an estimate of.', ''];
+      if (!q.queue.length) return ['Every task has begun, so there is nothing to estimate.', q.split ? 'A new requirement can be typed.' : ''];
+      if (s.stories && !s.stories.length) return ['Pick the tasks you want an estimate of.', ''];
     }
-    if (e && e.cannot) return ['No estimate can be made.', e.cannot.replace(/\.?$/, '.')];
+    if (e && e.cannot) return ['No estimate can be made.', e.cannot.replace('finished stories', 'finished tasks').replace(/\.?$/, '.')];
     if (e && !e.count) return [`${and(e.gone)} no longer wait${e.gone.length === 1 ? 's' : ''}.`, `${e.gone.length === 1 ? 'It has begun, is' : 'They have begun, are'} done, or ${e.gone.length === 1 ? 'was' : 'were'} taken off ${e.gone.length === 1 ? 'its list' : 'their lists'}.`];
     return ['Working it out…', ''];
   }
@@ -139,17 +139,17 @@
 
   /* which of a story's facts count, and why: the record's judged stories decide it, not this page (docs/ESTIMATOR.md) */
   const FACT = { size: ['points', 'them', 'With points'], lane: ['the lane', 'it', 'By lane'] };
-  const compared = (group, p) => `ried on ${p.cases} judged stories, an estimate with ${FACT[group][0]} was typically ${percent(p.with)} off, without ${FACT[group][1]} ${percent(p.plain)}`;
+  const compared = (group, p) => `ried on ${p.cases} judged tasks, an estimate with ${FACT[group][0]} was typically ${percent(p.with)} off, without ${FACT[group][1]} ${percent(p.plain)}`;
   function tried(group, p) {
     if (p.with == null) return `${FACT[group][2]} ${p.cases ? `only ${p.cases}` : 'none'} could be tried so far; it takes ${FEW}.`;
-    return `T${compared(group, p)}${p.with < p.plain - 1e-9 ? ', but a larger story would come out below a smaller one' : ''}.`;
+    return `T${compared(group, p)}${p.with < p.plain - 1e-9 ? ', but a larger task would come out below a smaller one' : ''}.`;
   }
   function counting(e) {
     const better = e.use && `t${compared(e.use, e.proof[e.use])}.`;
-    if (e.use === 'size') return { href: 'points', text: `A story’s points count, its lane does not: ${better} ${newer(e.newer)}` + (e.thin.length ? ` There are too few finished stories of ${and(e.thin.map(sized))}, so those count as any story, held between the sizes around them.` : '') };
-    if (e.use === 'lane') return { href: 'record', text: `A story’s lane counts, its points do not: ${better}` };
-    if (e.chosen) return { href: 'record', text: `${e.chosen === 'size' ? 'Points' : 'The lane'} would count, but a story is picked that has none. So every story counts the same here.` };
-    return { href: 'record', text: `Every story counts the same, whatever its points or lane. ${tried('size', e.proof.size)} ${tried('lane', e.proof.lane)} Points or a lane count once they do better, and points only when no larger story comes out below a smaller one.` };
+    if (e.use === 'size') return { href: 'points', text: `A task’s points count, its lane does not: ${better} ${newer(e.newer)}` + (e.thin.length ? ` There are too few finished tasks of ${and(e.thin.map(sized))}, so those count as any task, held between the sizes around them.` : '') };
+    if (e.use === 'lane') return { href: 'record', text: `A task’s lane counts, its points do not: ${better}` };
+    if (e.chosen) return { href: 'record', text: `${e.chosen === 'size' ? 'Points' : 'The lane'} would count, but a task is picked that has none. So every task counts the same here.` };
+    return { href: 'record', text: `Every task counts the same, whatever its points or lane. ${tried('size', e.proof.size)} ${tried('lane', e.proof.lane)} Points or a lane count once they do better, and points only when no larger task comes out below a smaller one.` };
   }
 
   function trust(q, s, e) {
@@ -160,15 +160,15 @@
       const wide = both.some(t => t.verdict === 'failed' && t.widest > WIDE + 1e-9), high = both.some(t => t.verdict === 'failed' && t.under < UNDER - 1e-9), failed = both.some(t => t.verdict === 'failed'), passed = both.every(t => t.verdict === 'passed');
       const over = t => 1 - t.under, past = (t, short) => over(t) > 1e-9 ? `passed it in ${percent(over(t))} of the runs${over(t) > 1 - UNDER + 1e-9 ? `, and the line is ${percent(1 - UNDER)}` : ''}` : short ? 'never did' : 'never passed it';
       const real = !h ? `The real units ${past(u)}.` : over(u) <= 1e-9 && over(h) <= 1e-9 ? 'The real units never passed it, nor did the real hours.' : `The real units ${past(u)}. The real hours ${past(h, over(u) > 1e-9)}.`;
-      const text = `${own}On ${u.runs} past runs of ${u.of} stories${u.at ? `, tried on ${S.date(S.dayOf(u.at))},` : ''} it was up to ${u.widest.toFixed(1)} times for units${h ? ` and ${h.widest.toFixed(1)} times for hours` : ''}. ${real}`;
-      const head = passed ? 'It passed its test on past stories.' : !failed ? 'Too few past runs to say.' : high ? 'Its test failed: the real use was too often higher.' : wide ? 'Its test failed: the range is too wide.' : 'Its test failed.';
-      out.push({ head, text: text + (!passed && !failed ? ` Only ${u.separate} of those runs share no story with another.` : '') });
+      const text = `${own}On ${u.runs} past runs of ${u.of} tasks${u.at ? `, tried on ${S.date(S.dayOf(u.at))},` : ''} it was up to ${u.widest.toFixed(1)} times for units${h ? ` and ${h.widest.toFixed(1)} times for hours` : ''}. ${real}`;
+      const head = passed ? 'It passed its test on past tasks.' : !failed ? 'Too few past runs to say.' : high ? 'Its test failed: the real use was too often higher.' : wide ? 'Its test failed: the range is too wide.' : 'Its test failed.';
+      out.push({ head, text: text + (!passed && !failed ? ` Only ${u.separate} of those runs share no task with another.` : '') });
     }
-    if (e.planned) out.push({ head: e.planned.passed ? 'How many stories it becomes is the largest unknown.' : 'The number of stories failed its test' + (out[0].head.startsWith('Its test failed') ? ' too.' : '.'), text: `One planned story became ${num(e.planned.middle)} real ones in ${e.planned.cases} past requirements, from ${num(e.planned.low)} to ${num(e.planned.high)}. The range holds both bad cases together, so it is wide. Each planned story counts the same.` });
-    else out.push({ head: 'What of a story counts', ...counting(e) });
+    if (e.planned) out.push({ head: e.planned.passed ? 'How many tasks it becomes is the largest unknown.' : 'The number of tasks failed its test' + (out[0].head.startsWith('Its test failed') ? ' too.' : '.'), text: `One planned task became ${num(e.planned.middle)} real ones in ${e.planned.cases} past requirements, from ${num(e.planned.low)} to ${num(e.planned.high)}. The range holds both bad cases together, so it is wide. Each planned task counts the same.` });
+    else out.push({ head: 'What of a task counts', ...counting(e) });
     if (e.notes.length) out.push({ head: 'About the models chosen', text: e.notes.map(n => upper(n.replace(/claude-[a-z\d-]+/g, modelName)) + '.').join(' '), href: 'models' });
     if (e.gone.length) out.push({ head: 'Left out', text: `${and(e.gone)} no longer wait${e.gone.length === 1 ? 's, so it is' : ', so they are'} not in it.` });
-    if (e.shared.chats || e.shared.bench) out.push({ head: 'Not in it', text: `Chats that belong to no story took another ${percent(e.shared.chats)} lately, and test runs of models ${percent(e.shared.bench)}.` });
+    if (e.shared.chats || e.shared.bench) out.push({ head: 'Not in it', text: `Chats that belong to no task took another ${percent(e.shared.chats)} lately, and test runs of models ${percent(e.shared.bench)}.` });
     return out;
   }
 
@@ -177,15 +177,15 @@
   function newer(n) {
     if (!n || !n.tokens || !n.hours) return 'Whether it holds for the newer ones is on the Points page.';
     const [a, b] = [NEWER[n.tokens.says], NEWER[n.hours.says]];
-    return `On the newest ${n.tokens.newest} stories, points ${a === b ? a : `${a} by tokens and ${b} by working time`}.`;
+    return `On the newest ${n.tokens.newest} tasks, points ${a === b ? a : `${a} by tokens and ${b} by working time`}.`;
   }
 
   function held(e, r) {
-    const n = e.count, runs = n === 1 ? 'Of the single past stories' : `Of the past runs of ${n} stories`;
-    if (r.up == null) return `No range: there were only ${e.range.units.runs} past runs of ${n} stories.`;
-    if (e.planned) return `The range takes both together: how far past runs of ${n} stories were off, and how many stories a requirement became.`;
+    const n = e.count, runs = n === 1 ? 'Of the single past tasks' : `Of the past runs of ${n} tasks`;
+    if (r.up == null) return `No range: there were only ${e.range.units.runs} past runs of ${n} tasks.`;
+    if (e.planned) return `The range takes both together: how far past runs of ${n} tasks were off, and how many tasks a requirement became.`;
     const few = Math.min(e.range.units.separate, e.range.hours.separate);
-    return `${runs}, 8 in 10 ended inside this range.` + (few < FEW ? ` But only ${few} of those runs share no story with another: too few to lean on.` : '');
+    return `${runs}, 8 in 10 ended inside this range.` + (few < FEW ? ` But only ${few} of those runs share no task with another: too few to lean on.` : '');
   }
 
   /* ---------- the page ---------- */
@@ -211,11 +211,11 @@
     const total = e.past_total.units.mid, rows = e.jobs.map(j => {
       const measured = j.units != null, few = [];
       if (measured && j.cases != null && j.cases < FEW) few.push(j.cases ? `Measured on ${some(j.cases, 'task')}: too few to lean on` : 'Measured on too few tasks to lean on');
-      if (j.past_stories < FEW) few.push(`Only ${j.past_stories} past ${j.past_stories === 1 ? 'story' : 'stories'} had it`);
+      if (j.past_stories < FEW) few.push(`Only ${j.past_stories} past ${j.past_stories === 1 ? 'task' : 'tasks'} had it`);
       return { key: j.job, name: JOB[j.job], measured, value: j.past_units, units: measured ? num(j.units) : 'Not measured', hours: measured ? brief(j.hours) : '', choice: s.models[j.job] || '',
         sub: measured ? [...mixed(j.past_models), ...few].join('\n') : `${units(j.past_units)} and ${hours(j.past_hours)} with the models of the past` };
     });
-    if (e.shared.units) rows.push({ key: null, name: 'Shared work', measured: true, value: e.shared.units, units: num(e.shared.units), hours: brief(e.shared.hours), choice: null, sub: 'Reading errors, watching, stories never finished' });
+    if (e.shared.units) rows.push({ key: null, name: 'Shared work', measured: true, value: e.shared.units, units: num(e.shared.units), hours: brief(e.shared.hours), choice: null, sub: 'Reading errors, watching, tasks never finished' });
     return rows.map(({ value, ...r }) => ({ ...r, share: value / total }));
   }
 
@@ -229,9 +229,9 @@
   /* so that one can check it: what a story takes on average here, and why the middle past story took less */
   function yardOf(q, e, t) {
     const p = q.typical, each = { units: t.units.mid / e.count, hours: t.hours.mid / e.count }, long = p ? ['units', 'hours'].filter(m => each[m] > 1.3 * p[m]) : [];
-    const middle = p ? `The middle finished story took ${units(p.units)} and ${hours(p.hours)}` : '';
+    const middle = p ? `The middle finished task took ${units(p.units)} and ${hours(p.hours)}` : '';
     if (e.count === 1) return [middle && middle + '.', e.shared.units > .05 && !e.planned && `${units(e.shared.units)} of this estimate ${one(e.shared.units) ? 'is' : 'are'} shared work, which the track record leaves out.`].filter(Boolean).join(' ');
-    return `That is about ${units(each.units)} and ${hours(each.hours)} a story.` + (long.length && !e.planned ? ` ${middle}: a few long ones pull the average ${long.length === 1 ? `of the ${long[0]} ` : ''}up.` : '');
+    return `That is about ${units(each.units)} and ${hours(each.hours)} a task.` + (long.length && !e.planned ? ` ${middle}: a few long ones pull the average ${long.length === 1 ? `of the ${long[0]} ` : ''}up.` : '');
   }
 
   /* q: what can be picked; s: what is chosen; e: the estimate of it, or null; split: the typed requirement */
@@ -248,8 +248,8 @@
     }
     const past = !e.total, t = e.total || e.past_total, by = chosen(s.models), who = subject(q, s, e), clock = q.collected_at && new Date(q.collected_at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
     const about = `about ${units(t.units.mid)} and ${hours(t.hours.mid)} of work`, wide = likely(t);
-    const planned = s.mode === 'typed' ? `, as ${some(e.count, 'planned story')}` : '';
-    const from = `From ${some(e.known, 'finished story')}${clock ? `, in the log as of ${S.date(S.dayOf(q.collected_at))}, ${clock}` : ''}.`;
+    const planned = s.mode === 'typed' ? `, as ${some(e.count, 'planned task')}` : '';
+    const from = `From ${some(e.known, 'finished task')}${clock ? `, in the log as of ${S.date(S.dayOf(q.collected_at))}, ${clock}` : ''}.`;
     const named = s.mode === 'waits' && e.count === 1 && who[0] === '“' ? `${e.ids[0]}. ` : '';
     const ranges = [['Units', t.units, units], ['Working time', t.hours, hours]].map(([title, r, say]) => rangeOf(title, r, say));
     return {

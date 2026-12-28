@@ -191,8 +191,9 @@
     v.elsewhere = n ? null : ['plan', 'aside', 'done'].find(p => v.counts[p]) || null;
 
     v.headline = headline(v, f, all);
-    const bad = v.failed.length;
-    v.subLine = (bad ? `${some(bad, 'finished task')} failed ${bad > 1 ? 'their' : 'its'} check in the live app. ` : '') + (all.length ? `${some(all.length, 'task')}. ` : '') + `Planning file changed ${weekday(dayOf(data.changed_at))} ${clock(data.changed_at)}.` + (data.branch ? ` It is the copy of the branch ${data.branch}: main cannot be read.` : '');
+    // what was repaired is no alarm by itself, but it is of the same sum: Proof counts it too
+    const mended = v.failed.length ? v.repaired.length : 0, bad = v.failed.length + mended, since = mended ? `, ${mended} ${mended > 1 ? 'are' : 'is'} repaired since` : '';
+    v.subLine = (bad ? `${some(bad, 'finished task')} failed ${bad > 1 ? 'their' : 'its'} check in the live app${since}. ` : '') + (all.length ? `${some(all.length, 'task')}. ` : '') + `Planning file changed ${weekday(dayOf(data.changed_at))} ${clock(data.changed_at)}.` + (data.branch ? ` It is the copy of the branch ${data.branch}: main cannot be read.` : '');
     return v;
   }
 

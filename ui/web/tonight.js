@@ -488,9 +488,9 @@ function chart(canvas, budgetKey) {
       const a = X(Math.max(from, pause.start)), b = X(Math.min(to, pause.end));
       if (b - a < 4) continue;
       g.fillStyle = 'rgba(245,242,251,.86)';
-      g.beginPath(); g.roundRect(a, top, b - a, base - top, Math.min(10, (b - a) / 2)); g.fill();
+      g.beginPath(); g.rect(a, top, b - a, base - top); g.fill();
       if (b - a > 58) {
-        let y = (top + base) / 2;
+        let y = chosen.measure === 'ctx' ? (Y(BUDGET / max) + base) / 2 : (top + base) / 2;        // clear of the budget's line
         if (tag && tag.area[0] < (a + b) / 2 + 34 && tag.area[2] > (a + b) / 2 - 34 && Math.abs(tag.y - y) < 34) y = tag.y < y ? tag.y + 36 : tag.y - 36;
         g.fillStyle = '#4A4466'; g.textAlign = 'center';
         g.fillText('Paused', (a + b) / 2, y - 9);
@@ -667,7 +667,7 @@ function names() {
       b.append(...called(story));
       b.dataset.k = 'name:' + story;
       const one = el('span', 'nn');                      // the comma stays on the line of its name
-      one.append(b, i < Math.min(list.length, NAMED) - 1 ? ',' : '');
+      one.append(b, i < Math.min(list.length, NAMED) - 1 && !titleOf(story) ? ',' : '');
       group.append(i ? ' ' : '', one);
     });
     if (list.length > NAMED) group.append(` and ${list.length - NAMED} more`);
@@ -689,6 +689,7 @@ function render() {
   drawChart = null;
   const q = view.questions.length;
   Shell.badge('tonight', data.tonight_asks);            // the badge is Tonight's, whichever night is shown
+  Shell.open(data.around);
   Shell.headline(view.headline, view.subLine);
   Shell.status(view.runLine);
   Shell.behind(view.behind && data.collected_at);

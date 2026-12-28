@@ -134,14 +134,14 @@ const base = process.argv[1], out = {}, errors = [];
   };
   const text = async (p, s) => (await p.locator(s).count()) ? p.locator(s).first().innerText() : '';
   const see = (p, s) => p.locator(s + ':visible').count();
-  const current = p => p.locator('#side [aria-current=page]').evaluateAll(all => all.map(a => a.textContent.replace(/\d+$/, '')));
+  const current = p => p.locator('#side [aria-current=page]').evaluateAll(all => all.map(a => a.innerText.trim().replace(/\s*\d+$/, '')));
   const back = async p => { await p.goBack(); await settle(p); };
 
   // 1. a computer: the menu says where you are, and what is not built is said and is no link
   let p = await open(1440, '?night=2025-03-09');
   out.here = await current(p);
   out.customer = await p.locator('#side a:not(.pl)').evaluateAll(all => all.map(a => [a.getAttribute('href'), a.innerText.replace(/\s+/g, ' ')]));
-  out.links = await p.locator('#side a.pl').evaluateAll(all => all.map(a => a.textContent.replace(/\d+$/, '')));
+  out.links = await p.locator('#side a.pl').evaluateAll(all => all.map(a => a.innerText.trim().replace(/\s*\d+$/, '')));
   out.later = await text(p, '#later-pages');
   out.laterLinks = await p.locator('#later-pages a, #later-pages button').count();
   out.tabsOnPc = await see(p, '#tabs');
@@ -196,7 +196,7 @@ const base = process.argv[1], out = {}, errors = [];
   // 5. a phone: the bar below, every page one tap away, nothing hidden behind it
   p = await open(390, '?night=2025-03-09');
   out.sideOnPhone = await see(p, '#side');
-  out.tabs = await p.locator('#tabs > *').evaluateAll(all => all.map(a => a.textContent.replace(/\d+$/, '')));
+  out.tabs = await p.locator('#tabs > *').evaluateAll(all => all.map(a => a.innerText.trim().replace(/\s*\d+$/, '')));
   out.tabSizes = await p.locator('#tabs > *').evaluateAll(all => all.map(a => { const r = a.getBoundingClientRect(); return [r.width, r.height]; }));
   out.tabHere = await p.locator('#tabs [aria-current=page]').count();
   await p.evaluate(() => scrollTo(0, 1e6)); await settle(p);
@@ -206,6 +206,8 @@ const base = process.argv[1], out = {}, errors = [];
   });
   await p.locator('#more').click(); await settle(p);
   out.sheet = await text(p, '#side');
+  const counts = () => p.evaluate(() => ['tasks', 'decisions'].map(id => [...document.querySelectorAll(`a[data-page=${id}] b`)].map(b => b.checkVisibility() ? b.textContent : '')).flat());
+  out.counts = [await p.evaluate(() => Shell.open({ open: { words: 2, checks: 3, recent: 4 } })).then(counts), await p.evaluate(() => Shell.open(null)).then(counts)];
   out.sheetFocus = await p.evaluate(() => !!document.activeElement.closest('#side'));
   out.expanded = await p.locator('#more').getAttribute('aria-expanded');
   await p.keyboard.press('Escape'); await settle(p);
@@ -349,8 +351,12 @@ class Browser(unittest.TestCase):
         self.assertTrue(self.got["shortPageFills"])
         self.assertLessEqual(self.got["sideways"], 0)
 
+    def test_what_waits_is_counted_in_the_menu_and_not_in_the_phones_bar(self):
+        self.assertEqual(self.got["counts"], [["5", "4", ""], ["", "", ""]])
+
     def test_all_pages_opens_the_menu_and_shuts_three_ways(self):
         self.assertIn("Not built yet", self.got["sheet"])
+        self.assertIn("Where do the tokens go?", self.got["sheet"])
         self.assertTrue(self.got["sheetFocus"])
         self.assertEqual(self.got["expanded"], "true")
         self.assertEqual(self.got["sheetShut"], [0, "more"])

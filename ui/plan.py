@@ -251,6 +251,13 @@ def ended(db: Path | None) -> dict[str, dict]:
     return {k: v for k, v in out.items() if v}
 
 
+def card_of(task: dict, there) -> str | None:
+    """The card that a failed live check says took it over; None when it names none of the file's."""
+    seen = (task.get("production_verification") or {}).get("evidence")
+    card = CARD.search(seen) if isinstance(seen, str) else None
+    return card[1] if card and card[1] in there else None
+
+
 def rows_of(state: dict, now: datetime, ends: dict[str, dict] | None = None) -> list[dict]:
     places = sorted_out(state["tasks"], now)
     hang(places)
@@ -262,8 +269,7 @@ def rows_of(state: dict, now: datetime, ends: dict[str, dict] | None = None) -> 
             row.update(reason=t.get("blocked_reason"), note=t.get("sequencing_note"))
         if row["state"] == "done" and row["live"] == "failed":
             seen = (t.get("production_verification") or {}).get("evidence")
-            card = CARD.search(seen) if isinstance(seen, str) else None
-            row.update(live_said=seen, card=card[1] if card and card[1] in places else None)
+            row.update(live_said=seen, card=card_of(t, places))
         if row["state"] == "doing":
             row["ends"] = (ends or {}).get(t["id"])
             row["latest"] = next((h for h in told(state, t["id"]) if names(t["id"], h["text"]) == 0), None)

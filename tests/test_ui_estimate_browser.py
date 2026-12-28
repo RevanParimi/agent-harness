@@ -27,7 +27,7 @@ LONG = "A <b>menu</b> in a/long/path/that/has/no/space/in/it/anywhere/at_all.py"
 
 
 def full_estimate(folder: Path) -> Path:
-    """The Points page's 73 stories, eleven that wait in two lists, one with a name that has no space, prices, and no measured factor."""
+    """The Points page's 73 tasks, eleven that wait in two lists, one with a name that has no space, prices, and no measured factor."""
     est = Estimator.__new__(Estimator)
     est.path, est.n, est.sizes = full_points(folder), 73, True
     box = Box(folder, est=est)
@@ -199,8 +199,8 @@ class Driven(unittest.TestCase):
 
     def test_it_opens_on_all_that_waits_and_nothing_went_wrong_in_the_browser(self):
         got = self.got["all"]
-        self.assertRegex(got["h1"], r"^The 11 stories that wait would take about \d+ units and \d+ hours of work\.$")
-        self.assertRegex(got["sub"], r"^An estimate, not proven: likely [\d.]+ to \d+ units and [\d.]+ to \d+ hours\. From 73 finished stories, in the log as of 11 March, 08:30\.$")
+        self.assertRegex(got["h1"], r"^The 11 tasks not begun yet would take about \d+ units and \d+ hours of work\.$")
+        self.assertRegex(got["sub"], r"^An estimate, not proven: likely [\d.]+ to \d+ units and [\d.]+ to \d+ hours\. From 73 finished tasks, in the log as of 11 March, 08:30\.$")
         self.assertEqual((got["at"], got["title"], got["menu"], self.got["errors"]), ("estimate", "Harness · Estimate", "Estimate", []))
         self.assertIn(f"about {round(got['figures']['units']['mid'])} units", got["h1"])
 
@@ -226,11 +226,11 @@ class Driven(unittest.TestCase):
     def test_a_story_taken_off_changes_the_answer_and_the_address_and_keeps_the_focus(self):
         at, head, checked, focus, mid = self.got["off"]
         self.assertTrue(at.startswith("estimate?stories=WEB-101,WEB-102"), at)
-        self.assertIn(f"These 10 stories would take about {round(mid)} units", head)
+        self.assertIn(f"These 10 tasks would take about {round(mid)} units", head)
         self.assertEqual((checked, focus), ("false", "pick:WEB-100"))
 
     def test_none_one_and_a_new_load(self):
-        self.assertEqual(self.got["none"], ["estimate?stories=none", "Pick the stories you want an estimate of.", 0])
+        self.assertEqual(self.got["none"], ["estimate?stories=none", "Pick the tasks you want an estimate of.", 0])
         self.assertEqual(self.got["one"][0], "estimate?stories=WEB-101")
         self.assertTrue(self.got["one"][1].startswith("“A <b>menu</b> in …” would take about "), self.got["one"])
         self.assertEqual(self.got["reload"], self.got["one"])
@@ -243,12 +243,12 @@ class Driven(unittest.TestCase):
 
     def test_quick_taps_are_one_question(self):
         self.assertLessEqual(self.got["quick"][0], 2)
-        self.assertTrue(self.got["quick"][1].startswith("These 7 stories"), self.got["quick"])
+        self.assertTrue(self.got["quick"][1].startswith("These 7 tasks"), self.got["quick"])
 
     def test_a_model_never_compared_reads_not_measured(self):
         got = self.got["model"]
         self.assertEqual((got["at"], got["every"], got["focus"]), ("estimate?model=build:claude-opus-5-6", "mixed", "model:build"))
-        self.assertEqual(got["h1"], "What the 11 stories that wait would take with Opus 5.6 building is not measured.")
+        self.assertEqual(got["h1"], "What the 11 tasks not begun yet would take with Opus 5.6 building is not measured.")
         self.assertTrue(got["sub"].startswith("With the models of the past: about"), got["sub"])
         self.assertIn("Not measured", got["row"])
         self.assertEqual(got["heads"], ["What it would take with the models of the past"])
@@ -258,9 +258,9 @@ class Driven(unittest.TestCase):
         self.assertEqual(self.got["typed"], ["estimate?new=1", "Say what you want, and see what it would take."])
         self.assertEqual((self.got["short"], self.got["running"]), ("Say in a sentence or more what you want.", [True, True]))
         got = self.got["split"]
-        self.assertRegex(got["h1"], r"^What you typed would take about [\d.]+ units and .* of work, as 3 planned stories\.$")
+        self.assertRegex(got["h1"], r"^What you typed would take about [\d.]+ units and .* of work, as 3 planned tasks\.$")
         self.assertEqual((got["quote"], got["rows"]), ("Sell bread <i>online</i>, please.", [f"Part {i} It is built." for i in (1, 2, 3)]))
-        self.assertIn("One planned story became 0.9 real ones in 14 past requirements", got["trust"])
+        self.assertIn("One planned task became 0.9 real ones in 14 past requirements", got["trust"])
 
     def test_the_ends_of_a_wide_range_stay_inside_their_panel(self):
         self.assertEqual(self.got["ends"], [[True, True], [True, True]])
@@ -268,14 +268,14 @@ class Driven(unittest.TestCase):
     def test_a_planned_story_left_out_stays_out(self):
         at, head = self.got["part"]
         self.assertEqual(at, "estimate?new=1&split=ID&without=2")
-        self.assertIn("as 2 planned stories", head)
+        self.assertIn("as 2 planned tasks", head)
         self.assertEqual(self.got["partAgain"], [head, "false"])
         self.assertEqual(self.got["back"], head)
 
     def test_other_words_no_answer_and_a_split_that_is_gone(self):
         self.assertEqual(self.got["again"], ["estimate?new=1", "Sell bread <i>online</i>, please.", "TEXTAREA"])
         self.assertEqual(self.got["held"], [False, "TEXTAREA", 5, 10])
-        self.assertEqual(self.got["failed"], ["The model gave no stories that can be used.", "The model gave no stories that can be used. Try again, or say it in other words.", "There is nothing usable in this."])
+        self.assertEqual(self.got["failed"], ["The model gave no tasks that can be used.", "The model gave no tasks that can be used. Try again, or say it in other words.", "There is nothing usable in this."])
         self.assertEqual(self.got["gone"], ["estimate?new=1", "This split is no longer held. Split the requirement again."])
 
     def test_a_phone_has_the_answer_first_and_in_sight_while_one_picks(self):
@@ -287,10 +287,10 @@ class Driven(unittest.TestCase):
         self.assertIn(got["text"].split(" units")[0].removeprefix("About ") + " units", self.got["sumSame"])
 
     def test_nothing_waits_nothing_can_be_read_and_too_few(self):
-        self.assertEqual(self.got["empty"], ["No story waits, so there is nothing to estimate.", "What to estimate No story waits."])
+        self.assertEqual(self.got["empty"], ["Every task has begun, so there is nothing to estimate.", "What to estimate Every task has begun."])
         self.assertEqual(self.got["broken"], ["The estimate cannot be shown.", "The estimator’s data cannot be read."])
         self.assertEqual(self.got["half"], ["The estimate cannot be shown.", "The estimate cannot be worked out.", 8])
-        self.assertEqual(self.got["few"], ["No estimate can be made.", "9 finished stories: too few to say."])
+        self.assertEqual(self.got["few"], ["No estimate can be made.", "9 finished tasks: too few to say."])
 
 
 if __name__ == "__main__":

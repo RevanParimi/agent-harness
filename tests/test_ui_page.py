@@ -469,8 +469,8 @@ class Around(Page):
         self.assertIsNone(self.out(("nothing", "unknown")))
 
     def test_each_task_says_how_far_out_it_is(self):
-        got = self.view(self.data(("waits", "waits"), ("pushed", "waits"), ("pushed", "seen"), ("pushed", "failed"), ("nothing", "unknown"), (None, None)))["reach"]
-        self.assertEqual(got, {"WEB-41": "Not out yet", "WEB-42": "Out", "WEB-43": "Seen live", "WEB-44": "Live check failed"})
+        got = self.view(self.data(("waits", "waits"), ("pushed", "waits"), ("pushed", "seen"), ("pushed", "failed"), ("nothing", "unknown"), (None, None), ("pushed", "repaired")))["reach"]
+        self.assertEqual(got, {"WEB-47": "Repaired since", "WEB-41": "Not out yet", "WEB-42": "Out", "WEB-43": "Seen live", "WEB-44": "Live check failed"})
 
     def test_what_still_waits_is_counted_and_the_headline_does_not_say_nothing(self):
         got = self.view(self.data(("waits", "waits")))
@@ -500,6 +500,7 @@ class Around(Page):
         ends = lambda *state, **more: self.view(self.data(state, ends=more.get("ends", words)))["all"][0]["ends"]  # noqa: E731
         self.assertEqual(ends("pushed", "waits"), "accepted")
         self.assertEqual(ends("waits", "waits"), words, "the suite before the push is still to run")
+        self.assertEqual(ends("pushed", "waits", ends="built and checked, full suite running"), "built and checked")
         self.assertEqual(ends("pushed", "waits", ends="built, waits for its review"), "built, waits for its review")
         self.assertEqual(ends("pushed", "waits", ends="accepted if the owner agrees"), "accepted if the owner agrees")
 

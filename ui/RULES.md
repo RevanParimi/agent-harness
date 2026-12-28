@@ -10,6 +10,9 @@
 - **One filter** for the whole app (`Shell.filters`): it stays on from page to page and is drawn by the same bar. A
   page gives it its choices with counts (`draw(view, whole)`); a view with no `span` has no hours. A group that a page's `facets`
   leave out is neither shown nor applied there; it waits for the page it was chosen on.
+- **"All pages"** on a phone says under each page the question it answers (`pq`). Tasks and Decisions carry a badge of what is open now
+  (`Shell.open`, from the night's `around`); a computer's side menu has it on Decisions only.
+- **A planned piece of work is a "task" on every page.** The estimator's tables and the addresses (`?story=`, `?stories=`) say story: the same thing.
 - **The menu's badge and "running" line** are true on every page: away from Tonight the shell reads them itself. "Running" is
   `running_now`: every phase, chat and trial of the whole log, as the Sessions page lists them, also what began by day.
 - A page is one script that calls `Shell.page(id, { open, close, changed, tick, key, resize })`; what it was still
@@ -182,9 +185,20 @@ one that asked.
 
 ## Pushes and usage-limit pauses
 From the runner's lines in `events`. A push runs from "push: full suite on …" (at most 90 minutes before) to
-"pushed N commit(s)". Repeated "usage limit" retries (at most 45 minutes apart) are one pause, ending when a
-phase starts, or 30 minutes after the last retry (the runner writes no line when it resumes a phase). The collector runs every 30 minutes, so the newest lines can be missing:
-`collected_at` says how fresh the night is.
+"pushed N commit(s)"; one that ended after 08:00 is not this night's. Repeated "usage limit" retries (at most
+45 minutes apart) are one pause. **It ends with the autopilot's (or its helper's) first model call after the
+limit's line** (`first_call_of`; calls in that same minute do not count), because the runner writes no line when
+it goes on. With no such call it ends when a phase starts, or 30 minutes after the last retry. Work between two
+limits makes two pauses. Health and Sessions use the same rule, so the pages agree.
+A session's `paused` is how much of it a pause covers: it is not work (`paused_in`).
+The collector runs every 30 minutes, so the newest lines can be missing: `collected_at` says how fresh the night is.
+
+## Around the night (`around.py`; tests `tests/test_ui_around.py`)
+What the log does not hold and the night's page needs: each task's title, what its tests, push and live check
+came to (the receipts' own states), the commits that wait, and what is open **now** (tasks for the owner's word,
+live checks, recent questions). The server makes it ahead, whenever the log, the plan file or the runner's log
+changes; `night.json` brings it along as `around`. It is `null` until it is made or when the plan cannot be read:
+the page then shows ids alone and leaves those lines out. The first answer never waits for it.
 
 ## For the page
 A session's `end` and its context minutes can pass 840 (it ran past 08:00): the page clips them for drawing
@@ -199,11 +213,16 @@ night, even if it ran into one.
 - Under it, the tasks **by name**, finished and not finished (six of each at most); a name shows its sessions.
   The badge beside "Tonight" counts tonight's questions only, whichever night is on screen.
 - With nothing to ask, the "Needs you" panel is plain white, so a failure is the loudest thing.
-- **Time worked** is the time any session was running (overlaps once), as a share of the night, or of the hours
+- **Titles:** a task is called by its title, its id small beside it; by its id alone while the plan is not read.
+- **"Out"** (`outLine`): which of the night's finished tasks are pushed, and seen live, with a way to Health's pushes.
+  The states, worst first in words: live check failed, repaired since, seen live, out, not out yet (`reachOf`).
+- **Still open** (`stillOpen`): under "Needs you", what waits today whichever night is on screen, each with its page. A
+  condition in a question that is met since ("once pushed") is dropped from it (`met`). A past night with nothing open says "left no question open".
+- **Time worked** is the time any session was running (overlaps once), **without the pauses for the usage limit**, as a share of the night, or of the hours
   gone while it runs. **Reviews accepted** counts only reviews that gave a verdict (completed or sent back).
 - **Cost** leaves out running sessions and those with none recorded, and says how many.
-- **The chart** draws no bar for a figure that was not recorded, and says how many have none. "Budget 200K"
-  is written at the right end of its line, or the left, or in the key: never over a bar. Pushes sit under the
+- **The chart** draws no bar for a figure that was not recorded, and says how many have none. A pause is a veil over
+  the bars it covers, its name clear of the budget line. "Budget 200K" is written at the right end of its line, or the left, or in the key: never over a bar. Pushes sit under the
   baseline; a count with no room is left out (the arrow stays). While the night runs, a dashed line marks
   "Log read HH:MM": right of it has not happened yet. Before the night's first reading there is no such line.
 - **"Running"** is as of the log's last reading, up to half an hour old, and says that time.
@@ -229,8 +248,8 @@ context, tool calls, its open question and the "What I did" bullets. The arrows 
 sessions in view, round at the ends.
 
 ## Left out
-The mock-up's step strip (Read, Plan, Write, Test) and its A/B choice: the log does not hold them. Task titles in
-plain words are not in the log either; the page has the task id, the step and the note.
+The mock-up's step strip (Read, Plan, Write, Test) and its A/B choice: the log does not hold them. Task titles are
+not in the log either: they come from the plan (`around.py`).
 
 # The Sessions page's data (`sessionlist.py`; tests `tests/test_ui_sessions.py`)
     python3 ui/sessionlist.py                    # every session
@@ -266,6 +285,8 @@ A question's growth is given only when the calls of all questions add up to the 
 - **The sizes** (under 100K, to 200K, to 300K, over) are bars and a filter in one. Their counts follow the other filters.
 - **The bars in the list** share one scale of 500K; the few longer ones are drawn cut off at the right, with their figure beside them. In the
   order "Highest context" the longest is the scale, for there it is what one compares.
+- **On a computer the figures stand in columns** under a heading row (highest context, tokens, dollars), aligned at the right. A session that a
+  usage-limit pause covered says "… of it paused" after its length.
 - **A length** counts from the minute it began in to the minute it ended in, as Tonight does and as the times beside it say.
 - **A session over more than one day** names the day at every moment, and its questions stand under the day they were asked.
 - **A bar of the growth** says how much came in and which group brought the most of it, and only then the biggest single call.
@@ -460,6 +481,7 @@ proofs the push gate keeps (`runs/proofs`), the reviewers' own files, and the lo
 - **What was done** is a session's own words, as a title says only what was wanted. It is the newest build or review with a line "What it does: ...", else the newest build with a line of something built that names the task or shares three words with its
   title (a step or a part of it does not count, nor a branch's name; a line that only shares the title's words counts only from a session that was not one of several parts), else a line that begins with the task, else the only session. With none of these the page says "What was done last" and that no session sums it up (28 of 216 on 24 Dec). What is about another task is left out, and
   what every session does first (reading the brief, the box check) comes last. 56 of 216 have no words on record, and the receipt says so.
+- **Repaired:** a failed live check whose follow-up task is done and seen working is no gap (`Book.repaired`, the Tasks page's rule); the receipt names the task it led to (`led_to`).
 - **How a receipt stands** is its worst check: a gap, still to come, a thin record, all on record. A task in progress is "not finished" and in no sum.
 - **Finished on** the end of the last session that finished it, else its last commit with code. **Its tokens** are the Sessions page's (helpers, and work started beside the autopilot, too).
 - The reading is kept until the log, the planning file, a branch or a proof changes (`seen`). One "Settles" line is now read once for all pages: a list of all sessions fell from 8 seconds to under 1.
@@ -500,7 +522,8 @@ is and which events hold the autopilot is the harness's own rule: `box_events.py
 - **What has not gone out** is the runner's newest word on it, and so is why: the hours, another run of the tests on the machine, or documents that wait for code. Whether the app could go out by now is the Rules page's question, and the panel leads there.
 - **A push that a session sent** is not in the runner's log. It is read from git's own record of origin/main in the StockAgent copy beside the harness (`receipts.pushes_of`): moved there by this machine, and not one
   of the runner's. That record forgets after 90 days. On 24 Dec: 80 pushes, 69 by the runner and 11 by sessions.
-- **A pause for the usage limit** runs from the first "usage limit" line to 30 minutes after the last, or to the next phase. The runner writes no line when it goes on, so the end is an estimate of at most 30 minutes too long.
+- **A pause for the usage limit** is Tonight's (`night.pauses_of`, above): to the first model call after it. Only without one is its end
+  an estimate, 30 minutes after the last line or the next phase.
   Only the autopilot's own pauses: this track's and other sessions' are in no log.
 - **The deploy** is not in any log of the machine. What a session wrote on it is shown in its own words, and only when the sentence names the push: by its commit, else by its time to the minute, within
   48 hours; or when it comes right after a sentence, on the same line, that told of that push, and names no other. "Last night's deploy succeeded" names none and counts for nothing. So many pushes (36 of 81) read "No word found on its deploy": that is a gap in the record, not a failed deploy.
@@ -589,7 +612,7 @@ What the harness may do. All read-only, and **no rule is told from memory**: eac
 - **One rule or decision** has an address (`rules?rule=push`). **No filter**: none of the shared groups fits a rule.
 - **Left:** how often a command guard refused something is in no log. The product's own rules (`AGENTS.md`) are not here. Nothing can be changed on this page.
 
-# The Story points page's data (`points.py`; tests `tests/test_ui_points.py`)
+# The Points page's data (`points.py`; tests `tests/test_ui_points.py`)
     python3 ui/points.py --estimator /path/to/estimator.db
 
 Do our points mean anything. Read-only, from the estimator's own database (`docs/ESTIMATOR.md`): what a story took is `est_data.py`'s, how an estimate is made and tested is `est_points.py`'s;

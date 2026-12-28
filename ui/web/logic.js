@@ -171,7 +171,7 @@
   const plural = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
 
   /* how far out a task is, as its receipt has it; null: not on record */
-  const reachOf = t => t.live === 'seen' ? 'Seen live' : t.live === 'failed' ? 'Live check failed' : t.push === 'pushed' ? 'Out'
+  const reachOf = t => t.live === 'seen' ? 'Seen live' : t.live === 'failed' ? 'Live check failed' : t.live === 'repaired' ? 'Repaired since' : t.push === 'pushed' ? 'Out'
     : ['waits', 'part', 'branch'].includes(t.push) ? 'Not out yet' : null;
 
   /* "Finished" is not "out": how many of the finished tasks are still to come to the live app. One that never runs there is not missed.
@@ -200,7 +200,7 @@
   }
 
   /* "accepted if tonight's full suite passes", once it went out: nothing goes out before every test has passed */
-  const met = (ends, t) => ends && t && t.push === 'pushed' ? ends.replace(/,? (?:if|once|when) [^,;]*\b(?:suite|tests?)\b[^,;]*$/i, '') : ends;
+  const met = (ends, t) => ends && t && t.push === 'pushed' ? ends.replace(/,? (?:if|once|when) [^,;]*\b(?:suite|tests?)\b[^,;]*$|, (?:the )?(?:full )?suite (?:is )?running$/i, '') : ends;
 
   /* questions of other sessions have no place on this page: then "nothing" is said of the autopilot only */
   const calm = v => v.open && v.open.words + v.open.checks ? (v.night === v.tonight ? stillSays(v.open) : `${v.elsewhere ? 'The autopilot' : 'It'} left no question open.`)

@@ -58,7 +58,7 @@ LEVEL = {
     "tests": {"proven": "good", "earlier": "thin", "run": "good", "nocode": "na", "only": "na", "next": "open", "said": "thin", "nothing": "thin", "missing": "gap"},
     "review": {"accepted": "good", "light": "na", "waived": "na", "waits": "open", "unknown": "thin", "missing": "gap", "back": "gap", "changed": "gap"},
     "push": {"pushed": "good", "part": "open", "waits": "open", "branch": "open", "nothing": "thin"},
-    "live": {"seen": "good", "unneeded": "na", "closed": "na", "waits": "open", "unknown": "thin", "failed": "gap"},
+    "live": {"seen": "good", "unneeded": "na", "closed": "na", "waits": "open", "unknown": "thin", "failed": "gap", "repaired": "good"},
 }
 LIVE = {"verified": "seen", "passed": "seen", "failed": "failed", "not_applicable": "unneeded", "closed": "closed", "not_started": "waits"}
 
@@ -311,6 +311,8 @@ class Book:
         runs, lane = self.by.get(ident, []), plan.lane_of(task)
         checks = {"tests": tests_of(code, every, self.proofs.get(ident, [])),
                   "review": review_of(task, finished, lane, self.verdict(task), runs, code), "push": push_of(code, every), "live": live_of(task)}
+        if self.repaired(task):
+            checks["live"]["state"] = "repaired"
         for name, got in checks.items():
             got["level"] = LEVEL[name][got["state"]]
         # of an unfinished task the tests cover only what is committed so far
@@ -321,8 +323,14 @@ class Book:
         known = [r["tokens"] for r in runs if r["tokens"]]
         return {"id": ident, "title": task.get("title") or ident, "priority": task.get("priority"), "lane": lane, "state": stands(finished, list(checks.values())),
                 "status": task["status"], "at": max(ends) if ends else max((c["at"] for c in code or every), default=None), "checks": checks,
-                "led_to": self.led_to(task) if checks["live"]["state"] == "failed" else [],
+                "led_to": self.led_to(task) if checks["live"]["state"] in ("failed", "repaired") else [],
                 "tokens": sum(known) if known and ident not in self.shared else None, "shared": ident in self.shared, "sessions": len(runs), "missing": len(runs) - len(known)}
+
+    def repaired(self, task: dict) -> str | None:
+        """The card that mended what its live check found, once that is done and was itself seen working: the same rule as on Tasks."""
+        of = {t["id"]: t for t in self.state["tasks"]}
+        card = plan.card_of(task, of) if live_of(task)["state"] == "failed" else None
+        return card if card and of[card].get("status") == "done" and (of[card].get("production_verification") or {}).get("status") in ("verified", "passed") else None
 
     def led_to(self, task: dict) -> list[dict]:
         """Where a failed live check says its fault went ("card WEB-42", "backlog B-7"), and how each stands. A task it only mentions is none."""

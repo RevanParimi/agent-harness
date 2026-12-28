@@ -62,10 +62,12 @@ function row(s) {
   title.append(link);
   when.append(el('strong', '', (chosen.order === 'late' ? '' : ist(s.start, { day: 'numeric', month: 'short' }) + ', ') + time(s.start)), el('span', '', s.result === 'running' ? 'running' : s.minutes == null ? '' : L.long(s.minutes)));
   if (s.result !== 'none') said.append(badgeOf(s));
-  said.append(el('span', '', byWhom(s)));
+  said.append(el('span', '', byWhom(s) + (s.paused ? ` · ${L.long(s.paused)} of it paused` : '')));
   size.append(level(s.peak, view.scale), el('strong', '', s.peak == null ? 'Not recorded' : L.tokens(s.peak)));
   const sum = el('p', 'sum');
-  sum.append(el('strong', '', s.tokens == null ? '' : L.tokens(s.tokens) + ' tokens'), el('span', '', s.cost_usd == null ? '' : money(s.cost_usd)));
+  // the word stands over the column on a computer, beside the figure on a phone; both figures keep their place when one is missing
+  sum.append(el('strong', '', s.tokens == null ? '' : L.tokens(s.tokens)), el('span', '', s.cost_usd == null ? '' : money(s.cost_usd)));
+  if (s.tokens != null) sum.firstChild.append(el('span', 'w', ' tokens'));
   card.append(when, title, said);
   if (s.kind === 'phase' && s.text) card.append(el('p', 'note clamp', s.text));
   card.append(size, sum);
@@ -102,6 +104,13 @@ function list() {
     chosen.order, k => { chosen.order = k; chosen.shown = PAGE; render(); }, 'Order'));
   box.append(head);
   if (!view.sessions.length) box.append(el('p', 'none', 'No session matches. Clear a filter to see them.'));
+  if (view.sessions.length) {
+    const heads = el('div', 'sesh');
+    heads.setAttribute('aria-hidden', 'true');           // each figure says it itself, by its word
+    heads.append(el('span', 'size', 'Highest context'), el('span', 'sum'));
+    heads.lastChild.append(el('strong', '', 'Tokens'), el('span', '', 'Dollars'));
+    box.append(heads);
+  }
   for (const group of L.days(view, chosen.order, chosen.shown)) {
     const part = el('div', 'day');
     if (group.day) {
@@ -227,7 +236,7 @@ function figures(v) {
   cell(figure(all, L.tokens), data.helpers.length ? 'tokens, with its helpers' : 'tokens in all',
     t && all ? `${Math.round(t.again / (t.new + t.written + t.again + t.output || 1) * 100)}% read again from the cache` : '', true);
   const open = data.kind === 'manual' ? 'from first to last word' : data.result === 'running' ? 'so far' : 'from start to end';
-  cell(figure(v.size), open);
+  cell(figure(v.size), open, data.paused ? `${L.long(data.paused)} of it paused for the usage limit` : '');
   cell(figure(data.calls), 'calls to the model');
   cell(figure(data.tools), 'tool calls', data.failed ? `${data.failed} failed` : '');
   cell(data.cost_usd == null ? 'Not recorded' : money(data.cost_usd), 'at API prices');

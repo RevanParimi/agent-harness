@@ -34,18 +34,18 @@ const panel = (id, title, ...more) => {
 const ticks = top => chosen.what === 'tokens' ? axis(top) : (() => { const s = stepFor(top), out = []; for (let a = 0; a <= top; a += s) out.push({ at: a, text: a ? +a.toFixed(1) + ' h' : '0' }); return out; })();
 
 function sizes() {
-  const p = panel('pt-sizes', 'What stories of each size took', segmented(WHAT, chosen.what, k => { chosen.what = k; chosen.more = {}; picked = null; render(); }, 'Measure'));
+  const p = panel('pt-sizes', 'What tasks of each size took', segmented(WHAT, chosen.what, k => { chosen.what = k; chosen.more = {}; picked = null; render(); }, 'Measure'));
   const { rows, top } = view, first = rows[0], key = el('p', 'pt-key'), at = v => v / top * 100 + '%';
   const one = (cls, text) => { const s = words('', text); s.prepend(el('i', cls)); key.append(s); };
-  one('dot', 'One story');
+  one('dot', 'One task');
   if (!first.few) { one('half', 'The middle half'); one('typ', 'The typical one'); }
   const last = rows[rows.length - 1], fold = +(last.points / first.points).toFixed(1);
   if (!first.few && rows.length > 1) one('prom', `Where it would be if ${L.sized(last.points)} were ${fold} times ${L.sized(first.points)}`);
   p.append(key);
 
-  const told = el('p', 'told'), go = keyed('open:dot', button('rest', 'See this story', () => read(picked, 'open:dot'))), marks = new Map();
+  const told = el('p', 'told'), go = keyed('open:dot', button('rest', 'See this task', () => read(picked, 'open:dot'))), marks = new Map();
   told.setAttribute('aria-live', 'polite');
-  const hint = 'Each dot is one finished story, with everything it took from its first session to its last.';
+  const hint = 'Each dot is one finished task, with everything it took from its first session to its last.';
   const say = d => `${whole(d.id)}: ${amount(d.value)}${d.title ? `. ${d.title}` : ''}`;
   const light = id => { for (const [k, m] of marks) m.classList.toggle('on', k === id); };
   const box = el('div', 'pt-rows'), foot = el('div', 'tell');
@@ -61,7 +61,7 @@ function sizes() {
 
   for (const r of rows) {
     const row = el('div', 'pt-row' + (r.on ? ' on' : '')), name = keyed('size:' + r.points, button('pt-size', null, () => toggle(r.points))), track = el('div', 'pt-track'), plot = el('div', 'pt-plot'), fig = el('div', 'pt-fig');
-    name.append(el('strong', '', L.sized(r.points)), words('sub', L.some(r.n, 'story')));
+    name.append(el('strong', '', L.sized(r.points)), words('sub', L.some(r.n, 'task')));
     name.setAttribute('aria-pressed', r.on);
     if (!r.few) {
       const half = el('i', 'half');
@@ -82,7 +82,7 @@ function sizes() {
     track.append(plot);
     if (r.beyond.length) { const more = el('span', 'pt-more', '+' + r.beyond.length); marks.set(r.beyond[r.beyond.length - 1].id, more); track.append(more); }
     track.setAttribute('role', 'img');
-    track.setAttribute('aria-label', `${L.sized(r.points)}: ${L.some(r.n, 'story')}` + (r.few ? '.' : `, a typical one ${amount(r.typical)}, the middle half ${amount(r.low)} to ${amount(r.high)}.`)
+    track.setAttribute('aria-label', `${L.sized(r.points)}: ${L.some(r.n, 'task')}` + (r.few ? '.' : `, a typical one ${amount(r.typical)}, the middle half ${amount(r.low)} to ${amount(r.high)}.`)
       + (r.beyond.length ? ` ${r.beyond.length} took more than ${amount(top)}, up to ${amount(r.beyond[r.beyond.length - 1].value)}.` : ''));
     // the dot nearest to the pointer; past the edge, the largest
     const near = e => {
@@ -118,10 +118,10 @@ function sizes() {
   picked = null;
   pick(i < 0 ? null : [...rows[i].dots, ...rows[i].beyond].find(d => d.id === want), i < 0 ? null : box.children[i]);
 
-  const few = view.few.map(x => `${L.some(x.n, 'story')} of ${L.sized(x.points)}`), { late, none, steps } = view.left, out = [];
+  const few = view.few.map(x => `${L.some(x.n, 'task')} of ${L.sized(x.points)}`), { late, none, steps } = view.left, out = [];
   if (few.length) out.push(`Not drawn, as too few: ${L.and(few)}.`);
-  if (view.untimed) out.push(`For ${L.some(view.untimed, 'story')} the time is not recorded.`);
-  if (!view.filtered && (late || none || steps)) out.push(`Left out: ${L.and([none && `${L.some(none, 'finished task')} that never had points`, late && `${none ? '' : 'finished stories, '}${late} that got them only after the work had begun`, steps && `${L.some(steps, 'step')} of larger cards`].filter(Boolean))}.`);
+  if (view.untimed) out.push(`For ${L.some(view.untimed, 'task')} the time is not recorded.`);
+  if (!view.filtered && (late || none || steps)) out.push(`Left out: ${L.and([none && `${L.some(none, 'finished task')} that never had points`, late && `${none ? '' : 'finished tasks, '}${late} that got them only after the work had begun`, steps && `${L.some(steps, 'step')} of larger cards`].filter(Boolean))}.`);
   if (chosen.what === 'hours') out.push('Working time is a rough figure: a wait hidden inside a script counts as work.');
   if (out.length) p.append(el('p', 'mut foot', out.join(' ')));
   return p;
@@ -136,8 +136,8 @@ function toggle(points) {
 
 function pairs() {
   const p = panel('pt-pairs', 'Can two sizes be told apart?'), took = chosen.what === 'tokens' ? 'more tokens' : 'longer';
-  if (!view.pairs.length) { p.append(el('p', 'mut', `It takes two sizes with ${L.LEAST} stories each.`)); return p; }
-  p.append(el('p', 'mut', `Take one story of each size. How often did the larger one take ${took}? By chance it would be 50 of 100.`));
+  if (!view.pairs.length) { p.append(el('p', 'mut', `It takes two sizes with ${L.LEAST} tasks each.`)); return p; }
+  p.append(el('p', 'mut', `Take one task of each size. How often did the larger one take ${took}? By chance it would be 50 of 100.`));
   const ul = el('ul');
   for (const x of view.pairs) {
     const li = el('li', x.says === 'same' ? 'unsure' : ''), bar = el('span', 'pt-half'), fill = el('i');
@@ -164,10 +164,10 @@ function against(value, usual, top) {
   return m;
 }
 function broke() {
-  const list = view[chosen.side], p = panel('pt-broke', 'The stories that broke the pattern',
+  const list = view[chosen.side], p = panel('pt-broke', 'The tasks that broke the pattern',
     segmented(Object.fromEntries(Object.entries(SIDE).map(([k, v]) => [k, `${v} (${view[k].length})`])), chosen.side, k => { chosen.side = k; chosen.more = {}; render(); }, 'List'));
   if (view.brokeLine) p.append(el('p', 'pt-says', view.brokeLine));
-  if (!list.length) { p.append(el('p', 'mut', `${view.filtered ? 'None of these' : 'No story'} took ${chosen.side === 'over' ? 'more than twice' : 'less than half of'} what is typical of its size.`)); return p; }
+  if (!list.length) { p.append(el('p', 'mut', `${view.filtered ? 'None of these' : 'No task'} took ${chosen.side === 'over' ? 'more than twice' : 'less than half of'} what is typical of its size.`)); return p; }
   p.append(el('p', 'mut', `${chosen.side === 'over' ? 'These took more than twice' : 'These took less than half of'} the typical, the farthest first.`));
   if (chosen.side === 'over' && list.length > 1) {
     const [a, ...rest] = view.causes;
@@ -194,16 +194,16 @@ function better() {
     const p = panel('pt-foretell', 'Do they help to estimate?'), dl = el('dl'), top = Math.max(f.with, f.without, 1);
     p.append(el('p', 'pt-says', f.head));
     for (const [name, v] of [['Points not used', f.without], ['Points used', f.with]]) dl.append(el('dt', '', name), el('dd', '', `${percent(v)} off`), against(v, null, top));
-    p.append(dl, el('p', 'mut foot', `Half of the estimates missed by more than this. The newest ${f.newest} stories were estimated from the ${f.older} before them. ${f.says === 'unsure' ? `The gap between the two may be chance: ${f.newest} stories are too few to tell.` : 'Chance would seldom make a gap this large.'}`));
+    p.append(dl, el('p', 'mut foot', `Half of the estimates missed by more than this. The newest ${f.newest} tasks were estimated from the ${f.older} before them. ${f.says === 'unsure' ? `The gap between the two may be chance: ${f.newest} tasks are too few to tell.` : 'Chance would seldom make a gap this large.'}`));
     box.append(p);
   }
   if (r) {
     const p = panel('pt-rule', 'Would a stricter rule help?'), a = Math.round(r.ours * 100), b = Math.round(r.theirs * 100);
     p.append(el('p', 'pt-says', r.head),
-      el('p', '', `Two models sized ${L.some(r.n, 'story')} from the cards by one written rule, without seeing our points. They agreed on ${r.same}${r.step ? ` and were one step apart on ${r.step}` : ''}. The larger size took ${chosen.what === 'tokens' ? 'more tokens' : 'longer'} in ${b} of 100 pairs, with our points in ${a}.`));
+      el('p', '', `Two models sized ${L.some(r.n, 'task')} from the cards by one written rule, without seeing our points. They agreed on ${r.same}${r.step ? ` and were one step apart on ${r.step}` : ''}. The larger size took ${chosen.what === 'tokens' ? 'more tokens' : 'longer'} in ${b} of 100 pairs, with our points in ${a}.`));
     box.append(p);
   }
-  if (view.filtered && box.children.length) box.prepend(el('p', 'mut', 'These two are always of all stories.'));
+  if (view.filtered && box.children.length) box.prepend(el('p', 'mut', 'These two are always of all tasks.'));
   return box.children.length ? box : null;
 }
 
@@ -243,19 +243,19 @@ function sheet() {
   root.classList.toggle('slip', !!reading);
   Shell.over(reading && shut, reading && addressOf(reading.id));
   if (!reading) return;
-  root.setAttribute('aria-label', 'Story');
+  root.setAttribute('aria-label', 'Task');
   const top = el('div', 'dtop'), s = L.one(got, reading.id, chosen.what);
   top.append(keyed('d:back', button('dx', 'Back to the sizes', shut)));
   root.append(top);
-  if (!s) { root.append(el('p', 'mut', whole(`${reading.id} is not among the finished stories that had points before their work began.`))); return; }
+  if (!s) { root.append(el('p', 'mut', whole(`${reading.id} is not among the finished tasks that had points before their work began.`))); return; }
   const m = s.measures.find(m => m.what === chosen.what), said = m.value == null ? 'Its working time is not recorded.'
-    : m.ratio == null ? `It took ${amount(m.value)}. ${s.of === 1 ? 'No other story has' : `Only ${s.of} stories have`} ${L.sized(s.points)}, so nothing is typical of its size.`
+    : m.ratio == null ? `It took ${amount(m.value)}. ${s.of === 1 ? 'No other task has' : `Only ${s.of} tasks have`} ${L.sized(s.points)}, so nothing is typical of its size.`
       : `It took ${amount(m.value)}, ${m.ratio >= 1.05 ? `${L.far(m.ratio)} what is typical of its size` : m.ratio <= .95 ? `${L.far(m.ratio)} of what is typical of its size` : 'as is typical of its size'}.`;
   root.append(words('bd', L.sized(s.points)), el('h2', '', whole(s.title || s.id)), el('p', 'mut', whole([s.title && s.id, nameOf('lane', s.lane), 'mostly ' + nameOf('model', s.model), 'finished ' + Shell.dateOf(SessionLogic.dayOf(s.at))].filter(Boolean).join(' · '))), el('p', 'trust', said));
   if (s.now != null) root.append(el('p', 'words', `Its size was changed later: the plan now says ${L.sized(s.now)}.`));
 
   const table = el('table', 'pt-table'), head = el('tr');
-  head.append(el('td'), ...['This story', `Typical of ${L.sized(s.points)}`].map(t => { const th = el('th', '', t); th.scope = 'col'; return th; }));
+  head.append(el('td'), ...['This task', `Typical of ${L.sized(s.points)}`].map(t => { const th = el('th', '', t); th.scope = 'col'; return th; }));
   table.append(head);
   for (const x of s.measures) {
     const row = el('tr'), th = el('th', '', WHAT[x.what]);
@@ -287,11 +287,11 @@ function sheet() {
 function draw() {
   const v = view = L.view(got, filter, chosen.what);
   Shell.headline(whole(v.headline.replace(/(\d,?) (?=[a-z\d])/g, '$1\u00a0')), v.subLine);
-  Shell.title('Story points');
-  if (v.all.length) filters.draw(v, 'Every finished story'); else filters.hide();
+  Shell.title('Points');
+  if (v.all.length) filters.draw(v, 'Every finished task'); else filters.hide();
   const grid = el('div', 'grid');
   if (v.sessions.length) { const last = better(); grid.append(sizes(), pairs(), broke(), ...(last ? [last] : [])); }
-  else grid.append(el('p', 'none', v.filtered ? 'No story fits what is chosen.' : 'It fills once stories with points have finished.'));
+  else grid.append(el('p', 'none', v.filtered ? 'No task fits what is chosen.' : 'It fills once tasks with points have finished.'));
   $('#page').replaceChildren(grid);
   sheet();
 }
@@ -349,7 +349,7 @@ async function load() {
     if (mine !== reads) return;
     render();
     Shell.unread(error, got && got.collected_at, 'record');
-    if (!got) { Shell.headline('The story points cannot be shown.'); filters.hide(); }
+    if (!got) { Shell.headline('The points cannot be shown.'); filters.hide(); }
   }
 }
 

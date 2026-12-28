@@ -73,7 +73,7 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
     return g;
   };
   let p = await open('?night=2025-03-09', 360, 800, ['**/night.json*', twelve]);
-  const names = p.locator('#names'), rows = () => p.locator('#detail .tk').evaluateAll(all => all.map(b => ({ text: b.innerText.replace(/\s+/g, ' ').trim(), name: (b.querySelector('.name') || {}).textContent, tall: b.offsetHeight, cut: b.scrollHeight - b.offsetHeight, line: getComputedStyle(b).borderTopWidth })));
+  const names = p.locator('#names'), rows = () => p.locator('#detail .tk').evaluateAll(all => all.map(b => ({ text: b.innerText.replace(/\s+/g, ' ').trim(), name: (b.querySelector('.name') || {}).textContent, tall: b.offsetHeight, cut: b.scrollHeight - b.offsetHeight, line: getComputedStyle(b.closest('.tkr') || b).borderTopWidth })));
   const now = async () => ({ hidden: await p.locator('#detail').isHidden(), title: await p.locator('#detail h2').first().innerText().catch(() => ''), back: await p.locator('#detail .dx').innerText().catch(() => ''), whole: await p.locator('#detail').evaluate(d => d.classList.contains('whole')), focus: await p.evaluate(() => document.activeElement.dataset.k || document.activeElement.tagName), url: p.url().split('/').pop(), filter: await p.locator('.chips').innerText() });
   out.names = { tall: (await names.boundingBox()).height, say: (await names.innerText()).trim() };
   out.inline = await (async () => { const q = await open('?night=2025-03-09', 1440, 900); const t = (await q.locator('#names').innerText()).replace(/\s+/g, ' ').trim(); await shut(q); return t; })();

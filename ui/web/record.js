@@ -76,13 +76,13 @@ const measure = () => segmented(WHAT, chosen.what, k => { chosen.what = k; rende
 
 function judged() {
   const p = panel('tr-list', 'Estimated, and what it used', measure()), v = view;
-  if (!v.tally.all) { p.append(el('p', 'tr-says', v.filtered ? 'None of these is judged yet.' : 'The first ones appear here once a story with an estimate is finished.')); return p; }
+  if (!v.tally.all) { p.append(el('p', 'tr-says', v.filtered ? 'None of these is judged yet.' : 'The first ones appear here once a task with an estimate is finished.')); return p; }
   if (v.tallyLine) p.append(el('p', 'tr-says', v.tallyLine));
   if (v.older) p.append(el('p', 'mut tr-more', v.older));
   const lands = segmented(Object.fromEntries(Object.entries(LAND).map(([k, name]) => [k, `${name} (${v.tally[k]})`])), chosen.land, k => { chosen.land = k; chosen.shown = FEW; render(); }, 'Landed');
   Object.keys(LAND).forEach((k, i) => { lands.children[i].disabled = !v.tally[k]; });
   p.append(lands);
-  p.append(key(['band', 'The range estimated'], ['mid', 'Its middle'], ['dot', 'What the story used']));
+  p.append(key(['band', 'The range estimated'], ['mid', 'Its middle'], ['dot', 'What the task used']));
   const rows = el('div', 'tr-rows'), left = v.list.length - chosen.shown;
   const head = el('div', 'tr-row tr-top');
   head.append(said('sub', v.list.length > 1 ? 'The farthest off first' : ''), scale(v.top), said(''));
@@ -111,14 +111,14 @@ function test() {
     li.append(said('bdg', STATE[x.state]), said('name', x.head), said('sub', x.text));
     ul.append(li);
   }
-  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. On 25 December it was changed to count stories in tens, in the order they began: the upper end of one story is over twice its middle, so no story alone could pass.' + (view.filtered ? ' This is always of all stories.' : '')));
+  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. On 25 December it was changed to count tasks in tens, in the order they began: the upper end of one task is over twice its middle, so no task alone could pass.' + (view.filtered ? ' This is always of all tasks.' : '')));
   return p;
 }
 /* while nothing is judged this stands in the list's place, with the switch */
 function past(first) {
-  const v = view.past, p = panel('tr-past', 'Tried on past stories', ...(first ? [measure()] : [])), runs = el('div', 'tr-runs');
+  const v = view.past, p = panel('tr-past', 'Tried on past tasks', ...(first ? [measure()] : [])), runs = el('div', 'tr-runs');
   p.classList.toggle('first', first);
-  p.append(el('p', 'tr-says', v.says), el('p', 'mut', 'Each run of finished stories was estimated from what had been finished before it began. A dot is one run: where what it used lies in its own range. ' + v.tried));
+  p.append(el('p', 'tr-says', v.says), el('p', 'mut', 'Each run of finished tasks was estimated from what had been finished before it began. A dot is one run: where what it used lies in its own range. ' + v.tried));
   for (const r of v.rows) {
     const box = el('div', 'tr-run');
     box.append(el('h3', '', r.name), el('p', 'typical', `Typically ${r.typical}`), ...spread(r.places, v.from, v.to), el('p', 'sub', r.text));
@@ -134,7 +134,7 @@ const side = (...panels) => { const box = el('div', 'tr-side'); box.append(...pa
 
 function open_() {
   const p = panel('tr-open', 'Kept, not judged');
-  p.append(el('p', 'mut', 'An estimate is made before the work begins, and every one is kept: when a story is estimated again, the last one counts. Once the story is finished, what it used is set beside it.'));
+  p.append(el('p', 'mut', 'An estimate is made before the work begins, and every one is kept: when a task is estimated again, the last one counts. Once the task is finished, what it used is set beside it.'));
   if (view.same) { const more = el('p', 'mut tr-more', view.same + ' '); more.append(way('why', 'See why on the Estimate page', 'estimate')); p.append(more); }
   for (const g of view.open) {
     const box = el('div', 'tr-group'), head = el('div', 'tr-head'), list = el('div', 'tr-cells'), all = chosen.more[g.key], shown = all ? g.stories : g.stories.slice(0, SOME + 1);
@@ -189,7 +189,7 @@ function sheet() {
   root.classList.toggle('slip', !!reading);
   Shell.over(reading && shut, reading && addressOf(reading.id));
   if (!reading) return;
-  root.setAttribute('aria-label', 'Story');
+  root.setAttribute('aria-label', 'Task');
   const top = el('div', 'dtop'), s = L.one(got, reading.id, chosen.what);
   top.append(keyed('d:back', button('dx', 'Back to the record', shut)));
   root.append(top);
@@ -234,7 +234,7 @@ function draw() {
   if (got.stories.length) filters.draw(v, 'Every estimate'); else filters.hide();
   const grid = el('div', 'grid tr'), first = !v.tally.all && !!v.past;
   if (v.sessions.length) grid.append(first ? past(true) : judged(), side(test(), !first && v.past && past(false)), ...(v.open.length ? [open_()] : []));
-  else grid.append(el('p', 'none', v.filtered ? 'No story fits what is chosen.' : 'It fills once a story that waits has an estimate.'), ...(v.past ? [past(true)] : []));
+  else grid.append(el('p', 'none', v.filtered ? 'No task fits what is chosen.' : 'It fills once a task that waits has an estimate.'), ...(v.past ? [past(true)] : []));
   $('#page').replaceChildren(grid);
   sheet();
 }

@@ -1,4 +1,4 @@
-"""What the Story points page says and adds up (SCR-11): ui/web/pointlogic.js, run in node. Invented figures only."""
+"""What the Points page says and adds up (SCR-11): ui/web/pointlogic.js, run in node. Invented figures only."""
 from __future__ import annotations
 
 import json
@@ -77,7 +77,7 @@ class Sizes(Page):
         got = self.view(data([*some(1, [8, 9]), *some(2, [20])]))
         self.assertEqual([(r["points"], r["few"], r["typical"], len(r["dots"])) for r in got["rows"]], [(1, True, None, 2), (2, True, None, 1)])
         self.assertEqual(got["pairs"], [])
-        self.assertEqual(got["headline"], "Too few stories of any one size to say what a point means.")
+        self.assertEqual(got["headline"], "Too few tasks of any one size to say what a point means.")
 
     def test_hours_leave_out_a_story_whose_time_is_not_recorded_and_say_so(self):
         got = self.view(data([*ONES, *TWOS, story("API-1", 2, 30, hours=None)]), what="hours")
@@ -97,7 +97,7 @@ class Apart(Page):
         self.assertEqual((got["share"], got["says"]), (.5, "same"))
         got = self.view(data([*some(1, [30, 31, 32, 33, 34]), *some(2, [10, 11, 12, 13, 14])]))
         self.assertEqual((got["pairs"][0]["share"], got["pairs"][0]["says"]), (0, "less"))
-        self.assertEqual(got["headline"], "By tokens, more points do not mean more: stories of 2 points took fewer than those of 1.")
+        self.assertEqual(got["headline"], "By tokens, more points do not mean more: tasks of 2 points took fewer than those of 1.")
 
     def test_over_all_pairs_of_different_size_small_sizes_too(self):
         got = self.view(data([story("A-1", 1, 10), story("A-2", 1, 20), story("A-3", 2, 15), story("A-4", 8, 30)]))
@@ -109,8 +109,8 @@ class Apart(Page):
 class Headline(Page):
     def test_the_sizes_that_cannot_be_told_apart_are_named(self):
         got = self.view()
-        self.assertEqual(got["headline"], "By tokens, our points only set 1-point stories apart: 2, 3 and 5 cannot be told from each other.")
-        self.assertEqual(got["subLine"], "Of two stories of different size, the larger took more tokens in 79 of 100 pairs, and more working time in 50. By chance it would be 50. 24 finished stories, from the log as of 11 March, 08:30.")
+        self.assertEqual(got["headline"], "By tokens, our points only set 1-point tasks apart: 2, 3 and 5 cannot be told from each other.")
+        self.assertEqual(got["subLine"], "Of two tasks of different size, the larger took more tokens in 79 of 100 pairs, and more working time in 50. By chance it would be 50. 24 finished tasks, from the log as of 11 March, 08:30.")
 
     def test_none_all_and_only_some(self):
         self.assertEqual(self.view(data([*TWOS, *THREES, *FIVES]))["headline"], "By tokens, our points set no size apart: 2, 3 and 5 cannot be told from each other.")
@@ -126,10 +126,10 @@ class Headline(Page):
     def test_under_a_filter_it_does_not_speak_of_our_points_as_a_whole(self):
         up = data([*ONES, *TWOS, *some(3, [60, 61, 62, 63, 64])])
         for chosen in ({"q": "web"}, {"model": ["opus"]}):
-            self.assertEqual(self.view(up, chosen)["headline"], "Among these stories, by tokens, each size took clearly more than the one below it.")
-        self.assertEqual(self.view(chosen={"q": "web"})["headline"], "Among these stories, by tokens, only 1-point stories stand apart: 2, 3 and 5 cannot be told from each other.")
-        self.assertEqual(self.view(chosen={"q": "web", "points": ["2", "3"]})["headline"], "Among these stories, 2- and 3-point stories cannot be told apart by their tokens: 58 of 100 pairs.")
-        self.assertEqual(self.view(chosen={"q": "web", "points": ["3"]})["headline"], "Among these stories, a typical 3-point story took 33.5M tokens. The middle half took 27.3M to 39.8M.")
+            self.assertEqual(self.view(up, chosen)["headline"], "Among these tasks, by tokens, each size took clearly more than the one below it.")
+        self.assertEqual(self.view(chosen={"q": "web"})["headline"], "Among these tasks, by tokens, only 1-point tasks stand apart: 2, 3 and 5 cannot be told from each other.")
+        self.assertEqual(self.view(chosen={"q": "web", "points": ["2", "3"]})["headline"], "Among these tasks, 2- and 3-point tasks cannot be told apart by their tokens: 58 of 100 pairs.")
+        self.assertEqual(self.view(chosen={"q": "web", "points": ["3"]})["headline"], "Among these tasks, a typical 3-point task took 33.5M tokens. The middle half took 27.3M to 39.8M.")
 
     def test_a_slow_rise_is_not_called_no_difference(self):
         # neighbours overlap, but the first and the last of them do not
@@ -139,16 +139,16 @@ class Headline(Page):
 
     def test_one_size_chosen_is_what_it_speaks_of_and_the_others_stay_to_compare(self):
         got = self.view(chosen={"points": ["3"]})
-        self.assertEqual(got["headline"], "A typical 3-point story took 33.5M tokens. The middle half took 27.3M to 39.8M.")
+        self.assertEqual(got["headline"], "A typical 3-point task took 33.5M tokens. The middle half took 27.3M to 39.8M.")
         self.assertEqual(([r["points"] for r in got["rows"]], [r["on"] for r in got["rows"]], len(got["sessions"])), ([1, 2, 3, 5], [False, False, True, False], 6))
 
     def test_two_sizes_chosen_are_all_it_speaks_of_and_the_share_is_theirs(self):
         got = self.view(chosen={"points": ["1", "5"]})
-        self.assertEqual(got["headline"], "5-point stories clearly took more tokens than 1-point ones: in 100 of 100 pairs.")
+        self.assertEqual(got["headline"], "5-point tasks clearly took more tokens than 1-point ones: in 100 of 100 pairs.")
         self.assertIn("more tokens in 100 of 100 pairs", got["subLine"])
-        self.assertIn("12 finished stories", got["subLine"])
+        self.assertIn("12 finished tasks", got["subLine"])
         got = self.view(chosen={"points": ["2", "3"]})
-        self.assertEqual(got["headline"], "2- and 3-point stories cannot be told apart by their tokens: 58 of 100 pairs.")
+        self.assertEqual(got["headline"], "2- and 3-point tasks cannot be told apart by their tokens: 58 of 100 pairs.")
         self.assertIn("more tokens in 58 of 100 pairs", got["subLine"])
         self.assertEqual(round(got["overall"], 2), .79)                  # the panel's own foot stays of all sizes, and says so
         up = data([*some(1, [10, 11, 12, 13, 14]), *some(2, [20, 21, 22, 23, 24]), *some(3, [30, 31, 32, 33, 34])])
@@ -158,13 +158,13 @@ class Headline(Page):
 
     def test_three_sizes_chosen_say_nothing_of_our_points_as_a_whole(self):
         self.assertEqual(self.view(chosen={"points": ["2", "3", "5"]})["headline"], "By tokens, 2, 3 and 5 points cannot be told from each other.")
-        self.assertEqual(self.view(chosen={"points": ["1", "2", "3"]})["headline"], "By tokens, of these sizes only 1-point stories stand apart: 2 and 3 cannot be told from each other.")
+        self.assertEqual(self.view(chosen={"points": ["1", "2", "3"]})["headline"], "By tokens, of these sizes only 1-point tasks stand apart: 2 and 3 cannot be told from each other.")
 
     def test_one_story_found_is_the_headline(self):
         got = self.view(chosen={"q": "web-35"})
         self.assertEqual(got["headline"], "WEB-35 took 90.0M tokens, 2.7 times what is typical of 3 points.")
-        self.assertEqual(got["subLine"], "1 finished story, from the log as of 11 March, 08:30.")
-        self.assertEqual(self.view(data([*ONES, story("API-1", 8, 90)]), {"q": "api-1"}, "hours")["headline"], "API-1 took 1.0 h of work. Too few stories have 8 points to say what is typical.")
+        self.assertEqual(got["subLine"], "1 finished task, from the log as of 11 March, 08:30.")
+        self.assertEqual(self.view(data([*ONES, story("API-1", 8, 90)]), {"q": "api-1"}, "hours")["headline"], "API-1 took 1.0 h of work. Too few tasks have 8 points to say what is typical.")
 
     def test_with_fewer_than_two_sizes_to_compare_no_share_is_told(self):
         self.assertNotIn("pairs", self.view(data([*ONES, story("API-1", 8, 5)]))["subLine"])
@@ -179,9 +179,9 @@ class Headline(Page):
     def test_hours_nothing_and_an_empty_database(self):
         slow = data([*some(1, [8] * 5, hours=1), *some(2, [8] * 5, hours=2)])
         self.assertEqual(self.view(slow, what="hours")["headline"], "By working time, our points mean something: each size took clearly more than the one below it.")
-        self.assertEqual(self.view(chosen={"q": "zzz"})["headline"], "Nothing matches. Loosen a filter to see the stories again.")
-        self.assertEqual(self.view(data([]))["headline"], "No finished story has points yet.")
-        self.assertEqual(self.view(data([*ONES, *some(2, [20])]))["headline"], "Only 1 point has enough stories, so there is no other size to compare.")
+        self.assertEqual(self.view(chosen={"q": "zzz"})["headline"], "Nothing matches. Loosen a filter to see the tasks again.")
+        self.assertEqual(self.view(data([]))["headline"], "No finished task has points yet.")
+        self.assertEqual(self.view(data([*ONES, *some(2, [20])]))["headline"], "Only 1 point has enough tasks, so there is no other size to compare.")
 
 
 class Broke(Page):
@@ -193,11 +193,11 @@ class Broke(Page):
     def test_how_many_broke_it_is_said_as_a_share_and_follows_the_filter(self):
         stories = [*some(3, [30] * 8 + [70, 10]), story("API-1", 8, 900), *some(2, [20] * 6, model="sonnet")]
         got = self.view(data(stories))
-        self.assertEqual((got["broke"], got["judged"], got["brokeLine"]), (2, 16, "2 of 16 stories, about one in 8, took more than twice or less than half of what is typical of their size."))
-        self.assertEqual(self.view(data(stories), {"model": ["sonnet"]})["brokeLine"], "None of 6 stories took more than twice or less than half of what is typical of their size.")
+        self.assertEqual((got["broke"], got["judged"], got["brokeLine"]), (2, 16, "2 of 16 tasks, about one in 8, took more than twice or less than half of what is typical of their size."))
+        self.assertEqual(self.view(data(stories), {"model": ["sonnet"]})["brokeLine"], "None of 6 tasks took more than twice or less than half of what is typical of their size.")
         self.assertEqual(self.view(data([story("API-1", 8, 900)]))["brokeLine"], "")
         self.assertEqual(self.view(data(stories), {"q": "web-38"})["brokeLine"], "")          # one story is no share
-        self.assertIn("4 of 15 stories, about one in four,", self.view(data(some(3, [30] * 11 + [70, 80, 10, 9])))["brokeLine"])
+        self.assertIn("4 of 15 tasks, about one in four,", self.view(data(some(3, [30] * 11 + [70, 80, 10, 9])))["brokeLine"])
 
     def test_the_farthest_comes_first_in_both(self):
         got = self.view(data(some(3, [30, 30, 30, 30, 30, 70, 90, 10, 5])))
@@ -236,7 +236,7 @@ class Filter(Page):
         self.assertEqual({g: [(o["key"], o["count"], o["on"]) for o in got["facets"][g]] for g in ("points", "model", "lane", "when")},
                          {"points": [("1", 0, False), ("2", 1, False)], "model": [("opus", 12, False), ("sonnet", 1, True)], "lane": [("decision", 1, False), ("light", 0, False)],
                           "when": [("d7", 0, False), ("d30", 0, False)]})
-        self.assertEqual((got["filtered"], [s["id"] for s in got["sessions"]], got["show"]), (True, ["API-1"], "Show 1 story"))
+        self.assertEqual((got["filtered"], [s["id"] for s in got["sessions"]], got["show"]), (True, ["API-1"], "Show 1 task"))
         self.assertEqual(len(self.view(data(stories), {"when": ["d7"]})["sessions"]), 12)
 
     def test_the_search_reads_the_name_and_the_title_and_other_pages_choices_wait(self):
