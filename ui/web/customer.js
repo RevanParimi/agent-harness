@@ -1103,7 +1103,7 @@ function drawWhy() {
     for (const [name, text] of rows) dl.append(add(el('div'), el('dt', '', name), el('dd', '', text)));
     return add(s, el('h2', '', title), dl);
   };
-  $('#why').replaceChildren(part('Why in this order', WHY, 'order'), part('Still open, for you to choose', OPEN, 'open-now'));
+  $('#why').replaceChildren(part('Why in this order', WHY, 'order'), part('Chosen for now: say no to any of them', OPEN, 'open-now'));
 }
 
 /* ---------- where am I ---------- */
