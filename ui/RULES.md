@@ -17,6 +17,8 @@
 - **On a phone** what the thumb needs lies at the foot of the screen (`#foot`), in this order: what may not be so (below), the
   night's arrows and Filter, the pages. The first four built pages sit in the bar; "All pages" lifts the menu as a sheet.
   Tapping the page you are on goes to its top; on an earlier night the Tonight tab is outlined, not filled, and goes to tonight. Held sideways the foot is one line.
+- **On a computer every page is in sight in the menu**, also on a low screen (down to 1280x720): with a mouse the entries share the room that is left, 28 to 44 px high
+  (`--pages`, page.css). What is touched keeps its 44 px, and the menu scrolls behind what runs.
 - **A tablet held upright** (761 to 920 px) has the menu as a narrow rail of the built pages. "Not built yet" is left out there.
 - **The filter on a phone is one sheet** with every choice, its counts and the hours, and a button that says what it would show
   ("Show 14 sessions"). On a computer the same elements lie in the bar with three menus: `filters.place` moves them.
@@ -540,7 +542,7 @@ What broke in production, and is it fixed. All read-only, from the daily triage'
 ## What the page says (`web/alertlogic.js`, `web/alerts.js`; tests `tests/test_ui_alerts_page.py`, `tests/test_ui_alerts_browser.py`)
 - **No task** is said in the first line, in the sum and on the problem: nobody takes it up until it gets one.
 - **The sum** says first what is not in order, and "fixed" only of what is proven. A quiet problem is "not fixed, but not seen lately": silence is no fix.
-- **The order:** nobody looked, came back, not fixed and still seen, not fixed but quiet, not fixed and not to be told (only the app's own list named it), being fixed, out but not proven, fixed, closed. In each, the one seen on most days first.
+- **The order:** nobody looked, came back, not fixed and still seen, not fixed but quiet, not fixed and not to be told (only the app's own list named it), being fixed, its fix made but not out yet, out but not proven, fixed, closed. The first line, the sum and the list name the same states. In each, the one seen on most days first.
 - **The strip** of a problem is the last 28 days: seen, only noted by a session (an outline), read and not seen, not read (striped), and a line on the day each of its fixes went out.
 - **The bars** are problems seen that day, not errors: the new ones on top. A day with no reading is striped, never zero.
 - **One problem** (`alerts?problem=B-20`) and **one day** (`alerts?day=2027-03-10`) have an address.

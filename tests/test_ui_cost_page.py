@@ -61,6 +61,12 @@ class Head(Page):
         self.assertEqual(self.view(chosen={"when": ["d7"]})["headline"], "7.8M tokens in the last 7 days. 64% went to building.")
         self.assertEqual(self.view(chosen={"when": ["d1"]})["headline"], "5.3M tokens in the last 24 hours. 94% went to building.")
 
+    def test_a_thousand_sessions_are_written_with_a_comma(self):
+        many = [session(f"s{i}") for i in range(1200)]
+        got = self.view(log(many, [use(s["id"]) for s in many]))
+        self.assertIn(" 1,200 sessions", got["subLine"])
+        self.assertEqual(got["show"], "Show 1,200 sessions")
+
     def test_no_part_past_half_is_said_as_the_largest(self):
         data = log([BUILD, CHAT, TRIAL], [use("b", again=4_000_000), use("c", again=3_000_000), use("t", again=3_000_000)])
         self.assertEqual(self.view(data)["headline"], "10.0M tokens since 10 March. The largest part, 40%, went to building.")

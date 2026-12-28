@@ -61,6 +61,7 @@ function buildMenu() {
   customer.append(el('small', '', 'an invented example'));
   $('#menu').after(customer);
 
+  $('#menu').style.setProperty('--pages', $('#menu').children.length);       // on a low screen they share the room (page.css)
   for (const id of Pages.tabs()) $('#tabs').append(linkTo(Pages.find(id)));
   const more = button('', null, () => menu(!$('#side').classList.contains('open')));
   more.id = 'more';
@@ -430,7 +431,7 @@ async function bring(page, kept) {
     if (!pages[page.id]) throw failure('A part of the app is missing.', 'old');          // said, never waited for: nothing more will come
   } catch (error) {
     if (current !== page) return;
-    bringing = null;
+    bringing = root.First = null;          // what was read beside it is old by the next try
     headline(`${page.name} cannot be shown.`);
     unread(error);
     return;
@@ -501,7 +502,11 @@ async function pulse() {
 }
 
 // nothing is read while a page's script is on its way: its first reading, asked for beside it, would be taken for the other's and be asked for twice
-const tick = () => bringing && bringing === current ? null : Promise.all([own().tick ? own().tick() : current && current.ready && !own().open && reading(bring(current)), current && current !== Pages.list[0] && pulse()]);
+function tick() {
+  if (bringing && bringing === current) return null;
+  const others = () => current && current !== Pages.list[0] && pulse();
+  return current && current.ready && !own().open ? reading(bring(current)).then(others) : Promise.all([own().tick && own().tick(), others()]);       // the menu's reading after it, for the same reason
+}
 
 /* ---------- on the phone's home screen ---------- */
 

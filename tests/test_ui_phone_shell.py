@@ -180,6 +180,7 @@ const NIGHT = '?night=2025-03-09';
   const said = async () => [await text(p, '#stale p'), await text(p, '#stale button')];
   const again = async () => { await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await settle(p); };
   await p.context().setOffline(true); await settle(p);
+  for (let i = 0; i < 10 && !await see(p, '#stale'); i++) await again();        // the page's one question can get out just before the browser's line is cut
   out.offline = [...await said(), await p.locator('#stale').getAttribute('class'), await text(p, 'h1')];
   out.offlineLow = await p.evaluate(() => document.querySelector('#stale').getBoundingClientRect().top > innerHeight / 2);
   await p.locator('#stale button').click(); await settle(p);

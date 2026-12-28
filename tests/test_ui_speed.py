@@ -593,9 +593,21 @@ const base = process.argv[1], out = {}, errors = [];
   await cost(p); await p.waitForTimeout(300);
   out.failed = [await head(p), await said(p)];
   broken = false;
+  let before = p.asked.length;
   await p.locator('#stale button').click();
-  await p.waitForFunction(() => document.querySelector('.grid'));
+  await p.waitForFunction(() => document.querySelector('.grid')); await p.waitForTimeout(200);
   out.again = [await head(p), await said(p)];
+  out.once = [p.asked.slice(before).filter(a => /json/.test(a))];
+  await p.close();
+  // and Tonight, whose own reading is the menu's too: what was read before the script was lost is not shown as if it were new
+  broken = true;
+  p = await open('cost', p => p.route('**/app.js?but=*', r => broken ? r.abort() : r.continue()));
+  await p.evaluate(() => Shell.go('tonight')); await p.waitForTimeout(400);
+  broken = false;
+  before = p.asked.length;
+  await p.locator('#stale button').click();
+  await p.waitForFunction(() => document.querySelector('.grid')); await p.waitForTimeout(200);
+  out.once.push(p.asked.slice(before).filter(a => /json/.test(a)));
   await p.close();
 
   // 5. the early reading fails: the page says so as ever, and tries again
@@ -924,6 +936,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["failed"][0], "Cost cannot be shown.")
         self.assertRegex(self.got["failed"][1], r"^The harness cannot be reached\.\s+Try again$")
         self.assertEqual(self.got["again"], [self.got["other"], ""])
+        self.assertEqual([sorted(a) for a in self.got["once"]], [["cost.json?first=1", "night.json"], ["night.json"]])            # each reading once
 
     def test_a_first_reading_that_fails_is_said_and_read_again(self):
         self.assertEqual(self.got["lost"][0], "The cost cannot be shown.")

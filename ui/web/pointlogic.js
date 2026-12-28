@@ -21,7 +21,7 @@
   const COUNT = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
   const PROVEN = 1.645;                    // as 95 of 100 draws would have it on one side
 
-  const some = (n, word) => `${n} ${n === 1 ? word : /story$/.test(word) ? word.slice(0, -1) + 'ies' : word + 's'}`;
+  const some = (n, word) => `${n.toLocaleString('en-US')} ${n === 1 ? word : /story$/.test(word) ? word.slice(0, -1) + 'ies' : word + 's'}`;
   const and = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
   const sized = n => `${n} point${n === 1 ? '' : 's'}`;
   const duration = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : (h < 9.95 ? h.toFixed(1) : Math.round(h)) + ' h';

@@ -56,6 +56,11 @@ class Head(Page):
         self.assertEqual(self.view(data, night="2027-03-02")["headline"], "No session began on the night of 2 March.")
         self.assertEqual(self.view(log())["headline"], "The log holds no session yet.")
 
+    def test_a_thousand_sessions_are_written_with_a_comma(self):
+        got = self.view(log(*[session(f"s{i}", peak=300000) for i in range(1200)], session("small")))
+        self.assertEqual(got["headline"], "1,201 sessions since 10 March. 1,200 went over the 200K budget.")
+        self.assertTrue(got["subLine"].startswith("1,201 by the autopilot."), got["subLine"])
+
     def test_the_line_under_it_says_who_ran_and_the_tokens_in_view(self):
         data = log(session("a", helpers=2), session("b", kind="manual", story=None, tokens=14200000), session("c", kind="bench", tokens=None))
         self.assertEqual(self.view(data)["subLine"],

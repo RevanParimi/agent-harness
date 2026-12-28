@@ -13,7 +13,7 @@
   const NO_TASK = 'Chats, trials, no task'; // the work of what has none: more than "not recorded" says
   const FAILED = 'failed calls';          // chosen in place of a tool
 
-  const some = (n, word, many) => `${n} ${n === 1 ? word : many || word + 's'}`;
+  const some = (n, word, many) => `${n.toLocaleString('en-US')} ${n === 1 ? word : many || word + 's'}`;
 
   /* tokens in words: 812, 45K, 14.2M, 1.3B */
   const tokens = n => {
@@ -77,7 +77,7 @@
     const past = `the ${budget / 1000}K budget`;
     const where = v.filtered ? (n === 1 ? ' matches' : ' match') : v.night ? ` on the night of ${date(v.night)}` : ` since ${date(dayOf(v.all.reduce((a, s) => s.at < a.at ? s : a).start))}`;
     const over = !v.over ? `None went over ${past}` : n === 1 ? `It went over ${past}`
-      : v.over === n ? `All went over ${past}` : `${v.over} went over ${past}`;
+      : v.over === n ? `All went over ${past}` : `${v.over.toLocaleString('en-US')} went over ${past}`;
     return `${some(n, 'session')}${where}. ${over}.`;
   }
 
@@ -118,7 +118,7 @@
     v.sizes.sort((a, b) => 'smlxu'.indexOf(a.key[0]) - 'smlxu'.indexOf(b.key[0]));
     v.headline = headline(v, data.budget);
     const of = kind => sessions.filter(s => s.kind === kind).length, helpers = sessions.reduce((a, s) => a + s.helpers, 0);
-    const kinds = [[of('phase'), n => `${n} by the autopilot`], [of('manual'), n => some(n, 'chat')], [of('bench'), n => some(n, 'bench trial')]]
+    const kinds = [[of('phase'), n => `${n.toLocaleString('en-US')} by the autopilot`], [of('manual'), n => some(n, 'chat')], [of('bench'), n => some(n, 'bench trial')]]
       .filter(([n]) => n).map(([n, say]) => say(n));
     const t = data.collected_at && local(data.collected_at);
     v.subLine = (sessions.length ? `${kinds.join(', ')}${helpers ? `, with ${some(helpers, 'helper')}` : ''}. ${tokens(total)} tokens.` : '')

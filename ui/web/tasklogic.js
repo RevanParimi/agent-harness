@@ -20,7 +20,7 @@
   /* "Thu 11 Mar", with its year when that is not this one */
   const dayName = (day, now) => `${weekday(day)} ${+day.slice(8)} ${MONTHS[day.slice(5, 7) - 1]}` + (now && day.slice(0, 4) !== now.slice(0, 4) ? ' ' + day.slice(0, 4) : '');
   const and = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
-  const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const some = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
   const wordsOf = q => (q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
 
   const STATUS = { in_progress: 'in progress', review_required: 'waiting for its review', changes_requested: 'sent back' };

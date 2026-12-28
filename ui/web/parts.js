@@ -64,7 +64,7 @@ const svg = (tag, attrs, parent) => {
   return e;
 };
 const money = v => '$' + v.toFixed(2);
-const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const count = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
 const ist = (text, options) => new Date(text).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', ...options });
 const button = (cls, text, click) => {
   const b = el('button', cls, text);

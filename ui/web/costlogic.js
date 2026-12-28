@@ -23,7 +23,7 @@
   const dollars = v => v >= 99.995 ? '$' + Math.round(v).toLocaleString('en-US') : v > 0 && v < .005 ? 'under $0.01' : '$' + v.toFixed(2);
   /* never rounded to nothing, nor to all */
   const percent = v => v <= 0 ? '0%' : v < SMALL ? 'under 1%' : v >= 1 ? '100%' : v > 1 - SMALL ? 'over 99%' : Math.round(v * 100) + '%';
-  const some = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const some = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
   const sum = (list, of) => list.reduce((a, x) => a + of(x), 0);
 
   const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

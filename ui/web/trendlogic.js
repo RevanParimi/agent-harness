@@ -14,7 +14,7 @@
   const NAMED = /^([A-Z]{2,})(?:-[A-Z]+)*-\d/;        // "FIX-41" is one of the FIX tasks
 
   const sum = (list, of) => list.reduce((a, x) => a + of(x), 0);
-  const some = (n, word) => `${n === 1 ? 'One' : n} ${word}${n === 1 ? '' : 's'}`;
+  const some = (n, word) => `${n === 1 ? 'One' : n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
   const plain = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const weekOf = s => monday(dayOf(s.start));
   function middle(list) {

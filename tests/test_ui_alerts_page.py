@@ -55,7 +55,8 @@ class Headline(Page):
         self.assertEqual(self.head("open", "open"), "2 problems since 1 March: none is fixed, and none has a task.")
         self.assertEqual(self.head("open"), "1 problem since 1 March: it is not fixed, and has no task.")
         self.assertEqual(self.head("fixed", "fixed"), "2 problems since 1 March, and all are fixed.")
-        self.assertEqual(self.head("made", "doing"), "2 problems since 1 March: 2 are being fixed.")
+        self.assertEqual(self.head("made", "doing"), "2 problems since 1 March: 1 is being fixed, and 1 has a fix that is not out yet.")
+        self.assertEqual(self.head("made", "made", "out"), "3 problems since 1 March: 2 have a fix that is not out yet, and 1 has a fix not proven yet.")
         self.assertEqual(self.head("closed", "unknown", "open"), "3 problems since 1 March: 1 is not fixed and has no task, 1 was closed, and of 1 it cannot be told.")
 
     def test_it_says_how_many_nobody_is_to_fix(self):
@@ -103,6 +104,15 @@ class Lists(Page):
     def test_what_is_not_fixed_stands_first_and_what_still_comes_before_what_is_quiet(self):
         got = self.view()
         self.assertEqual([(g["key"], [p["id"] for p in g["list"]]) for g in got["groups"]], [("new", ["a1"]), ("coming", ["B-1", "B-2"]), ("quiet", ["B-3"]), ("out", ["WEB-3"]), ("fixed", ["WEB-4"])])
+
+    def test_the_first_line_the_sum_and_the_list_name_the_same_states(self):
+        """A fix that is made and waits to go out is not "being fixed" in one place and something else in another."""
+        got = self.view(rows=[problem("WEB-5", "made", fix=fix(out=None)), problem("WEB-6", "made", fix=fix(out=None)), problem("WEB-7", "doing", fix=fix(out=None))])
+        self.assertEqual([(g["key"], g["name"], len(g["list"])) for g in got["groups"]], [("doing", "Being fixed", 1), ("made", "The fix is made, but not out yet", 2)])
+        self.assertEqual([(p["name"], p["count"]) for p in got["parts"] if p["count"]], [("Being fixed", 1), ("Fix not out yet", 2)])
+        whole = self.view(rows=[problem(f"B-{i}", s, fix=fix() if s in ("out", "fixed", "made", "back", "doing") else None) for i, s in enumerate(("new", "back", "open", "doing", "made", "out", "fixed", "closed"))])
+        self.assertEqual([g["level"] for g in whole["groups"]], [p["level"] for p in whole["parts"]])          # and wear the same marks
+        self.assertEqual(got["headline"], "3 problems since 1 March: 1 is being fixed, and 2 have a fix that is not out yet.")
 
     def test_silence_that_proves_nothing_is_not_called_not_seen(self):
         got = self.view(rows=[problem("B-1", lately="unknown", quiet=None), problem("B-2")])

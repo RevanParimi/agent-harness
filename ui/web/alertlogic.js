@@ -24,7 +24,8 @@
     ['coming', 'Not fixed, and seen in the last 3 readings', p => p.state === 'open' && p.lately === 'yes'],
     ['quiet', 'Not fixed, but not seen lately', p => p.state === 'open' && p.lately === 'no'],
     ['dark', 'Not fixed, and whether it still comes cannot be told', p => p.state === 'open' && p.lately === 'unknown'],
-    ['doing', 'Being fixed', p => p.state === 'doing' || p.state === 'made'],
+    ['doing', 'Being fixed', p => p.state === 'doing'],
+    ['made', 'The fix is made, but not out yet', p => p.state === 'made'],
     ['out', 'The fix is out, but not proven yet', p => p.state === 'out'],
     ['fixed', 'Fixed', p => p.state === 'fixed'],
     ['closed', 'Closed, or not to be told', p => p.state === 'closed' || p.state === 'unknown'],
@@ -80,7 +81,7 @@
     if (open === N) return `${lead}, and ${N === 1 ? 'it is not' : 'none is'} fixed${bare ? `: ${bare} ${bare === 1 ? 'has' : 'have'} no task` : ''}.`;
     if (fixed === N) return `${lead}, and ${N === 1 ? 'it is' : 'all are'} fixed.`;
     if (n(['unknown']) === N) return `${lead}. Whether ${N === 1 ? 'it is' : 'they are'} fixed cannot be told.`;
-    const say = [[['new'], k => `${k} nobody has looked at yet`], [['back'], k => `${k} came back`], [['open'], k => `${k} ${be(k)} not fixed${unkept || ''}`], [['doing', 'made'], k => `${k} ${be(k)} being fixed`],
+    const say = [[['new'], k => `${k} nobody has looked at yet`], [['back'], k => `${k} came back`], [['open'], k => `${k} ${be(k)} not fixed${unkept || ''}`], [['doing'], k => `${k} ${be(k)} being fixed`], [['made'], k => `${k} ${k === 1 ? 'has' : 'have'} a fix that is not out yet`],
       [['out'], k => `${k} ${k === 1 ? 'has' : 'have'} a fix not proven yet`], [['fixed'], k => `${k} ${be(k)} fixed`], [['closed'], k => `${k} ${k === 1 ? 'was' : 'were'} closed`], [['unknown'], k => `of ${k} it cannot be told`]];
     return `${lead}: ${list(say.map(([s, words]) => n(s) && words(n(s))).filter(Boolean))}.`;
   }
@@ -125,7 +126,7 @@
     const often = (a, b) => b.seen.length - a.seen.length || (a.last < b.last ? 1 : a.last > b.last ? -1 : 0);
     const v = {
       now: data.now, all, time: shown, facets, filtered: on, narrowed: false, sessions: seen, find: 'Find a problem', to: '#problems', show: seen.length ? `Show ${some(seen.length, 'problem')}` : 'No problem matches',
-      groups: LISTS.map(([key, name, is]) => ({ key, name, list: seen.filter(is).sort(often) })).filter(g => g.list.length),
+      groups: LISTS.map(([key, name, is]) => ({ key, name, list: seen.filter(is).sort(often) })).filter(g => g.list.length).map(g => ({ ...g, level: STANDS[g.list[0].state][1] })),        // the mark it wears in the sum
       parts: Object.keys(STANDS).map(key => ({ key, name: STANDS[key][0], level: STANDS[key][1], on: f.stands.includes(key), sub: key === 'open' ? openNote(all.filter(p => p.state === 'open')) : null, count: all.filter(p => p.state === key).length })).filter(p => p.count || ALWAYS.includes(p.key)),
       bars: shown.map(d => { const here = all.filter(p => (!on || seen.includes(p)) && p.seen.includes(d)), fresh = here.filter(p => p.first === d).length; return { day: d, read: read.has(d), known: here.length - fresh, fresh }; }),
       noise: data.noise.map(x => ({ ...x, strip: shown.map(d => ({ day: d, is: x.seen.includes(d) ? 'seen' : read.has(d) ? 'not' : 'none', out: false })) })),

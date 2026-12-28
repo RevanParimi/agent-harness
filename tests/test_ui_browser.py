@@ -46,6 +46,22 @@ const base = process.argv[1], out = {};
   const settle = p => p.waitForTimeout(400);
   const focused = p => p.evaluate(() => document.activeElement.tagName);
 
+  // 0. a computer's menu shows every page whole above what runs, also on a low screen; one that is touched keeps its 40 px and scrolls
+  out.menu = {};
+  for (const [w, h, touch] of [[1440, 900], [1440, 789], [1366, 768], [1280, 720], [1024, 768, true]]) {
+    const c = await browser.newContext({ viewport: { width: w, height: h }, isMobile: !!touch, hasTouch: !!touch, serviceWorkers: 'block' }), m = await c.newPage();
+    await m.goto(base); await m.waitForSelector('#page[aria-busy=false]', { state: 'attached' });
+    out.menu[`${w}x${h}`] = await m.evaluate(() => {
+      const box = e => e.getBoundingClientRect(), all = [...document.querySelectorAll('#menu a')], run = document.querySelector('#run'), rail = document.querySelector('#rail');
+      run.replaceChildren(Object.assign(document.createElement('strong'), { textContent: '2 sessions running' }));
+      const last = [...rail.querySelectorAll('a')].pop();
+      const got = { whole: box(last).bottom <= box(run).top && box(run).bottom <= innerHeight, least: Math.min(...all.map(a => box(a).height)), n: all.length };
+      rail.scrollTop = 9999;
+      return { ...got, reached: box(last).bottom <= box(run).top + 1 };
+    });
+    await c.close();
+  }
+
   // 1. a night that cannot be read: it is named, and the arrow back still works
   let p = await open(1440, '?night=2025-03-09');
   await p.route('**/night.json?night=2025-03-08', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The harness log cannot be read."}' }));
@@ -253,6 +269,14 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["hasClearAll"], 1)
         self.assertIn("Whole night, all work", self.got["chips"])
         self.assertNotEqual(self.got["afterChips"], "BODY")
+
+    def test_a_computers_menu_shows_every_page_whole(self):
+        for size, got in self.got["menu"].items():
+            with self.subTest(size):
+                touched = size == "1024x768"
+                self.assertEqual((got["n"], got["reached"]), (len(server.PAGES) + 1, True))
+                self.assertGreaterEqual(got["least"], 40 if touched else 28)
+                self.assertTrue(got["whole"] or touched, got)
 
     def test_the_page_raised_no_error(self):
         self.assertEqual(self.got["errors"], [])

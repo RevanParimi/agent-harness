@@ -163,7 +163,7 @@ function problems(day) {
   p.append(key(...view.sessions.map(x => x.strip)), head('Problem'));
   for (const g of view.groups) {
     const box = el('section', 'agroup'), h = el('h3');
-    h.append(mark({ out: 'open', doing: 'open', fixed: 'good', closed: 'thin' }[g.key] || 'gap'), words('', g.name), el('b', '', g.list.length));
+    h.append(mark(g.level), words('', g.name), el('b', '', g.list.length));
     box.append(h, ...firsts(g.list, g.key, FEW, x => {
       const k = 'problem:' + x.id, b = keyed(k, button('tk flat al', null, () => read(x.id, k)));
       if (reading && reading.id === x.id) b.classList.add('on');
