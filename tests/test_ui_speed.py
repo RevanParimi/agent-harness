@@ -238,7 +238,7 @@ class Served(unittest.TestCase):
             most.append(len(running))
             go.wait(10)
             running.pop()
-            return {}
+            return {"sessions": []}
 
         answers = []
         with mock.patch.object(cost, "cost_data", slow), mock.patch.object(sessionlist, "list_data", slow):
