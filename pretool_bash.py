@@ -89,6 +89,7 @@ KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}",
 WRAPPERS = {"sudo": {"-u", "-g"}, "env": {"-u", "-C"}, "nice": {"-n"}, "ionice": {"-c", "-n"},
             "stdbuf": {"-i", "-o", "-e"}, "timeout": {"-s", "-k", "--signal", "--kill-after"},
             "xargs": {"-I", "-n", "-P", "-L", "-d", "-a", "-E", "-s"},
+            "unshare": {"-S", "-G", "-R", "-w", "--setuid", "--setgid", "--root", "--wd"},
             "flock": {"-w", "--wait", "--timeout", "-E", "--conflict-exit-code"}}
 # tmux commands that start what follows them, with their options that take a value
 TMUX_STARTS = {"new-session": "ceEFfnstxy", "new": "ceEFfnstxy", "new-window": "ceFnt", "neww": "ceFnt",

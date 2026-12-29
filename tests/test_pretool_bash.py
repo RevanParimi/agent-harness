@@ -275,7 +275,8 @@ class BehindFlockAndTmux(Cases):
                      "timeout 60 flock /tmp/l rm -rf /home/coder/x",
                      "flock /tmp/l -c 'rm -rf /home/coder/x'",
                      "flock -n /tmp/l --command 'cd /tmp/a; rm -rf /home/coder/x'",
-                     "(flock 9; rm -rf /home/coder/x) 9>/tmp/l")
+                     "(flock 9; rm -rf /home/coder/x) 9>/tmp/l",
+                     "unshare -rn rm -rf /home/coder/x", "unshare -r --wd /tmp rm -rf /home/coder/x")
         self.refused("force push", "flock /tmp/l git push --force", "flock /tmp/l bash -c 'git push -f'")
 
     def test_what_tmux_starts_is_seen(self):

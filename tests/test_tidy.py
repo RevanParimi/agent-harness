@@ -452,14 +452,14 @@ class Scheduler(unittest.TestCase):
         self.addCleanup(setattr, self.m.time, "sleep", real)
         with self.assertRaises(Stop):
             self.m.main([])
-        [call] = self.calls
-        self.assertEqual(call[-2:], [str(self.tmp / "tidy.py"), "--if-due"])
+        self.assertEqual([c[-2:] for c in self.calls],
+                         [[str(self.tmp / "tidy.py"), "--if-due"], [str(self.tmp / "fuzz.py"), "--if-due"]])
 
     def test_a_failed_check_is_logged_once(self):
         self.answer = (1, "not checked: no file")
-        said = self.m.monthly_tidy("")
-        self.assertEqual(self.m.monthly_tidy(said), said)
-        self.assertEqual((self.tmp / "autopilot.log").read_text().count("not checked"), 1)
+        said = self.m.sunday_checks({})
+        self.assertEqual(self.m.sunday_checks(said), said)
+        self.assertEqual((self.tmp / "autopilot.log").read_text().count("not checked"), len(self.m.SUNDAY), "each once")
 
 
 if __name__ == "__main__":

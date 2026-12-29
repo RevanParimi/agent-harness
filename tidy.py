@@ -5,7 +5,8 @@ monthly, no need complete review all the time"). A script: no model, no tokens.
 It compares the project folder with `cleanup-known.json`, what the full review judged, and names only
 what is new since: a new top-level file or folder that nothing names, a file nothing refers to, a
 document whose code is all gone, a merged branch, a finished work copy, a folder that grew by more
-than 200 MB. It moves and deletes nothing. Each thing is named once (flags/tidy.json); a folder it
+than 200 MB; and what leftovers.py finds: functions nothing uses, documents that name something gone,
+switches nobody has moved for months. It moves and deletes nothing. Each thing is named once (flags/tidy.json); a folder it
 cannot read is said at every run. When something is found, the list goes to tidy/ and one line to
 the inbox; when nothing is, one line goes to the log.
 
@@ -25,6 +26,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 AP = Path(__file__).resolve().parent
+sys.path.insert(0, str(AP))               # python3 -I leaves the script's own folder out
+import leftovers  # noqa: E402
+
 ROOT = AP.parent                          # the project folder the known file's paths are under
 KNOWN = "devops-product/docs/cleanup-known.json"
 STATE_JSON = "docs/planning/PI-2026-09/STATE.json"
@@ -162,8 +166,7 @@ def index(root: Path, files: dict, errors: list) -> tuple[Names, dict]:
                 continue
             text = data.decode("utf-8-sig", "replace")      # a BOM would stop the parse
             names.read(f"{repo}/{rel}", rel, text)
-            if rel.endswith(".md"):
-                texts[f"{repo}/{rel}"] = text
+            texts[f"{repo}/{rel}"] = text
     for folder in NOTES:
         for path in sorted((root / folder).glob("*.md")):
             if path.name != "CLEANUP-LIST.md":
@@ -213,12 +216,42 @@ def subject_gone(root: Path, files: dict, texts: dict, known: dict) -> list[str]
     held = {rel for rels in files.values() for rel in rels}
     for full, text in texts.items():
         repo, rel = full.split("/", 1)
-        if full in judged or rel.startswith(PLANNING) or INVENTORY.match(rel):
+        if not rel.endswith(".md") or full in judged or rel.startswith(PLANNING) or INVENTORY.match(rel):
             continue
         named = set(CODE_NAMED.findall(text))
         if named and not any(n in held or os.path.exists(root / r / n) for n in named for r in REPOS):
             out.append(full)
     return out
+
+
+def left_over(root: Path, files: dict, texts: dict, known: dict, now: datetime, errors: list) -> dict[str, list[str]]:
+    """What leftovers.py names, without what was judged: a line's first word is its name in the known file."""
+    held = {rel for rels in files.values() for rel in rels}
+    commands = leftovers.shell_commands(texts.get("autopilot/autopilot.sh", ""))
+    found: dict[str, list[str]] = {"Functions nothing uses": [], "Functions only tests use": [],
+                                   "Documents that name something gone": [], "Switches nobody has moved for months": []}
+    unused, tested, documents, switches = found.values()
+
+    def exists(name: str) -> bool:
+        return name in held or any(os.path.exists(root / r / name) for r in REPOS)
+
+    def skip(rel: str) -> bool:
+        return rel.startswith(PLANNING) or bool(INVENTORY.match(rel))
+
+    for repo in files:
+        own = {full.split("/", 1)[1]: text for full, text in texts.items() if full.startswith(repo + "/")}
+        for table, more in zip((unused, tested), leftovers.functions(repo, own, skip)):
+            table += more
+        documents += leftovers.documents(repo, own, skip, CODE_NAMED, exists, commands)
+        if "config.yaml" in own:
+            try:
+                switches += leftovers.switches(repo, "config.yaml", git(root / repo, "blame", "--line-porcelain", "main", "--", "config.yaml"), now)
+            except Unreadable as exc:
+                errors.append(str(exc))
+    judged = known_paths(known)
+    gone = set(subject_gone(root, files, texts, known))          # named already as a whole
+    documents[:] = [d for d in documents if d.split(" ", 1)[0] not in gone]
+    return {kind: [i for i in items if i.split(" ", 1)[0] not in judged] for kind, items in found.items()}
 
 
 def new_entries(root: Path, known: dict, files: dict, names: Names, errors: list) -> list[str]:
@@ -329,7 +362,7 @@ def grown(now: dict, base: dict) -> dict[str, int]:
     return out
 
 
-def check(root: Path, known: dict, state: dict) -> tuple[dict, list, dict]:
+def check(root: Path, known: dict, state: dict, when: datetime | None = None) -> tuple[dict, list, dict]:
     """(found by kind, what could not be read, the folder baselines to keep)"""
     errors: list[str] = []
     files = repo_files(root, errors)
@@ -353,6 +386,7 @@ def check(root: Path, known: dict, state: dict) -> tuple[dict, list, dict]:
         "Merged branches": branches,
         "Finished work copies (merged, nothing uncommitted; ignored files not looked at)": copies,
         "Folders grown by more than 200 MB": [f"{f}/: {base[f]} MB then, {now[f]} MB now" for f in big],
+        **left_over(root, files, texts, known, when or datetime.now(IST), errors),
     }
     return found, errors, keep
 
@@ -385,7 +419,7 @@ def run(now: datetime, look: bool = False, month: str = "") -> tuple[int, str]:
         return 1, f"not checked: {inbox} has no '## New' line"
     state_path = AP / "flags" / "tidy.json"
     state = load(state_path)
-    found, errors, keep = check(ROOT, known, state)
+    found, errors, keep = check(ROOT, known, state, now)
     named = set(state.get("named", []))
     every = {f"{kind}|{item}" for kind, items in found.items() for item in items}
     fresh = {kind: [i for i in items if f"{kind}|{i}" not in named] for kind, items in found.items()}
