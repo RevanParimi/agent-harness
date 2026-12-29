@@ -40,7 +40,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-AP = Path(__file__).resolve().parent
+OWN = Path(__file__).resolve()
+AP = OWN.parent
 REPO = Path(os.environ.get("AUTOPILOT_REPO", "/home/coder/project/StockAgent"))
 OWNER_LOG = Path(os.environ.get("AUTOPILOT_OWNER_LOG", "/home/coder/project/SESSION_LOG.md"))
 STATE = AP / "flags" / "evening.json"
@@ -233,6 +234,19 @@ def sunday_checks(said: dict[str, str]) -> dict[str, str]:
     return now_said
 
 
+def renewed(first: bytes) -> bool:
+    """Has this file a new version, whole (it compiles)? The loop holds its code from its start, so on 29 Dec 2026
+    a merged check would never have run."""
+    now = OWN.read_bytes()
+    if now == first:
+        return False
+    try:
+        compile(now, str(OWN), "exec")
+        return True
+    except (SyntaxError, ValueError):
+        return False
+
+
 def status_line(now: datetime | None = None) -> str:
     now = now or now_ist()
     state = load()
@@ -258,6 +272,7 @@ def main(argv: list[str]) -> int:
         return 0
     log(f"scheduler up; daily at {RUN_AT[0]}:{RUN_AT[1]:02d} IST")
     said, log_said, grants_said, sunday_said, log_at = "", "", "", {}, 0.0
+    first = OWN.read_bytes()
     while True:
         if time.monotonic() - log_at >= LOG_EVERY_MIN * 60 or not log_at:
             log_at = time.monotonic()
@@ -278,6 +293,13 @@ def main(argv: list[str]) -> int:
                 except OSError:
                     pass
         time.sleep(TICK_S)
+        try:
+            new = renewed(first)
+        except OSError:                # being replaced: looked at again in a minute
+            new = False
+        if new:
+            log("a new version of evening.py: the scheduler goes on with it")
+            os.execv(sys.executable, [sys.executable, "-I", str(OWN)])      # its state is in flags/evening.json
 
 
 if __name__ == "__main__":

@@ -275,7 +275,8 @@ archive, an unknown id counts as open, and `status` names bullets without a tag.
 **One Sunday slot for every check that only reports (owner, 29 Dec 2026: "group into compatible schedulers instead of
 having too many").** `evening.py` runs what is listed in `SUNDAY` from Sunday 18:30 IST, each when it is due, all scripts
 without a model. A find is one list in `tidy/` and one line in the inbox; no phase starts. A new check becomes a part of
-`tidy.py` (monthly) or a line in `SUNDAY`.
+`tidy.py` (monthly) or a line in `SUNDAY`. The scheduler takes up a new version of its own file within a minute, so it
+needs no restart by hand; after a box restart `autopilot.sh page` brings it up.
 
 | When | Script | Names |
 |---|---|---|
