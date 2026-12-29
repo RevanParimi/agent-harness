@@ -16,7 +16,7 @@ docs/planning/PI-2026-09/evidence/HARNESS-20.md, part 2 (the rule was written be
 
 Shares the copies, sessions, prices and grader with bench_run.py, and keeps its own rows
 (bench-runs/check-results.jsonl): EFF-50's results are not touched. Counts and reports only are kept."""
-import glob, hashlib, json, os, re, shutil, signal, sys, time
+import hashlib, json, os, shutil, signal, sys, time
 
 AP = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AP)
