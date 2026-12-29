@@ -293,7 +293,8 @@ class Push(Box):
         sha = self.commit()
         git(self.repo, "push", "-q")
         for command in ("git push -q origin main", "git push", f"git -C {self.repo} push origin HEAD:main",
-                        f"cd {self.repo} && git push origin main 2>&1 | tail -n 3"):
+                        f"cd {self.repo} && git push origin main 2>&1 | tail -n 3",
+                        "flock -w 60 /tmp/l git push origin main"):
             with self.subTest(command):
                 self.assert_line(self.run_call(command), "confirmed", sha[:7], "origin/main")
 

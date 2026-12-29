@@ -33,6 +33,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -87,7 +88,12 @@ KEYWORDS = {"then", "do", "else", "elif", "if", "while", "until", "!", "{", "}",
 # wrappers that run the rest of their line, with the options of theirs that take a value
 WRAPPERS = {"sudo": {"-u", "-g"}, "env": {"-u", "-C"}, "nice": {"-n"}, "ionice": {"-c", "-n"},
             "stdbuf": {"-i", "-o", "-e"}, "timeout": {"-s", "-k", "--signal", "--kill-after"},
-            "xargs": {"-I", "-n", "-P", "-L", "-d", "-a", "-E", "-s"}}
+            "xargs": {"-I", "-n", "-P", "-L", "-d", "-a", "-E", "-s"},
+            "flock": {"-w", "--wait", "--timeout", "-E", "--conflict-exit-code"}}
+# tmux commands that start what follows them, with their options that take a value
+TMUX_STARTS = {"new-session": "ceEFfnstxy", "new": "ceEFfnstxy", "new-window": "ceFnt", "neww": "ceFnt",
+               "split-window": "ceFlpt", "splitw": "ceFlpt", "respawn-pane": "cet", "respawnp": "cet",
+               "respawn-window": "cet", "respawnw": "cet", "run-shell": "cdt", "run": "cdt"}
 ASSIGN = re.compile(r"^([A-Za-z_]\w*)\+?=(.*)$", re.S)
 SENT_FILE = (".py", ".sh", ".sql")
 SENDERS = {"base64", "cat", "gzip", "bzip2", "xz", "zstd", "tar"}   # what puts a local file on the wire
@@ -274,6 +280,25 @@ def _script(s: str, i: int, nested: bool, out: list) -> int:
 
 # ---- the rules -------------------------------------------------------------------------------------
 
+def past_options(words: list, valued: str) -> list:
+    """The words after the leading short options; the last letter of a group may take the next word."""
+    w = list(words)
+    while w and w[0].startswith("-") and len(w[0]) > 1:
+        option = w.pop(0)
+        if option[-1] in valued and not set(option[1:-1]) & set(valued) and w:
+            w.pop(0)
+    return w
+
+
+def tmux_runs(args: list) -> list:
+    """What `tmux [-L x] new-session [...] COMMAND` starts, as a shell's words; nothing for the rest of tmux."""
+    w = past_options(args, "cfLST")
+    if not w or w[0] not in TMUX_STARTS:
+        return []
+    ran = past_options(w[1:], TMUX_STARTS[w[0]])
+    return ["bash", "-c", ran[0] if len(ran) == 1 else shlex.join(ran)] if ran else []
+
+
 def unwrap(words: list):
     """The command a line really runs, and whether xargs feeds it more arguments."""
     w = list(words)
@@ -291,9 +316,13 @@ def unwrap(words: list):
             while w and (w[0].startswith("-") or ASSIGN.match(w[0])):
                 if w.pop(0) in WRAPPERS[head] and w:
                     w.pop(0)
-            if head == "timeout" and w:
-                w.pop(0)
+            if head in ("timeout", "flock") and w:
+                w.pop(0)                  # the time; the lock's file or number
+            if head == "flock" and w and w[0] in ("-c", "--command"):
+                w = ["bash", "-c", *w[1:2]]
             from_stdin = from_stdin or head == "xargs"
+        elif head == "tmux" and tmux_runs(w[1:]):
+            w = tmux_runs(w[1:])
         else:
             break
     return w, from_stdin
@@ -469,13 +498,6 @@ def refspec_kind(r: str):
     if "$" in dest or "`" in dest or dest in ("HEAD", "@"):
         return "head"
     return "main" if _name_hits_main(dest) else None
-
-
-def _branch_exists(where: str, name: str) -> bool:
-    try:
-        return _git_out(where, "show-ref", "--verify", "--quiet", "refs/heads/" + name) is not None
-    except Exception:
-        return False
 
 
 def _config_sends_main(where: str) -> bool:
@@ -893,7 +915,6 @@ GIT_OWN = re.compile(r"(?:^|/)\.git/(?:hooks(?:/|$)|config(?:\.worktree)?$)|(?:^
 NAMED = re.compile(r"(?:^|/)(?:secret-scan-ignore\.txt|githooks(?:/|$)|secret_scan_off$)")   # a path not resolved
 WRITE_TEXT = re.compile(r"open\([^)]*,\s*(?:mode\s*=\s*)?[\"'][rbt]*[wax+]|\.write|write_text|write_bytes|unlink|\.remove\(|os\.remove|rename|\.replace\(|"
                         r"chmod|touch|shutil\.(?:copy|move|rmtree)|os\.system|truncate|symlink")
-QUOTED_TARGET = re.compile(r"""(?:&>>?|>\|?|>>?)\s*([\"'])([^\"'\s]+)\1""")
 REDIRECT = re.compile(r"""(?:&>>?|>&|>\|?|>>?)\s*((?:[^\s;&|<>"'()]|"[^"]*"|'[^']*')+)""")     # the whole word, quoted parts too
 # who changes what a path names: any argument (A) or only the last one / the -t folder (D)
 WRITERS_ANY = {"rm", "unlink", "shred", "truncate", "touch", "chmod", "chown", "chattr", "tee", "ln", "mv",

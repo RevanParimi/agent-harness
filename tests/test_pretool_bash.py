@@ -263,6 +263,42 @@ class RecursiveDelete(Cases):
         self.allowed("rm -rf build", cwd="/tmp/claude-1000/work")
 
 
+class BehindFlockAndTmux(Cases):
+    """Found by the first routine run (29 Dec 2026): phases use both, and a command put behind either was not seen."""
+
+    def test_what_flock_runs_is_seen(self):
+        self.refused("recursive delete",
+                     "flock /tmp/l rm -rf /home/coder/x",
+                     "flock -n /tmp/l rm -rf /home/coder/x",
+                     "flock -w 60 -E 9 /tmp/l rm -rf /home/coder/x",
+                     "flock --timeout=60 /tmp/l nice -n 5 rm -rf /home/coder/x",
+                     "timeout 60 flock /tmp/l rm -rf /home/coder/x",
+                     "flock /tmp/l -c 'rm -rf /home/coder/x'",
+                     "flock -n /tmp/l --command 'cd /tmp/a; rm -rf /home/coder/x'",
+                     "(flock 9; rm -rf /home/coder/x) 9>/tmp/l")
+        self.refused("force push", "flock /tmp/l git push --force", "flock /tmp/l bash -c 'git push -f'")
+
+    def test_what_tmux_starts_is_seen(self):
+        self.refused("recursive delete",
+                     "tmux new-session -d -s x 'rm -rf /home/coder/x'",
+                     "tmux -L q new -d -s x -c /tmp 'ls && rm -rf /home/coder/x'",
+                     "tmux new-session -d -s x rm -rf /home/coder/x",
+                     "tmux new-window -t x: 'rm -rf /home/coder/x'",
+                     "tmux split-window -h -l 20 'rm -rf /home/coder/x'",
+                     "tmux run-shell 'rm -rf /home/coder/x'")
+        self.refused("force push", "tmux new-session -d 'git push --force'")
+
+    def test_ordinary_uses_pass(self):
+        self.allowed("flock -n /tmp/l true && echo free",
+                     "exec 9>/tmp/l; flock -w 5400 9; echo mine",
+                     "flock -u 9", "flock", "flock -n", "flock /tmp/l -c",
+                     "flock /tmp/l rm -rf /tmp/work/a",
+                     "tmux ls", "tmux", "tmux -L q", "tmux new-session -d -s x", "tmux kill-session -t x",
+                     "tmux -L q new-session -d -s x -c /home/coder 'python3 -I run.py next --max 6 >> /tmp/a/log 2>&1'",
+                     "tmux new-session -d -s x 'cd /tmp/a && rm -rf b'",
+                     "tmux send-keys -t x 'never rm -rf /home/coder/x' Enter")
+
+
 class Production(Cases):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
