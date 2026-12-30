@@ -453,7 +453,8 @@ class Scheduler(unittest.TestCase):
         with self.assertRaises(Stop):
             self.m.main([])
         self.assertEqual([c[-2:] for c in self.calls],
-                         [[str(self.tmp / "tidy.py"), "--if-due"], [str(self.tmp / "fuzz.py"), "--if-due"]])
+                         [[str(self.tmp / "tidy.py"), "--if-due"], [str(self.tmp / "fuzz.py"), "--if-due"],
+                          [str(self.tmp / "sweep_tmp.py"), "--if-due"]])
 
     def test_a_failed_check_is_logged_once(self):
         self.answer = (1, "not checked: no file")

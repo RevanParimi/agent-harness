@@ -14,6 +14,7 @@ Runs StockAgent's "continue" (AGENTS.md) one phase per fresh Claude session, in 
 | `autopilot/autopilot.sh health` | Append yesterday's box health line to `SESSION_LOG.md`, once a day. `health --day 2026-11-26` prints that day's line and writes nothing. |
 | `autopilot/autopilot.sh triage` | What the production triage found; reads only if the evening run was missed (`--force` reads now, `--status`, `--report` the observations, `--handled FP ID`, which also acknowledges an app backlog issue in the app). |
 | `autopilot/autopilot.sh tidy [--look]` | What is new since the clean-up review (CLEAN-008); moves and deletes nothing. |
+| `autopilot/autopilot.sh sweep [--look]` | Removes our own finished runs' leftovers in /tmp now; `--look` only counts them. The scheduler does it daily at 18:30 IST. |
 | `autopilot/autopilot.sh evening [on\|off]` | The daily scheduler (18:30 IST): start it if missing and say its state; `off` keeps it down until `on`. |
 | `autopilot/autopilot.sh start triage [N] [a\|b]` | One phase that files the triage's causes as tasks, then phases only for a P0. The scheduler passes N=1: it files only; fixes wait for the owner's start. |
 | `autopilot/autopilot.sh stop` | Let the current phase finish, then stop. |
@@ -283,7 +284,9 @@ needs no restart by hand; after a box restart `autopilot.sh page` brings it up.
 | each Sunday | `fuzz.py` (`--look` prints only) | what the hooks read wrongly: a crash or a slow reading on the week's real commands and damaged copies, a refused command that passes in another spelling, a program a phase uses that the rails do not look behind. It runs none of the commands |
 | the month's first Sunday | `tidy.py` with `leftovers.py` | files, documents, branches, copies and folders to clean up (below); functions nothing uses or only tests use; documents that name something gone; config switches with a rollback note that nobody has moved for 60 days |
 
-Tests: `tests/test_routines.py`, `tests/test_tidy.py`.
+| every day | `sweep_tmp.py` (`--look` counts only) | it **removes**, and only our own runs' leftovers in /tmp: kinds listed in `LITTER`, untouched for a day (pytest's 12 hours, a session's scratch 3 days), used by no running program, no work copy, no commit that is nowhere else. One line in the log. Why: Railway bills the memory that holds them |
+
+Tests: `tests/test_routines.py`, `tests/test_tidy.py`, `tests/test_sweep_tmp.py`.
 
 **The monthly clean-up check (CLEAN-008 step 3; owner, 24 Dec 2026).** `tidy.py`, from the month's first Sunday at
 18:30 IST (a box that was off then catches up), also by hand: `autopilot.sh tidy`. No model. It compares the project

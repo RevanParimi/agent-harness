@@ -937,6 +937,8 @@ case "${1:-}" in
     python3 -I "$AP/prod_triage.py" "${@:2}" ;;
   tidy)
     python3 -I "$AP/tidy.py" "${@:2}" ;;
+  sweep)
+    python3 -I "$AP/sweep_tmp.py" "${@:2}" ;;
   proof)                       # it runs tests: not beside a suite (HARNESS-31). The push calls proof.py itself
     if story_busy || push_busy; then echo "proof not run: a suite is running on the box (autopilot.sh suite status, pushing). Wait for it."; exit 6; fi
     python3 -I "$AP/proof.py" "${@:2}" ;;
