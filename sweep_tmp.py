@@ -7,7 +7,7 @@ It removes only what is all of these: a kind our own tools make (LITTER, or a Cl
 user's; untouched, the newest file in it too, for DAY_H hours (pytest's: PYTEST_H; a session's scratch: SCRATCH_DAYS); named by no running
 program (its open files, folder, command line or environment); no work copy a repository still lists; and holding no
 git commit that is nowhere else. Anything else stays, and what it cannot read stays. It never follows a link and never
-leaves /tmp. It waits while a guarded suite holds the box.
+leaves /tmp. It may run beside a suite: one process for half a minute, and a running suite's files are new and in use.
 
   sweep_tmp.py            sweep now (autopilot.sh sweep)
   sweep_tmp.py --look     print what a sweep would remove, and remove nothing
@@ -16,7 +16,6 @@ leaves /tmp. It waits while a guarded suite holds the box.
 from __future__ import annotations
 
 import collections
-import fcntl
 import json
 import os
 import re
@@ -32,7 +31,6 @@ ROOT = AP.parent
 TMP = Path("/tmp")
 STATE = AP / "flags" / "sweep-tmp.json"
 LOG = AP / "autopilot.log"
-LOCK = Path.home() / ".cache" / "stockagent-guarded-suite.lock"
 PROC = Path("/proc")
 REPOS = ("StockAgent", "autopilot", "harness-ui/app", "devops-product/b-24dec/app", "exam")
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -205,17 +203,6 @@ def remove(path: Path) -> bool:
         return False
 
 
-def suite_running() -> bool:
-    if not LOCK.exists():
-        return False
-    with LOCK.open() as fh:
-        try:
-            fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except OSError:
-            return True
-    return False
-
-
 def due(now: datetime) -> bool:
     try:
         last = json.loads(STATE.read_text()).get("day", "")
@@ -245,10 +232,6 @@ def main(argv: list[str]) -> int:
     now = now_ist()
     if argv == ["--if-due"] and not due(now):
         return 0
-    if argv != ["--look"] and suite_running():
-        if not argv:
-            print("a guarded suite holds the box; nothing removed")
-        return 0                                           # the next call asks again
     said = sweep(TMP, argv == ["--look"])
     if argv != ["--look"]:
         STATE.parent.mkdir(exist_ok=True)

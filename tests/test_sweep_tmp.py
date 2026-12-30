@@ -4,7 +4,6 @@ Run: python3 -B -m unittest discover -s /home/coder/project/autopilot/tests
 """
 from __future__ import annotations
 
-import fcntl
 import os
 import shutil
 import subprocess
@@ -31,7 +30,6 @@ class Sweep(unittest.TestCase):
         self.m = load("sweep_tmp")
         self.m.TMP, self.m.ROOT = self.tmp, self.root
         self.m.STATE, self.m.LOG = self.base / "flags" / "s.json", self.base / "a.log"
-        self.m.LOCK = self.base / "lock"
         # a file's change time cannot be set back, so the clock goes forward instead
         self.later = time.time() + LONG_AGO
 
@@ -147,18 +145,12 @@ class Sweep(unittest.TestCase):
         got, kept = self.goes()
         self.assertEqual((got, kept["cannot be read"]), (set(), 1))
 
-    def test_look_removes_nothing_and_a_sweep_waits_for_the_suite(self):
+    def test_look_removes_nothing_and_a_sweep_says_what_it_did(self):
         d = self.make("tmpab12cd_9")
-        self.m.LOCK.write_text("")
         with mock.patch.object(self.m.time, "time", lambda: self.later), mock.patch("builtins.print"):
             self.assertEqual(self.m.main(["--look"]), 0)
             self.assertTrue(d.exists())
             self.assertFalse(self.m.STATE.exists())
-            with self.m.LOCK.open() as fh:
-                fcntl.flock(fh, fcntl.LOCK_EX)
-                self.m.main([])
-                self.assertTrue(d.exists())
-                self.assertFalse(self.m.STATE.exists(), "it is asked again, not counted as the day's")
             self.m.main([])
         self.assertFalse(d.exists())
         self.assertIn("1 leftovers removed", self.m.LOG.read_text())
