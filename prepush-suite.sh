@@ -19,6 +19,11 @@ SHA=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "no commit is checked
 # Exit 9: harness.toml of this commit is missing or bad, so there is no suite to run.
 CFG=$(python3 -I "$AP/config.py" "$PWD" "$AP" "$SHA") || { printf '%s\npush held\n' "$CFG" >&2; exit 9; }
 eval "$CFG"
+# The notes' own checks first: they take a second, and the suite finds the same fault only after half an hour
+# (30 Dec 2026: a resume file over its 2 KB cost a push its window). Standard library only; a product without them has none.
+for check in scripts/ci/check_resume.py scripts/ci/check_handoff_size.py; do
+  [ ! -f "$check" ] || python3 -I "$check" || { echo "a note fails its own check ($check, above); the suite did not run, push held" >&2; exit 1; }
+done
 # No fix or story change goes out without a test that fails without it (owner, 10 Dec 2026; HARNESS-6; proof.py). Exit 7 holds
 # the push, and the owner's inbox then asks the next phase for the missing test.
 if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox "origin/main..$SHA" || exit 7; fi

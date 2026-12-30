@@ -565,6 +565,19 @@ class PushGate(unittest.TestCase):
         self.assertEqual(self.gate().returncode, 0)
         self.assertTrue(self.suite.exists())
 
+    def test_a_note_that_fails_its_own_check_holds_the_push_before_the_suite(self):
+        for name in ("check_resume.py", "check_handoff_size.py"):
+            with self.subTest(name):
+                self.commit(f"scripts/ci/{name}", "raise SystemExit('FAIL: the note is 2,056 bytes')\n")
+                r = self.gate()
+                self.assertEqual(r.returncode, 1)
+                self.assertIn("2,056 bytes", r.stderr)
+                self.assertIn(name, r.stderr)
+                self.assertFalse(self.suite.exists(), "the suite must not run on a held push")
+                self.commit(f"scripts/ci/{name}", "print('OK')\n")
+        self.assertEqual(self.gate().returncode, 0)
+        self.assertTrue(self.suite.exists())
+
     def test_a_key_in_the_commits_to_push_holds_the_push_before_the_suite_and_writes_one_inbox_line(self):
         self.commit("cfg.py", f"k = '{GH}'\n")
         for _ in range(2):                                            # the second run adds no second line
