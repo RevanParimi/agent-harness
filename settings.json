@@ -54,6 +54,16 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "mcp__claude-code-remote__.*|mcp__claude_ai_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 10,
+            "command": "python3 -I /home/coder/project/autopilot/pretool_connectors.py"
+          }
+        ]
+      },
+      {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           {
