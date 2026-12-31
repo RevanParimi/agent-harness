@@ -344,8 +344,14 @@ mark_next() {  # not a push this window has had already
   ! { in_window --for 45 && { [ -z "${PUSH_SAID:-}" ] || [ "$(cat "$FLAGS/pushed_in" 2>/dev/null)" != "${PUSH_SAID:-}" ]; }; } ||
     touch "$FLAGS/push_held"
 }
-push_is_next() {  # the mark counts only while the push could go: a runner to push, an open window, commits that wait
-  [ -f "$FLAGS/push_held" ] && tmux has-session -t "$SES" 2>/dev/null && in_window --for 45 && [ "$(ahead)" -gt 0 ]
+# The mark counts only while the push could go: a runner to push, an open window, commits that wait. Nor once it
+# is old: the push looks between phases only, and a runner that sits out a usage limit does not look for hours.
+NEXT_MAX_S=5400
+push_is_next() {
+  local at
+  at=$(stat -c %Y "$FLAGS/push_held" 2>/dev/null) && (( $(date +%s) - at < NEXT_MAX_S )) &&
+    # asked from another tmux server too (the UI track's), where a plain has-session finds no runner
+    (unset TMUX TMUX_PANE; tmux has-session -t "$SES" 2>/dev/null) && in_window --for 45 && [ "$(ahead)" -gt 0 ]
 }
 box_waiters() {  # $1: the holder's pid. Checks queued in box.sh: each keeps the lock's file open on 9
   local d pid ppid n=0 found=" "
@@ -366,6 +372,7 @@ box_line() {  # one line: who holds the box, and who waits for it
     held=$(python3 -I -c 'import json, sys
 try:
     h = json.JSONDecoder().raw_decode(open(sys.argv[1]).read())[0]
+    open("/proc/%d/stat" % int(h["pid"])).close()      # a name left by a run that has gone is not the holder
     print(int(h["pid"]), "held by %s (since %s)" % (str(h["what"])[:80], str(h["since"])[11:16]))
 except Exception:
     print(0, "held by a run that left no name")' "$BOX_LOCK")
@@ -503,7 +510,7 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
     box_gate "push of $a commit(s)" || { shadow "push$fx rc=$rc box_after=0 did=hold:box"; return 0; }   # the run before the push met a box event
     # 6: the guard ran nothing, another guarded run held the box (HARNESS-1); not a failed suite.
     # Handed back to push_wait, which tries again instead of ending the run.
-    [ "$rc" = 6 ] && { shadow "push$fx rc=6 did=later:another_run"; log "push: another guarded run held the box; not pushed, next time (autopilot/last_suite.log)"; return 6; }
+    [ "$rc" = 6 ] && { mark_next; shadow "push$fx rc=6 did=later:another_run"; log "push: another guarded run held the box; not pushed, next time (autopilot/last_suite.log)"; return 6; }
     [ "$rc" = 9 ] && { shadow "push$fx rc=9 did=hold:settings"; log "push: the commit's harness.toml is missing or bad; not pushed (autopilot/last_suite.log)"
       note "Push held: harness.toml in ${sha:0:7} is missing or bad. See autopilot/last_suite.log."; return 0; }
     # 8: the secret scan found a possible secret in the commits to push (HARNESS-15); the inbox has the line.
