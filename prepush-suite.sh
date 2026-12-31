@@ -46,7 +46,12 @@ fi
 # The guard's log stays the repository's own, wherever the suite runs: the copy is made new for each push.
 MAIN=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 [ -z "$CFG_SUITE_LOG" ] || CFG_SUITE+=(--log "$MAIN/$CFG_SUITE_LOG")
+# CI-1's trial: GitHub is given the same commit on a branch of its own, after the secret scan above, and the box's
+# verdict is noted beside it (the product's scripts/ci/ci_trial.py; a product without it has no trial). Neither step
+# can hold a push or change the suite's verdict.
+[ ! -f scripts/ci/ci_trial.py ] || timeout 90 python3 -I scripts/ci/ci_trial.py start "$SHA" || true
 timeout -k 60 "$CFG_SUITE_TIMEOUT" "${CFG_SUITE[@]}"
 rc=$?
+[ ! -f scripts/ci/ci_trial.py ] || timeout 60 python3 -I scripts/ci/ci_trial.py box "$SHA" "$rc" "$CFG_STATE_DIR/last_suite.log" || true
 "$AP/autopilot.sh" check || exit 90
 exit "$rc"

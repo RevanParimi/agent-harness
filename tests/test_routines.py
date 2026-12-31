@@ -200,12 +200,13 @@ class Slot(unittest.TestCase):
             self.assertEqual(m.sunday_checks(said), said)
         self.assertEqual(logged, ["the monthly clean-up check failed (exit 1): broken"], "said once")
 
-    def test_all_three_are_in_the_one_slot(self):
+    def test_every_check_is_in_the_one_slot(self):
         m = load("evening")
         ran = []
         with mock.patch.object(m, "command", lambda args, limit: ran.append((Path(args[3]).name, args[4])) or (0, "")):
             m.sunday_checks({})
-        self.assertEqual(ran, [("tidy.py", "--if-due"), ("fuzz.py", "--if-due"), ("sweep_tmp.py", "--if-due")])
+        self.assertEqual(ran, [("tidy.py", "--if-due"), ("fuzz.py", "--if-due"), ("goals.py", "--if-due"),
+                               ("sweep_tmp.py", "--if-due")])
 
 
 if __name__ == "__main__":

@@ -25,8 +25,8 @@ State: flags/evening.json. The ping key is never printed.
 The same loop keeps the harness log fresh (agentlog.py, every LOG_EVERY_MIN minutes; no model, no
 network): Claude Code deletes transcripts after 30 days, the log keeps what they said. It
 also moves the owner's finished grants out of CLAUDE.md (grants.py), and has one Sunday slot from RUN_AT for
-every check that is a script and only tells the inbox: each week the hooks' fuzz (fuzz.py), and on the month's
-first Sunday what may be cleaned up (tidy.py with leftovers.py). A new check goes into SUNDAY or into tidy.py. Beside
+every check that is a script and only tells the inbox: each week the hooks' fuzz (fuzz.py) and the two goals
+(goals.py), and on the month's first Sunday what may be cleaned up (tidy.py with leftovers.py). A new check goes into SUNDAY or into tidy.py. Beside
 them, every day from RUN_AT, the one that removes: our own runs' leftovers in /tmp (sweep_tmp.py).
 """
 from __future__ import annotations
@@ -66,6 +66,7 @@ LOG_EVERY_MIN = 30      # agentlog.py collect
 LOG_LIMIT_S = 900
 TIDY_LIMIT_S = 600
 SUNDAY = (("tidy.py", "monthly clean-up check"), ("fuzz.py", "weekly fuzz"),      # from Sunday 18:30, each once when due
+          ("goals.py", "weekly goals"),
           ("sweep_tmp.py", "daily sweep of /tmp"))                                # every day from 18:30
 
 
