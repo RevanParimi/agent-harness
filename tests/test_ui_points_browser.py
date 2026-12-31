@@ -88,7 +88,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.mouse.move(past.x + 12, past.y + 8);
   out.past = await text(p, '#tip');
   await p.mouse.click(past.x + 12, past.y + 8);
-  out.story = { at: at(p), text: await text(p, '#detail'), focus: await p.evaluate(() => document.activeElement.className) };
+  out.story = { at: await p.evaluate(root => location.href.slice(root.length), base), text: await text(p, '#detail'), focus: await p.evaluate(() => document.activeElement.className) };
   await p.keyboard.press('Escape');
   await p.waitForTimeout(100);
   out.shut = [at(p), await p.locator('#detail').isHidden()];
