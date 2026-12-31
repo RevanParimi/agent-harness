@@ -635,9 +635,9 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 html:has(#scrim.wide:not([hidden])){overflow:hidden}
 #detail.screen{top:5vh;bottom:auto;max-height:90vh;left:0;right:0;margin:0 auto;width:min(1080px,calc(100vw - 64px));border-radius:18px;padding:0 36px 16px;box-shadow:0 30px 90px rgba(36,18,96,.45);display:block}
 .screen>.dtop{position:sticky;top:0;z-index:2;margin:0 -36px 22px;padding:8px 28px 8px 36px;background:#fff;border-bottom:1px solid var(--line)}
-.turn{width:44px;height:44px;border-radius:10px;font-size:26px;line-height:1;text-align:center}
-.turn:hover:not(:disabled){background:#F3F0FB}
-.turn:disabled{color:#A8A3BC;cursor:default}
+.hop{width:44px;height:44px;border-radius:10px;font-size:26px;line-height:1;text-align:center}
+.hop:hover:not(:disabled){background:#F3F0FB}
+.hop:disabled{color:#A8A3BC;cursor:default}
 .sparts{min-width:0;border-top:1px solid var(--line)}
 /* wide enough: the rows on the left stay in sight, what is pressed stands beside them */
 #detail.beside{display:grid;grid-template-columns:320px minmax(0,1fr);gap:0 36px;align-content:start}
@@ -1161,7 +1161,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .dx{min-height:46px}
   #detail.screen:not([hidden]){margin:0;padding-bottom:0;box-shadow:none;max-height:none}
   .screen>.dtop{top:auto;margin:20px -20px 0;padding:6px 12px calc(6px + var(--under)) 20px;border-bottom:0}
-  .turn{width:52px;height:46px}
+  .hop{width:52px;height:46px}
   #detail .steps{margin:20px 0 12px;font-size:13px}
   .srow{min-height:56px;padding-block:8px}
   .dn{width:46px;height:46px}

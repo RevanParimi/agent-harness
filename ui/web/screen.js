@@ -21,7 +21,7 @@ function draw({ kind, say, back, shut, step, before, after, open, press, fill, e
   const top = el('div', 'dtop');
   top.append(keyed('d:back', button('dx', back, shut)));
   for (const [way, name, sign] of [['before', before, '‹'], ['after', after, '›']]) {
-    const b = keyed('d:' + way, button('turn', sign, () => step(way)));
+    const b = keyed('d:' + way, button('hop', sign, () => step(way)));
     b.setAttribute('aria-label', name ? `${way === 'before' ? 'Before' : 'After'} it: ${name}` : `Nothing ${way} it`);
     b.disabled = !name;
     top.append(b);
