@@ -106,7 +106,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.atOne.push(await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took').getAttribute('data-same'));
   await p.setViewportSize({ width: 1440, height: 900 });
   // the newest night stands unfolded, a line a decision; the others are rows with what they hold
-  const lines = () => texts(p, '#took .one'), folds = () => texts(p, '#took .srow'), screen = async () => [await text(p, '#detail .bd'), await text(p, '#detail h2'), await text(p, '#detail .snow'), await text(p, '#detail .snext')];
+  const lines = () => texts(p, '#took .one'), folds = () => texts(p, '#took .srow'), screen = async () => [(await texts(p, '#detail .shead .bd')).join(' '), await text(p, '#detail h2'), await text(p, '#detail .snow'), await text(p, '#detail .snext')];
   out.lines = [await folds(), await lines(), await texts(p, '#took h4')];
   await p.evaluate(() => { document.querySelector('#took [data-night="2025-03-30"]').dataset.same = 'yes'; });
   // a night unfolds where it stands, and alone is drawn again
