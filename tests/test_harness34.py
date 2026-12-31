@@ -99,7 +99,7 @@ class ThePush(unittest.TestCase):
         (self.root / "answers").write_text("".join(f"{rc} {line}\n" for rc, line in answers))
         (self.root / "asked").write_text("")
         (self.root / "suites").write_text("")
-        text = STAND_INS + "\n".join(function(n) for n in ("shadow", "in_window", "said_once", "docs_wait", "maybe_push"))
+        text = STAND_INS + "\n".join(function(n) for n in ("shadow", "in_window", "said_once", "docs_wait", "mark_next", "maybe_push"))
         text += "\n" + "\n".join('maybe_push; say "rc $?"' for _ in range(times)) + "\n"
         return bash(text, self.root).splitlines()
 
@@ -145,6 +145,14 @@ class ThePush(unittest.TestCase):
         self.assertEqual((got.count("rc 6"), self.asked(), self.suites()), (2, [], []))
         self.assertEqual(sum("holds the box" in g for g in got), 1)
 
+    def test_any_guarded_run_marks_the_push_next_in_line(self):               # HARNESS-38
+        (self.root / "box_on").touch()
+        self.assertEqual(self.push((1, "push window: closed"))[-1], "rc 6")
+        self.assertFalse((self.root / "push_held").exists())             # it could not have gone
+        self.assertEqual(self.push((0, OPEN))[-1], "rc 6")
+        self.assertTrue((self.root / "push_held").exists())
+        self.assertEqual(self.suites(), [])
+
     def test_a_storys_suite_holds_the_push_and_marks_it_only_if_it_could_have_gone(self):
         (self.root / "story_on").touch()
         self.assertEqual(self.push((1, "push window: closed"))[-1], "rc 6")
@@ -158,7 +166,7 @@ class ThePush(unittest.TestCase):
         self.assertEqual(self.suites(), [])
 
     def test_a_failed_fetch_or_copy_is_tried_again_not_the_end_of_the_waiting(self):
-        text = STAND_INS + "\n".join(function(n) for n in ("shadow", "in_window", "said_once", "docs_wait", "maybe_push"))
+        text = STAND_INS + "\n".join(function(n) for n in ("shadow", "in_window", "said_once", "docs_wait", "mark_next", "maybe_push"))
         for stub in ('git() { case " $* " in *" fetch "*) return 1 ;; esac; }',
                      "push_copy() { echo no room; return 1; }"):
             got = bash(f'{text}\n{stub}\nmaybe_push; say "rc $?"; maybe_push; say "rc $?"\n', self.root).splitlines()

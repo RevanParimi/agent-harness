@@ -773,7 +773,7 @@ git() { case " $* " in
     *" status "*) [ "$STATUS" = 1 ] || return 1; [ "$DIRTY" = 0 ] || echo " M a.py" ;;
     *" push "*) say push; [ "$PUSHED" = 1 ] ;;
   esac; }
-""", function("shadow"), function("said_once"), function("maybe_push")]
+""", function("shadow"), function("said_once"), function("mark_next"), function("maybe_push")]
         for n, c in enumerate(cases):
             script.append(f"""
 echo "case {n}"
