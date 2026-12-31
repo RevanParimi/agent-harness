@@ -197,10 +197,15 @@ function badge(id, n, where = '') {
   }
 }
 
-/* what waits on Tasks and Decisions, whichever night it is from; not known: no count */
+/* what waits on Tasks and Decisions, whichever night it is from; not known: no count. While Tasks is on screen its own reading of the plan is the newer one */
+let told = null;
+function asks(n) {
+  told = n;
+  if (n !== null) badge('tasks', n);
+}
 function open(around) {
   const o = (around && around.open) || {};
-  badge('tasks', (o.words || 0) + (o.checks || 0));
+  badge('tasks', told ?? (o.words || 0) + (o.checks || 0));
   badge('decisions', o.recent || 0, '#side ');       // not in the phone's bar: a count that never goes there would hide Tonight's
 }
 
@@ -588,6 +593,6 @@ function start() {
     .then(() => { if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 
-root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, ask, later, missing, unsure, waiting, unread, behind, reading, filters, title, headline, badge, open, status };
+root.Shell = { phone: () => PHONE.matches, away, page: (id, does) => { pages[id] = does; }, go, move, visit, carry, drawNight, dateOf, over, left, read, ask, later, missing, unsure, waiting, unread, behind, reading, filters, title, headline, badge, open, asks, status };
 document.addEventListener('DOMContentLoaded', start);
 })(this);

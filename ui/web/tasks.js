@@ -123,11 +123,20 @@ function shut() {
 
 /* ---------- the plan ---------- */
 
-/* what only the owner can do is said first, whatever the filter: each task with what it asks, and their own checks as one line */
+/* a task's card: its name, its number and one line, of what it asks, how far it is or why it waits. The whole stands on its own screen */
+function card(t, cls = 'line') {
+  const says = ScreenLogic.card(t, view), sub = words('sub', t.id);
+  if (says && cls === 'line') sub.append(' · ', words(cls, says));
+  return [words('name', t.title), ...(says && cls !== 'line' ? [words(cls, says)] : []), sub];
+}
+/* the first few of a list, never all but one, and a button that opens the rest beside the page */
+const some = (list, few, key, name, draw, cls = 'rest') => [...list.slice(0, list.length > few + 1 ? few : list.length).map(draw), ...(list.length > few + 1 ? [opens(key, cls, name(list.length))] : [])];
+
+/* what only the owner can do is said first, whatever the filter: each task with what it asks in a line, and their own checks as one */
 function yours() {
   const p = panel('word', null), feet = el('div', 'wfeet'), mine = view.checks.yours, late = mine.filter(c => c.when === 'past').length;
   p.append(el('h2', 't' + (view.filtered ? '' : ' heard'), 'Needs you'));         // without a filter the headline has just said it
-  for (const t of view.yours) feet.append(row(t, 'yours', 'pill', words('name', t.title), words('asks', L.with_done(L.why(t, view.all, view.now), view.all, t.id)), words('sub', t.id)));
+  feet.append(...some(view.yours, FEW, 'asks', n => words('name', `All ${n} that wait for your word`), t => row(t, 'yours', 'pill', ...card(t, 'asks')), 'tk op pill short'));
   if (mine.length) feet.append(opens('mine', 'tk op pill short', words('name', `${count(mine.length, 'live check')} for you`), !late && Shell.phone() ? '' : words('asks', late ? `${late} past ${late > 1 ? 'their' : 'its'} last day` : 'None is past its last day')));
   p.append(feet);
   return p;
@@ -141,22 +150,21 @@ function queue() {
     part.append(el('h2', '', name), ...rows.filter(Boolean));
     p.append(part);
   };
-  const some = (list, few, key, name, draw) => [...list.slice(0, list.length > few + 1 ? few : list.length).map(draw), list.length > few + 1 && opens(key, 'rest', name(list.length))];
   const [marked] = L.stages(v.doing);
-  if (v.doing.length) step('now', 'In progress', marked && v.doing.length > FEW + 1 && el('p', 'mut', marked + '.'), ...some(v.doing, FEW, 'doing', n => `All ${n} in progress`, v.doing.length > FEW + 1 ? plainly('now') : t => working(t, 'big1')));
+  if (v.doing.length) step('now', 'In progress', marked && v.doing.length > FEW + 1 && el('p', 'mut', marked + '.'), ...some(v.doing, FEW, 'doing', n => `All ${n} in progress`, t => row(t, 'now', '', ...card(t))));
   else if (!v.filtered) step('now', 'In progress', el('p', 'mut', 'No task is in progress in the planning file.'));
   const t = v.comes;
-  if (t || !v.filtered) step('next', 'Should come next', t ? row(t, 'next', 'big1', words('name', t.title), words('sub', meta(t, v.named ? 'named in the autopilot’s note' : 'first in the planning file', behind(t))))
-    : el('p', 'mut', 'Nothing can start now: every open task is in progress or waits.'), v.said && !v.filtered && opens('note', 'rest', 'Read the autopilot’s note'));
+  if (t || !v.filtered) step('next', 'Should come next', t ? row(t, 'next', '', words('name', t.title), words('sub', [t.id, behind(t)].filter(Boolean).join(' · ')))
+    : el('p', 'mut', 'Nothing can start now: every open task is in progress or waits.'), v.said && !v.filtered && opens('note', 'rest', 'The autopilot’s note'));
   // a phone's first screen holds one of the two: the one the page is there for
   if (Shell.phone() && p.querySelector('#now') && p.querySelector('#next')) p.prepend(p.querySelector('#next'));
-  if (v.others.length) step('ready', v.filtered ? 'Can start' : 'Can also start', ...some(v.others, FEW, 'others', n => `All ${n} that can start as well`, plainly('next')));
+  if (v.others.length) step('ready', v.filtered ? 'Can start' : 'Can also start', ...(v.filtered || v.others.length < 2 ? some(v.others, MATCHES, 'others', n => `All ${n} that can start`, t => row(t, 'next', '', ...card(t)))
+    : [opens('others', 'tk op num', words('n', v.others.length), words('name', v.others[0].title), words('sub', `and ${v.others.length - 1} more, in the planning file’s order`))]));
   if (v.waiting) step('waiting', `${count(v.waiting, 'task')} ${v.waiting > 1 ? 'wait' : 'waits'}`, ...(v.filtered && v.waiting <= MATCHES
     ? v.groups.flatMap(g => [el('h3', 'for ' + g.kind, FOR[g.kind]), ...g.rows.map(link)])
-    : v.groups.map(g => opens('hold:' + g.kind, 'tk op num ' + g.kind, words('n', g.own), words('name', FOR[g.kind]), words('sub', g.first)))));
+    : v.groups.map(g => opens('hold:' + g.kind, 'tk op num ' + g.kind, words('n', g.own), words('name', FOR[g.kind]), words('sub', (g.kind === 'you' && !v.filtered ? 'Named above' : g.first) + (g.tail ? ` · ${g.tail} more behind ${g.own > 1 ? 'them' : 'it'}` : ''))))));
   return p;
 }
-const plainly = where => t => row(t, where, 'plainrow', words('name', t.title), words('sub', meta(t, active(t), t.state === 'doing' && t.status !== 'in_progress' && L.stateName(t), behind(t))));
 /* one in progress, with how far its newest summary says it is, or else the newest line of the file's record about it */
 function working(t, cls) {
   const latest = (t.ends || t.latest) && el('span', 'said2');
@@ -176,9 +184,8 @@ function link(r) {
   if (r.down) line('down', r.level);
   line('dot', r.level);
   b.append(words('name', r.task.title), words('sub', meta(r.task, r.first ? behind(r.task) : '', r.also.length ? `also needs ${L.and(r.also)}` : '')));
-  if (r.first) b.append(words('why clamp3', r.why));
-  if (r.more) b.append(words('why clamp3', r.more));
-  if (r.way) b.append(words('why', r.way));
+  const says = r.first && ScreenLogic.card(r.task, view);
+  if (says) b.append(words('why', says));
   return b;
 }
 
@@ -207,7 +214,7 @@ function checks() {
 }
 
 const alarm = t => t.live === 'failed' && !t.repaired;
-const finished = where => t => row(t, where, 'flat', words('name', t.title), words('sub', meta(t, alarm(t) ? '' : t.live_says)), alarm(t) && words('bd failed', t.live_says), where === 'failed' && t.live_said && words('why clamp3', begun(L.plain(t.live_said))));
+const finished = where => t => row(t, where, 'flat', words('name', t.title), words('sub', meta(t, alarm(t) ? '' : t.live_says)), alarm(t) && words('bd failed', t.live_says), where === 'failed' && t.live_said && words('why', ScreenLogic.seen(t.live_said)));
 
 /* a list beside the page: its name and what stands in it; null when it has nothing (any more) */
 function listed(id) {
@@ -216,7 +223,8 @@ function listed(id) {
   if (id === 'mine') return v.checks.yours.length ? ['Only you can make these checks', note('Open one to read what to do.'), ...v.checks.yours.map(check)] : null;
   if (id === 'doing') return v.doing.length ? ['In progress', note(`${count(v.doing.length, 'task')}. ${L.stages(v.doing)[1]}`), ...v.doing.map(t => working(t, 'flat'))] : null;
   if (id === 'others') return v.others.length ? ['Can also start', note('In the planning file’s order. A new request of yours can go before them.'),
-    ...v.others.map(t => row(t, 'next', 'flat', words('name', t.title), words('sub', meta(t, behind(t))), (t.reason || t.note) && words('why clamp3', begun(L.plain(t.reason || t.note)))))] : null;
+    ...v.others.map(t => row(t, 'next', 'flat', words('name', t.title), words('sub', meta(t, behind(t))), ScreenLogic.card(t, view) && words('why', ScreenLogic.card(t, view))))] : null;
+  if (id === 'asks') return v.yours.length ? ['These wait for your word', note('Open one to read all of what it asks.'), ...v.yours.map(t => row(t, 'asks', 'flat', ...card(t, 'why')))] : null;
   if (id === 'failed') return v.failed.length ? ['Finished, but failed in the live app', note('The check in the live app failed after the task was done.'), ...v.failed.map(finished('failed')),
     ...(v.repaired.length ? [el('h3', '', 'Repaired since'), ...v.repaired.map(finished('failed'))] : [])] : null;
   if (kind === 'hold') { const g = v.groups.find(g => g.kind === key); return g ? ['Waits for: ' + FOR[key][0].toLowerCase() + FOR[key].slice(1), note(count(g.own, 'task') + (g.rows.length > g.own ? `, and ${g.rows.length - g.own} behind ${g.own > 1 ? 'them' : 'it'}` : '')), ...g.rows.map(link)] : null; }
@@ -341,6 +349,7 @@ function draw() {
   if (!arrived && filter.story && view.elsewhere) { chosen.what = view.elsewhere; view = L.view(plan, filter, chosen.what); }
   arrived = true;
   const v = view;
+  Shell.asks(v.yours.length + v.checks.yours.length);
   // a number stays with its word, and a task's name on one line
   Shell.headline(v.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0').replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060'), v.subLine);
   Shell.title(['Tasks', chosen.what !== 'plan' && LISTS[chosen.what]].filter(Boolean).join(', '));
@@ -377,6 +386,7 @@ function render() {
 function leave() {
   reads++;
   view = reading = null;
+  Shell.asks(null);
   Screen.clear();
   arrived = false;
   tip(null);

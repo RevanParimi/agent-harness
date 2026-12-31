@@ -83,7 +83,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.fits = [await fits(p)];
   out.yours = [await text(p, '#word h2'), await texts(p, '#word .tk')];
   out.now = await texts(p, '#now .name');
-  out.far = await texts(p, '#now .said2');
+  out.far = await texts(p, '#now .line');
   out.html = await p.locator('#page b:text("jumping"), #page i:text("done")').count();
   out.first = [await text(p, '#next h2'), await text(p, '#next .name'), await text(p, '#next .sub')];
   out.others = [await text(p, '#ready h2'), await texts(p, '#ready .name')];
@@ -91,7 +91,7 @@ const base = process.argv[1], out = {}, errors = [];
   // in no row does a text lie on another, or under the arrow
   out.over = [await p.evaluate(() => { const box = n => { const r = document.createRange(); r.selectNodeContents(n); const unseen = n.querySelector('.vh'); if (unseen) r.setEndBefore(unseen); return [...r.getClientRects()]; }; return [...document.querySelectorAll('#page .tk')].filter(b => { const all = [...b.querySelectorAll('.n,.name,.sub,.asks,.gist,.why')].filter(e => e.getClientRects().length && e.textContent && e.offsetWidth > 1).map(box), end = b.getBoundingClientRect().right - 26;
     return all.flat().some(r => r.right > end) || all.some((a, i) => all.slice(i + 1).flat().some(o => a.some(r => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6))); }).map(b => b.dataset.k); })];
-  // no word of what the owner is asked is cut
+  // the line of what the owner is asked is not cut by the style
   out.whole = await p.evaluate(() => [...document.querySelectorAll('#word .tk span')].filter(e => getComputedStyle(e).overflow !== 'visible' || e.scrollWidth > e.clientWidth + 1).length);
   out.same2 = await p.evaluate(() => new Set(['#now', '#next'].map(s => getComputedStyle(document.querySelector(s + ' .name')).fontSize)).size);
   out.kinds = await texts(p, '#waiting .num');
@@ -106,7 +106,7 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '#detail .dx');
   out.inner.push(await p.locator('#detail').isHidden(), await focus(p));
   await click(p, '[data-k="hold:date"]');
-  out.held = (await texts(p, '#detail .why'))[1];
+  out.held = await texts(p, '#detail .why');
   // each task of the line stands on it: the dot of one set in is further right, and the line meets the next row without a gap
   out.line = await p.locator('#detail .link').evaluateAll(all => all.map(r => {
     const dot = r.querySelector('.dot').getBoundingClientRect(), box = r.getBoundingClientRect(), d = r.querySelector('.down');
@@ -439,6 +439,21 @@ const base = process.argv[1], out = {}, errors = [];
   out.many.push(await p.locator('#detail .tk').count(), await text(p, '#now .mut'), await text(p, '#detail .mut'));
   await p.context().close();
 
+  // many wait for the owner: three, and the rest by one press; the menu's number is this page's own, newer than the menu's reading, for as long as the page is open
+  p = await open('tasks', 1440, 900, async r => { const got = await r.fetch(), d = await got.json(), t = d.tasks.find(t => t.id === 'API-9'); d.tasks.push(...[1, 2, 3, 4].map(n => ({ ...t, id: 'ASK-' + n }))); await r.fulfill({ response: got, json: d }); });
+  const number = () => p.locator('#side a[data-page=tasks] b').evaluate(e => [e.textContent, e.hidden]);
+  await p.waitForFunction(() => document.querySelector('#side a[data-page=decisions] b').textContent !== '0' || document.querySelector('#run').textContent);          // the menu's own reading is there
+  out.asks = [await texts(p, '#word .tk .name'), await number(), await p.locator('#word').evaluate(e => e.getBoundingClientRect().height <= innerHeight / 3)];
+  await p.evaluate(() => Shell.open({ open: { words: 1, checks: 2 } }));
+  out.asks.push(await number());
+  await click(p, '[data-k=asks]');
+  out.asks.push(await text(p, '#detail h2'), await p.locator('#detail .tk').count(), (await texts(p, '#detail .tk'))[0]);
+  await p.keyboard.press('Escape');
+  await click(p, '#menu a[data-page=trends]');
+  await p.evaluate(() => Shell.open({ open: { words: 1, checks: 2 } }));
+  out.asks.push(await number());
+  await p.context().close();
+
   // 8. an empty plan, nothing in progress, and a file that cannot be read
   const given = body => r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ now: '2027-03-10T06:00:00Z', changed_at: '2027-03-10T05:50:00Z', seen: 'x', said: null, next: null, checks: [], ...body }) });
   p = await open('tasks', 1440, 900, given({ tasks: [] }));
@@ -486,8 +501,8 @@ class Browser(unittest.TestCase):
 
     def test_what_is_in_progress_and_what_comes_next_stand_one_under_the_other_as_text(self):
         self.assertEqual((self.got["now"], self.got["same2"]), (["Keep the menu from <b>jumping</b>"], 1))
-        self.assertEqual(self.got["far"], ["Tue 10 Mar 2099 11:30 <b>built</b>, review owed"])
-        self.assertEqual(self.got["first"], ["Should come next", "Title of API-3", "API-3 · P1 · named in the autopilot’s note"])
+        self.assertEqual(self.got["far"], ["<b>built</b>, review owed."])
+        self.assertEqual(self.got["first"], ["Should come next", "Title of API-3", "API-3"])
         self.assertEqual(self.got["others"], ["Can also start", ["A blue button for the first page"]])
         self.assertEqual(self.got["many"], [3, "All 5 in progress", 5, "2 wait for their fresh review.",
                                              "5 tasks. 2 wait for their fresh review. How far each is stands under it, in the words of its newest summary: the planning file has no field for it."])
@@ -500,11 +515,15 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["fits"], [[True]] * 3)
 
     def test_what_only_the_owner_can_do_is_said_first(self):
-        self.assertEqual(self.got["yours"], ["Needs you", ["Which blue it is Waits for the owner's word on blue. " + ("Keeps a/long/path/that/has/no/space/in/it/anywhere/at_all.py as it is: " * 3).strip() + " API-9", "2 live checks for you 1 past its last day"]])
+        self.assertEqual(self.got["yours"], ["Needs you", ["Which blue it is Your word on blue. API-9", "2 live checks for you 1 past its last day"]])
         self.assertEqual(self.got["whole"], 0)
         name = "Only you can make these checks"
         self.assertEqual(self.got["mine"], [name, ["Finished part 20 EYES-2 · Last day was Thu 5 Mar 2020", "Finished part 20 EYES-1 · Last day Thu 5 Mar 2099"]])
         self.assertEqual((self.got["mineFrom"], self.got["mineStill"]), (["30 done", name], name))
+
+    def test_many_questions_are_three_and_the_rest_behind_a_press_and_the_menu_counts_what_the_page_does(self):
+        self.assertEqual(self.got["asks"], [["Which blue it is"] * 3 + ["All 5 that wait for your word", "2 live checks for you"], ["7", False], True, ["7", False],
+                                            "These wait for your word", 5, "Which blue it is Your word on blue. API-9", ["3", False]])
 
     def test_a_task_opened_from_a_list_leads_back_to_its_row(self):
         name = "Only you can make these checks"
@@ -517,9 +536,9 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["title"], [False, True])            # a phone says "Needs you" when the headline does not
 
     def test_what_waits_stands_by_what_it_waits_for_and_a_set_day_says_why(self):
-        self.assertEqual(self.got["kinds"], ["1 Your word Which blue it is", "1 A set day Title of WEB-4; 4 wait behind it", "1 Its turn, in your order Title of WEB-15", "1 A task that was set aside Title of WEB-13",
+        self.assertEqual(self.got["kinds"], ["1 Your word Named above", "1 A set day Title of WEB-4 · 4 more behind it", "1 Its turn, in your order Title of WEB-15", "1 A task that was set aside Title of WEB-13",
                                              "1 Another reason Title of WEB-14", "1 You put it off A darker blue"])
-        self.assertIn("Keeps a/long/path", self.got["held"])
+        self.assertEqual(self.got["held"], ["Held until Wed 11 Mar 2099 06:30."])           # the first of the line; its whole reason is on its own screen
 
     def test_the_line_joins_what_waits_and_sets_the_side_way_in(self):
         rows = self.got["line"]
@@ -580,7 +599,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["prio"], ["2 open tasks match.", ["Keep the menu from <b>jumping</b>", "Title of API-3"]])
         kinds, rows, said = self.got["chain"]
         way = "Before it, in this order: WEB-4 (waits for its day), WEB-5, WEB-6 and API-9 (waits for your word)."
-        self.assertEqual((kinds, rows), (["Another task"], [f"Title of WEB-7 WEB-7 · P2 Needs WEB-6 and API-9. {way}"]))
+        self.assertEqual((kinds, rows), (["Another task"], ["Title of WEB-7 WEB-7 · P2 Needs WEB-6 and API-9."]))
         self.assertIn(way, said)
         self.assertEqual(self.got["carried"], ["OLD-7 is done.", ["Finished part 7"]])
 

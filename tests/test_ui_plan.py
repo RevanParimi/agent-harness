@@ -95,6 +95,20 @@ class Rules(unittest.TestCase):
             self.assertEqual(self.why("WEB-1", "blocked", blocked_reason=text), ("said", None), text)
         self.assertEqual(self.why("WEB-1", "blocked"), ("said", None))
 
+    def test_a_dated_note_of_what_the_owner_said_asks_nothing_and_five_of_them_leave_the_one_that_does(self):
+        notes = ['Owner, 3 Mar 2027: a cloud session builds it on cloud/WEB-1 (the plan, "The set"); not this one. If its line leaves the inbox, set it back to todo.',
+                 "Owner, 3 Mar 2027: a cloud session builds step 1 on cloud/WEB-2; that chat checks and merges it.",
+                 'Owner, 4 Mar 2027 ("Yes, start both. Now"): a chat by hand builds it in its own copy; not this one.',
+                 "Owner, 4 Mar 2027 about 10:10 IST (inbox): a second lane does it.",
+                 "The owner, on 5 March (in a chat): it goes to a cloud session."]
+        rows = [task(f"WEB-{i}", "blocked", blocked_reason=text) for i, text in enumerate(notes, 1)]
+        got = plan.plan_of(state(*rows, task("API-9", "blocked", blocked_reason="Waits for the owner to choose a blue (the card).")), NOW)
+        self.assertEqual([t["id"] for t in got["tasks"] if t["why"]["kind"] == "you"], ["API-9"])
+
+    def test_what_is_done_before_it_does_not_hide_the_question(self):
+        self.assertEqual(self.why("WEB-1", "blocked", blocked_reason="WEB-0 is done. Waits for the owner to choose a blue."), ("you", None))
+        self.assertEqual(self.why("WEB-1", "blocked", blocked_reason="The half of it is done. The test waits; the owner knows."), ("said", None))
+
     def test_what_the_owner_put_off_asks_nothing_of_them(self):
         for text in ("Waits for the owner's word. The owner deferred it on 3 March.", "Waits for the owner's word: do not ask again until they raise it."):
             self.assertEqual(self.why("WEB-1", "blocked", blocked_reason=text), ("later", None), text)

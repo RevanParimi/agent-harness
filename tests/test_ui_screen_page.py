@@ -19,6 +19,9 @@ from test_ui_tasks_page import NOW, data  # noqa: E402
 RUN = """const L = require(process.argv[1] + 'tasklogic.js'), S = require(process.argv[1] + 'screenlogic.js');
 const { plan, id, receipt, one } = JSON.parse(require('fs').readFileSync(0, 'utf8')), v = L.view(plan, null, 'plan');
 process.stdout.write(JSON.stringify(S.task(v.all.find(t => t.id === id), one, receipt, v)));"""
+CARD = """const L = require(process.argv[1] + 'tasklogic.js'), S = require(process.argv[1] + 'screenlogic.js');
+const { plan, id } = JSON.parse(require('fs').readFileSync(0, 'utf8')), v = L.view(plan, null, 'plan');
+process.stdout.write(JSON.stringify(S.card(v.all.find(t => t.id === id), v)));"""
 WEB = str(ROOT / "ui" / "web") + "/"
 LONG = "The first word of a very long reason that goes on " + "and on " * 60 + "to its end."
 
@@ -140,6 +143,64 @@ class AtOnce(Screen):
                        history=[{"date": "2027-03-09", "event": "WEB-1: " + LONG}] * 14)
         seen = " ".join([got["badge"][1], got["title"], got["facts"], got["now"], got["next"], *(f"{s['name']} {s['says']}" for s in got["steps"]), *(f"{p['name']} {p['says']}" for p in got["parts"])])
         self.assertLessEqual(len([w for w in seen.split() if any(c.isalnum() for c in w)]), 112)          # and 8 words on its buttons
+
+
+class Card(Screen):
+    """One line of a task, on the page's own cards."""
+    def line(self, *tasks, ident="WEB-1", ends=None, **more):
+        whole = data(state(*tasks, **more))
+        for t in whole["tasks"]:
+            t["ends"] = (ends or {}).get(t["id"])
+        run = subprocess.run(["node", "-e", CARD, WEB], input=json.dumps({"plan": whole, "id": ident}), capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def test_what_is_asked_of_the_owner_is_one_line_in_words_to_them(self):
+        def asks(reason):
+            return self.line(task("WEB-1", "blocked", blocked_reason=reason))
+        self.assertEqual(asks("Waits for the owner to choose a blue on the shop's page (docs/blue.md; until 11 Jan). Then: build it, check it."), "Choose a blue on the shop's page.")
+        self.assertEqual(asks("WEB-0 is done. Waits for the owner to choose a blue."), "Choose a blue.")
+        self.assertEqual(asks("Waits for the owner's word on blue."), "Your word on blue.")
+        self.assertEqual(asks("Starts at the owner's word after the menu is there."), "Starts at the owner's word after the menu is there.")
+        self.assertEqual(asks("Waits for the owner to look at one, two, three, four, five, six, seven, eight, nine and ten colours."), "Look at one, two, three, four, five, six, seven…")
+
+    def test_a_background_run_says_when_it_is_looked_at_again(self):
+        self.assertEqual(self.line(task("WEB-1", "in_progress", waits_for_run={"look_at": "2027-03-11 09:00", "done_file": "/nowhere/done"})), "Next look: Thu 11 Mar 09:00.")
+
+    def test_a_cut_line_ends_where_a_part_of_its_sentence_does(self):
+        self.assertEqual(self.line(task("WEB-1", "blocked", blocked_reason="A second lane by hand does it, not the first one, until the end of the week.")), "A second lane by hand does it…")
+        self.assertEqual(self.line(task("WEB-1", "blocked", blocked_reason="First, it has to be read by all the others of the shop.")), "First, it has to be read by all the others…")
+        self.assertEqual(self.line(task("WEB-1", "blocked", blocked_reason="It starts when all of them have looked at the new menu.")), "It starts when all of them have looked…")
+
+    def test_no_line_is_long_or_names_a_branch(self):
+        for reason, line in (("Owner, 3 Mar 2027 (\"Yes. Both\"): a chat by hand builds it on story/WEB-1; not this one.", "A chat by hand builds it."),
+                             ("Owner, 3 Mar 2027 about 10:10 IST (inbox): a second lane does it (steps.md).", "A second lane does it."),
+                             ("Owner, 3 Mar 2027: a cloud session builds it on cloud/WEB-1 (the plan).", "A cloud session is building it, since 3 Mar."),
+                             ("Built (origin/cloud/WEB-1 e4891703); it is owed one fresh review.", "It is built. Its fresh review comes next."),
+                             ("The number on story/WEB-1 e4891703 is and/or was wrong.", "The number is and/or was wrong."),
+                             (None, "It is marked as blocked, with no reason recorded.")):
+            self.assertEqual(self.line(task("WEB-1", "blocked", blocked_reason=reason)), line)
+
+    def test_how_far_one_in_progress_is(self):
+        said = {"WEB-1": {"text": "in progress, built and the checks passed; the whole suite, the proof and a fresh review are owed", "at": "2027-03-10T05:00:00Z"}}
+        self.assertEqual(self.line(task("WEB-1", "in_progress"), ends=said), "Built and the checks passed.")
+        self.assertEqual(self.line(task("WEB-1", "review_required"), ends=said), "Waits for its fresh review.")
+        self.assertEqual(self.line(task("WEB-1", "in_progress"), history=[{"date": "2027-03-09", "event": "WEB-1 (autopilot 0309-0900-p1): the map is there. More."}]), "The map is there.")
+        self.assertEqual(self.line(task("WEB-1", "in_progress")), "")
+
+    def test_what_waits_or_can_start_says_why_in_a_line(self):
+        self.assertEqual(self.line(task("WEB-1", needs=["WEB-2"]), task("WEB-2")), "Needs WEB-2, which can start now.")
+        self.assertEqual(self.line(task("WEB-1", "blocked", blocked_reason="Not before 11 Mar 2027 (the owner).")), "Held until Thu 11 Mar.")
+        self.assertEqual(self.line(task("WEB-1", "blocked", blocked_reason="Waits for the owner's five choices. The owner deferred them.")), "Your five choices.")
+        self.assertEqual(self.line(task("WEB-1", sequencing_note="After lunch. Then more.")), "After lunch.")
+        self.assertEqual(self.line(task("WEB-1")), "")
+
+    def test_what_the_card_leaves_out_stands_on_the_tasks_own_screen(self):
+        self.assertTrue(self.say(task("WEB-1", "in_progress"), active_task="WEB-1")["facts"].endswith("the active task"))
+        self.assertNotIn("active", self.say(task("WEB-1", "in_progress"))["facts"])
+        self.assertEqual(self.say(task("WEB-1"), next_phase="Then WEB-1.")["next"], "The autopilot’s note names it.")
+        self.assertEqual(self.say(task("WEB-1"))["next"], "It is the first in the planning file that can start.")
+        self.assertEqual(self.say(task("WEB-2"), task("WEB-1"))["next"], "")
 
 
 class Steps(Screen):

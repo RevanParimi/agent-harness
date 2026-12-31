@@ -455,8 +455,8 @@ cannot be read is said, never shown as an empty plan. It is main's copy, read fr
   paused, stretch, dropped), **done**. On 61 earlier versions of the file (30 Nov to 23 Dec) both lists were the same as `phase_brief.py`'s, but for one
   task: its reason said "no earlier than 23 Dec", which that script leaves to the reader and this page counts as waiting until the day has come.
 - **Why a task waits**, the first that fits: a background run; what it needs (`stuck` when one of those was set aside: it will not come by itself); **your
-  word**, only when it is blocked and its reason *begins* with the owner ("Waits for the owner's choice of blue"); a day, only after "not before", "no earlier than" or
-  "not … until", with its year (its reason is then shown under the sentence); **put off**, when the owner's own reason says the owner deferred it: it asks nothing of them; its turn (`comes_after`, only while one of those can run); else the reason as it is written.
+  word**, only when it is blocked and its reason *begins* with the owner ("Waits for the owner's choice of blue", also after "WEB-0 is done."). "Owner, 3 Mar 2027 about 10:10 ("yes"): a cloud session builds it" says who decided it and when, and asks nothing; a day, only after "not before", "no earlier than" or
+  "not … until", with its year (its reason is on its own screen); **put off**, when the owner's own reason says the owner deferred it: it asks nothing of them; its turn (`comes_after`, only while one of those can run); else the reason as it is written.
 - **What comes next** is the ready task that the file's own hint (`next_task`) or else its note (`next_phase`) names first, else the first in the file. Read on 260 versions of the
   file: of what started next, the first in the file was right 92 times, this rule 115 times; where they differed 29 against 6. A new request of the owner goes
   before either, so the page says "should".
@@ -468,17 +468,20 @@ cannot be read is said, never shown as an empty plan. It is main's copy, read fr
 
 ## What the page says (`web/tasklogic.js`, `web/tasks.js`; tests `tests/test_ui_tasks_page.py`, `tests/test_ui_tasks_browser.py`)
 - **"In progress" is the file's word, not "running"**: whether a session works on it this minute is the line at the foot of the menu, from the log.
-- **What needs the owner stands above all, whatever the filter**, with every word of what they are asked, cut nowhere: each task that waits for their word, and the live checks only they can make as one
-  row that opens their list. A task they put off is not in it: it stands in what waits, under "You put it off".
+- **A card is short** (EASE-5; `card` in `screenlogic.js`): the task's name, its number and one line of ten words at most: what is asked, how far it is, or why it waits. The line leaves out what is in brackets, who said it and when, branches and commits, and ends with "…"
+  where words are missing. The whole, and what a card does not say (priority, lane, that it is the active one, why it should come next, its reason, its note, its place among others), is on the task's own screen, two presses away at most. The rows of an opened list are as short.
+- **What needs the owner stands above all, whatever the filter**: each task that waits for their word with what it asks in one line, in words to them ("Choose a blue"), three at most and then "All 5 that wait for your word", and the live checks only they can make as one
+  row that opens their list. In the list of what waits they are counted, not named again. A task they put off is not in it: it stands in what waits, under "You put it off".
 - **One card, from the top down** (EASE-2): in progress, what should come next, what can also start, what waits. Three tasks of a step at most, then "All 17 in progress". On a phone what should come next goes
-  first, so that it is read without scrolling.
+  first, so that it is read without scrolling. What can also start is one row, with the first by name, that opens the others.
+- **The menu's number beside Tasks is this page's own while it is open** (`Shell.asks`): its reading of the plan is newer than the menu's, so the two never differ on one screen.
 - **What should come next** is the ready task that the autopilot's note names first, by its name or by its number alone ("024", "076 to 090"). A number that fits two ready tasks names neither: then it is the first
   in the file, and the page says so. The task the file calls active stands first of those in progress.
-- **How far those in progress are** is quoted, never summed: each row carries the end of its newest summary's title from the log ("built, full suite and fresh review owed"), with its day and hour, and the list says whose words they are.
+- **How far those in progress are** is quoted, never summed: each row carries the end of its newest summary's title from the log ("built, full suite and fresh review owed"); its day and hour stand in the list of all and on the task's screen, and the list says whose words they are. One that waits for its review or was sent back says that.
   Where that says no more than "done", or the log cannot be read, the newest line of the file's record stands there as before. The file itself says it only by "review required" and "changes requested". What is built and waits for its tests it calls "in progress" too, in no field (a build's receipt is there from its first design,
   so it proves nothing built), so no count of it is given. What is marked is counted, on the card too when it does not show them all. A field for it is the autopilot's to add.
 - **Back from its receipt, a session or its tokens** leads to the open task again, with the part that was open, as far down as it was read, and from there to its list. The other page is told where it was opened from (`state.from`): a receipt then adds no step of its own on a phone, and its way out reads "Back to the task".
-- **What waits** is a row for each thing it waits for: how many, and the first by name ("Two runs must agree, and 4 more"). The large number is of those only; what waits behind them is told apart ("and 1 more; 3 wait behind them"). Under a filter with 8 or fewer they stand one by one, each with all that comes before it, in order (`way`).
+- **What waits** is a row for each thing it waits for: how many, and the first by name. The large number is of those only; what waits behind them is told apart ("3 more behind them"). Under a filter with 8 or fewer they stand one by one; all that comes before one of them, in order (`way`), is on its own screen.
 - **The autopilot's own live checks** are three counts (past their last day, within 7 days, later or no day); each opens its list. One whose task is not in the file says what to look at in place of a name.
   A check whose last day is over is said to be so, never "to come" (`live_says`). The last day is the newest one that the check's own record sets ("deadline now …", "extended to …"),
   never an earlier one. A failure whose card (`card FIX-069` in its evidence) is done and seen working is "repaired": listed, no alarm. Finished tasks that failed theirs are said under the headline and stand first in that card, whatever the filter.

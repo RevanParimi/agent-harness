@@ -135,7 +135,8 @@ class Lists(Page):
         self.assertEqual(rows, {"A-1": [], "A-2": [], "A-3": [], "A-4": ["A-2"]})
 
     def test_why_each_waits_in_a_sentence(self):
-        got = {r["task"]["id"]: r["why"] for g in self.view()["groups"] for r in g["rows"]}
+        whys = lambda all: {t["id"]: self.call("why", t, all, "2027-03-10T06:00:00Z") for t in all if t["state"] == "waits"}  # noqa: E731
+        got = whys(self.view()["all"])
         self.assertEqual(got["WEB-4"], "Held until Thu 11 Mar 06:30.")
         self.assertEqual(got["API-9"], "Waits for the owner's word on blue.")
         self.assertEqual(got["API-10"], "Needs API-3, which can start now.")
@@ -144,7 +145,7 @@ class Lists(Page):
         self.assertEqual(got["WEB-15"], "Comes after WEB-1 and API-3, while one of them can run.")
         self.assertEqual(got["WEB-5"], "Needs WEB-4.")
         past = self.view(state(task("A-1", "blocked", blocked_reason="Not before 9 Mar 2027."), task("A-2", "blocked")))
-        self.assertEqual([r["why"] for g in past["groups"] for r in g["rows"]],
+        self.assertEqual(list(whys(past["all"]).values()),
                          ["Its day has come (Tue 9 Mar), but it is still marked as blocked.", "It is marked as blocked, with no reason recorded."])
 
     def test_with_a_filter_only_what_matches_is_shown_each_by_its_own_reason(self):
@@ -189,17 +190,6 @@ class Lists(Page):
         self.assertEqual(self.call("plain", "`x` is in_progress, then review_required; see docs/in_progress and in_progress_2"),
                          "x is in progress, then waiting for its review; see docs/in_progress and in_progress_2")
 
-    def test_a_task_held_to_a_day_says_its_reason_too(self):
-        rows = {r["task"]["id"]: r["more"] for g in self.view()["groups"] for r in g["rows"]}
-        self.assertEqual(rows["WEB-4"], "Not before 11 Mar 2027 06:30 IST (the owner).")
-        self.assertEqual({k for k, more in rows.items() if more}, {"WEB-4"})
-
-    def test_a_place_in_the_order_says_its_note_and_another_reason_its_check(self):
-        of = state(task("A-1"), task("A-2", comes_after=["A-1"], sequencing_note="Goes first again on Monday."), task("A-3", "blocked", blocked_reason="Numbers."),
-                   pending_production_checks=[{"id": "A-3-R1", "story": "A-3", "status": "pending", "check": "Read."}])
-        rows = {r["task"]["id"]: r["more"] for g in self.view(of)["groups"] for r in g["rows"]}
-        self.assertEqual(rows, {"A-2": "Goes first again on Monday.", "A-3": "Its live check A-3-R1 is still to be made."})
-
     def test_what_was_put_off_waits_last_and_is_not_asked(self):
         got = self.view(state(task("A-1", "blocked", blocked_reason="Waits for the owner's word. The owner deferred it."), task("A-2", "blocked")))
         self.assertEqual(([g["kind"] for g in got["groups"]], got["yours"]), (["said", "later"], []))
@@ -220,15 +210,13 @@ class Lists(Page):
         self.assertEqual(way("A-6", both), "Before it, in this order: A-1 (can start now), A-2 (paused), A-3, A-4 and A-5 (in progress).")
         ring = state(task("A-1", needs=["A-2"]), task("A-2", needs=["A-3"]), task("A-3", needs=["A-1"]))
         self.assertEqual(way("A-1", ring), "Before it, in this order: A-3 and A-2.")
-        row = self.view(chosen={"q": "web-7"})["groups"][0]["rows"][0]
-        self.assertEqual(row["way"], way("WEB-7"))
-        self.assertEqual([r["way"] for g in self.view()["groups"] for r in g["rows"] if r["way"]], [])                # the drawn line shows it already
 
     def test_a_group_that_waits_is_named_by_its_first_task(self):
-        got = {g["kind"]: g["first"] for g in self.view()["groups"]}
-        self.assertEqual((got["date"], got["you"]), ("Title of WEB-4; 4 wait behind it", "Title of API-9"))
+        got = {g["kind"]: (g["first"], g["own"], g["tail"]) for g in self.view()["groups"]}
+        self.assertEqual((got["date"], got["you"]), (("Title of WEB-4", 1, 4), ("Title of API-9", 1, 0)))
         two = state(task("A-1", "blocked", blocked_reason="Odd."), task("A-2", "blocked", blocked_reason="Odd."), task("A-3", needs=["A-1"]))
-        self.assertEqual(self.view(two)["groups"][0]["first"], "Title of A-1, and 1 more; 1 waits behind them")
+        got = self.view(two)["groups"][0]
+        self.assertEqual((got["first"], got["own"], got["tail"]), ("Title of A-1", 2, 1))
 
 
 class Checks(Page):

@@ -35,8 +35,10 @@ MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", 
 DAY = r"(\d{1,2}) (" + "|".join(MONTHS) + r")[a-z]*"
 # what holds a task until a day: only these words do, any other date in a reason holds nothing
 HELD = re.compile(rf"\b(?:not before|no earlier than|not\b[^.()]{{0,60}}\buntil)\s+(?:[a-z]{{3}} )?{DAY} (\d{{4}})(?:,? (\d\d):(\d\d))?", re.I)
-# the reason begins with the owner, not in brackets, not in a later sentence; "Owner, 3 Mar 2027: …" says who decided it, and asks nothing
-OWNERS = re.compile(rf"^(?:(?:waits?|starts?|needs?|blocked)\b[^.()]*?\bthe owner\b|(?:the )?owner\b(?!,? (?:on )?{DAY}(?: \d{{4}})?:))", re.I)
+# the reason begins with the owner, not in brackets, not in a later sentence, but for "WEB-0 is done. Waits for the owner …";
+# "Owner, 3 Mar 2027 ("yes"): …" says who decided it and when, and asks nothing
+OWNERS = re.compile(rf"^(?:[^.:]{{1,60}} (?:is|are) done\. )?(?:(?:waits?|starts?|needs?|blocked)\b[^.()]*?\bthe owner\b"
+                    rf"|(?:the )?owner\b(?!,? (?:on )?{DAY}(?: \d{{4}})?(?:[^:.()]|\([^()]*\))*:))", re.I)
 # the owner put it off, so it asks nothing of them now
 PUT_OFF = re.compile(r"\bthe owner (?:deferred|put (?:it|this|them) off)\b|\bdo not ask again\b", re.I)
 LAST = re.compile(rf"(?:\bdeadline |^by )(?:[a-z]{{3}} )?{DAY}(?: (\d{{4}}))?", re.I)
