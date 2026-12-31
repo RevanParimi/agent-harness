@@ -138,6 +138,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.goBack(); await p.waitForTimeout(250);
   out.session.push(at(p), await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took').getAttribute('data-same'));
   // a chat's decision has no session: its summary is read in it
+  await click(p, '[data-k="p:2025-03-30:1"]');
   await click(p, '[data-k="take:x1.0"]');
   out.chat = [await screen(), await p.locator('#detail [data-k="d:session"]').count()];
   await click(p, '#detail [data-k="part:asks"]');
@@ -192,6 +193,7 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 5. a task of the list at the side, and a decision's session and back
   await click(p, '[data-k="List:took"]');
+  await click(p, '[data-k=most]');
   await click(p, '#by .part');
   out.task = [await text(p, 'h1'), await p.locator('#by .part').count(), await p.locator('#by .part').first().getAttribute('aria-pressed')];
   await click(p, '#by .part');
@@ -255,9 +257,9 @@ const base = process.argv[1], out = {}, errors = [];
   out.tablet = await p.locator('#waits .asks2 .tk').evaluateAll(all => [all.length, new Set(all.map(e => e.getBoundingClientRect().left)).size]);
   await p.context().close();
 
-  // more than there is room for: six on a computer, three on a phone, and the heading says of how many
-  const many = got => { const q = got.entries.find(e => e.asks && e.asks.state === 'open'); return { ...got, entries: [...got.entries, ...Array.from({ length: 9 }, (_, n) => ({ ...q, id: 'm' + n }))] }; };
-  p = await open('decisions', 390, 844, got => { got.entries.find(e => e.asks && e.asks.state === 'open').beside = true; return got; });
+  // more than there is room for: four on a computer, three on a phone, and the heading says of how many
+  const many = got => { if (!got.entries) return got; const q = got.entries.find(e => e.asks && e.asks.state === 'open'); return { ...got, entries: [...got.entries, ...Array.from({ length: 9 }, (_, n) => ({ ...q, id: 'm' + n }))] }; };
+  p = await open('decisions', 390, 844, got => { if (got.entries) got.entries.find(e => e.asks && e.asks.state === 'open').beside = true; return got; });
   out.apart = [await text(p, '#waits h2'), await text(p, '[data-k=others]')];
   await click(p, '[data-k=others]');
   out.apart.push(await text(p, '#detail .apart'), await p.locator('#detail .ask1').count());
@@ -362,7 +364,7 @@ class Browser(unittest.TestCase):
     def test_what_there_is_no_room_for_is_counted_and_the_rule_is_in_the_list(self):
         self.assertEqual(self.got["phonePanel"], ["3 recent questions with no answer on record", 0])
         self.assertEqual(self.got["sheetRule"], ["3 recent questions with no answer on record", 1])
-        self.assertEqual(self.got["many"], [["The newest 6 of 12 recent questions", 6, "Read all 12 in full"], ["The newest 3 of 12 recent questions", 3, "Read all 12 in full"]])
+        self.assertEqual(self.got["many"], [["The newest 4 of 12 recent questions", 4, "Read all 12 in full"], ["The newest 3 of 12 recent questions", 3, "Read all 12 in full"]])
 
     def test_the_open_questions_come_first_newest_first_and_as_text(self):
         self.assertEqual(self.got["head"], "3 recent questions have no answer on record. 8 decisions were taken for you since Sunday evening.")
@@ -378,15 +380,15 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["atOne"], [True, True, 3, True, "ask:x1", True, "q:t27", "yes"])
 
     def test_a_question_of_another_chat_stands_apart(self):
-        self.assertEqual(self.got["apart"], ["2 recent questions with no answer on record", "1 question from your chats about other things", "From your chats about other things: 1", 3])
+        self.assertEqual(self.got["apart"], ["2 recent questions with no answer on record", "1 from your other chats", "From your chats about other things: 1", 3])
 
     def test_the_newest_night_is_unfolded_a_line_a_decision(self):
         folds, lines, tasks, when = self.got["lines"]
-        self.assertEqual(folds[:4], ["Night of Sun 30 Mar 8 decisions, 7 in work on money or access", "Work that touches money or access 7 decisions", "Other work 1 decision", "Night of Sat 29 Mar 2 decisions"])
-        self.assertEqual(lines, ["Kept <b>part 30</b> small: it is read often", "One page, not two", *(f"Extra choice {n}" for n in range(1, 6)), "Left it alone"])
-        self.assertEqual((tasks, when), (["WEB-30", "The login"], ["20:00", "20:30"]))
+        self.assertEqual(folds[:4], ["Night of Sun 30 Mar 8 decisions, money or access: 7", "Work that touches money or access 7 decisions", "Other work 1 decision", "Night of Sat 29 Mar 2 decisions"])
+        self.assertEqual(lines, ["Kept <b>part 30</b> small: it is read often", "One page, not two", *(f"Extra choice {n}" for n in range(1, 6))])
+        self.assertEqual((tasks, when), (["WEB-30"], ["20:00"]))
         self.assertEqual(self.got["unfolded"], [2, "n:2025-03-29", 1, "true", 0])
-        self.assertEqual(self.got["nights"], [7, "Show 20 more of 23 earlier nights", 27, "Show the 3 earlier nights", 30, 0, "n:2025-03-03"])
+        self.assertEqual(self.got["nights"], [5, "Show 20 more of 25 earlier nights", 25, "Show the 5 earlier nights", 30, 0, "n:2025-03-05"])
 
     def test_a_press_opens_the_reason_at_an_address_of_its_own(self):
         said, at, title, rows, place, beside, heads, summary = self.got["one"]
@@ -396,22 +398,22 @@ class Browser(unittest.TestCase):
         self.assertEqual(beside, ["One page, not two.", *(f"Extra choice {n}." for n in range(1, 6))])
         self.assertEqual((heads, len(summary)), (["What I did", "Decisions I took"], 8))
         # the next one keeps the part that is open, and a reload finds it again
-        self.assertEqual(self.got["next"], ["One page, not two", "decisions?decision=t30.1", "2 of 8", ["What I did", "Decisions I took"], "One page, not two", 8])
+        self.assertEqual(self.got["next"], ["One page, not two", "decisions?decision=t30.1", "2 of 8", ["What I did", "Decisions I took"], "One page, not two", 7])
         self.assertEqual(self.got["session"], ["sessions?session=p30", "decisions?decision=t30.1", "One page, not two", "d:session", "decisions", True, "decisions", True, "take:t30.3", "yes"])
         self.assertEqual(self.got["phoneOne"], ["One page, not two", "decisions?decision=t30.1", True, "decisions", True])
 
     def test_a_chats_decision_and_one_that_is_not_there(self):
         self.assertEqual(self.got["chat"], [["Decision", "Left it alone", "The summary says no more about it.", ""], 0, "What it asked you No answer on record", ["May I sign in again?"]])
         self.assertIn("This decision is not on record.", self.got["wrong"][0])
-        self.assertEqual(self.got["wrong"][1:], [7, "decisions", True])
+        self.assertEqual(self.got["wrong"][1:], [5, "decisions", True])
 
     def test_on_a_phone_fewer_stand_there_and_the_bars_and_tasks_are_a_row_each(self):
         self.assertEqual((self.got["few"], self.got["toList"]), ([5, 7], True))
         self.assertEqual(self.got["onPhone"], [0, 0, 1, 1, "chart"])
 
     def test_a_night_has_the_work_about_money_first_and_its_later_parts_as_rows(self):
-        rows = ["Night of Sun 30 Mar 40 decisions and 1 proposal, 35 in work on money or access", "Work that touches money or access 35 decisions", "Other work 1 decision and 1 proposal", "Light work and other chats 4 decisions"]
-        for got, (first, more, then, left) in zip(self.got["lanes"], ((8, "Show 20 more of 27", 28, "Show the other 7"), (5, "Show 10 more of 30", 15, "Show 10 more of 20"))):
+        rows = ["Night of Sun 30 Mar 40 decisions and 1 proposal, money or access: 35", "Work that touches money or access 35 decisions", "Other work 1 decision and 1 proposal", "Light work and other chats 4 decisions"]
+        for got, (first, more, then, left) in zip(self.got["lanes"], ((6, "Show 20 more of 29", 26, "Show the other 9"), (5, "Show 10 more of 30", 15, "Show 10 more of 20"))):
             self.assertEqual(got[:7], [rows, first, ["WEB-30"], more, then, left, "more:p:2025-03-30:0"])
             self.assertEqual(got[7], 35)
             self.assertRegex(got[8], r"^take:")                          # the button is gone: the first of what it brought has the keyboard's place
@@ -424,7 +426,7 @@ class Browser(unittest.TestCase):
         self.assertEqual((note, row, marks), ("1 of the 3 is optional. Some may be answered already.", "May <i>it</i> go live? · and 1 more Optional WEB-28 · Sat 29 Mar 18:30", 1))
         self.assertEqual(cards, ["WEB-28 Optional asked Sat 29 Mar 18:30 Optional: may <i>it</i> go live? To know: it is slow. Open the session"])
         self.assertEqual(badges, ["No answer on record", "Optional"])
-        self.assertEqual(self.got["ask"], "18:30 Sat 29 Mar WEB-28, build No answer on record Optional Autopilot · Build Optional: may <i>it</i> go live? To know: it is slow.")
+        self.assertEqual(self.got["ask"], "18:30 WEB-28, build No answer on record Optional Autopilot · Build Optional: may <i>it</i> go live? To know: it is slow.")
 
     def test_one_with_no_session_can_be_read_whole(self):
         self.assertEqual(self.got["summary"], ["The login", ["Decisions I took", "Needs you", "Next"],

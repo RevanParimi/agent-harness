@@ -237,7 +237,7 @@ class Order(Page):
                          [[("Work that touches money or access", 1), ("Other work", 1), ("Light work and other chats", 3)], [("Work that touches money or access", 1)]])
 
     def test_a_folded_night_says_how_much_of_it_is_about_money_or_access(self):
-        self.assertEqual([self.call("holding", g) for g in self.shelves(self.DATA)], ["5 decisions, 1 in work on money or access", "1 decision"])
+        self.assertEqual([self.call("holding", g) for g in self.shelves(self.DATA)], ["5 decisions, money or access: 1", "1 decision"])
         self.assertEqual(self.call("holding", self.shelves(log(ONE))[0]), "2 decisions")
 
     def test_what_several_summaries_of_one_task_decided_stands_under_its_name_once(self):
@@ -253,9 +253,15 @@ class Order(Page):
     def test_the_newest_stands_unfolded_until_enough_is_in_sight(self):
         got = self.shelves(self.DATA)
         self.assertEqual(self.call("unfolded", got, 1), {"n:2027-03-10": True, "p:2027-03-10:0": 3})
-        self.assertEqual(self.call("unfolded", got, 5), {"n:2027-03-10": True, "p:2027-03-10:0": 5, "p:2027-03-10:1": 4, "p:2027-03-10:2": 3})
-        self.assertEqual(list(self.call("unfolded", got, 6))[-2:], ["n:2027-03-09", "p:2027-03-09:0"])
+        self.assertEqual(self.call("unfolded", got, 5), {"n:2027-03-10": True, "p:2027-03-10:0": 5, "p:2027-03-10:1": 4, "n:2027-03-09": True, "p:2027-03-09:0": 3})
+        self.assertEqual(self.call("unfolded", got, 2), {"n:2027-03-10": True, "p:2027-03-10:0": 3, "p:2027-03-10:1": 3})
         self.assertEqual(self.call("unfolded", [], 6), {})
+
+    def test_light_work_stays_a_row_beside_other_work_unless_it_was_asked_for(self):
+        got = self.shelves(self.DATA)
+        self.assertNotIn("p:2027-03-10:2", self.call("unfolded", got, 9))
+        self.assertEqual(self.call("unfolded", got, 9, True)["p:2027-03-10:2"], 7)
+        self.assertEqual(self.call("unfolded", self.shelves(log(entry("l", took=["A."], lane="light"))), 9), {"n:2027-03-10": True, "p:2027-03-10:2": 9})        # alone it is what the night has
 
     def test_the_first_of_a_part_and_how_many_are_left(self):
         part = self.shelves(log(entry("a", took=list("ABCD")), entry("b", at="2027-03-10T12:00:00Z", story="API-9", took=list("EFGH"))))[0]["parts"][0]
@@ -300,6 +306,9 @@ class Line(Page):
     def test_a_label_before_a_colon_says_nothing_alone(self):
         self.assertEqual(self.says("Left as limits: the push still looks only between two phases; nothing else reads the mark.")[0],
                          "Left as limits: the push still looks only between two phases")
+
+        self.assertEqual(self.says("Accepted on conditions, because this review could only read: the hall was shut.")[0], "Accepted on conditions")       # before another end a few words are enough
+        self.assertEqual(self.says("Kept it, because the page of the old hall is read by many: they would miss it.")[0], "Kept it, because the page of the old hall is read by many")
 
     def test_a_line_is_not_ended_inside_brackets_or_a_quote(self):
         self.assertEqual(self.says("Put the seats of the hall (red; blue; green) on one page: it is read on a phone.")[0], "Put the seats of the hall (red; blue; green) on one page")

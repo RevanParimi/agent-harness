@@ -9,10 +9,11 @@ const { $, el, button, tip, ist, count, nameOf, colour, called, keyed, folder } 
 const { filters } = Shell, { filter } = filters;
 const step = () => Shell.phone() ? 10 : 20;   // how many more at a press: a slow phone draws ten in time
 const page = () => Shell.phone() ? 6 : 20;   // questions before "more"; few on a phone, where the bars and the tasks come after them
-const first = () => view.night || view.words.length || filter.story ? (Shell.phone() ? 12 : 30) : Shell.phone() ? 5 : 8;      // decisions in sight before a press: more where the owner asked for something
-const nightsOf = () => Shell.phone() ? 5 : 7;        // and nights
+const asked = () => !!(view.night || view.words.length || filter.story);
+const first = () => asked() ? (Shell.phone() ? 12 : 30) : Shell.phone() ? 5 : 6;      // decisions in sight before a press: more where the owner asked for something
+const NIGHTS = 5;                          // and nights
 const TASKS = 6;                           // tasks before "more"
-const FIRST = () => Shell.phone() ? 3 : 6; // open questions on the page itself
+const FIRST = () => Shell.phone() ? 3 : 4; // open questions on the page itself
 const { STATE } = L;
 const LISTS = { took: 'Decisions', asks: 'Questions' };
 
@@ -141,8 +142,8 @@ function waits() {
     feet.append(keyed('waits', button('', folded ? (n > 1 ? 'Read them' : 'Read it') : n > 1 ? `Read all ${n} in full` : 'Read it in full', () => showAll({ from: 'waits' }))));
   }
   const others = view.others;
-  if (others.length && !folded) feet.append(keyed('others', button('quiet', `${count(others.length, 'question')} from your chats about other things`, () => showAll({ from: 'others', at: others[0].id }))));
-  if (view.old && !folded) feet.append(keyed('old', button('quiet', `${count(view.old, 'older one')} with no answer on record`, () => {
+  if (others.length && !folded) feet.append(keyed('others', button('quiet', `${others.length} from your other chats`, () => showAll({ from: 'others', at: others[0].id }))));
+  if (view.old && !folded) feet.append(keyed('old', button('quiet', `${view.old} older, no answer`, () => {
     // all of them, so no filter or night may hide some
     filters.clear();
     Object.assign(chosen, { what: 'asks', state: 'old', shown: page() });
@@ -253,9 +254,9 @@ function list() {
 const isOpen = (key, first) => chosen.folds[key] ?? !!first;
 const dated = n => 'Night of ' + ist(n + 'T12:00:00+05:30', { weekday: 'short', day: 'numeric', month: 'short' });
 
-/* the nights as rows, the newest unfolded as far as there is room (`start`) */
+/* the nights as rows, the newest unfolded as far as there is room (`start`): a search that finds one a night brings as many nights as it needs */
 function shelves(box) {
-  const most = Math.max(chosen.nights, nightsOf()), all = groups.length <= most + 1, shown = all ? groups : groups.slice(0, most), left = groups.length - shown.length;
+  const most = Math.max(chosen.nights, NIGHTS, groups.filter(g => start[g.key]).length), all = groups.length <= most + 1, shown = all ? groups : groups.slice(0, most), left = groups.length - shown.length;
   box.append(...shown.map(oneNight));
   if (left) {
     const more = Math.min(left, step());
@@ -388,7 +389,7 @@ function questions(box, from) {
 
 /* ---------- when, and for which tasks ---------- */
 
-/* on a phone, where the list comes first, each of them is a row that a press unfolds; true: it is open */
+/* the tasks, and on a phone the bars too, are a row that a press unfolds; true: it is open */
 function lifted(p, key, title, draw) {
   const is = isOpen(key);
   p.append(folder(key, is, () => { chosen.folds[key] = !is; $('#' + p.id).replaceWith(draw()); drawn = of(); focusOn(key); }, el('b', '', title)));
@@ -447,8 +448,8 @@ function tasks() {
   const v = view, n = v.tasks.length, shown = chosen.tasks ? v.tasks.slice(0, 40) : v.tasks.slice(0, TASKS);
   const on = v.tasks.find(t => t.on);
   if (on && !shown.includes(on)) shown.push(on);
-  const title = `Tasks with the most ${LISTS[v.what].toLowerCase()}`, p = panel('by', !Shell.phone() && title);
-  if (Shell.phone() && !lifted(p, 'most', title, tasks)) return p;
+  const title = `Tasks with the most ${LISTS[v.what].toLowerCase()}`, p = panel('by');
+  if (!lifted(p, 'most', title, tasks)) return p;
   p.append(el('p', 'mut', 'Choose one to see only those.'));
   for (const t of shown) {
     const b = keyed('task:' + t.story, button('part bare' + (t.on ? ' on' : ''), null, () => { filter.story = t.on ? null : t.story; changed(); if (Shell.phone()) $('#took').scrollIntoView({ block: 'start' }); }));
@@ -479,7 +480,7 @@ function draw() {
   const n = night();
   view = L.view(log, filter, n, chosen.what, chosen.what === 'asks' ? chosen.state : 'all');
   groups = chosen.what === 'took' ? L.shelves(view) : [];
-  start = L.unfolded(groups, first());
+  start = L.unfolded(groups, first(), asked());
   Shell.headline(view.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0'), view.subLine);        // a number stays with its word
   let instead = null;                        // what stands in place of a search that cannot be told yet
   if (view.words.length && Shell.missing(log)) [view, instead] = Shell.unsure(view, log);
@@ -512,7 +513,7 @@ function render() {
 }
 
 function changed() {
-  Object.assign(chosen, { shown: page(), folds: Shell.phone() ? { chart: chosen.folds.chart, most: chosen.folds.most } : {}, more: {}, nights: 0 });
+  Object.assign(chosen, { shown: page(), folds: { chart: chosen.folds.chart, most: chosen.folds.most }, more: {}, nights: 0 });
   picked = null;
   render();
 }

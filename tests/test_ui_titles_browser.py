@@ -39,7 +39,7 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     p.setDefaultTimeout(15000);
     p.on('pageerror', e => errors.push(String(e)));
     // what stood in the headline and the first row at each change of the page
-    await p.addInitScript(() => { window.drawn = []; new MutationObserver(() => { const e = document.querySelector('#page [data-k^="open:"],#page [data-k^="task:"]'); if (e) { const t = document.querySelector('#page .id') ? 'title' : 'id'; if (drawn.at(-1) !== t) drawn.push(t); } }).observe(document, { subtree: true, childList: true }); });
+    await p.addInitScript(() => { window.drawn = []; new MutationObserver(() => { const e = document.querySelector('#page [data-k^="open:"],#page [data-k^="take:"],#page [data-k^="task:"]'); if (e) { const t = document.querySelector('#page .id') ? 'title' : 'id'; if (drawn.at(-1) !== t) drawn.push(t); } }).observe(document, { subtree: true, childList: true }); });
     await p.goto(base + path);
     await ready(p);
     return p;
@@ -84,6 +84,7 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     await p.context().close();
     p = await see('decisions', 'decisions', `#took .whose:has([data-k^="take:now-${ids.long}."]) h4`);
     got.decisions.asks = await p.locator('#waits .tk .sub').evaluateAll(all => all.map(e => e.textContent.replace(/\s+/g, ' ')));
+    await p.locator('[data-k=most]').click();
     got.decisions.tasks = await p.locator('#by .part .name').evaluateAll(all => all.map(e => e.textContent.replace(/\s+/g, ' ')));
     await p.locator('#waits .tk').first().click(); await ready(p);
     got.decisions.read = await pair(p, '#detail .ask1 h3');

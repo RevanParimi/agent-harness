@@ -388,7 +388,7 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
 - **"Nothing new. Still open: …"** (also "still yours", "still waits") asks nothing and closes nothing: the task's earlier question stays, on Tonight too.
 - **Written by hand**, a question is on Decisions and not on Tonight, which knows the autopilot's only. So Tonight says "The autopilot asks nothing new" and how many
   others have no answer (`elsewhere` in night.json), and leads to them. The recent ones of phases are exactly Tonight's.
-- **One with no session to open** can be read whole here (`summary.json?id=…`): beside the page on a computer, in the sheet on a phone.
+- **A question with no session to open** can be read whole here (`summary.json?id=…`): beside the page on a computer, in the sheet on a phone.
 - **A subject that names nothing** ("manual", "autopilot", "chat") settles nothing and is no task; such an entry is called by the next part of its title.
 - **A night here runs from 18:00 to 18:00**: what was decided by day belongs to the night that had just ended, as Tonight's questions do. A phase counts by when
   it began. (On Sessions a night ends at 08:00.)
@@ -399,24 +399,31 @@ One entry per summary that names a decision or a question: about 560 on 23 Dec, 
 - **A question's row** holds the first thing asked, whole, and how many more; a lead ("three choices at its top:") and a remark in brackets are left to the full text. Questions from the owner's chats about other
   things ("not a StockAgent task" in the title) are counted and listed apart.
 - **A remark in brackets** at the head of the decisions ("nothing is decided") is shown above them and is not counted. Where it says that nothing is decided, or that all are proposals, what stands under it is listed, and named and summed as proposals. Those from other chats have a state of their own in the list of questions.
-- **The recent questions with no answer come first and follow no filter, night or search.** Six on a computer, three on a phone, newest first, a row each (two lines at most, three on a phone); a row, or "Read all", opens
+- **The recent questions with no answer come first and follow no filter, night or search.** Four on a computer (six before EASE-9), three on a phone, newest first, a row each (two lines at most, three on a phone); a row, or "Read all", opens
   every one in full beside the page, at that one. With a filter, a search or a night chosen they are one line, so that what was asked for is in sight.
 - **The headline** says those, and what was decided since the newest night began; the whole log's sum is the grey line under it.
+- **A decision is one line, a press gives its reason** (EASE-9; `gist`). The line ends where the reason begins: a colon, a semicolon, a full stop, "because", ", as", ", since", ", so", never inside brackets or a quote. Fewer than five words before a colon are
+  a label ("Left as limits:") and do not end it. A text of 60 letters or less stands as it is written; one with no such place in its first 84 letters is broken off with "…", and the press then has the whole text. On 3,166 real ones (1 Jan 2027) 17% are broken off, and line and reason together hold every letter.
+- **One decision has a screen and an address** (`decisions?decision=<summary>.<its place in it>`, the place counted before any search; `Screen.shelf`, `one`): the reason, its task, step, hour, who wrote it and which kind of work, whether its task touches money or
+  access, the way to its session; and three parts: what was decided with it, what the summary asked and what became of that, the whole summary (read when that is pressed). Where the line was all of it, "The summary says no more about it". The arrows go through its night.
+- **The nights are rows** with what they hold ("173 decisions, money or access: 72"). From the newest down, night and part, they stand unfolded until 6 decisions are in sight (5 on a phone); light work stays a row where its night has other work too, so that it does not stand before what decides about money the night before; after a search, with a task or a night chosen, 30 (12). `unfolded`, `firsts`: an unfolded part shows at least 3, and a rest
+  of one or two has no button. Five nights, the earlier ones after a press. What was unfolded stays so on Back; a new filter begins again. Only the night that was pressed is drawn again.
+- **Under a task its decisions of that part of the night stand once**, however many summaries they come from, with the hour of the newest; two chats without a task are two. What is only proposed stands apart and says "Only proposed". The step, the kind of work and who wrote it are on the decision's own screen.
 - **Decisions and Questions** are two lists of the same summaries, by night. Every count in the menus, the bars and the tasks is of the list on screen.
 - **A night's grey line says its proposals**, as they are not in its sum.
 - **A search's headline names the proposals too** ("9 decisions, 12 proposals and 13 questions match"), as the list shows them.
-- **The search** wants every word, in the text or in the task's name and step, and marks them. A summary shows all the decisions that match, none folded, and says how many do not.
+- **The search** wants every word, in the text or in the task's name and step, and marks them. A decision that was found stands there whole, as the word may be in its reason; the others of its summary are on its screen.
 - **A question that calls itself optional** ("Optional: …" at the head of all it asks, or "(optional, …)" above it) wears the word "Optional" in its row, in the list beside the page and among the questions, and the panel says
   how many are. One that is optional only in part does not. "If you like" or "no rush" does not make one: that would be a guess.
-- **In a night the decision path comes first** (what is bought, sold or sized, how it is graded, the ledger, who can read an account), then work that names no lane, then light work and other chats **in short**: a line each (two on a phone when the name is long), which
-  opens where it stands. The lane is the one in the summary's title, or, where that names none, the one all other summaries of the same task name; never judged from its words. It is the task's lane: a decision under "Work that touches
-  money or access" can be about the order of the queue. A night of light work only is shown whole. Each part says how many decisions it holds, and the later ones are named above the first, a tap away (`jump`; "↓" tells them from the filters under Questions, and their proposals are named), as they can be fifty summaries down. After a search or with one task chosen nothing is one line. Questions stay newest first and whole.
-- **The day** stands in the first row of each day of a part of a night, not in every row. **What opens beside the page does not draw the page again** (`sheet`, not `render`): a tap answers at once on a slow phone.
-- **A decision written "choice: why"** has its choice in a heavier letter. A text begins with a capital; a name like `run.sh` stays as it is written.
+- **In a night the decision path comes first** (what is bought, sold or sized, how it is graded, the ledger, who can read an account), then work that names no lane, then light work and other chats. Each part is a row with its count, where a night has more than one.
+  The lane is the one in the summary's title, or, where that names none, the one all other summaries of the same task name; never judged from its words. It is the task's lane: a decision under "Work that touches
+  money or access" can be about the order of the queue. Questions stay newest first and whole.
+- **The day** stands in the first question of each day of a night, not in every one. **What opens beside the page does not draw the page again** (`sheet`, not `render`): a tap answers at once on a slow phone.
+- A text begins with a capital; a name like `run.sh` stays as it is written.
 - **The bars** are nights (weeks past 62), each in its place whatever the filter; a click opens the night, a finger's tap says what it is and offers it.
   With no match there is no chart, and a tie is said as one.
 - **How a question closes** is said in the list beside the page; the panel says only that some may be answered already.
-- **On a phone** six summaries are shown before "more", as the bars and the tasks come after them. "Show 5 decisions" in the filter's sheet leads to the list (`to`).
+- **On a phone** the bars are one row under the list, as the tasks with the most are everywhere (`lifted`), and six questions are shown before "more". "Show 5 decisions" in the filter's sheet leads to the list (`to`).
 - A page gives the filter bar its own words with `show` (the sheet's button) and `find` (the search field).
 - **On a phone the filter's sheet has a least height**, so that its search field stays above the keyboard also with two groups of choices.
 

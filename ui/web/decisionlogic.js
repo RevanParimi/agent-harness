@@ -202,10 +202,11 @@
   }
   const amount = g => [(g.count || !g.drafted) && some(g.count, 'decision'), g.drafted && some(g.drafted, 'proposal')].filter(Boolean).join(' and ');
   /* what a folded night says */
-  const holding = g => amount(g) + (g.money && g.parts.length > 1 ? `, ${g.money} in work on money or access` : '');
+  const holding = g => amount(g) + (g.money && g.parts.length > 1 ? `, money or access: ${g.money}` : '');
 
-  /* What stands unfolded at first: from the newest night down, part by part, until `lines` decisions are in sight. Of each such part: how many it shows */
-  function unfolded(groups, lines) {
+  /* What stands unfolded at first: from the newest night down, part by part, until `lines` decisions are in sight. Of each such part: how many it shows.
+     Light work stays a row where its night has other work too, so that it does not stand before what decides about money the night before; `every`: it was asked for */
+  function unfolded(groups, lines, every) {
     const out = {};
     let left = lines;
     for (const g of groups) {
@@ -213,6 +214,7 @@
       out[g.key] = true;
       for (const p of g.parts) {
         if (left <= 0) break;
+        if (p.rank === 2 && g.parts.length > 1 && !every) continue;
         out[p.key] = Math.max(left, LEAST);
         left -= p.count + p.drafted;
       }
@@ -271,7 +273,7 @@
     for (const m of t.matchAll(ENDS)) {
       const says = t.slice(0, m.index);
       if (m.index > LINE) break;
-      if (says.split(' ').length < 5 || open(says)) continue;
+      if (says.split(' ').length < (m[0][0] === ':' ? 5 : 3) || open(says)) continue;
       return { says, why: big(t.slice(m.index).replace(/^[\s,;:.]+/, '')) };
     }
     if (bare.length <= LINE) return { says: bare, why: null };

@@ -422,6 +422,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 #when1 .axis span{text-indent:-34px}
 #when1 .ends{margin-left:34px}
 #when1 .opens{cursor:pointer}
+#when1:not(:has(.plot)),#by:not(:has(.part)){padding-block:4px}
 #by .mut{margin-top:3px}
 #by .rest{margin:4px 0 0}
 #by .part{grid-template-columns:minmax(0,1fr) auto}
@@ -450,10 +451,11 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .dec .points li:only-child{list-style:none;margin-left:-18px}
 /* the decisions: a night, its parts, and under each task its decisions, a line each */
 #took.lines .day{margin:0;contain:layout}
-#took.lines .day:first-of-type{margin-top:14px}
+#took.lines .ph+.day{margin-top:14px}
 #took.lines .fold .srow{min-height:48px}
-#took .day>.fold:first-child .srow b{font-size:17px}
+#took .day>.fold:first-child .srow b{font-size:18px;white-space:nowrap}
 #took .day>.fold:not(:first-child),#took .seg+.day>.fold{border-top-color:#EEEBF5}
+#took .fold .n{white-space:nowrap}
 .whose{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr);gap:0 12px;padding:10px 0 8px}
 .whose+.whose{border-top:1px solid #EEEBF5}
 .whose .when{font-size:14px;line-height:1.45;color:var(--ink2);font-variant-numeric:tabular-nums}
@@ -1326,7 +1328,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .whose h4{grid-column:1;grid-row:1}
   .whose ul{grid-column:1/-1}
   .one{min-height:44px}
-  #when1:not(:has(.plot)),#by:not(:has(.part)){padding-block:0}
+  #took .day>.fold:first-child .srow{flex-wrap:wrap}
   .dec>*,.dec .when{grid-column:1;grid-row:auto}
   .dec .when{display:flex;gap:0 8px;align-items:baseline}
   #rings,.tile,#you,#bad,#line,#late{grid-column:1/-1;grid-row:auto}
