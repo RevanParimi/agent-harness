@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 from test_box_events import SOURCE, Sandbox
 from test_prod_triage import error, load_module
@@ -75,6 +76,26 @@ class Scheduler(unittest.TestCase):
     def test_a_box_that_was_down_at_1830_catches_up_the_same_evening(self):
         self.at(21, 5)
         self.assertEqual((len(self.reads), len(self.starts)), (1, 1))
+
+    def test_a_new_version_of_the_file_is_taken_up_without_a_restart_by_hand(self):
+        class Stop(BaseException):
+            pass
+        m, started = self.m, []
+        own = self.tmp / "evening.py"
+        shutil.copy(SOURCE / "evening.py", own)
+        turns = iter([lambda: None, lambda: own.write_text(own.read_text() + "\nbroken("),      # half written: not taken
+                      lambda: own.write_text((SOURCE / "evening.py").read_text() + "\n# new\n")])
+        def sleep(_):
+            next(turns, lambda: self.fail("the new version was not taken up"))()
+        def execv(program, args):
+            started.append(args)
+            raise Stop
+        with mock.patch.object(m, "OWN", own), mock.patch.object(m, "tick"), mock.patch.object(m, "collect_log", lambda s: ""), \
+                mock.patch.object(m, "tidy_grants", lambda s: ""), mock.patch.object(m, "sunday_checks", lambda s: {}), \
+                mock.patch.object(m.time, "sleep", sleep), mock.patch.object(m.os, "execv", execv), self.assertRaises(Stop):
+            m.main([])
+        self.assertEqual([a[1:] for a in started], [["-I", str(own)]])
+        self.assertIn("new version", m.LOG.read_text())
 
     def test_no_cause_starts_nothing(self):
         self.causes = False

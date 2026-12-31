@@ -3,7 +3,6 @@
 The end-to-end cases start small runaways of their own (never more than 150 threads) and run the
 guard with --only-under this test process, so it can end nothing else on the box.
 """
-import argparse
 import os
 import shutil
 import subprocess

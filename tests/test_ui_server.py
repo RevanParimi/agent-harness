@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import sys
-import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection

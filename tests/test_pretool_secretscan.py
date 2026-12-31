@@ -24,7 +24,7 @@ def load(name):
 
 B = load("pretool_bash")
 F = load("pretool_files")
-AP = "/home/coder/project/autopilot"
+AP = str(HERE)      # wherever it lies: a work copy too
 REPO = "/home/coder/project/StockAgent"
 
 
@@ -228,7 +228,7 @@ class Files(unittest.TestCase):
         for tool in ("Edit", "Write", "MultiEdit"):
             for path in (f"{AP}/secret-scan-ignore.txt", f"{AP}/githooks/pre-commit", f"{AP}/githooks/pre-push",
                          f"{AP}/flags/secret_scan_off", f"{REPO}/.git/hooks/pre-commit", f"{REPO}/.git/config",
-                         "../autopilot/secret-scan-ignore.txt", f"{AP}/githooks/../githooks/pre-commit"):
+                         os.path.relpath(f"{AP}/secret-scan-ignore.txt", REPO), f"{AP}/githooks/../githooks/pre-commit"):
                 with self.subTest(tool=tool, path=path):
                     self.assertIn("HARNESS-15", self.call(tool, path) or "")
         self.assertIn("HARNESS-15", self.call("NotebookEdit", f"{AP}/secret-scan-ignore.txt", "notebook_path") or "")

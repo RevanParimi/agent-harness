@@ -11,6 +11,8 @@ A test that passes either way proves nothing.
 
 For a story change, not a product file: documents (.md), the dated registers in config/, the guards'
 baselines, the architecture map, and a .py file whose code is unchanged (comments and layout only).
+A fix answers for all of these, except the dated registers in a commit whose subject starts with
+"Records" or "docs" and which changes no other product file (a watch added or closed).
 One exemption can be written, for a refactor (no change of behaviour, dead code included), as a line
 of a commit's body, with a reason of four words or more:
     Proof-exempt: refactor, <why>              this commit
@@ -52,6 +54,8 @@ NOT_CODE = re.compile(r"\.md$|^tools/architecture_map/|^config/(milestones|expir
 # Read beside the code by the drift guards: put back with it, so that their failure is not read as proof.
 BESIDE = re.compile(r"^(tools|docs)/architecture[-_]map/|^config/(milestones|expiries|decision_changes)\.yaml$"
                     r"|^scripts/ci/\w+\.txt$")
+REGISTER = re.compile(r"^config/(milestones|expiries|decision_changes)\.yaml$")
+RECORDS = re.compile(r"^(records|docs)\b", re.I)          # "Records: FIX-76 built; FIX-14-W1 passed" (B-377)
 MAP_TEST = re.compile(r"^tests/unit/architecture_map/|^tests/frontend/(architecture_map|atlas)")   # prove a map change only
 # The id that leads a subject: "PR-028: ...", "feat: PORT-UI-4, ...", "WIP SA-041: ...".
 STORY = re.compile(r"^(?:WIP:? |[A-Za-z]+(?:\([^)]*\))?!?: )?"
@@ -164,6 +168,14 @@ def same_code(sha: str, path: str) -> bool:
         return False                            # new, gone or unreadable: it counts
 
 
+def records(sha: str, files: list[str]) -> bool:
+    """A commit its subject calls records, whose only product files are the dated registers: a watch that
+    came or went. It names fixes, and is none itself."""
+    product = [p for p in files if PRODUCT.match(p)]
+    return (bool(product) and all(REGISTER.match(p) for p in product)
+            and bool(RECORDS.match(git("log", "-1", "--format=%s", sha))))
+
+
 def exists(rev: str, path: str) -> bool:
     return subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{rev}:{path}"],
                           capture_output=True, timeout=60).returncode == 0
@@ -203,11 +215,12 @@ def prove(name: str, shas: list[str], end: str, exempt: dict[str, str] | None = 
     base: dict[str, str] = {}      # product file -> the commit before the first that has to answer for it
     beside: dict[str, str] = {}
     for sha in shas:
+        noted = not story and records(sha, touched[sha])
         for path in touched[sha]:
             aside = story and sha in exempt
             if BESIDE.search(path) and not aside:
                 beside.setdefault(path, f"{sha}^")
-            if not PRODUCT.match(path):
+            if noted or not PRODUCT.match(path):
                 continue
             if story and (NOT_CODE.search(path) or aside and not SETTING.match(path) or same_code(sha, path)):
                 continue

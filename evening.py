@@ -24,8 +24,10 @@ State: flags/evening.json. The ping key is never printed.
 
 The same loop keeps the harness log fresh (agentlog.py, every LOG_EVERY_MIN minutes; no model, no
 network): Claude Code deletes transcripts after 30 days, the log keeps what they said. It
-also moves the owner's finished grants out of CLAUDE.md (grants.py), and once a month, from the first
-Sunday at RUN_AT, looks for new files to clean up (tidy.py: a script, it moves nothing).
+also moves the owner's finished grants out of CLAUDE.md (grants.py), and has one Sunday slot from RUN_AT for
+every check that is a script and only tells the inbox: each week the hooks' fuzz (fuzz.py), and on the month's
+first Sunday what may be cleaned up (tidy.py with leftovers.py). A new check goes into SUNDAY or into tidy.py. Beside
+them, every day from RUN_AT, the one that removes: our own runs' leftovers in /tmp (sweep_tmp.py).
 """
 from __future__ import annotations
 
@@ -39,7 +41,8 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-AP = Path(__file__).resolve().parent
+OWN = Path(__file__).resolve()
+AP = OWN.parent
 REPO = Path(os.environ.get("AUTOPILOT_REPO", "/home/coder/project/StockAgent"))
 OWNER_LOG = Path(os.environ.get("AUTOPILOT_OWNER_LOG", "/home/coder/project/SESSION_LOG.md"))
 STATE = AP / "flags" / "evening.json"
@@ -62,6 +65,8 @@ TICK_S = 60
 LOG_EVERY_MIN = 30      # agentlog.py collect
 LOG_LIMIT_S = 900
 TIDY_LIMIT_S = 600
+SUNDAY = (("tidy.py", "monthly clean-up check"), ("fuzz.py", "weekly fuzz"),      # from Sunday 18:30, each once when due
+          ("sweep_tmp.py", "daily sweep of /tmp"))                                # every day from 18:30
 
 
 def now_ist() -> datetime:
@@ -217,14 +222,31 @@ def tidy_grants(said: str) -> str:
     return last
 
 
-def monthly_tidy(said: str) -> str:
-    """The month's clean-up check (CLEAN-008 step 3); tidy.py knows whether it is due. Returns the
-    failure already written down, so it is said once."""
-    rc, out = command(["nice", sys.executable, "-I", str(AP / "tidy.py"), "--if-due"], TIDY_LIMIT_S)
-    last = "" if rc == 0 else (out.splitlines() or ["no output"])[-1][:160]
-    if last and last != said:
-        log(f"the monthly clean-up check failed (exit {rc}): {last}")
-    return last
+def sunday_checks(said: dict[str, str]) -> dict[str, str]:
+    """The checks that share the Sunday slot (owner, 29 Dec 2026: "group into compatible schedulers"): scripts,
+    no model; each knows whether it is due, and tells the inbox by itself. Returns the failures already
+    written down, so each is said once. One that fails holds up no other."""
+    now_said = {}
+    for script, name in SUNDAY:
+        rc, out = command(["nice", sys.executable, "-I", str(AP / script), "--if-due"], TIDY_LIMIT_S)
+        last = "" if rc == 0 else (out.splitlines() or ["no output"])[-1][:160]
+        if last and last != said.get(script):
+            log(f"the {name} failed (exit {rc}): {last}")
+        now_said[script] = last
+    return now_said
+
+
+def renewed(first: bytes) -> bool:
+    """Has this file a new version, whole (it compiles)? The loop holds its code from its start, so on 29 Dec 2026
+    a merged check would never have run."""
+    now = OWN.read_bytes()
+    if now == first:
+        return False
+    try:
+        compile(now, str(OWN), "exec")
+        return True
+    except (SyntaxError, ValueError):
+        return False
 
 
 def status_line(now: datetime | None = None) -> str:
@@ -251,14 +273,15 @@ def main(argv: list[str]) -> int:
         tick()
         return 0
     log(f"scheduler up; daily at {RUN_AT[0]}:{RUN_AT[1]:02d} IST")
-    said, log_said, grants_said, tidy_said, log_at = "", "", "", "", 0.0
+    said, log_said, grants_said, sunday_said, log_at = "", "", "", {}, 0.0
+    first = OWN.read_bytes()
     while True:
         if time.monotonic() - log_at >= LOG_EVERY_MIN * 60 or not log_at:
             log_at = time.monotonic()
             try:
                 log_said = collect_log(log_said)
                 grants_said = tidy_grants(grants_said)
-                tidy_said = monthly_tidy(tidy_said)
+                sunday_said = sunday_checks(sunday_said)
             except Exception:         # never in the triage's way
                 pass
         try:
@@ -272,6 +295,13 @@ def main(argv: list[str]) -> int:
                 except OSError:
                     pass
         time.sleep(TICK_S)
+        try:
+            new = renewed(first)
+        except OSError:                # being replaced: looked at again in a minute
+            new = False
+        if new:
+            log("a new version of evening.py: the scheduler goes on with it")
+            os.execv(sys.executable, [sys.executable, "-I", str(OWN)])      # its state is in flags/evening.json
 
 
 if __name__ == "__main__":

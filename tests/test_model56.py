@@ -1,7 +1,6 @@
 """The owner, 22 Dec 2026: sessions run on Opus 5.6 and Sonnet 5.6. A model the price table lacks has
 no cost in call_cost, so the reports and the 3x money stop would not see its spend. Prices are the
 published ones (platform.claude.com pricing, read 22 Dec 2026)."""
-import sqlite3
 import sys
 import unittest
 from pathlib import Path

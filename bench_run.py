@@ -26,7 +26,7 @@ A run is real interactive sessions in tmux (replay.py's, TOKEN-5) in a scratch c
 of the venv; a hook refuses reads of the real checkout, the harness and other transcripts. A build run
 builds a task; a fault run starts from the accepted solution with one fault planted (bench.py).
 """
-import ast, glob, hashlib, json, os, re, shlex, shutil, signal, statistics as st, subprocess, sys, tempfile, time
+import ast, glob, hashlib, json, os, re, shlex, shutil, signal, subprocess, sys, tempfile, time
 
 AP = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AP)

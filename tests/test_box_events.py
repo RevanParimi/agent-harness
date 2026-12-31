@@ -41,6 +41,9 @@ while IFS= read -r line; do
 done
 """
 SLEEP_STUB = """#!/bin/sh
+if ! kill -0 "$TEST_PID" 2>/dev/null; then     # the test was killed, so its clean-up never ran: the sandbox ends itself
+  trap '' HUP TERM; tmux kill-server; rm -rf "$SANDBOX_ROOT"; exit 1
+fi
 [ -f "$SCEN/on_sleep_$1.sh" ] && . "$SCEN/on_sleep_$1.sh"
 exec /bin/sleep 0.1
 """
@@ -125,6 +128,7 @@ class Sandbox(unittest.TestCase):
         self.env = {
             "PATH": f"{bin_}:/usr/local/bin:/usr/bin:/bin", "HOME": str(self.root / "home"),
             "LANG": "C.UTF-8", "TERM": "xterm", "SCEN": str(self.scen), "SANDBOX_AP": str(self.ap),
+            "SANDBOX_ROOT": str(self.root), "TEST_PID": str(os.getpid()),
             "AUTOPILOT_EVENTS_LOG": str(self.events), "AUTOPILOT_OWNER_LOG": str(self.owner),
             "AUTOPILOT_MEMORY_STAT": str(self.memstat), "AUTOPILOT_REPO": str(self.repo),
             "AUTOPILOT_CLAUDE": str(bin_ / "claude"),
@@ -584,6 +588,22 @@ class Runner(Sandbox):
         self.assertEqual(self.launched(), 2, self.runner_log())
         self.assertEqual(self.unpushed(), 0)
         self.assertNotIn("held", self.runner_log())
+
+    def test_a_sandbox_whose_test_was_killed_ends_itself(self):
+        """Two of them ran on for 20 hours after 25 Dec: their tests were killed, so no clean-up stopped them."""
+        gone = subprocess.Popen(["/bin/sleep", "60"])
+        self.addCleanup(gone.wait)
+        self.addCleanup(gone.kill)
+        self.env["TEST_PID"] = str(gone.pid)
+        self.scenario("phase1.sh", ":")                         # a phase that never ends
+        self.assertEqual(self.ap_sh("start", "2").returncode, 0)
+        self.wait_for(lambda: self.launched() == 1, "the phase")
+        self.assertTrue(self.running())
+        gone.kill()
+        gone.wait()
+        self.wait_for(lambda: not self.root.exists(), "the sandbox to end")
+        left = subprocess.run(["pgrep", "-f", f"{self.root}/"], capture_output=True, text=True).stdout
+        self.assertEqual(left, "")
 
     def test_rc_exit_alone_stops_nothing(self):
         self.scenario("phase1.sh", 'commit; event "RC_EXIT code=1"; finish DONE')

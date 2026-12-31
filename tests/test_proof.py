@@ -369,6 +369,47 @@ class Stories(Repo):
         self.assertIn("NOT PROVEN  FIX-2", said)
         self.assertIn("NOT PROVEN  FIX-3", said)
 
+    # ---- B-377: a records commit that names a fix held every push (26 Dec 2026)
+
+    def test_records_that_close_a_watch_are_no_fix_whatever_fix_they_name(self):
+        self.commit("Records: FIX-76 built with its checks passed; FIX-14-W1 passed", {"config/milestones.yaml": "a: 1\n", "docs/x.md": "x"})
+        self.commit("records: FIX-69 closed, seen in production", {"config/expiries.yaml": "a: 1\n"})
+        self.commit("docs: FIX-70 accepted by its fresh review; watch FIX-70-W1", {"config/decision_changes.yaml": "a: 1\n"})
+        rc, said = self.check()
+        self.assertEqual(rc, 0, said)
+        self.assertNotIn("NOT PROVEN", said)
+
+    def test_the_word_records_lets_nothing_else_through(self):
+        for n, name in enumerate(("core/calc.py", "config.yaml", "config/a.yaml", "scripts/ci/broad_except_baseline.txt",
+                                  "tools/a.py", "requirements.txt", "src/frontend/UI_SPEC.md", "config/milestones.yaml.py")):
+            self.commit(f"Records: FIX-{n} built; its watch", {name: "x: 1\n", "config/milestones.yaml": f"a: {n}\n"})
+        self.commit("FIX-20: records of a date", {"config/milestones.yaml": "b: 1\n"})
+        self.commit("fix: records of FIX-21", {"config/milestones.yaml": "c: 1\n"})
+        self.commit("Recordsets: FIX-22", {"config/milestones.yaml": "d: 1\n"})
+        rc, said = self.check()
+        self.assertEqual(rc, 7, said)
+        for n in (*range(8), 20, 21, 22):
+            self.assertIn(f"NOT PROVEN  FIX-{n}:", said)
+
+    def test_records_do_not_cover_the_fix_they_name(self):
+        self.commit("FIX-5: double", {"core/calc.py": GOOD})
+        self.commit("Records: FIX-5 accepted; watch FIX-5-W1", {"config/milestones.yaml": "a: 1\n"})
+        rc, said = self.check()
+        self.assertEqual(rc, 7, said)
+        self.assertIn("NOT PROVEN  FIX-5: it changes 1 product file(s) and no test", said)
+        self.commit("Records: FIX-5 closed, with its test", {"config/milestones.yaml": "a: 2\n", "tests/test_calc.py": CATCHES})
+        rc, said = self.check()
+        self.assertEqual(rc, 0, said)
+        self.assertIn("proven  FIX-5: fails without the fix", said)
+
+    def test_a_register_the_records_changed_still_goes_back_with_the_fix(self):
+        reads = "from pathlib import Path\ndef test_listed():\n    assert Path('config/milestones.yaml').read_text() == 'w9\\n'\n"
+        self.commit("FIX-5: double", {"core/calc.py": GOOD})
+        self.commit("Records: FIX-5 accepted; its watch", {"config/milestones.yaml": "w9\n", "tests/test_reg.py": reads})
+        rc, said = self.check()
+        self.assertEqual(rc, 7, said)
+        self.assertIn("do not catch the bug", said)
+
     def test_each_story_gets_its_inbox_line_and_a_kept_proof_its_name(self):
         self.commit("PORT-UI-4: x", {"core/b.py": "x = 1\n"})
         self.commit("UI-4: y", {"core/c.py": "x = 1\n"})
