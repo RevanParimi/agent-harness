@@ -46,7 +46,7 @@ probably away; they follow along in the Claude app, where this session is "Autop
   back, and the test must fail; the push gate runs it again and holds every push while one fix or
   story change is not proven. Put its line in the receipt. A story's commits are led by its id and proven the same
   way; a pure refactor writes `Proof-exempt: refactor, <why>` in the commit's body instead (the
-  table in the autopilot's README says what else needs no test). A bug that reached the owner also gets a test of the path
+  table in the autopilot's docs/OPERATING.md says what else needs no test). A bug that reached the owner also gets a test of the path
   it took (an installed phone, a real job), not only of the function; and after the deploy, see it
   work in production yourself before the records call it fixed.
 - **Full suite on this box:** only through the memory guard, `.stockai/bin/python

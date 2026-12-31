@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" role="img" aria-labelledby="t d" font-family="'Segoe UI',-apple-system,Helvetica,Arial,sans-serif">
+<title id="t">How the agent harness works</title><desc id="d">A task goes through a fresh session, a test that proves it, an independent check, the full suite and a push window. Any failure stops the push.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a1526"/><stop offset=".6" stop-color="#0e2a3a"/><stop offset="1" stop-color="#1e2350"/></linearGradient><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#7f95ad"/></marker></defs>
+<rect width="1200" height="640" rx="22" fill="url(#bg)"/>
+<text x="40" y="52" font-size="28" fill="#f1f5f9" font-weight="700" text-anchor="start">One task, from queue to production</text>
+<rect x="842" y="32" width="38" height="24" rx="12" fill="#a78bfa" fill-opacity="0.2" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="861.0" y="49" font-size="14" fill="#a78bfa" font-weight="700" text-anchor="middle">AI</text>
+<text x="888" y="50" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">writes, reviews</text>
+<rect x="1030" y="32" width="58" height="24" rx="12" fill="#22d3ee" fill-opacity="0.2" stroke="#22d3ee" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="1059.0" y="49" font-size="14" fill="#22d3ee" font-weight="700" text-anchor="middle">CODE</text>
+<text x="1096" y="50" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">holds</text>
+<rect x="40" y="96" width="262" height="128" rx="14" fill="#22d3ee" fill-opacity="0.1" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="234" y="106" width="58" height="24" rx="12" fill="#22d3ee" fill-opacity="0.2" stroke="#22d3ee" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="263.0" y="123" font-size="14" fill="#22d3ee" font-weight="700" text-anchor="middle">CODE</text>
+<text x="58" y="156" font-size="22" fill="#f1f5f9" font-weight="650" text-anchor="start">Task queue</text>
+<text x="58" y="182" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">next ready task,</text>
+<text x="58" y="204" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">in the project&#x27;s repo</text>
+<rect x="326" y="96" width="262" height="128" rx="14" fill="#a78bfa" fill-opacity="0.1" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="540" y="106" width="38" height="24" rx="12" fill="#a78bfa" fill-opacity="0.2" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="559.0" y="123" font-size="14" fill="#a78bfa" font-weight="700" text-anchor="middle">AI</text>
+<text x="344" y="156" font-size="22" fill="#f1f5f9" font-weight="650" text-anchor="start">Build</text>
+<text x="344" y="182" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">one fresh session</text>
+<text x="344" y="204" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">per phase</text>
+<path d="M304 160H322" fill="none" stroke="#7f95ad" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="612" y="96" width="262" height="128" rx="14" fill="#22d3ee" fill-opacity="0.1" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="806" y="106" width="58" height="24" rx="12" fill="#22d3ee" fill-opacity="0.2" stroke="#22d3ee" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="835.0" y="123" font-size="14" fill="#22d3ee" font-weight="700" text-anchor="middle">CODE</text>
+<text x="630" y="156" font-size="22" fill="#f1f5f9" font-weight="650" text-anchor="start">Prove</text>
+<text x="630" y="182" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">the new test must fail</text>
+<text x="630" y="204" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">without the change</text>
+<path d="M590 160H608" fill="none" stroke="#7f95ad" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="898" y="96" width="262" height="128" rx="14" fill="#a78bfa" fill-opacity="0.1" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="1112" y="106" width="38" height="24" rx="12" fill="#a78bfa" fill-opacity="0.2" stroke="#a78bfa" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="1131.0" y="123" font-size="14" fill="#a78bfa" font-weight="700" text-anchor="middle">AI</text>
+<text x="916" y="156" font-size="22" fill="#f1f5f9" font-weight="650" text-anchor="start">Independent check</text>
+<text x="916" y="182" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">a fresh reviewer reads</text>
+<text x="916" y="204" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">the diff, not the chat</text>
+<path d="M876 160H894" fill="none" stroke="#7f95ad" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="40" y="292" width="262" height="128" rx="14" fill="#22d3ee" fill-opacity="0.1" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="234" y="302" width="58" height="24" rx="12" fill="#22d3ee" fill-opacity="0.2" stroke="#22d3ee" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="263.0" y="319" font-size="14" fill="#22d3ee" font-weight="700" text-anchor="middle">CODE</text>
+<text x="58" y="352" font-size="22" fill="#f1f5f9" font-weight="650" text-anchor="start">Secret scan</text>
+<text x="58" y="378" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">every commit that would</text>
+<text x="58" y="400" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">be published</text>
+<rect x="326" y="292" width="262" height="128" rx="14" fill="#22d3ee" fill-opacity="0.1" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="520" y="302" width="58" height="24" rx="12" fill="#22d3ee" fill-opacity="0.2" stroke="#22d3ee" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="549.0" y="319" font-size="14" fill="#22d3ee" font-weight="700" text-anchor="middle">CODE</text>
+<text x="344" y="352" font-size="22" fill="#f1f5f9" font-weight="650" text-anchor="start">Full test suite</text>
+<text x="344" y="378" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">on a clean copy of the</text>
+<text x="344" y="400" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">exact commit</text>
+<path d="M304 356H322" fill="none" stroke="#7f95ad" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="612" y="292" width="262" height="128" rx="14" fill="#22d3ee" fill-opacity="0.1" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="806" y="302" width="58" height="24" rx="12" fill="#22d3ee" fill-opacity="0.2" stroke="#22d3ee" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="835.0" y="319" font-size="14" fill="#22d3ee" font-weight="700" text-anchor="middle">CODE</text>
+<text x="630" y="352" font-size="22" fill="#f1f5f9" font-weight="650" text-anchor="start">Push window</text>
+<text x="630" y="378" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">only when no job of the</text>
+<text x="630" y="400" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">product can be cut</text>
+<path d="M590 356H608" fill="none" stroke="#7f95ad" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="898" y="292" width="262" height="128" rx="14" fill="#22d3ee" fill-opacity="0.1" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/>
+<rect x="1092" y="302" width="58" height="24" rx="12" fill="#22d3ee" fill-opacity="0.2" stroke="#22d3ee" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="1121.0" y="319" font-size="14" fill="#22d3ee" font-weight="700" text-anchor="middle">CODE</text>
+<text x="916" y="352" font-size="22" fill="#f1f5f9" font-weight="650" text-anchor="start">Did it happen?</text>
+<text x="916" y="378" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">is that commit really</text>
+<text x="916" y="400" font-size="17" fill="#9fb2c8" font-weight="400" text-anchor="start">live in production?</text>
+<path d="M876 356H894" fill="none" stroke="#7f95ad" stroke-width="2.5" marker-end="url(#a)"/>
+<path d="M1029 226V258H171V288" fill="none" stroke="#7f95ad" stroke-width="2.5" marker-end="url(#a)"/>
+<rect x="40" y="456" width="834" height="64" rx="14" fill="#fb7185" fill-opacity="0.12" stroke="#fb7185" stroke-opacity="0.6" stroke-width="1.5"/>
+<text x="457" y="496" font-size="21" fill="#f1f5f9" font-weight="600" text-anchor="middle">A check fails  →  nothing is pushed, and the reason is recorded</text>
+<path d="M171 422V452" fill="none" stroke="#fb7185" stroke-width="2.5" marker-end="url(#a)" stroke-dasharray="7 6"/>
+<path d="M457 422V452" fill="none" stroke="#fb7185" stroke-width="2.5" marker-end="url(#a)" stroke-dasharray="7 6"/>
+<path d="M743 422V452" fill="none" stroke="#fb7185" stroke-width="2.5" marker-end="url(#a)" stroke-dasharray="7 6"/>
+<rect x="40" y="540" width="1120" height="76" rx="14" fill="#000" fill-opacity="0.2" stroke="#fff" stroke-opacity="0.16" stroke-width="1.5"/>
+<text x="64" y="571" font-size="18" fill="#22d3ee" font-weight="700" text-anchor="start">Around every session</text>
+<text x="64" y="598" font-size="18" fill="#9fb2c8" font-weight="400" text-anchor="start">no force push  ·  no deletes outside scratch  ·  three failed tries, then stop  ·  context budget  ·  process and memory limits</text>
+</svg>
