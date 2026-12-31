@@ -235,6 +235,20 @@ const base = process.argv[1], out = {}, errors = [];
   await p.keyboard.press('Escape'); await ready(p);
   await p.keyboard.press('Escape');
 
+  // from a list of what waits its story is open at once, so its whole reason is two presses away; from the page itself nothing is
+  out.why = [];
+  for (const [list, id] of [['hold:date', 'waits:WEB-4'], ['hold:you', 'waits:API-9']]) {
+    await click(p, `[data-k="${list}"]`);
+    await click(p, `#detail [data-k="${id}"]`);
+    await stands(p);
+    out.why.push(await texts(p, '.srow[aria-expanded=true] b'), (await text(p, '.sbody')).includes('Keeps a/long/path'));
+    await p.keyboard.press('Escape'); await ready(p);
+    await p.keyboard.press('Escape');
+  }
+  // the owner's checks: how many end today, else the next last day
+  const days = async (...last) => { const q = await open('tasks', 390, 844, async r => { const got = await r.fetch(), d = await got.json(), day = n => new Date(Date.parse(d.now) + 330 * 6e4 + n * 864e5).toISOString().slice(0, 10); d.checks.filter(c => c.yours).forEach((c, i) => { c.last = last[i] === null ? null : day(last[i]); }); await r.fulfill({ response: got, json: d }); }); const said = await text(q, '#word [data-k=mine] .asks'); await q.context().close(); return said; };
+  out.days = [await days(0, 0), await days(-1, 0), (await days(9, 30)).replace(/\w+ \d+ \w+( \d+)?$/, 'DAY'), await days(null, null)];
+
   // 3. the other lists, more of them, and Back brings the list that was open
   await click(p, '[data-k="List:done"]');
   out.done = [await p.locator('.plain .tk').count(), (await texts(p, '.plain .tk')).slice(0, 2), await texts(p, '.plain .bd')];
@@ -524,6 +538,12 @@ class Browser(unittest.TestCase):
     def test_many_questions_are_three_and_the_rest_behind_a_press_and_the_menu_counts_what_the_page_does(self):
         self.assertEqual(self.got["asks"], [["Which blue it is"] * 3 + ["All 5 that wait for your word", "2 live checks for you"], ["7", False], True, ["7", False],
                                             "These wait for your word", 5, "Which blue it is Your word on blue. API-9", ["3", False]])
+
+    def test_from_what_waits_a_task_opens_with_its_whole_reason(self):
+        self.assertEqual(self.got["why"], [["Its story"], True, ["Your decisions"], True])
+
+    def test_the_owners_checks_say_the_day_that_counts_also_on_a_phone(self):
+        self.assertEqual(self.got["days"], ["2 end today", "1 past its last day, 1 ends today", "Next last day: DAY", "No last day is set"])
 
     def test_a_task_opened_from_a_list_leads_back_to_its_row(self):
         name = "Only you can make these checks"

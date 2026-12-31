@@ -50,8 +50,10 @@ const shown = () => $('#detail');
 /* A task has an address, so the browser's Back leads from it to what lay there before: the page, a list, or the task it was opened from. The page behind it
    waits, so only the screen is drawn. */
 function read(id, from) {
-  const under = opened();
-  reading = { id, from, under, parts: {} };
+  const under = opened(), t = view.all.find(t => t.id === id);
+  // from the list of what waits, the question is why: that part is open already, so that its whole reason is two presses away
+  const part = under && /^hold:/.test(under.list) && t && (t.why && t.why.kind === 'you' ? 'yours' : 'story');
+  reading = { id, from, under, part: part || undefined, parts: {} };
   sheet();
   shown().querySelector('.dx').focus({ preventScroll: true });
   return fill(reading);
@@ -134,10 +136,11 @@ const some = (list, few, key, name, draw, cls = 'rest') => [...list.slice(0, lis
 
 /* what only the owner can do is said first, whatever the filter: each task with what it asks in a line, and their own checks as one */
 function yours() {
-  const p = panel('word', null), feet = el('div', 'wfeet'), mine = view.checks.yours, late = mine.filter(c => c.when === 'past').length;
+  const p = panel('word', null), feet = el('div', 'wfeet'), mine = view.checks.yours, today = L.dayOf(view.now), late = mine.filter(c => c.when === 'past').length, now = mine.filter(c => c.last === today).length, next = mine.find(c => c.last > today);
+  const by = [late && `${late} past ${late > 1 ? 'their' : 'its'} last day`, now && `${now} ${now > 1 ? 'end' : 'ends'} today`].filter(Boolean).join(', ') || (next ? `Next last day: ${L.dayName(next.last, today)}` : 'No last day is set');
   p.append(el('h2', 't' + (view.filtered ? '' : ' heard'), 'Needs you'));         // without a filter the headline has just said it
   feet.append(...some(view.yours, FEW, 'asks', n => words('name', `All ${n} that wait for your word`), t => row(t, 'yours', 'pill', ...card(t, 'asks')), 'tk op pill short'));
-  if (mine.length) feet.append(opens('mine', 'tk op pill short', words('name', `${count(mine.length, 'live check')} for you`), !late && Shell.phone() ? '' : words('asks', late ? `${late} past ${late > 1 ? 'their' : 'its'} last day` : 'None is past its last day')));
+  if (mine.length) feet.append(opens('mine', 'tk op pill short', words('name', `${count(mine.length, 'live check')} for you`), words('asks', by)));
   p.append(feet);
   return p;
 }

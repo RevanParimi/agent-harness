@@ -7,7 +7,7 @@
   const S = node ? require('./sessionlogic.js') : root.SessionLogic, D = node ? require('./decisionlogic.js') : root.DecisionLogic;
   const { plain, some, dayName, dayOf } = T, { begun } = D;
   const FIRST = 24;                        // words of a reason that stand there at once
-  const LINE = 10;                         // and on a card of the page
+  const LINE = 10, ASK = 20, SEEN = 36;    // on a card of the page; there of what the owner is asked; and of what a failed check found, in its list
   const HAND = ['in_progress', 'changes_requested', 'review_required'];
 
   /* the first sentence, or the first words of a long one */
@@ -23,11 +23,27 @@
     const part = text.replace(/,[^,]*…$/, '…');
     return !text.endsWith('…') ? text : part !== text && part.split(' ').length >= 5 ? part : text.replace(/(?: (?:the|an?|of|to|and|or|in|on|at|by|for|with|its?|not))+…$/i, '…');
   }
-  /* what was seen, in its first words: such a record often begins with a number of its own */
-  const seen = text => { const words = begun(plain(text).replace(/\s*\([^()]*\)/g, '')).split(/\s+/); return words.length <= FIRST ? words.join(' ') : words.slice(0, FIRST).join(' ').replace(/[,;:.]+$/, '') + '…'; };
+  const unbracketed = text => plain(text).replace(/\s*\([^()]*\)/g, '');
+  /* what a live check found: the last entry of its record, and there from the words that say what was missed */
+  function seen(text) {
+    const last = unbracketed(text.split(' | ').pop()), missed = last.match(/(?<=^|[.;] )(?:(?:only|one) [^.;:]*missed\b|missed:)[\s\S]*/i), words = begun(missed ? missed[0] : last).trim().split(/\s+/);
+    return words.length <= SEEN ? words.join(' ') : words.slice(0, SEEN).join(' ').replace(/[,;:.]+$/, '') + '…';
+  }
+  /* a reason can tell first what is done: then the part of it that says what it waits for */
+  function because(text) {
+    const parts = unbracketed(text).split(/(?<=[.;])\s+/), of = p => p.match(/\bwaits? (?:for|on) .*|\bnot before .*|\bno earlier than .*|[A-Z][\w-]* reads [^:]* from [a-z]{3} \d{1,2} [a-z]{3}\w*/i);
+    const at = of(parts[0]) ? -1 : parts.findIndex(p => of(p));
+    return at < 0 ? text : ends(begun(of(parts[at])[0].replace(/;$/, '')));
+  }
+  /* the day in the brackets of a question's first sentence, "(the page; the end is 11 Jan)"; one that says when the owner spoke is none */
+  function byWhen(text) {
+    const inside = (plain(text).match(/^(?:[^.()]|\([^()]*\))*/)[0].match(/\([^()]*\)/g) || []).filter(b => !/^\((?:the )?(?:owner|inbox)\b/i.test(b)).flatMap(b => b.slice(1, -1).split(/[;,]\s*/));
+    const day = inside.find(p => /\b(?:ends?|until|by|before|deadline|last|due)\b/i.test(p) && /\b\d{1,2} (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(p));
+    return day ? ' ' + ends(begun(day)) : '';
+  }
   /* one line of a card: a text's first sentence up to its semicolon, without what stands in brackets, who said it and when, and in which branch or commit it lies */
-  const line = text => ends(whole(lead(plain(text).replace(/\s*\([^()]*\)/g, '').replace(/^([^;]+);[\s\S]*$/, '$1')
-    .replace(/(?: (?:in its own (?:copy|worktree) )?(?:on|at|in|from|to))? (?:origin\/)?(?:cloud|story)\/[\w.-]*\w/g, '').replace(/ (?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, ''), LINE)));
+  const line = (text, most = LINE) => ends(whole(lead(plain(text).replace(/\s*\([^()]*\)/g, '').replace(/^([^;]+);[\s\S]*$/, '$1')
+    .replace(/(?: (?:in its own (?:copy|worktree) )?(?:on|at|in|from|to))? (?:origin\/)?(?:cloud|story)\/[\w.-]*\w/g, '').replace(/ (?=[0-9a-f]*\d)[0-9a-f]{7,40}\b/g, ''), most)));
   const cloudIs = t => t.state === 'waits' && t.why.kind === 'said' && CLOUD.test(t.reason || ''), elsewhere = t => builtIs(t) || cloudIs(t);          // worked on where this log and this copy see nothing of it
   const ends = text => /[.!?…]$/.test(text) ? text : text + '.';
   const low = text => text[0].toLowerCase() + text.slice(1);
@@ -79,6 +95,9 @@
     return `It ${t.why.kind === 'turn' ? 'comes after' : 'waits for'} “${plain(on.title)}” (${on.id})${how}.`;
   }
 
+  /* the newest summary says accepted, while the file still waits for the review: which of them is right is not known here */
+  const differs = t => t.status === 'review_required' && !!t.ends && /^accepted\b(?! (?:if|once|when|after|as soon))/i.test(T.how(t.ends.text));
+
   /* [where it stands, what it waits for or what comes next] */
   function stands(t, d, r, v) {
     const today = dayOf(v.now), check = d && d.checks.find(c => c.yours), left = d && d.checks.find(c => !c.yours);
@@ -86,11 +105,11 @@
     if (t.state === 'waits') {
       const { kind, until } = t.why, why = T.why(t, v.all, v.now), reason = t.reason ? lead(t.reason) : '', cloud = t.reason && t.reason.match(CLOUD);
       if (kind === 'run') { return [`A background run is going. Next look: ${dayName(dayOf(until), today)} ${T.clock(until)}.`, ask || news(d ? d.history : [], t.id, today)]; }
-      if (kind === 'you') return ['It waits for your word.', reason];
+      if (kind === 'you') return ['It waits for your word.', T.with_done(reason, v.all, t.id) + byWhen(t.reason)];
       if (kind === 'later') return ['You put it off.', ask || reason];
       if (builtIs(t)) return [/\breview\b/i.test(t.reason) ? 'It is built. Its fresh review comes next.' : 'It is built.', ask || ''];
       if (kind === 'said' && cloud) return [`A cloud session is building it, since ${cloud[1]}.`, ask || ''];
-      if (kind === 'said') return [reason || first(why), ask || ''];
+      if (kind === 'said') return [t.reason ? lead(because(t.reason)) : first(why), ask || ''];
       const names = (kind === 'turn' ? t.after : t.needs).every(id => reason.includes(id));      // a reason that only names them again says nothing more
       return [named(t, v) || why, ask || ((kind === 'task' || kind === 'turn') && names ? '' : reason)];
     }
@@ -99,20 +118,21 @@
     if (t.state === 'doing') {
       const said = t.ends ? `${dayName(dayOf(t.ends.at), today)} ${T.clock(t.ends.at)}: ${ends(first(T.how(t.ends.text)))}`
         : t.latest ? `${dayName(t.latest.date, today)}: ${ends(first(T.gist(t.latest.text, t.id)))}` : 'It is in progress; how far is not recorded.';
-      const after = t.status === 'review_required' ? 'What comes now: its fresh review.' : t.status === 'changes_requested' ? 'After that: another fresh review.' : t.lane === 'decision' ? 'After that: its fresh review.' : 'After that: the next push.';
+      const after = differs(t) ? 'The planning file still waits for its fresh review.' : t.status === 'review_required' ? 'What comes now: its fresh review.' : t.status === 'changes_requested' ? 'After that: another fresh review.' : t.lane === 'decision' ? 'After that: its fresh review.' : 'After that: the next push.';
       return [said, ask || after];
     }
     return [came(r), ask || (left && left.last ? `Live check: last day ${left.last < today ? 'was ' : ''}${dayName(left.last, today)}.` : '')];
   }
 
-  /* what the owner is asked, in words to them: "Waits for the owner to choose a blue" is "Choose a blue". Its words are cut, never the whole: that is on the task's own screen */
+  /* what the owner is asked, in words to them: "Waits for the owner to choose a blue" is "Choose a blue", and by when. A longer line than the others' */
   const asked = text => line(text.replace(/^[^.:]{1,60} (?:is|are) done\. (?=\w+ (?:for|at|on) )/i, '').replace(/\s*\([^()]*\)/g, '')
-    .replace(/^waits? for the owner to (?=[a-z])/i, '').replace(/^waits? for the owner['’]s /i, 'your '));
+    .replace(/^waits? for the owner to (?=[a-z])/i, '').replace(/^waits? for the owner['’]s /i, 'your ')
+    .replace(/^starts? at the owner['’]s word,? after they have /i, 'your word, after you have ').replace(/^starts? at the owner['’]s /i, 'your '), ASK) + byWhen(text);
   /* the one line of a task's card: what is asked, how far it is, or why it waits; '' when nothing is recorded */
   function card(t, v) {
     if (t.state === 'waits' && t.why.kind === 'run') return `Next look: ${dayName(dayOf(t.why.until), dayOf(v.now))} ${T.clock(t.why.until)}.`;
-    if (t.state === 'waits') return ['you', 'later'].includes(t.why.kind) ? asked(t.reason || '') : elsewhere(t) ? stands(t, null, null, v)[0] : t.why.kind === 'said' ? line(t.reason || T.why(t, v.all, v.now)) : T.why(t, v.all, v.now);
-    if (t.state === 'doing') return t.status !== 'in_progress' ? ends(T.stateName(t)) : t.ends ? line(T.how(t.ends.text)) : t.latest ? line(T.gist(t.latest.text, t.id)) : '';
+    if (t.state === 'waits') return ['you', 'later'].includes(t.why.kind) ? asked(t.reason || '') : elsewhere(t) ? stands(t, null, null, v)[0] : t.why.kind === 'said' ? line(because(t.reason || T.why(t, v.all, v.now))) : T.why(t, v.all, v.now);
+    if (t.state === 'doing') return t.status !== 'in_progress' ? differs(t) ? 'Its last session says accepted; the plan waits for a review.' : ends(T.stateName(t)) : t.ends ? line(T.how(t.ends.text)) : t.latest ? line(T.gist(t.latest.text, t.id)) : '';
     return t.reason || t.note ? line(t.reason || t.note) : '';
   }
 

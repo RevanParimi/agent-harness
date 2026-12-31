@@ -158,11 +158,39 @@ class Card(Screen):
     def test_what_is_asked_of_the_owner_is_one_line_in_words_to_them(self):
         def asks(reason):
             return self.line(task("WEB-1", "blocked", blocked_reason=reason))
-        self.assertEqual(asks("Waits for the owner to choose a blue on the shop's page (docs/blue.md; until 11 Jan). Then: build it, check it."), "Choose a blue on the shop's page.")
+        self.assertEqual(asks("Waits for the owner to choose a blue on the shop's page (docs/blue.md; until 11 Jan). Then: build it, check it."), "Choose a blue on the shop's page. Until 11 Jan.")
         self.assertEqual(asks("WEB-0 is done. Waits for the owner to choose a blue."), "Choose a blue.")
         self.assertEqual(asks("Waits for the owner's word on blue."), "Your word on blue.")
-        self.assertEqual(asks("Starts at the owner's word after the menu is there."), "Starts at the owner's word after the menu is there.")
-        self.assertEqual(asks("Waits for the owner to look at one, two, three, four, five, six, seven, eight, nine and ten colours."), "Look at one, two, three, four, five, six, seven…")
+        self.assertEqual(asks("Starts at the owner's word after the menu is there."), "Your word after the menu is there.")
+        self.assertEqual(asks("Waits for the owner to look at one, two, three, four, five, six, seven, eight, nine and ten colours."), "Look at one, two, three, four, five, six, seven, eight, nine and ten colours.")
+        self.assertEqual(asks("Starts at the owner's word after they have seen the finished menu ('take it'); WEB-7 comes first."), "Your word, after you have seen the finished menu.")
+        self.assertEqual(asks("Waits for the owner (inbox, 3 Mar 2027): buy no more."), "Waits for the owner: buy no more.")
+        self.assertEqual(asks("Waits for the owner to choose a blue (owner, 3 Mar: by hand)."), "Choose a blue.")
+
+    def test_its_own_screen_says_by_when_and_what_of_it_is_done(self):
+        got = self.say(task("WEB-1", "blocked", blocked_reason="Waits for the owner to choose a blue (docs/blue.md; the last day is 11 Jan); WEB-7 comes first."), task("WEB-7", "done"))
+        self.assertEqual(got["next"], "Waits for the owner to choose a blue; WEB-7 (done) comes first. The last day is 11 Jan.")
+
+    def test_a_reason_that_begins_with_what_is_done_says_what_it_waits_for(self):
+        for reason, line in (("Step B is done and merged (3 Mar). Step C, with the four parts of step B, waits for WEB-8, which waits for the owner; D waits for C.", "Waits for WEB-8, which waits for the owner."),
+                             ("It failed early (n 24): 8% against 6%. By rule 8 nothing is built. WEB-1-R1 reads the test from Mon 22 Mar (6 of 15 there): then rule 7.", "WEB-1-R1 reads the test from Mon 22 Mar."),
+                             ("The test failed twice. More of it.", "The test failed twice.")):
+            of = task("WEB-1", "blocked", blocked_reason=reason)
+            self.assertEqual((self.line(of), self.say(of)["now"]), (line, line))
+
+    def test_what_a_failed_check_found_begins_with_what_was_missed(self):
+        def seen(text):
+            return subprocess.run(["node", "-e", "process.stdout.write(require(process.argv[1] + 'screenlogic.js').seen(process.argv[2]))", WEB, text], capture_output=True, text=True, timeout=30).stdout
+        self.assertEqual(seen("Deployed with a1 (a day). Watch: it. | 9 Mar 2027 (by hand): W-1 FAILED. The page, the menu and the rest are right. Missed: the button is red (card WEB-9)."), "Missed: the button is red.")
+        self.assertEqual(seen("Accepted. | 9 Mar 2027: the page passed. Only the blue line missed: 4 of 5."), "Only the blue line missed: 4 of 5.")
+        self.assertEqual(seen("Deployed. | 9 Mar 2027: W-1 FAILED on 'none is wrong'."), "9 Mar 2027: W-1 FAILED on 'none is wrong'.")
+        self.assertEqual(len(seen("one two " * 40).split()), 36)
+
+    def test_when_the_file_and_the_newest_summary_differ_both_are_told(self):
+        said = lambda text: {"WEB-1": {"text": text, "at": "2027-03-10T05:00:00Z"}}  # noqa: E731
+        self.assertEqual(self.line(task("WEB-1", "review_required"), ends=said("accepted and merged")), "Its last session says accepted; the plan waits for a review.")
+        self.assertEqual(self.say(task("WEB-1", "review_required"), ends="accepted and merged")["next"], "The planning file still waits for its fresh review.")
+        self.assertEqual(self.line(task("WEB-1", "review_required"), ends=said("accepted if its suite passes")), "Waits for its fresh review.")
 
     def test_a_background_run_says_when_it_is_looked_at_again(self):
         self.assertEqual(self.line(task("WEB-1", "in_progress", waits_for_run={"look_at": "2027-03-11 09:00", "done_file": "/nowhere/done"})), "Next look: Thu 11 Mar 09:00.")
