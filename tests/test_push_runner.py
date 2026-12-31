@@ -272,6 +272,7 @@ class TheProductsOwnWindow(Looks):
         self.assertEqual(self.pushed(), self.git("rev-parse", "main"), self.runner_log())
         self.commit_file("done.py", "v = 2\n")
         self.window(1, "push window: closed; opens Fri 12:05")
+        self.look()                                   # one copy of the new commit, to ask it
         made = self.copy.stat().st_ino
         for _ in range(3):
             self.look()
@@ -280,6 +281,49 @@ class TheProductsOwnWindow(Looks):
         self.window(0, "push window: open until 14:20")
         self.look()
         self.assertEqual(self.pushed(), self.git("rev-parse", "main"), self.runner_log())
+
+    def test_a_broken_window_check_does_not_hold_its_own_repair(self):
+        good = (self.repo / "window.sh").read_text()
+        self.commit_file("window.sh", "echo 'push window: closed for ever'; exit 1\n")
+        self.look()
+        repaired = self.commit_file("window.sh", good)
+        self.look()
+        self.assertEqual(self.pushed(), repaired, self.runner_log())
+
+    def test_a_half_made_copy_is_made_again(self):
+        self.look()
+        self.window(0, "push window: open until 14:20")      # another window: each has one push
+        new = self.commit_file("done.py", "v = 2\n")
+        self.git("worktree", "remove", "--force", str(self.copy))
+        self.git("worktree", "add", "-q", "--detach", str(self.copy), new)      # cut off: the check says nothing
+        (self.copy / "window.sh").unlink()
+        self.look()
+        self.assertEqual(self.pushed(), new, self.runner_log())
+
+    def test_unreadable_settings_are_told_after_the_36_hours(self):
+        self.commit_file("harness.toml", "not = [toml\n")
+        self.look()
+        (self.ap / "flags" / "push_since").write_text(str(int(time.time()) - 40 * 3600))
+        self.look()
+        self.assertEqual(self.inbox().count("the settings cannot be read"), 1)
+
+    def test_an_unreadable_main_forgets_nothing(self):
+        self.commit_file("done.py", "v = 2\n")
+        tries = self.ap / "flags" / "push_tries"
+        tries.write_text(f"{self.git('rev-parse', 'HEAD')} 1 1 {int(time.time())}\n")
+        self.git("branch", "-m", "main", "other")
+        self.look()
+        self.assertTrue(tries.exists())
+
+    def test_a_note_can_be_the_repair_so_it_goes_in_the_next_window(self):
+        self.commit_file("done.py", "v = 2\n")
+        tries = self.ap / "flags" / "push_tries"
+        tries.write_text(f"{self.git('rev-parse', 'HEAD')} 2 2 {int(time.time()) - 3 * 3600}\n")
+        self.look()
+        self.assertEqual(self.suites(), 0, "the same commit: once a day")
+        noted = self.commit_file("NOTES.md", "shorter\n")
+        self.look()
+        self.assertEqual(self.pushed(), noted, self.runner_log())
 
     def test_a_window_that_closes_during_the_suite_counts_as_a_try(self):
         old = self.pushed()
@@ -296,6 +340,8 @@ class TheProductsOwnWindow(Looks):
         self.window(0, "push window: open until 14:20")
         subprocess.run(["tmux", "new-session", "-d", "-s", "pusher", "/bin/sleep 60"], env=self.env, check=True)
         self.assertEqual(self.ap_sh("pushing", "next").returncode, 0)
+        self.ap_sh("push", "off")
+        self.assertEqual(self.ap_sh("pushing", "next").returncode, 1, "nobody gives way to a push that will not come")
 
 
 class TheProofHoldsTheBox(Looks):

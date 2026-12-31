@@ -358,7 +358,7 @@ mark_next() {  # not a push this window has had already
 NEXT_MAX_S=5400
 push_is_next() {
   local at
-  at=$(stat -c %Y "$FLAGS/push_held" 2>/dev/null) && (( $(date +%s) - at < NEXT_MAX_S )) &&
+  [ ! -f "$FLAGS/push_off" ] && at=$(stat -c %Y "$FLAGS/push_held" 2>/dev/null) && (( $(date +%s) - at < NEXT_MAX_S )) &&
     # asked from another tmux server too (the UI track's), where a plain has-session finds no runner
     { pusher_running || (unset TMUX TMUX_PANE; tmux has-session -t "$SES" 2>/dev/null); } && in_window --for 45 && [ "$(ahead)" -gt 0 ]
 }
@@ -410,26 +410,32 @@ push_now() {  # maybe_push under that lock; 6 also when another push holds it
 # flags/push_tries: the commit, the holds since the last push, those with this code, the time of the last.
 PUSH_AGAIN_S=9000 PUSH_DAILY_S=72000 PUSH_LATE_S=129600
 push_look() {
-  local sha was="" n=0 same=0 at=0 r wait=$PUSH_AGAIN_S
-  [ -z "$CFG_ERR" ] && [ ! -f "$FLAGS/push_off" ] || return 0
+  local a sha was="" n=0 same=0 at=0 r wait=$PUSH_AGAIN_S
+  [ ! -f "$FLAGS/push_off" ] || return 0
   git -C "$REPO" fetch -q origin main 2>/dev/null; r=$?
-  if [ "$(ahead)" = 0 ]; then rm -f "$FLAGS/push_since" "$FLAGS/push_tries"; return 0; fi
+  a=$(ahead) || return 0                           # main unreadable: no reason to forget what waits
+  if [ "$a" = 0 ]; then rm -f "$FLAGS/push_since" "$FLAGS/push_tries"; return 0; fi
   [ $r = 0 ] || ! said_once fetch_said "$(date +%F)" || log "push: fetch failed; tried again every 5 minutes"
   push_late
+  [ -z "$CFG_ERR" ] || return 0
   ! tmux has-session -t "=$SES" 2>/dev/null && ! push_busy && [ $r = 0 ] || return 0
   sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}') || return 0
   read -r was n same at 2>/dev/null < "$FLAGS/push_tries" || :
   if [ -n "$was" ]; then
     # documents alone are no repair that has to go at once: a red main would cost a suite for each record
     if git -C "$REPO" diff --quiet "$was" "$sha" -- . ':(exclude)docs' ':(exclude,glob)*.md' 2>/dev/null; then
-      [ "$same" -lt 2 ] || wait=$PUSH_DAILY_S
+      [ "$same" -lt 2 ] || [ "$was" != "$sha" ] || wait=$PUSH_DAILY_S      # a note or a proof exemption can be the repair
       (( $(date +%s) - at >= wait )) || return 0
     else same=0; fi
   fi
   box_check || return 0                            # status says it; the owner's `seen` lets it go on
-  # Asked first, so no copy is made every 5 minutes outside a window: in the last clean copy, as the checkout may be
-  # unfinished. maybe_push asks again, in what goes out. With a fixed window it takes a closed one for a hold.
-  if [ -z "${CFG_PUSH_CHECK:-}" ] || [ -d "$PUSH_COPY" ]; then CHECK_AT=$PUSH_COPY in_window --for 45 || return 0; fi
+  # Asked first, so no copy is made every 5 minutes outside a window: in the clean copy, as the checkout may be
+  # unfinished. A "closed" counts only from a whole copy of this very commit: an older or half-made one could say it
+  # for good. maybe_push asks again, in what goes out. With a fixed window it takes a closed one for a hold.
+  if [ -z "${CFG_PUSH_CHECK:-}" ]; then in_window || return 0
+  elif [ "$(git -C "$PUSH_COPY" rev-parse HEAD 2>/dev/null)" = "$sha" ]; then
+    CHECK_AT=$PUSH_COPY in_window --for 45 || [ -z "$PUSH_SAID" ] || return 0
+  fi
   PUSH_RAN=""; push_now; r=$?
   [ $r != 6 ] || [ -n "$PUSH_RAN" ] || return 0    # not now: the window, the box, documents that wait
   git -C "$REPO" merge-base --is-ancestor "$sha" origin/main 2>/dev/null && { rm -f "$FLAGS/push_tries" "$FLAGS/push_since"; return 0; }
@@ -443,11 +449,11 @@ push_late() {  # commits that wait longer than any gap between windows: nobody w
   since=$(cat "$FLAGS/push_since" 2>/dev/null) || { date +%s > "$FLAGS/push_since"; return 0; }
   [[ $since =~ ^[0-9]+$ ]] || return 0             # said: "told", until the next push
   (( $(date +%s) - since >= PUSH_LATE_S )) || return 0
-  push_task "$(ahead) commit(s) have waited $(( ($(date +%s) - since) / 3600 )) hours to be pushed"
+  push_task "$(ahead) commit(s) have waited $(( ($(date +%s) - since) / 3600 )) hours to be pushed${CFG_ERR:+; the settings cannot be read: ${CFG_ERR:0:200}}"
   echo told > "$FLAGS/push_since"
 }
 push_task() {  # $1: what is wrong, one line in the inbox
-  python3 -I - "$AP/INBOX.md" "$1" "$(grep -E ' (push( failed| of [0-9]+ commit\(s\) held)?:?|CANNOT PUSH) ' "$LOG" 2>/dev/null | tail -n 1 | cut -c1-300)" <<'PY'
+  python3 -I - "$AP/INBOX.md" "$1" "$(grep -E ' push( failed| of [0-9]+ commit\(s\) held)?:? ' "$LOG" 2>/dev/null | tail -n 1 | cut -c1-300)" <<'PY'
 import sys
 from pathlib import Path
 path, what, last = Path(sys.argv[1]), *sys.argv[2:]
