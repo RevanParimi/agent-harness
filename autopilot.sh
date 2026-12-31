@@ -28,6 +28,8 @@
 #                            clean copy of its own, detached: the checkout stays free (story-suite.sh)
 #   autopilot.sh pushing [wait|next]  is a push under way (its suite runs beside the phases); wait: until none
 #                            is; next: exit 0 while a push waits for the box and goes first (HARNESS-38)
+#   autopilot.sh push [off|on]  look now, and say when the waiting commits go out. They go by themselves (pusher.sh)
+#                            in the next window, no runner needed; off holds them (the owner's), on lets them go
 #   autopilot.sh guard       start the task guard if it is not running, and show its log
 #   autopilot.sh page        start the phone's status page and the Tonight page if missing, and say where
 set -u
@@ -252,6 +254,13 @@ ensure_evening() {
   if tmux new-session -d -s evening "python3 -I '$EVENING'" 2>/dev/null; then log "evening triage scheduler started"
   else log "evening triage scheduler could not be started"; fi
 }
+pusher_running() { (unset TMUX TMUX_PANE; tmux has-session -t '=pusher' 2>/dev/null); }
+ensure_pusher() {
+  [ -f "$AP/pusher.sh" ] || return 0
+  pusher_running && return 0
+  if (unset TMUX TMUX_PANE; tmux new-session -d -s pusher "exec bash '$AP/pusher.sh'" 2>/dev/null); then log "push runner started"
+  else log "push runner could not be started"; fi
+}
 ensure_page() {
   [ -f "$PAGE" ] || return 0
   page_running && return 0
@@ -351,7 +360,7 @@ push_is_next() {
   local at
   at=$(stat -c %Y "$FLAGS/push_held" 2>/dev/null) && (( $(date +%s) - at < NEXT_MAX_S )) &&
     # asked from another tmux server too (the UI track's), where a plain has-session finds no runner
-    (unset TMUX TMUX_PANE; tmux has-session -t "$SES" 2>/dev/null) && in_window --for 45 && [ "$(ahead)" -gt 0 ]
+    { pusher_running || (unset TMUX TMUX_PANE; tmux has-session -t "$SES" 2>/dev/null); } && in_window --for 45 && [ "$(ahead)" -gt 0 ]
 }
 box_waiters() {  # $1: the holder's pid. Checks queued in box.sh: each keeps the lock's file open on 9
   local d pid ppid n=0 found=" "
@@ -393,6 +402,53 @@ push_now() {  # maybe_push under that lock; 6 also when another push holds it
   rm -f "$FLAGS/push_testing"
   exec {fd}>&-
   return $rc
+}
+# The push runner's look (pusher.sh, every 5 minutes). While an autopilot runner is there, that one pushes. A held
+# push is tried again after PUSH_AGAIN_S, so in the next window, and at once when main has a new commit. The same
+# commit held PUSH_TRIES times is a task for the next phase: a line in the inbox, no question and no more tries.
+PUSH_AGAIN_S=9000 PUSH_TRIES=2
+push_look() {
+  local sha was=0 n=0 at=0 r
+  [ -z "$CFG_ERR" ] && [ ! -f "$FLAGS/push_off" ] || return 0
+  ! tmux has-session -t "=$SES" 2>/dev/null && ! push_busy || return 0
+  git -C "$REPO" fetch -q origin main 2>/dev/null && [ "$(ahead)" -gt 0 ] || return 0
+  sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}') || return 0
+  read -r was n at 2>/dev/null < "$FLAGS/push_tries" || :
+  if [ "$was" != "$sha" ]; then n=0
+  elif (( n >= PUSH_TRIES || $(date +%s) - at < PUSH_AGAIN_S )); then return 0; fi
+  box_check || return 0                            # status says it; the owner's `seen` lets it go on
+  # with a fixed window maybe_push says at each look that it is closed, and takes it for a held push
+  [ -n "${CFG_PUSH_CHECK:-}" ] || in_window || return 0
+  push_now; r=$?
+  [ $r != 6 ] || return 0                          # not now: the window, the box, documents that wait
+  git -C "$REPO" merge-base --is-ancestor "$sha" origin/main 2>/dev/null && { rm -f "$FLAGS/push_tries"; return 0; }
+  n=$((n + 1)); echo "$sha $n $(date +%s)" > "$FLAGS/push_tries"
+  [ $n -lt $PUSH_TRIES ] || push_task "$sha"
+}
+push_task() {  # $1: the commit. Said once: the count above does not come back to it
+  python3 -I - "$AP/INBOX.md" "${1:0:7}" "$PUSH_TRIES" "$(grep ' push: ' "$LOG" 2>/dev/null | tail -n 1 | cut -c1-300)" <<'PY'
+import sys
+from pathlib import Path
+path, sha, tries, last = Path(sys.argv[1]), *sys.argv[2:]
+text = path.read_text() if path.exists() else "# Owner's inbox\n\n## New\n\n## Taken\n"
+line = (f"- (push runner) **The push of {sha} was held {tries} times.** Last: {last}. Find the cause, repair it on "
+        "main; the push then goes out by itself.\n")
+if "## New\n" in text:
+    path.write_text(text.replace("## New\n", f"## New\n\n{line}", 1))
+PY
+}
+push_when() {  # one line for status, page and `push`: when the waiting commits go out
+  local a sha was="" n=0 at=0
+  a=$(ahead) || { echo "main could not be read"; return 0; }
+  [ "$a" -gt 0 ] || { echo "nothing waits"; return 0; }
+  [ ! -f "$FLAGS/push_off" ] || { echo "$a commit(s) held: pushes are off (autopilot.sh push on)"; return 0; }
+  ! push_busy || { echo "$a commit(s): a push is under way"; return 0; }
+  box_check || { echo "$a commit(s) held by a box event (autopilot.sh status)"; return 0; }
+  read -r was n at 2>/dev/null < "$FLAGS/push_tries" || :
+  sha=$(git -C "$REPO" rev-parse main 2>/dev/null)
+  if [ "$was" = "$sha" ] && [ "$n" -ge $PUSH_TRIES ]; then echo "$a commit(s) held $n times; a task is in the inbox, and they go out after its repair"; return 0; fi
+  if in_window --for 45; then echo "$a commit(s) go out in this window, once the box is free${PUSH_SAID:+ ($PUSH_SAID)}"
+  else echo "$a commit(s) go out by themselves in the next window${PUSH_SAID:+ ($PUSH_SAID)}"; fi
 }
 push_beside() {  # between phases: start the push and go on to the phase once its suite runs in the copy
   copy_on || { push_now; return 0; }     # from the checkout itself: nothing may work in it meanwhile
@@ -915,6 +971,8 @@ case "${1:-}" in
         for _ in $(seq 1 60); do push_busy || break; sleep 1; done
         if push_busy; then kill -KILL $(push_holders) 2>/dev/null; sleep 2; fi      # looked up again
         git -C "$REPO" fetch -q origin main 2>/dev/null
+        # the push runner does not start it again a moment later
+        echo "$(git -C "$REPO" rev-parse main 2>/dev/null) 1 $(date +%s)" > "$FLAGS/push_tries"
         if push_busy; then log "stop now: a process of the push still holds its lock and could not be ended; $(ahead) commit(s) still wait"
         elif [ "$(ahead)" = 0 ]; then log "stop now: the push had already gone through; nothing waits"
           note "stop now: the push under way had already gone through (Railway redeploys)."
@@ -939,7 +997,7 @@ case "${1:-}" in
     echo "account: $(cat "$CFG_STATE_DIR/account" 2>/dev/null || echo a) (a = claude, b = claude-b)"
     [ -z "$CFG_ERR" ] && [ "$(ahead)" -gt 0 ] && ! push_clear main && echo "push: $(ahead) commit(s) held until $CFG_HOLD_STORY is done"
     echo "--- push: $(copy_on && echo "from the runner's clean copy" || echo "from the checkout (pushcopy is off)") · last: $(cat "$CFG_STATE_DIR/runs/last_push" 2>/dev/null || echo "none recorded")"
-    echo "    now: $(ahead) commit(s) on main wait · only in the checkout: $(left_behind)"
+    echo "    now: $(push_when)$(pusher_running || [ ! -f "$AP/pusher.sh" ] || echo ' · push runner NOT RUNNING (autopilot.sh push starts it)') · only in the checkout: $(left_behind)"
     ! push_busy || echo "    a push is under way: $(cat "$FLAGS/push_testing" 2>/dev/null || echo 'its copy is being made')"
     box_line
     [ ! -d "$CFG_STATE_DIR/runs/suite" ] || echo "--- $("$AP/story-suite.sh" status)"
@@ -1008,6 +1066,18 @@ case "${1:-}" in
     esac
     if copy_on; then echo "pushcopy: on. Main is pushed from the runner's clean copy, $PUSH_COPY"
     else echo "pushcopy: OFF. Main is pushed from the checkout, only when it is on main with no unfinished file"; fi ;;
+  _push_look) push_look ;;
+  push)
+    [ -z "$CFG_ERR" ] || { echo "CANNOT PUSH: $CFG_ERR"; exit 1; }
+    case "${2:-}" in
+      off) touch "$FLAGS/push_off" ;;
+      on) rm -f "$FLAGS/push_off" "$FLAGS/push_tries" ;;
+      '') ;;
+      *) echo "push, push off or push on"; exit 1 ;;
+    esac
+    ensure_pusher
+    echo "push: $(push_when)"
+    pusher_running || { echo "push runner: NOT RUNNING"; exit 1; } ;;
   pushing)                     # HARNESS-31: is a push under way, or (wait) until none is
     # next (HARNESS-38): exit 0 while a push waits for the box and could still go; then others wait
     if [ "${2:-}" = next ]; then push_is_next && echo "a push of $(ahead) commit(s) waits for the box and goes first"; exit; fi
@@ -1041,7 +1111,8 @@ case "${1:-}" in
   page)
     ensure_page
     ensure_tonight
-    ensure_evening                 # ~/devbox/boot.sh runs `page` after a box restart: all three come back
+    ensure_evening                 # ~/devbox/boot.sh runs `page` after a box restart: all four come back
+    ensure_pusher
     rc=0
     if page_running; then echo "status page: running, at $(page_url)"
     else echo "status page: NOT RUNNING"; rc=1; fi
@@ -1076,6 +1147,7 @@ case "${1:-}" in
       ensure_page
       ensure_tonight
       ensure_evening
+      ensure_pusher
       box_gate "next phase" || { held_end=1; break; }
       push_beside
       box_gate "next phase" || { held_end=1; break; }   # an event during a push's quick steps or its suite

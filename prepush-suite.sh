@@ -14,7 +14,12 @@ AP=$(dirname "$(readlink -f "$0")")
 # The proof below runs tests, so nothing starts beside a guarded run of the product's (HARNESS-34: a daytime
 # window can fall inside another session's suite). The lock is the guard's (guarded_suite.py DEFAULT_LOCK).
 LOCK=$HOME/.cache/stockagent-guarded-suite.lock
-[ ! -e "$LOCK" ] || flock -n -s "$LOCK" true || { echo "another guarded run holds the box; nothing ran" >&2; exit 6; }
+# It is held for the whole proof, not only looked at: on 31 Dec 2026 another run began beside an 18-minute proof,
+# two browser tests ran out of time, and a good push was held. The suite below takes it again by itself.
+mkdir -p "${LOCK%/*}"
+exec 9<>"$LOCK"
+flock -n 9 || { echo "another guarded run holds the box; nothing ran" >&2; exit 6; }
+: > "$LOCK"; printf '{"what": "the proof before a push", "pid": %s, "repo": "%s", "since": "%s"}' "$$" "$PWD" "$(TZ=Asia/Kolkata date +%FT%T+05:30)" >&9
 SHA=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "no commit is checked out in $PWD; push held" >&2; exit 1; }
 # Exit 9: harness.toml of this commit is missing or bad, so there is no suite to run.
 CFG=$(python3 -I "$AP/config.py" "$PWD" "$AP" "$SHA") || { printf '%s\npush held\n' "$CFG" >&2; exit 9; }
@@ -26,7 +31,8 @@ for check in scripts/ci/check_resume.py scripts/ci/check_handoff_size.py; do
 done
 # No fix or story change goes out without a test that fails without it (owner, 10 Dec 2026; HARNESS-6; proof.py). Exit 7 holds
 # the push, and the owner's inbox then asks the next phase for the missing test.
-if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox "origin/main..$SHA" || exit 7; fi
+if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox "origin/main..$SHA" 9>&- || exit 7; fi
+exec 9>&-                # the guard takes the box by itself; whoever comes between: exit 6, and the proof is kept
 # No secret leaves the box (HARNESS-15): the commits to push are read once more, whatever hook made them.
 # A hit exits 8, holds the push, and puts one line in the owner's inbox (never the value).
 # 8 = held: a hit, a hook or the ignore file that is not as committed, or a scan that could not run (then no INBOX line).

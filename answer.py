@@ -75,6 +75,8 @@ def brief(text: str, push: str | None) -> str | None:
     if ended:
         out.append(f"Last ended: phase {ended[1]}, {cut(ended[2].strip(), 30)}")
     wait = next((m[1] for line in lines if (m := re.match(r"now: (\d+) commit", line))), None)
+    if any(line.startswith("now: nothing waits") for line in lines):
+        wait = "0"
     if wait:
         opens = push and re.search(r"opens (?:at )?(.+)", push)
         when = f"window opens {opens[1]}" if opens else (push or "").removeprefix("push ")

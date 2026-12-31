@@ -166,7 +166,7 @@ class ThePush(unittest.TestCase):
         text = STAND_INS + "\n".join(function(n) for n in ("in_window", "push_is_next"))
         (self.root / "push_held").touch()
         (self.root / "answers").write_text(f"1 closed, under 45 minutes\n0 {OPEN}\n")
-        got = bash(f'{text}\nSES=x NEXT_MAX_S=60; tmux() {{ :; }}\npush_is_next; say "rc $?"; push_is_next; say "rc $?"\n',
+        got = bash(f'{text}\nSES=x NEXT_MAX_S=60; tmux() {{ :; }}; pusher_running() {{ return 1; }}\npush_is_next; say "rc $?"; push_is_next; say "rc $?"\n',
                    self.root).splitlines()
         self.assertEqual(got, ["rc 1", "rc 0"])
         self.assertEqual(self.asked(), ["repo first --for 45"] * 2)

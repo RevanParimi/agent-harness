@@ -47,6 +47,8 @@ INBOX = AP / "INBOX.md"
 LIMIT_S = int(os.environ.get("AUTOPILOT_PROOF_LIMIT_S", "1500"))      # one run of one fix's tests
 NOT_PROVEN = 7
 FIX = re.compile(r"\bFIX-\d+\b")
+# pytest's "FAILED tests/x.py::test_y - why" and node's "✖ name (12ms)" or "not ok 2 - name"
+FAILED = re.compile(r"^\s*(?:FAILED|✖|not ok \d+ -) (?!failing tests)(.+?)(?: \([\d.]+ms\))?$")
 PRODUCT = re.compile(r"^(core|services|src|scripts|config|tools)/|^(config\.yaml|Dockerfile|requirements[^/]*\.(txt|lock))$")
 SETTING = re.compile(r"^(config\.yaml|Dockerfile|requirements[^/]*\.(txt|lock))$|^config/")
 NOT_CODE = re.compile(r"\.md$|^tools/architecture_map/|^config/(milestones|expiries|decision_changes)\.yaml$"
@@ -202,7 +204,10 @@ def run_tests(tree: Path, tests: list[str], strict: bool = False) -> tuple[bool 
         if strict and "pytest" in command and r.returncode not in (0, 1):
             return None, f"they fail to load: {said[-1]}"
         if r.returncode != 0:
-            return False, said[-1]
+            PROOFS.mkdir(parents=True, exist_ok=True)
+            (PROOFS / "last-failed.log").write_text("\n".join(lines)[-200_000:])
+            names = list(dict.fromkeys(m.group(1) for m in map(FAILED.match, lines) if m))
+            return False, "; ".join([x[:120] for x in names[:3]] + [said[-1]])
     return True, "; ".join(said)
 
 

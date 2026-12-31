@@ -237,6 +237,12 @@ def sunday_checks(said: dict[str, str]) -> dict[str, str]:
     return now_said
 
 
+def keep_pusher() -> None:
+    """The push runner is started again within half an hour if it has gone (owner, 1 Jan 2027: nobody is asked)."""
+    if (AP / "pusher.sh").exists():
+        command([str(AP / "autopilot.sh"), "push"], 120)
+
+
 def renewed(first: bytes) -> bool:
     """Has this file a new version, whole (it compiles)? The loop holds its code from its start, so on 29 Dec 2026
     a merged check would never have run."""
@@ -279,6 +285,7 @@ def main(argv: list[str]) -> int:
     while True:
         if time.monotonic() - log_at >= LOG_EVERY_MIN * 60 or not log_at:
             log_at = time.monotonic()
+            keep_pusher()
             try:
                 log_said = collect_log(log_said)
                 grants_said = tidy_grants(grants_said)

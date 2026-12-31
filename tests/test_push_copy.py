@@ -373,7 +373,7 @@ class Told(Pushes):
     def test_status_names_what_was_pushed_and_what_stayed_behind(self):
         status = self.ap_sh("status").stdout
         self.assertIn("--- push: from the runner's clean copy · last: none recorded", status)
-        self.assertIn("now: 0 commit(s) on main wait · only in the checkout: nothing", status)
+        self.assertIn("now: nothing waits · only in the checkout: nothing", status)
         finished = self.commit_file("done.py", "v = 2\n")
         (self.repo / "half.py").write_text("half\n")
         self.run_autopilot(max_phases=1)
@@ -384,7 +384,8 @@ class Told(Pushes):
         status = self.ap_sh("status").stdout
         self.assertRegex(status, rf"last: \S+ \S+ IST, 1 commit\(s\) up to {finished[:7]}; stayed behind: "
                                  r"1 unfinished file\(s\): half.py\n")
-        self.assertIn("now: 1 commit(s) on main wait · only in the checkout: branch story/X (1 commit(s) not on main)",
+        self.assertIn("now: 1 commit(s) go out in this window, once the box is free · only in the checkout: "
+                      "branch story/X (1 commit(s) not on main)",
                       status)
         self.ap_sh("pushcopy", "off")
         self.assertIn("from the checkout (pushcopy is off)", self.ap_sh("status").stdout)
