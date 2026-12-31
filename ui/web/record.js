@@ -148,7 +148,7 @@ function past(first) {
 }
 function how() {
   return [...(view.older ? [el('p', '', view.older)] : []), el('p', '', 'An estimate is made before the work begins, and every one is kept: when a task is estimated again, the last one counts. Once the task is finished, what it used is set beside it.'),
-    el('p', '', chosen.what === 'units' ? '1 unit costs as much as a million fresh input tokens.' : 'Working time is a model or its tools at work, not the time until it is done. It is a rough figure.')];
+    el('p', '', chosen.what === 'units' ? '1 unit is as much as a million fresh input tokens.' : 'Working time is a model or its tools at work, not the time until it is done. It is a rough figure.')];
 }
 function rest(first) {
   const row = (key, name, says, fill) => unfold(key, isOpen(key), press(key, isOpen(key), () => redraw('#tr-more', () => rest(first))), name, says, fill);

@@ -219,7 +219,7 @@ function rest(v) {
   p.id = 'es-more';
   row('trust', 'How far can I trust it?', () => trust(v));
   row('jobs', 'Which model does which job?', () => jobs(v), folds.jobs ?? Object.keys(s.models).length > 0);
-  row('how', 'How it was worked out', () => [el('p', '', v.yard), el('p', '', '1 unit costs as much as a million fresh input tokens. Working time is a model or its tools at work, not the time until it is done.')]);
+  row('how', 'How it was worked out', () => [el('p', '', v.yard), el('p', '', '1 unit is as much as a million fresh input tokens. Working time is a model or its tools at work, not the time until it is done.')]);
   row('money', 'In dollars', () => [el('p', '', v.money.text)]);
   return p;
 }

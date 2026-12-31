@@ -249,7 +249,7 @@ class Driven(unittest.TestCase):
         self.assertRegex(self.got["answer"], r"Its test on past runs of \d+ tasks failed")
         self.assertLess(self.got["folded"]["words"], 250)
         self.assertEqual(self.got["focus"], "money")
-        self.assertIn("1 unit costs as much as a million fresh input tokens.", self.got["how"])
+        self.assertIn("1 unit is as much as a million fresh input tokens.", self.got["how"])
 
     def test_back_brings_the_open_rows_and_a_new_visit_has_them_shut(self):
         self.assertEqual(self.got["brought"], ["group:state", "group:screens", "trust", "jobs", "how", "money"])

@@ -138,7 +138,7 @@ function rest() {
   p.id = 'md-more';
   if (s) p.append(...row('sure', 'How sure is this?', s.says, () => { const ul = el('ul'); ul.append(...s.notes.map(n => el('li', '', n))); return [el('p', '', s.text), table(s.heads, s.rows, 'md-need'), el('h4', '', 'What it leaves open'), ul]; }));
   if (g) p.append(...row('grades', g.title, g.brief, () => [el('p', '', g.says), ...(g.helps ? [el('p', '', g.helps)] : []), ...(g.rows.length ? [table(['As first graded', 'Now'], g.rows.map(r => ({ name: r.name, cells: [r.was, r.now] })), 'md-was')] : [])]));
-  p.append(...row('counted', 'How it is counted', chosen.what === 'units' ? 'Units are work, not a price' : 'Work without the waiting', () => [el('p', '', (chosen.what === 'units' ? 'Units weigh tokens the same way for every model: 1 unit is as much as a million fresh input tokens. They are not a price. ' : 'Working time is a model or its tools at work, without waiting. ')
+  p.append(...row('counted', 'How it is counted', chosen.what === 'units' ? 'A passed result pays for the failed tries too' : 'Work without the waiting', () => [el('p', '', (chosen.what === 'units' ? 'Units weigh tokens the same way for every model: 1 unit is as much as a million fresh input tokens. They are not a price. ' : 'Working time is a model or its tools at work, without waiting. ')
     + 'A passed result pays for the failed tries too.')]));
   if (m) p.append(...row('money', 'In dollars', m.brief, () => [...(m.says ? [el('p', '', m.says)] : []), table(m.heads, m.rows, 'md-paid'), ...(m.jump ? [el('p', '', m.jump)] : []), el('p', 'mut', 'For one passed result of these small tasks, at API prices: it measures use and is no bill.')]));
   return p;

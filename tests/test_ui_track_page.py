@@ -205,6 +205,10 @@ class List(Page):
         none = self.view(story("A-1", 1.6, jobs={"plan": .4, "build": 1.2}, mid=2.0))["list"][0]
         self.assertEqual(none["why"], "No fixing, 0.6 units expected.")
 
+    def test_a_little_is_not_nothing(self):
+        got = self.view(story("A-1", .4, jobs={"build": .02}))["list"][0]
+        self.assertEqual(got["why"], "Below its range. Building took under 0.1 units, 2.4 expected.")
+
     def test_the_scale_holds_every_range_and_a_far_one_stands_at_its_edge(self):
         got = self.view(*SIX)
         self.assertAlmostEqual(got["top"], 3.0 * 1.06)

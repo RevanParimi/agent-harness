@@ -9,8 +9,9 @@
   const SAME = .05;                        // this near to the middle it came out as estimated
   const FAR = 4, AIR = 1.06;               // the scale follows a story up to this many times its middle; one past it stands at the edge
   const GROUPS = ['points', 'lane'], LANE = ['decision', 'light', 'unknown'];
+  const tiny = v => v > 0 && v < .05;        // "0.0 units" would read as nothing used, which is said as "none"
   const WHAT = {
-    units: { say: E.units, short: E.units, bare: E.num, range: E.unitRange, did: 'used', past: 'used more than' },
+    units: { say: E.units, short: v => tiny(v) ? 'under 0.1 units' : E.units(v), bare: v => tiny(v) ? 'under 0.1' : E.num(v), range: E.unitRange, did: 'used', past: 'used more than' },
     hours: { say: E.hours, short: E.brief, bare: E.brief, range: E.hourRange, did: 'took', past: 'took longer than' },
   };
   /* where the judged ones came out, the misses first; `none`: its estimate had no range */
