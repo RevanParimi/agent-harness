@@ -1,4 +1,4 @@
-"""The Tasks page driven in a browser (SCR-6): the plan in one card, what waits as a line, its lists beside the page, one task, the three lists, the filter, a phone's sheet, and Back.
+"""The Tasks page driven in a browser (SCR-6, EASE-4): the plan in one card, what waits as a line, its lists beside the page, one task on a screen of its own, the three lists, the filter, a phone's sheet, and Back.
 An invented plan and log, the real server, headless Chromium. Skipped where Playwright is not installed.
 """
 from __future__ import annotations
@@ -99,7 +99,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.mine = [await text(p, '#detail h2'), await texts(p, '#detail .tk')];
   // from a task of the list Back leads to the list, at that row, and then to the page
   await click(p, '#detail [data-k="check:EYES-1:OLD-20"]');
-  await p.waitForSelector('#detail .record, #detail h3');
+  await p.waitForSelector('.screen .srow');
   out.inner = [await text(p, '#detail .dx'), await text(p, '#detail h2')];
   await click(p, '#detail .dx');
   out.inner.push(await text(p, '#detail h2'), await focus(p));
@@ -123,32 +123,82 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '[data-k="day:later"]');
   out.allChecks = [await text(p, '#detail h2'), await p.locator('#detail .tk').count()];
 
+  // the menu's last entry is in sight on a computer, whatever runs
+  out.menu = await p.evaluate(() => { document.querySelector('#run').innerHTML = '<strong>12 sessions running</strong>'; const a = document.querySelector('.aside-link').getBoundingClientRect(), r = document.querySelector('#run').getBoundingClientRect(); return a.bottom <= r.top + 1; });
   const gone = p.locator('[data-k="check:GONE-1-W1"]'), high = () => gone.evaluate(e => e.offsetHeight), before = await high();
   await gone.click();
   out.gone = [before < 110, await high() > before, await text(p, '#detail h2')];
   await p.keyboard.press('Escape');
 
-  // 2. one task beside the page, from it to another, and shut with the focus back where it was
+  // 2. one task on its own screen over the page: at once what counts, the rest behind a press, one part at a time
+  const stands = p => p.waitForFunction(() => document.querySelector('.screen .srow') && !/Reading…/.test(document.querySelector('#detail').innerText));
+  const press = async (p, id) => { await p.locator(`[data-k="part:${id}"]`).click(); await p.waitForTimeout(60); };
+  const bodies = p => p.locator('.sbody').count();
   await click(p, '[data-k="now:WEB-1"]');
-  await p.waitForSelector('#detail h2');
+  await stands(p);
   // a mouse that opens a task gets no ring on the first button of what it opened
   out.ring = await p.evaluate(() => [document.activeElement.className, document.activeElement.matches(':focus-visible')]);
-  out.task = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await p.locator('#detail .record li').count(), await p.locator('#detail .go').evaluateAll(all => all.map(a => a.getAttribute('href'))),
-    await p.locator('#detail .go').evaluateAll(all => { const [a, b] = all.map(e => e.getBoundingClientRect()); return b.left - a.right >= 16 || b.top >= a.bottom; })];
+  out.task = [at(p), await text(p, '#detail h2'), await text(p, '.snow'), await text(p, '.snext'), await texts(p, '.steps li'), await texts(p, '.srow'), await bodies(p)];
+  out.box = await p.evaluate(() => { const r = document.querySelector('#detail').getBoundingClientRect(), d = document.querySelector('#detail'); return [r.width > 900 && r.left > 100 && innerWidth - r.right > 100, d.scrollHeight <= d.clientHeight, document.querySelector('#main').inert, document.querySelector('#side').inert, document.querySelector('#scrim').checkVisibility()]; });
+  await press(p, 'history');
+  out.parts = [[await bodies(p), await p.locator('#detail .record li').count()]];
+  await p.locator('#detail [data-k="d:record"]').click();
+  out.parts.push([await bodies(p), await p.locator('#detail .record li').count()]);
+  const place = id => p.locator(`[data-k="part:${id}"]`).evaluate(e => Math.round(e.getBoundingClientRect().top));
+  await press(p, 'story');
+  out.parts.push([await bodies(p), await texts(p, '.sbody h3')]);
+  await press(p, 'yours');
+  out.parts.push([await bodies(p), await texts(p, '.sbody h3'), await texts(p, '.sbody li')]);
+  await press(p, 'yours');
+  out.parts.push(await bodies(p));
+  await press(p, 'proof');
+  out.proofPart = [await texts(p, '.sbody .proof h3 span'), await p.locator('.sbody .go').evaluateAll(all => all.map(a => a.getAttribute('href')))];
   out.taskHtml = await p.locator('#detail li i, #detail h2 b').count();
+  // loaded again, the address opens it again; its way out then leads to the page
+  await p.reload(); await ready(p); await stands(p);
+  out.reload = [at(p), await text(p, '#detail h2')];
+  // to another task and back, by the button and by the browser's own Back
+  await press(p, 'around');
   await click(p, '#detail [data-k="near:WEB-15"]');
-  await p.waitForSelector('#detail h2');
-  out.hop = [await text(p, '#detail h2'), await text(p, '#detail .words'), await texts(p, '#detail .near .name')];
-  await p.keyboard.press('Escape');
-  out.shut = [await p.locator('#detail').isHidden(), await focus(p)];
+  await stands(p);
+  out.hop = [at(p), await text(p, '#detail h2'), await text(p, '.snow'), await text(p, '#detail .dx')];
+  await press(p, 'around');
+  out.hop.push(await texts(p, '#detail .near .name'));
+  await p.goBack(); await ready(p); await stands(p);
+  out.hopBack = [at(p), await text(p, '#detail h2'), await texts(p, '.sbody h3'), await focus(p)];
+  await p.goBack(); await ready(p);
+  out.shut = [await p.locator('#detail').isHidden(), at(p), await focus(p), await p.evaluate(() => document.querySelector('#main').inert)];
+  // the same by Escape, and by a press beside the window
+  for (const way of [() => p.keyboard.press('Escape'), () => p.mouse.click(30, 450)]) {
+    await click(p, '[data-k="now:WEB-1"]');
+    await stands(p);
+    await way(); await ready(p);
+    out.shut.push(await p.locator('#detail').isHidden(), at(p), await focus(p));
+  }
+  // the next and the one before it: by arrow, by key; ten steps are one Back, and the open part stays open
   await click(p, '[data-k="now:WEB-1"]');
-  await p.waitForSelector('#detail .go');
+  await stands(p);
+  await press(p, 'story');
+  out.turn = [await p.locator('[data-k="d:before"]').isDisabled(), await p.locator('[data-k="d:after"]').getAttribute('aria-label')];
+  await click(p, '[data-k="d:after"]'); await stands(p);
+  out.turn.push(at(p), await text(p, '#detail h2'), await focus(p));
+  await p.keyboard.press('ArrowRight'); await ready(p); await stands(p);
+  out.turn.push(at(p));
+  await p.keyboard.press('ArrowLeft'); await ready(p); await stands(p);
+  await p.keyboard.press('ArrowLeft'); await ready(p); await stands(p);
+  out.turn.push(at(p), await texts(p, '.srow[aria-expanded=true] b'), await focus(p));
+  await p.goBack(); await ready(p);
+  out.turn.push(await p.locator('#detail').isHidden(), at(p));
+
+  // to a page it leads to, and Back to the part that was open
+  await click(p, '[data-k="now:WEB-1"]');
+  await stands(p);
+  await press(p, 'runs');
   await click(p, '#detail .go[href^="cost"]');
   out.cost = at(p);
   await p.goBack(); await ready(p);
-  // Back leads to the task as it was left: open, as far down, on the link that led away
   await p.waitForSelector('#detail .go');
-  out.costBack = [at(p), await text(p, 'h1') === out.head[0], await text(p, '#detail h2'), await focus(p), await p.locator('#detail .go').first().evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })];
+  out.costBack = [at(p), await text(p, 'h1') === out.head[0], await text(p, '#detail h2'), await focus(p), await p.locator('#detail .go[href^="cost"]').evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })];
   await click(p, '#detail .dx');
   out.costBack.push(await p.locator('#detail').isHidden(), await focus(p));
   // shut before the page is left, it stays shut; a list left open is open again
@@ -163,9 +213,11 @@ const base = process.argv[1], out = {}, errors = [];
 
   await click(p, '[data-k=mine]');
   await click(p, '[data-k="check:EYES-2:OLD-20"]');
-  await p.waitForSelector('#detail h3');
-  out.todo = await texts(p, '#detail h3');
-  await p.keyboard.press('Escape');
+  await stands(p);
+  out.todo = [await text(p, '.snext'), (await texts(p, '.srow'))[1]];
+  await press(p, 'yours');
+  out.todo.push((await texts(p, '.sbody h3'))[0]);
+  await p.keyboard.press('Escape'); await ready(p);
   await p.keyboard.press('Escape');
 
   // 3. the other lists, more of them, and Back brings the list that was open
@@ -203,9 +255,10 @@ const base = process.argv[1], out = {}, errors = [];
   await ready(p);
   out.chain = [await texts(p, '#waiting h3'), await texts(p, '#waiting .tk')];
   await click(p, '#waiting .tk');
-  await p.waitForSelector('#detail h3');
+  await stands(p);
+  await press(p, 'around');
   out.chain.push(await texts(p, '#detail .words'));
-  await p.keyboard.press('Escape');
+  await p.keyboard.press('Escape'); await ready(p);
   await click(p, '.clear');
   await p.context().close();
 
@@ -228,22 +281,34 @@ const base = process.argv[1], out = {}, errors = [];
   const seenTitle = p => p.locator('#word .t').evaluate(e => e.offsetWidth > 1);
   out.title = await seenTitle(p);
   await click(p, '[data-k="next:API-3"]');
-  await p.waitForSelector('#detail h2');
-  out.sheet = [await text(p, '#detail h2'), await p.evaluate(() => document.querySelector('#main').inert)];
-  await p.goBack(); await p.waitForTimeout(200);
+  await stands(p);
+  out.sheet = [await text(p, '#detail h2'), await p.evaluate(() => document.querySelector('#main').inert), await p.evaluate(() => { const d = document.querySelector('#detail'), r = d.getBoundingClientRect(); return [r.top, r.left, r.width, r.height, d.scrollWidth <= d.clientWidth]; })];
+  // a pressed row stays under the finger when the part above it shuts, and what it opened is in sight
+  await press(p, 'story');
+  const lie = () => p.locator('[data-k="part:around"]').evaluate(e => Math.round(e.getBoundingClientRect().top)), was = await lie();
+  await press(p, 'around');
+  out.held2 = [Math.abs(await lie() - was) <= 1 || await lie() < was, await p.locator('.sbody').evaluate(e => { const r = e.getBoundingClientRect(), f = document.querySelector('.dtop').getBoundingClientRect(); return r.top >= 0 && r.bottom <= f.top + 1; })];
+  // a finger's swipe goes to the next one; one that goes down does not
+  const swipe = (x1, y1, x2, y2) => p.evaluate(([x1, y1, x2, y2]) => { const d = document.querySelector('#detail'), t = (x, y) => new Touch({ identifier: 1, target: d, clientX: x, clientY: y });
+    d.dispatchEvent(new TouchEvent('touchstart', { touches: [t(x1, y1)], changedTouches: [t(x1, y1)] })); d.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t(x2, y2)] })); }, [x1, y1, x2, y2]);
+  out.swipe = [];
+  for (const way of [[300, 300, 260, 600], [385, 300, 200, 300], [300, 300, 200, 310], [100, 300, 220, 310]]) { await swipe(...way); await ready(p); out.swipe.push(at(p)); }
+  await stands(p);
+  await p.goBack(); await ready(p); await p.waitForTimeout(200);
   out.sheetShut = [await p.locator('#detail').isHidden(), at(p), await focus(p)];
   await click(p, '[data-k=mine]');
   await click(p, '#detail [data-k="check:EYES-1:OLD-20"]');
-  await p.waitForSelector('#detail h3');
-  await p.goBack(); await p.waitForTimeout(200);
+  await stands(p);
+  await p.goBack(); await ready(p); await p.waitForTimeout(200);
   out.levels = [await text(p, '#detail h2')];
   await p.goBack(); await p.waitForTimeout(200);
   out.levels.push(await p.locator('#detail').isHidden(), at(p));
   // from a task of a list to its tokens and back: the task, then the list, then the page, with no step added on the way
   await click(p, '[data-k=mine]');
   await click(p, '#detail [data-k="check:EYES-1:OLD-20"]');
-  await p.waitForSelector('#detail .go');
-  await click(p, '#detail .go[href^="cost"]');
+  await stands(p);
+  await press(p, 'proof');
+  await click(p, '#detail .go[href^="proof"]');
   out.away = [at(p)];
   await p.evaluate(() => { window.added = 0; const was = history.pushState; history.pushState = function (...a) { window.added++; return was.apply(this, a); }; });
   await p.goBack(); await ready(p);
@@ -257,22 +322,24 @@ const base = process.argv[1], out = {}, errors = [];
   out.proof = [];
   for (const back of [() => p.goBack(), () => p.locator('#detail .dx').click()]) {
     await click(p, '[data-k="now:WEB-1"]');
-    await p.waitForSelector('#detail .go');
+    await stands(p);
+    await press(p, 'proof');
     await click(p, '#detail .go[href^="proof"]');
     await p.waitForSelector('#detail.slip h2'); await p.waitForTimeout(200);
     out.proof.push(at(p), await text(p, '#detail .dx'));
     await back(); await ready(p);
     await p.waitForSelector('#detail .go[href^="proof"]');
     out.proof.push(at(p), await text(p, '#detail h2'));
-    await p.goBack(); await p.waitForTimeout(200);
+    await p.goBack(); await ready(p); await p.waitForTimeout(200);
     out.proof.push(await p.locator('#detail').isHidden());
   }
-  // Forward to what was left open there opens nothing, and the next thing opened is again shut by one Back
-  await p.goForward(); await p.waitForTimeout(200);
+  // Forward leads to the task again, as it has an address, and one Back shuts it
+  await p.goForward(); await ready(p); await p.waitForTimeout(200);
   out.on = [await p.locator('#detail').isHidden(), at(p)];
+  await p.goBack(); await ready(p); await p.waitForTimeout(200);
   await click(p, '[data-k="next:API-3"]');
   await p.waitForSelector('#detail h2');
-  await p.goBack(); await p.waitForTimeout(200);
+  await p.goBack(); await ready(p); await p.waitForTimeout(200);
   out.on.push(await p.locator('#detail').isHidden(), at(p));
   await click(p, '.pf');
   await p.fill('.find', 'blue');
@@ -284,11 +351,31 @@ const base = process.argv[1], out = {}, errors = [];
   await p.evaluate(() => Shell.go('tasks')); await ready(p);
   await click(p, '[data-k="next:API-3"]');
   await p.waitForSelector('#detail h2');
-  await p.goBack(); await p.waitForTimeout(200);
+  await p.goBack(); await ready(p); await p.waitForTimeout(200);
   await p.goBack(); await ready(p);
   out.shutStays = [at(p)];
   await p.goForward(); await ready(p); await p.waitForTimeout(200);
   out.shutStays.push(at(p), await p.locator('#detail').isHidden());
+  await p.context().close();
+  // come by its address, on a phone and on a computer: the task, then the page; Back leads out of it. One that is not there says so
+  out.shared = [];
+  for (const [w, h] of [[390, 844], [1440, 900]]) {
+    p = await open('tasks?task=WEB-1', w, h);
+    await stands(p);
+    out.shared.push([await text(p, '#detail h2'), await text(p, '#detail .dx')]);
+    await click(p, '#detail .dx'); await p.waitForTimeout(200);
+    out.shared.push([await p.locator('#detail').isHidden(), at(p), await p.locator('#queue').count()]);
+    await p.context().close();
+  }
+  p = await open('tasks?task=NONE-1');
+  out.shared.push(await text(p, '#detail .mut'));
+  await p.context().close();
+  // its receipt cannot be read: the task stands, and says so
+  p = await open('tasks');
+  await p.route('**/receipt.json*', r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The receipt cannot be worked out."}' }));
+  await click(p, '[data-k="now:WEB-1"]');
+  await stands(p);
+  out.unread = [await text(p, '.snow'), (await texts(p, '.steps li'))[3], (await texts(p, '.srow')).slice(2, 4)];
   await p.context().close();
   // what comes next is read without scrolling, on a small phone too
   out.fold = [];
@@ -404,7 +491,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["levels"], [name, True, "tasks"])             # a phone's Back goes the same way
 
     def test_the_owners_check_is_the_first_thing_in_its_task(self):
-        self.assertEqual(self.got["todo"][0], "Your check, EYES-2")
+        self.assertEqual(self.got["todo"], ["Your check: Needs eyes, the owner: the button is blue.", "Your decisions 2 asked of you", "Your check, EYES-2"])
+        self.assertTrue(self.got["menu"])
         self.assertEqual(self.got["title"], [False, True])            # a phone says "Needs you" when the headline does not
 
     def test_what_waits_stands_by_what_it_waits_for_and_a_set_day_says_why(self):
@@ -429,16 +517,34 @@ class Browser(unittest.TestCase):
         self.assertGreater(self.got["note"][1], 300)
         self.assertEqual(self.got["gone"], [True, True, "Checks later, or no day"])        # cut at three lines, whole after a press, and no task opens
 
-    def test_one_task_is_read_beside_the_page_and_leads_to_the_next(self):
-        name, parts, record, ways, apart = self.got["task"]
-        self.assertEqual((name, record, ways), ("Keep the menu from <b>jumping</b>", 8, ["proof?task=WEB-1", "cost?task=WEB-1"]))
-        self.assertTrue(apart)
+    def test_a_task_has_a_screen_that_says_at_once_what_counts_and_opens_one_part_at_a_time(self):
+        name = "Keep the menu from <b>jumping</b>"
+        where, title, now, then, steps, rows, bodies = self.got["task"]
+        self.assertEqual((where, title, now, then, bodies), ("tasks?task=WEB-1", name, "Tue 10 Mar 2099 11:30: <b>built</b>, review owed.", "After that: its fresh review.", 0))
+        self.assertEqual([s.split()[0] for s in steps], ["Planned", "Built", "Reviewed", "Pushed", "Seen"])
+        self.assertEqual([rows[0], rows[1], rows[4], rows[5]], ["Its story What was asked and what was done", "Your decisions 1 on record", "What waits for it 1 task", "Its history 12 entries, the last on 9 Mar 2027"])
+        self.assertEqual(self.got["box"], [True] * 5)             # over the page, whole without scrolling, the page and the menu wait behind it
         self.assertEqual(self.got["ring"], ["dx", False])
-        self.assertEqual(parts, ["These wait for it", "Where it came from", "What you decided", "What the planning file recorded"])
-        self.assertEqual(self.got["hop"], ["Title of WEB-15", "Comes after WEB-1 and API-3, while one of them can run.", ["Keep the menu from <b>jumping</b>", "Title of API-3"]])
-        self.assertEqual(self.got["shut"], [True, "now:WEB-1"])
-        self.assertEqual((self.got["cost"], self.got["costBack"]), ("cost?task=WEB-1", ["tasks", True, "Keep the menu from <b>jumping</b>", "d:cost", True, True, "now:WEB-1"]))
+        self.assertEqual(self.got["parts"], [[1, 8], [1, 12], [1, ["What was done last", "How far it is, by its newest summary", "Where it came from"]], [1, ["What you decided"], ["Blue, not red."]], 0])
+        self.assertEqual(self.got["proofPart"], [["Tests", "Review", "Pushed", "Seen live"], ["proof?task=WEB-1"]])
+
+    def test_its_address_opens_it_again_and_back_shuts_it_on_a_computer_too(self):
+        name = "Keep the menu from <b>jumping</b>"
+        self.assertEqual(self.got["reload"], ["tasks?task=WEB-1", name])
+        self.assertEqual(self.got["hop"], ["tasks?task=WEB-15", "Title of WEB-15", "Comes after WEB-1 and API-3, while one of them can run.", "Back to WEB-1", [name, "Title of API-3"]])
+        self.assertEqual(self.got["hopBack"], ["tasks?task=WEB-1", name, ["These wait for it"], "near:WEB-15"])
+        self.assertEqual(self.got["shut"], [True, "tasks", "now:WEB-1", False] + [True, "tasks", "now:WEB-1"] * 2)
+        self.assertEqual(self.got["shared"], [[name, "Back to the tasks"], [True, "tasks", 1]] * 2 + ["“NONE-1” is not in the planning file."])
+
+    def test_the_next_task_and_the_one_before_by_arrow_and_key(self):
+        self.assertEqual(self.got["turn"], [True, "After it: Title of API-3", "tasks?task=API-3", "Title of API-3", "d:after", "tasks?task=WEB-2", "tasks?task=WEB-1", ["Its story"], "d:back", True, "tasks"])
+
+    def test_from_a_task_to_its_tokens_and_back_to_the_part_that_was_open(self):
+        self.assertEqual((self.got["cost"], self.got["costBack"]), ("cost?task=WEB-1", ["tasks?task=WEB-1", True, "Keep the menu from <b>jumping</b>", "d:cost", True, True, "now:WEB-1"]))
         self.assertEqual(self.got["leftShut"], [True, "Waits for: a set day"])
+
+    def test_a_receipt_that_cannot_be_read_leaves_the_rest_standing(self):
+        self.assertEqual(self.got["unread"], ["Tue 10 Mar 2099 11:30: <b>built</b>, review owed.", "Pushed not read", ["Its proof The receipt cannot be worked out.", "Its sessions and tokens The receipt cannot be worked out."]])
 
     def test_the_other_lists_and_back(self):
         self.assertEqual(self.got["done"], [20, ["Finished part 9 OLD-9 · P2 Live check failed", "Finished part 0 OLD-0 · P2 · Seen working live"], ["Live check failed"]])
@@ -457,15 +563,17 @@ class Browser(unittest.TestCase):
 
     def test_a_phone_has_the_plan_in_order_and_one_task_in_a_sheet(self):
         self.assertEqual(self.got["order"], sorted(self.got["order"]))
-        self.assertEqual(self.got["sheet"], ["Title of API-3", True])
+        self.assertEqual(self.got["sheet"], ["Title of API-3", True, [0, 0, 390, 844, True]])          # the whole screen
+        self.assertEqual(self.got["held2"], [True, True])
+        self.assertEqual(self.got["swipe"], ["tasks?task=API-3", "tasks?task=API-3", "tasks?task=WEB-2", "tasks?task=API-3"])
         self.assertEqual(self.got["sheetShut"], [True, "tasks", "next:API-3"])
         self.assertEqual(self.got["show"], "Show 3 open tasks")
 
     def test_a_phones_back_from_a_tasks_tokens_goes_through_the_task_and_its_list(self):
-        self.assertEqual(self.got["away"], ["cost?task=OLD-20", "Finished part 20", [2, True], "Only you can make these checks", True, "tasks", 0])
+        self.assertEqual(self.got["away"], ["proof?task=OLD-20", "Finished part 20", [2, True], "Only you can make these checks", True, "tasks", 0])
         name = "Keep the menu from <b>jumping</b>"
-        self.assertEqual(self.got["proof"], ["proof?task=WEB-1", "Back to the task", "tasks", name, True] * 2)
-        self.assertEqual(self.got["on"], [True, "tasks", True, "tasks"])
+        self.assertEqual(self.got["proof"], ["proof?task=WEB-1", "Back to the task", "tasks?task=WEB-1", name, True] * 2)
+        self.assertEqual(self.got["on"], [False, "tasks?task=WEB-1", True, "tasks"])
         self.assertEqual(self.got["shutStays"], ["sessions", "tasks", True])
 
     def test_a_tasks_name_in_the_headline_stays_on_one_line(self):

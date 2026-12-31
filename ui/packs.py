@@ -26,7 +26,8 @@ from urllib.parse import parse_qs
 SCRIPT = re.compile(r'<script src="([\w.-]+\.js)"></script>\n?')
 INLINE = re.compile(r"<script>(.*?)</script>", re.S)
 GIVES = re.compile(r"\broot\.([A-Z]\w*) = \w+;")
-LEANS = re.compile(r"(?:\broot\.|= |, |\()((?:[A-Z]\w*)?Logic)\b|\b((?:[A-Z]\w*)?Logic)\.")
+LEANS = re.compile(r"(?:\broot\.|= |, |\()((?:[A-Z]\w*)?Logic)\b|\b((?:[A-Z]\w*)?Logic|Receipt|Screen)\.")
+SOME = ("receipt.js", "screen.js")         # parts of some pages only: they come with a page that leans on them, as the …Logic scripts do
 # what each page reads first, so that the reading is asked for before its scripts are here; one that does not fit is only asked for again
 READS = {"tonight": "night", "sessions": "sessions", "cost": "cost", "decisions": "decisions", "trends": "sessions", "tasks": "plan", "proof": "receipts",
          "health": "health", "alerts": "alerts", "rules": "rules", "points": "points", "estimate": "queue", "models": "models", "record": "record"}
@@ -91,7 +92,7 @@ class Packs:
         every = self.scripts("index.html")
         gives = {g: name for name in every for g in GIVES.findall(self.text(name))}
         own = {p: [n for n in every if n == f"{p}.js"] for p in READS}
-        others = {n for p, names in own.items() if p != page for n in names} | {n for n in every if n.endswith("logic.js")}
+        others = {n for p, names in own.items() if p != page for n in names} | {n for n in every if n.endswith("logic.js") or n in SOME}
         want = [n for n in every if n not in others]              # the shared parts, and this page's own
         for name in want:                                         # it grows while it is walked
             for found in LEANS.findall(self.text(name)):

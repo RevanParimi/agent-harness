@@ -1,0 +1,170 @@
+"""What a task's own screen says at once and behind each press (EASE-4): ui/web/screenlogic.js, run in node on what plan.py makes of an invented plan."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "ui"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import plan  # noqa: E402
+from test_ui_plan import state, task  # noqa: E402
+from test_ui_tasks_page import NOW, data  # noqa: E402
+
+RUN = """const L = require(process.argv[1] + 'tasklogic.js'), S = require(process.argv[1] + 'screenlogic.js');
+const { plan, id, receipt, one } = JSON.parse(require('fs').readFileSync(0, 'utf8')), v = L.view(plan, null, 'plan');
+process.stdout.write(JSON.stringify(S.task(v.all.find(t => t.id === id), one, receipt, v)));"""
+WEB = str(ROOT / "ui" / "web") + "/"
+LONG = "The first word of a very long reason that goes on " + "and on " * 60 + "to its end."
+
+
+def receipt(state="open", **checks):
+    levels = {"tests": ("proven", "good"), "review": ("accepted", "good"), "push": ("pushed", "good"), "live": ("waits", "open")}
+    got = {k: {"state": s, "level": lv} for k, (s, lv) in {**levels, **checks}.items()}
+    got["push"].update(at="2027-03-09T08:00:00Z", by=None)
+    return {"id": "WEB-1", "state": state, "checks": got, "tokens": 49721413, "sessions": 6, "runs": [], "criteria": ["one", "two"], "made": {"items": ["x"]}, "led_to": [], "at": "2027-03-09T08:00:00Z", "commits": [{"id": "a"}], "shared": False}
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Screen(unittest.TestCase):
+    def say(self, *tasks, got=None, ident="WEB-1", ends=None, bare=False, **more):
+        of = state(*tasks, **more)
+        whole = data(of)
+        if ends:
+            next(t for t in whole["tasks"] if t["id"] == ident)["ends"] = {"text": ends, "at": "2027-03-10T04:00:00Z"}
+        folder = self.enterContext(__import__("tempfile").TemporaryDirectory())
+        path = Path(folder) / "STATE.json"
+        path.write_text(json.dumps(of))
+        one = None if bare else plan.task_data(path, ident, NOW)
+        run = subprocess.run(["node", "-e", RUN, WEB], input=json.dumps({"plan": whole, "id": ident, "receipt": got, "one": one}), capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def steps(self, got):
+        return [(s["id"], s["level"], s["says"]) for s in got["steps"]]
+
+    def part(self, got, ident):
+        return next(p for p in got["parts"] if p["id"] == ident)
+
+
+class AtOnce(Screen):
+    def test_one_in_progress_says_how_far_it_is_and_what_comes_after(self):
+        got = self.say(task("WEB-1", "in_progress", lane="decision path"), ends="in progress, built, checks owed")
+        self.assertEqual((got["now"], got["next"]), ("Wed 10 Mar 09:30: Built, checks owed.", "After that: its fresh review."))
+        self.assertEqual(self.say(task("WEB-1", "in_progress", lane="light"))["next"], "After that: the next push.")
+
+    def test_with_no_summary_the_newest_line_of_the_record_stands_there_or_else_that_it_is_in_progress(self):
+        got = self.say(task("WEB-1", "in_progress"), history=[{"date": "2027-03-09", "event": "WEB-1 (autopilot 0309-1000-p1): the button is blue."}])
+        self.assertEqual(got["now"], "Tue 9 Mar: The button is blue.")
+        self.assertEqual(self.say(task("WEB-1", "in_progress"))["now"], "It is in progress; how far is not recorded.")
+
+    def test_what_waits_says_for_what(self):
+        self.assertEqual(self.say(task("WEB-1", needs=["WEB-2"]), task("WEB-2"))["now"], "Needs WEB-2, which can start now.")
+        got = self.say(task("WEB-1", "blocked", blocked_reason="Not before 11 Mar 2027 06:30 IST (the owner). Then it runs."))
+        self.assertEqual((got["now"], got["next"]), ("Held until Thu 11 Mar 06:30.", "Not before 11 Mar 2027 06:30 IST (the owner)."))
+
+    def test_a_background_run_says_when_it_is_looked_at_again(self):
+        got = self.say(task("WEB-1", "in_progress", waits_for_run={"look_at": "2027-03-11 09:00", "done_file": "/nowhere/done"}))
+        self.assertEqual((got["now"], got["next"]), ("A background run is still going.", "It is looked at again on Thu 11 Mar 09:00."))
+        self.assertEqual(self.steps(got)[1], ("built", "is", "under way"))
+
+    def test_what_waits_for_the_owner_says_what_is_asked(self):
+        got = self.say(task("WEB-1", "blocked", blocked_reason="Waits for the owner's word on blue. Dark or light?"))
+        self.assertEqual((got["now"], got["next"], got["asks"]), ("It waits for your word.", "Waits for the owner's word on blue.", True))
+        self.assertEqual(self.part(got, "yours")["says"], "1 asked of you")
+
+    def test_the_owners_own_live_check_is_said_at_once_also_when_the_task_is_done(self):
+        got = self.say(task("WEB-1", "done"), got=receipt(), pending_production_checks=[{"id": "W", "story": "WEB-1", "status": "pending", "check": "Needs eyes, the owner: is it blue? Look at both.", "due_ist": "deadline Thu 18 Mar 2027"}])
+        self.assertEqual((got["next"], got["asks"]), ("Your check: Needs eyes, the owner: is it blue?", True))
+
+    def test_a_long_reason_is_cut_at_a_word_and_stands_whole_behind_its_press(self):
+        got = self.say(task("WEB-1", "blocked", blocked_reason=LONG))
+        self.assertTrue(got["now"].endswith("…"), got["now"])
+        self.assertLessEqual(len(got["now"].split()), 26)
+        self.assertEqual(got["whole"]["reason"], LONG)
+
+    def test_what_is_not_begun_done_or_set_aside(self):
+        self.assertEqual(self.say(task("WEB-1"))["now"], "It should come next.")
+        self.assertEqual(self.say(task("WEB-2"), task("WEB-1"))["now"], "It can start now.")
+        self.assertEqual(self.say(task("WEB-1", scope="paused"))["now"], "It was set aside, so it is not in the order of work.")
+        got = self.say(task("WEB-1", "done"), got=receipt())
+        self.assertEqual((got["now"], got["facts"]), ("No gap so far. Still to come: its live check.", "WEB-1 · P2 · finished 9 Mar"))
+        self.assertEqual(self.say(task("WEB-1", "done"), got=receipt("whole", live=("seen", "good")))["now"], "All its proof is on record.")
+
+    def test_a_done_task_names_the_last_day_of_the_check_that_is_to_come(self):
+        got = self.say(task("WEB-1", "done"), got=receipt(), pending_production_checks=[{"id": "W", "story": "WEB-1", "status": "pending", "check": "Read it.", "due_ist": "deadline Thu 18 Mar 2027"}])
+        self.assertEqual(got["next"], "Live check: last day Thu 18 Mar.")
+
+    def test_the_first_view_is_short_whatever_the_task(self):
+        got = self.say(task("WEB-1", "in_progress", title="A title of ten words that goes on to its end", lane="decision path", origin=LONG, sequencing_note=LONG, owner_decisions=[LONG] * 3, points=5), got=receipt("doing"), ends=LONG,
+                       history=[{"date": "2027-03-09", "event": "WEB-1: " + LONG}] * 14)
+        seen = " ".join([got["badge"][1], got["title"], got["facts"], got["now"], got["next"], *(f"{s['name']} {s['says']}" for s in got["steps"]), *(f"{p['name']} {p['says']}" for p in got["parts"])])
+        self.assertLessEqual(len([w for w in seen.split() if any(c.isalnum() for c in w)]), 112)          # and 8 words on its buttons
+
+
+class Steps(Screen):
+    def test_a_done_task(self):
+        got = self.say(task("WEB-1", "done"), got=receipt(live=("failed", "gap")))
+        self.assertEqual(self.steps(got), [("planned", "ok", ""), ("built", "ok", ""), ("reviewed", "ok", "accepted"), ("pushed", "ok", "9 Mar"), ("live", "gap", "failed")])
+
+    def test_what_is_out_of_an_unfinished_task_is_so_far_never_done(self):
+        got = self.say(task("WEB-1", "in_progress", lane="light"), got=receipt("doing", review=("light", "na"), live=("unknown", "thin")))
+        self.assertEqual(self.steps(got), [("planned", "ok", ""), ("built", "is", "under way"), ("reviewed", "na", "not needed"), ("pushed", "is", "so far"), ("live", "to", "to come")])
+
+    def test_waiting_for_its_review_and_sent_back(self):
+        self.assertEqual(self.steps(self.say(task("WEB-1", "review_required"), got=receipt("doing", review=("waits", "open"))))[1:3], [("built", "ok", ""), ("reviewed", "is", "comes now")])
+        self.assertEqual(self.steps(self.say(task("WEB-1", "changes_requested"), got=receipt("doing", review=("back", "gap"))))[1:3], [("built", "is", "being reworked"), ("reviewed", "gap", "sent back")])
+
+    def test_what_is_not_begun_has_all_to_come_and_what_is_set_aside_is_not_planned(self):
+        self.assertEqual([s[1] for s in self.steps(self.say(task("WEB-1", lane="light")))], ["ok", "to", "na", "to", "to"])
+        self.assertEqual(self.steps(self.say(task("WEB-1", scope="paused")))[0], ("planned", "na", "set aside"))
+
+    def test_until_the_receipt_is_read_nothing_is_claimed_and_if_it_cannot_be_read_that_is_said(self):
+        self.assertEqual([s[1:] for s in self.steps(self.say(task("WEB-1", "done")))[2:]], [("wait", "")] * 3)
+        self.assertEqual([s[1:] for s in self.steps(self.say(task("WEB-1", "done"), got={"error": "You are offline."}))[2:]], [("thin", "not read")] * 3)
+
+
+class Parts(Screen):
+    def test_each_row_says_what_is_in_it(self):
+        got = self.say(task("WEB-1", "in_progress", origin="The owner.", owner_decisions=["Blue.", "Not red."]), task("WEB-2", needs=["WEB-1"]), got=receipt("doing"),
+                       history=[{"date": f"2027-03-0{i}", "event": f"WEB-1: part {i}"} for i in (7, 8, 9)])
+        self.assertEqual([(p["id"], p["name"], p["says"], p["empty"]) for p in got["parts"]], [
+            ("story", "Its story", "What was asked and what was done", False), ("yours", "Your decisions", "2 on record", False), ("proof", "Its proof", "Not finished yet", False),
+            ("runs", "Its sessions and tokens", "6 sessions, 49.7M tokens", False), ("around", "What waits for it", "1 task", False), ("history", "Its history", "3 entries, the last on 9 Mar", False)])
+
+    def test_a_part_with_nothing_in_it_says_so_and_does_not_open(self):
+        got = self.say(task("WEB-1"))
+        self.assertEqual([(p["id"], p["says"]) for p in got["parts"] if p["empty"]], [("story", "Nothing recorded"), ("yours", "None recorded"), ("proof", "Not begun"), ("runs", "Not begun"), ("around", "Nothing"), ("history", "Nothing recorded")])
+
+    def test_what_it_needs_stands_with_what_waits_for_it(self):
+        got = self.say(task("WEB-1", needs=["WEB-2"]), task("WEB-2"), task("WEB-3", needs=["WEB-1"]), task("WEB-4", needs=["WEB-3"]))
+        p = self.part(got, "around")
+        self.assertEqual((p["name"], p["says"]), ("Before and after it", "Needs 1 task, 1 waits for it"))
+        self.assertEqual(self.part(self.say(task("WEB-2"), task("WEB-1"), task("WEB-3", needs=["WEB-1"]), task("WEB-4", needs=["WEB-3"])), "around")["says"], "1 task, and 1 more behind it")
+
+    def test_a_blocked_task_that_was_worked_on_is_not_called_not_begun(self):
+        got = self.say(task("WEB-1", "blocked", blocked_reason="The test failed twice."), history=[{"date": "2027-03-09", "event": "WEB-1: tried."}])
+        self.assertEqual([(self.part(got, i)["says"], self.part(got, i)["empty"]) for i in ("proof", "runs")], [("No receipt while it is not in hand", True), ("If it had any, on the page Cost", False)])
+
+    def test_a_gap_is_named_in_the_row_of_its_proof(self):
+        self.assertEqual(self.part(self.say(task("WEB-1", "done"), got=receipt("gap", tests=("missing", "gap"))), "proof")["says"], "A gap: no test came with its code")
+        self.assertEqual(self.part(self.say(task("WEB-1", "done"), got=receipt("whole")), "proof")["says"], "All on record")
+
+    def test_while_a_part_is_read_and_when_it_cannot_be(self):
+        got = self.say(task("WEB-1", "done"), bare=True)
+        self.assertEqual({p["says"] for p in got["parts"]}, {"Reading…"})
+        self.assertEqual({p["empty"] for p in got["parts"]}, {False})
+        self.assertEqual(self.part(self.say(task("WEB-1", "done"), got={"error": "You are offline."}), "proof")["says"], "You are offline.")
+
+    def test_the_order_goes_as_the_page_does_and_ends_at_its_ends(self):
+        run = subprocess.run(["node", "-e", "const S = require(process.argv[1] + 'screenlogic.js'); process.stdout.write(JSON.stringify([S.beside(['a','b','c'],'b'), S.beside(['a','b','c'],'a'), S.beside(['a'],'x')]))", WEB], capture_output=True, text=True, timeout=30)
+        self.assertEqual(json.loads(run.stdout), [["a", "c"], [None, "b"], [None, None]])
+
+
+if __name__ == "__main__":
+    unittest.main()

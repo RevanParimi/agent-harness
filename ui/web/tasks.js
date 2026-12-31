@@ -1,5 +1,5 @@
 /* The Tasks page: what is in progress, what can start, what waits and for what, in one card from the top down; each list opens
-   beside the page. It draws what tasklogic.js worked out from plan.json. Everything from the planning file is put on the page as text, never as HTML. */
+   beside the page, and one task on a screen of its own. It draws what tasklogic.js worked out from plan.json. Everything from the planning file is put on the page as text, never as HTML. */
 (function () {
 'use strict';
 const L = TaskLogic;
@@ -13,7 +13,7 @@ const FOR = { you: 'Your word', date: 'A set day', turn: 'Its turn, in your orde
 const BY = { past: 'Past their last day', soon: 'Within 7 days', later: 'Later, or no day' };
 
 const chosen = { what: 'plan', done: DONE };        // Back brings it again
-let reading = null;                        // what is open beside the page: a task { id, from, up, data or error }, `up` the list there it was opened from; or a list { list, from, row, y }
+let reading = null;                        // what is open: a task { id, from, under, part, parts, data, receipt or error }, `under` what lay open before it; or a list { list, from, row, y }
 let plan = null, view = null;
 let reads = 0, lastRead = '', arrived = false;
 
@@ -30,7 +30,7 @@ const behind = t => t.behind ? `${t.behind} ${t.behind > 1 ? 'wait' : 'waits'} b
 
 /* one task: the whole row opens it, and an arrow says so */
 function row(t, where, cls, ...inside) {
-  const key = `${where}:${t.id}`, b = keyed(key, button('tk op ' + cls, null, e => read(t.id, key, e.currentTarget.closest('#detail'))));
+  const key = `${where}:${t.id}`, b = keyed(key, button('tk op ' + cls, null, () => read(t.id, key)));
   b.append(...inside.filter(Boolean));
   if (reading && reading.id === t.id) b.classList.add('on');
   return b;
@@ -38,47 +38,87 @@ function row(t, where, cls, ...inside) {
 /* what opens a list beside the page */
 function opens(list, cls, ...inside) {
   const b = keyed(list, button(cls, null, () => look(list)));
-  if (reading && (reading.list === list || (reading.up && reading.up.list === list))) b.classList.add('on');
+  if (reading && reading.list === list) b.classList.add('on');
   b.append(...inside);
   return b;
 }
 
-/* `inner`: from a row of the list that is open there, to which Back leads again */
-async function read(id, from, inner) {
-  const over = reading && (reading.list ? reading : reading.up), mine = reading = { id, from: from || (reading && reading.from), up: inner && over ? { ...over, row: from, y: $('#detail').scrollTop } : over };
-  render();
-  $('#detail .dx').focus({ preventScroll: true });
-  await fill(mine);
+const addressOf = id => 'tasks?task=' + encodeURIComponent(id);
+const own = () => new URLSearchParams(location.search).get('task');
+const HAND = ['in_progress', 'changes_requested', 'review_required'];
+const shown = () => $('#detail');
+
+/* A task has an address, so the browser's Back leads from it to what lay there before: the page, a list, or the task it was opened from. The page behind it
+   waits, so only the screen is drawn. */
+function read(id, from) {
+  const under = opened();
+  reading = { id, from, under, parts: {} };
+  sheet();
+  shown().querySelector('.dx').focus({ preventScroll: true });
+  return fill(reading);
 }
+/* the plan's part and the receipt's come each in its time: what is known already stands there at once */
 async function fill(mine) {
-  try { mine.data = await Shell.read('task.json?id=' + encodeURIComponent(mine.id)); } catch (error) { mine.error = error.message; }
-  if (reading === mine) render();
+  const get = async (key, address) => {
+    let got;
+    try { got = await Shell.read(address + encodeURIComponent(mine.id)); } catch (error) { got = { error: error.message }; }
+    if (reading !== mine) return;
+    mine[key] = got;
+    redraw();
+  };
+  const t = view && view.all.find(t => t.id === mine.id);
+  if (!t) return;                       // not in the plan: that is said, and nothing is asked
+  await Promise.all([get('data', 'task.json?id='), (t.state === 'done' || HAND.includes(t.status)) && get('receipt', 'receipt.json?id=')]);
 }
-/* Back from another page: what was open there is open again, as far down as it was read */
-async function again({ y, link, ...was }) {
-  const mine = reading = was.list ? { ...was, y } : was;
+/* the ones before and after it, in the order of the page; one that the filter leaves out stands among all of its kind */
+function order(id) {
+  const t = view.all.find(t => t.id === id), v = view, same = x => (x.state === 'done' || x.state === 'aside' ? x.state : 'plan');
+  const list = !t ? [] : t.state === 'done' ? v.done : t.state === 'aside' ? v.aside.flatMap(g => g.tasks) : [...v.doing, ...(v.comes ? [v.comes] : []), ...v.others, ...v.groups.flatMap(g => g.rows.map(r => r.task))];
+  return (list.includes(t) ? list : v.all.filter(x => t && same(x) === same(t))).map(t => t.id);
+}
+/* the next one takes the place of this one, so that ten of them are still one Back; the part that was open stays the open one */
+function turn(way) {
+  const id = ScreenLogic.beside(order(reading.id), reading.id)[way === 'before' ? 0 : 1];
+  if (!id) return;
+  Shell.move(addressOf(id), () => {
+    reading = { id, from: reading.from, under: reading.under, part: reading.part, parts: {} };
+    sheet();
+    fill(reading);
+    const b = shown().querySelector(`[data-k="d:${way}"]`);
+    (b.disabled ? shown().querySelector('.dx') : b).focus({ preventScroll: true });
+  }, { instead: true });
+}
+
+/* Back brings what lay open here: a list, or the task's part that was open, as far down as it was read */
+async function again({ y, link, ...was }, loaded) {
+  const mine = reading = was.list ? { ...was, y } : { ...was, parts: was.parts || {} };
   if (plan) render();
   if (!was.id) return;
+  if (!plan) await loaded;              // which of its records there are, the plan says
+  if (reading !== mine) return;
   await fill(mine);
   if (reading !== mine || !plan) return;
-  $('#detail').scrollTop = y;
+  shown().scrollTop = y || 0;
   const from = link && document.querySelector(`#detail [data-k="${CSS.escape(link)}"]`);
   if (from) from.focus({ preventScroll: true });
 }
 /* what Back needs for that: never what was read, that is read again */
-const opened = () => reading && { id: reading.id, list: reading.list, from: reading.from, row: reading.row, up: reading.up, link: reading.link, y: $('#detail').scrollTop };
+const opened = () => reading && { id: reading.id, list: reading.list, from: reading.from, row: reading.row, under: reading.under, part: reading.part, parts: reading.parts, link: reading.link, y: shown().scrollTop };
 function look(list) {
   reading = { list, from: list };
   render();
-  $('#detail .dx').focus({ preventScroll: true });
+  shown().querySelector('.dx').focus({ preventScroll: true });
 }
 
-function shut(all) {
-  const { from, up } = reading, to = all !== true && up;
-  reading = to || null;
+const focusOn = key => { const row = key && document.querySelector(`#detail:not([hidden]) [data-k="${CSS.escape(key)}"], #page [data-k="${CSS.escape(key)}"]`); if (row) row.focus({ preventScroll: true }); };
+function shut() {
+  const { id, from } = reading, before = history.state && history.state.address;
+  if (id && !Shell.left() && before) { history.back(); return; }          // it was opened here: Back knows what lay before it
+  reading = null;
+  if (id && Shell.left()) { sheet(); return; }          // the browser went there already, and draws it
   render();
-  const key = to ? to.row : up ? up.from : from, again = key && document.querySelector(`${to ? '#detail' : '#page'} [data-k="${CSS.escape(key)}"]`);
-  if (again) again.focus({ preventScroll: true });
+  if (id && own()) Shell.move('tasks', () => {}, { instead: true });         // come by its address: nothing lies before it
+  focusOn(from);
 }
 
 /* ---------- the plan ---------- */
@@ -210,11 +250,11 @@ function done() {
 
 /* ---------- one task ---------- */
 
-function others(title, list) {
+function others(title, list, from) {
   const box = el('div', 'near');
   box.append(el('h3', '', title));
   for (const t of list) {
-    const b = keyed('near:' + t.id, button('tk flat' + (t.state ? ' op' : ''), null, () => read(t.id)));
+    const b = keyed('near:' + t.id, button('tk flat' + (t.state ? ' op' : ''), null, () => read(t.id, 'near:' + t.id)));
     b.disabled = !t.state;
     b.append(words('name', t.title ? L.plain(t.title) : 'Not in the planning file'), words('sub', [t.id, t.state && (t.state === 'waits' ? 'Waits' : L.stateName(t))].filter(Boolean).join(' · ')));
     box.append(b);
@@ -225,71 +265,56 @@ function others(title, list) {
 const toCheck = c => [el('h3', c.yours ? 'open-ask' : '', c.yours ? `Your check, ${c.id}` : `Live check ${c.id}`),
   el('p', 'words', c.check ? begun(L.plain(c.check)) : 'What to look at is not recorded.'), el('p', 'mut', c.due ? 'When: ' + L.plain(c.due) : 'When is not recorded.'), ...(c.moved && c.last ? [el('p', 'words', `Its last day was moved to ${L.dayName(c.last, L.dayOf(view.now))}.`)] : [])];
 
+/* what stands behind each press; `t` the page's row, `d` task.json, `r` the receipt, when there is one */
+function part(id, t, d, r, say) {
+  const wait = [el('p', 'mut', 'Reading…')], text = (title, words) => words ? [el('h3', '', title), el('p', 'words', begun(L.plain(words)))] : [];
+  if (!d) return wait;
+  const paper = Receipt.of({ now: view.now, open: reading.parts, render: redraw, known: id => view.all.some(t => t.id === id), read: id => read(id, 'led:' + id), visit: (href, key) => { reading.link = key; Shell.visit(href, { behind: true, state: { from: 'tasks' } }); } });
+  const mine = t.why && t.why.kind === 'you', lost = reading.receipt && reading.receipt.error;
+  if (id === 'story') return [...(r ? paper.made(r) : []), ...text('How far it is, by its newest summary', say.whole.how), ...(r ? paper.asked(r, 5) : []),
+    ...(mine || t.state === 'done' ? [] : text(t.state === 'waits' ? 'Why it waits' : 'What is recorded about its start', d.reason)), ...text('Where it came from', d.origin), ...(t.state === 'done' ? [] : text('Its place in the order', d.note))];
+  if (id === 'yours') return [...d.checks.filter(c => c.yours).flatMap(toCheck), ...(mine ? [el('h3', 'open-ask', 'What it asks of you'), el('p', 'words', L.with_done(L.why(t, view.all, view.now), view.all, t.id))] : []),
+    ...(d.decided.length ? [el('h3', '', 'What you decided'), ...paper.some('decided', d.decided, 5, paper.line)] : [])];
+  if (id === 'proof') return lost ? [el('p', 'words', lost)] : [...(r ? [el('p', 'trust', Receipt.whole(say.trust)), ...paper.checks(r)] : reading.receipt === undefined && say.begun ? wait : []), ...(t.live_says ? [el('p', 'mut', t.live_says + '.')] : []), ...d.checks.filter(c => !c.yours).flatMap(toCheck),
+    ...(r ? [paper.way('proof', 'Its receipt on the page Proof', 'proof?task=' + encodeURIComponent(t.id))] : [])];
+  if (id === 'runs') return lost ? [el('p', 'words', lost)] : r ? [paper.total(r, 12)] : say.begun ? wait : [el('p', 'words', 'They are listed here while it is in hand and once it is done.'), paper.way('cost', 'Its tokens and sessions on the page Cost', 'cost?task=' + encodeURIComponent(t.id))];
+  if (id === 'around') {
+    const way = t.state === 'waits' && L.way(view.all, t.id);
+    return [...(d.waits_for.length ? [others(t.why && t.why.kind === 'turn' ? 'It comes after' : 'It needs', d.waits_for)] : []), ...(way ? [el('p', 'words', way)] : []), ...(d.holds.length ? [others('These wait for it', d.holds)] : [])];
+  }
+  return [...paper.some('record', d.history, 8, h => { const li = el('li'); li.append(el('strong', '', h.date ? L.dayName(h.date, L.dayOf(view.now)) : 'No date'), words('', L.plain(h.text))); return li; }, 'record')];
+}
+
+/* the screen alone is drawn again, and what had the focus has it still */
+function redraw() {
+  const held = document.activeElement && document.activeElement.dataset.k;
+  sheet();
+  focusOn(held);
+}
+
 function sheet() {
-  const root = $('#detail'), on = !!reading;
+  const root = shown(), on = !!reading;
   if (!on && root.hidden) return;
+  if (on && reading.id && !view) return;                // come by its address: the plan is still on its way
   const is = on ? reading.id || reading.list : '', same = !root.hidden && root.dataset.id === is, scrolled = root.scrollTop;
   root.dataset.id = is;
-  root.textContent = '';
   root.hidden = !on;
-  Shell.over(on && shut, '', on && reading.up ? 2 : 1);
+  Shell.over(on && shut, on && reading.id ? addressOf(reading.id) : '', 1, !!(on && reading.id));
+  if (!on || reading.list) { Screen.clear(); root.textContent = ''; }
   if (!on) return;
-  root.setAttribute('aria-label', reading.list ? 'List' : 'Task');
-  const top = el('div', 'dtop'), { data: t, error } = reading;
-  top.append(keyed('d:back', button('dx', reading.up ? 'Back to the list' : 'Back to the tasks', () => shut())));
-  root.append(top);
   if (reading.list) {
-    const [name, ...rest] = listed(reading.list) || ['Nothing here any more', el('p', 'mut', 'The planning file changed, or the filter leaves none.')];
-    root.append(el('h2', '', name), ...rest);
+    root.setAttribute('aria-label', 'List');
+    const top = el('div', 'dtop'), [name, ...rest] = listed(reading.list) || ['Nothing here any more', el('p', 'mut', 'The planning file changed, or the filter leaves none.')];
+    top.append(keyed('d:back', button('dx', 'Back to the tasks', () => shut())));
+    root.append(top, el('h2', '', name), ...rest);
     root.scrollTop = same ? scrolled : reading.y || 0;
     return;
   }
-  if (!t) { root.append(el('p', 'mut', error || 'Reading the task…')); return; }
-  const mine = view.all.find(x => x.id === t.id) || t, text = (title, words) => words && root.append(el('h3', '', title), el('p', 'words', begun(L.plain(words))));
-  const facts = el('p', 'mut', [t.id, t.priority, t.points && count(t.points, 'point'), t.lane && nameOf('lane', t.lane)].filter(Boolean).join(' · '));
-  root.append(el('span', 'bd ' + ({ done: 'done', doing: 'running' }[t.state] || (t.why && t.why.kind === 'you' ? 'you' : '')), L.stateName(t)), el('h2', '', L.plain(t.title)), facts);
-  root.append(...t.checks.filter(c => c.yours).flatMap(toCheck));            // what the owner is to do stands first
-  if (t.live === 'failed') {
-    root.append(el('span', mine.repaired ? 'bd' : 'bd failed', mine.live_says || L.live(t.live)));
-    if (t.live_said) root.append(el('p', 'words', L.plain(t.live_said)));
-  } else if (mine.live_says) root.append(el('p', 'mut', mine.live_says + '.'));
-  if (mine.state === 'waits') {
-    const says = L.why(mine, view.all, view.now);
-    text('Why it waits', says);
-    if (t.reason && says !== begun(L.plain(t.reason))) root.append(el('p', 'words', begun(L.plain(t.reason))));
-    const way = L.way(view.all, t.id);
-    if (way) root.append(el('p', 'words', way));
-  } else text('What is recorded about its start', mine.state === 'done' ? null : t.reason);
-  if (t.waits_for.length) root.append(others(t.why && t.why.kind === 'turn' ? 'It comes after' : 'It needs', t.waits_for));
-  text('Its place in the order', mine.state === 'done' ? null : t.note);
-  if (t.holds.length) root.append(others('These wait for it', t.holds));
-  text('Where it came from', t.origin);
-  if (t.decided.length) {
-    const ul = el('ul');
-    for (const d of t.decided) ul.append(el('li', '', begun(L.plain(d))));
-    root.append(el('h3', '', 'What you decided'), ul);
-  }
-  root.append(...t.checks.filter(c => !c.yours).flatMap(toCheck));
-  if (t.history.length) {
-    const ul = el('ul', 'record');
-    for (const h of t.history.slice(0, 8)) { const li = el('li'); li.append(el('strong', '', h.date ? L.dayName(h.date, L.dayOf(view.now)) : 'No date'), words('', L.plain(h.text))); ul.append(li); }
-    root.append(el('h3', '', 'What the planning file recorded'), ul);
-    if (t.history.length > 8) root.append(el('p', 'mut', `The newest 8 of ${t.history.length}.`));
-  }
-  const ways = el('p', 'ways');
-  for (const [key, name, page, on] of [['proof', 'Its proof', 'proof', t.state === 'doing' || t.state === 'done'], ['cost', 'Its tokens and sessions', 'cost', t.state === 'doing' || t.state === 'done' || t.history.length]]) {
-    if (!on) continue;
-    const a = keyed('d:' + key, el('a', 'go', name));
-    a.href = page + '?task=' + encodeURIComponent(t.id);
-    a.addEventListener('click', e => {
-      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;            // a new tab is the browser's
-      e.preventDefault();
-      reading.link = 'd:' + key;
-      Shell.visit(a.getAttribute('href'), { behind: true, state: { from: 'tasks' } });
-    });
-    ways.append(a);
-  }
-  if (ways.children.length) root.append(ways);
+  const t = view.all.find(t => t.id === reading.id), d = reading.data && !reading.data.error ? reading.data : null, got = reading.receipt, r = got && !got.error ? got : null;
+  const under = reading.under, say = t && ScreenLogic.task(t, d, got || null, view), [before, after] = ScreenLogic.beside(t ? order(t.id) : [], reading.id), name = id => id && view.all.find(t => t.id === id).title;
+  Screen.draw({ kind: 'Task', say, back: !under ? 'Back to the tasks' : under.list ? 'Back to the list' : `Back to ${under.id}`, shut, step: turn, before: name(before), after: name(after), open: reading.part, press: id => Screen.hold(id, () => { reading.part = reading.part === id ? null : id; redraw(); }),
+    fill: id => part(id, t, d, r, say), error: `“${reading.id}” is not in the planning file.` });
+  if (t && reading.data && reading.data.error) root.querySelector('.shead').append(el('p', 'mut', reading.data.error));
   root.scrollTop = same ? scrolled : 0;
 }
 
@@ -342,6 +367,7 @@ function render() {
 function leave() {
   reads++;
   view = reading = null;
+  Screen.clear();
   arrived = false;
   tip(null);
 }
@@ -349,16 +375,20 @@ function leave() {
 function open(was) {
   leave();
   // the task that Cost chose when it was opened from here goes again
-  const { story, open: left, ...rest } = was || {};
+  const { story, open: left, row, ...rest } = was || {}, asked = own();
   if (was) { Object.assign(chosen, rest); filter.story = story; }
   else Object.assign(chosen, { what: 'plan', done: DONE });
   arrived = !!was;
-  if (left) return Promise.all([load(), again(left)]);
-  if (plan) render();
-  else {
+  if (!plan) {
     $('#page').textContent = '';
     Shell.waiting();
   }
+  if (asked) {
+    const loaded = load();
+    return Promise.all([loaded, again({ ...(left && left.id === asked ? left : { id: asked }), ...(row && { link: row }) }, loaded)]);
+  }
+  if (left && left.list) again(left); else if (plan) render();
+  focusOn(row);
   return load();
 }
 
@@ -374,6 +404,7 @@ async function load() {
     if (view && seen === lastRead) return;
     lastRead = seen;
     render();
+    if (reading && reading.data) fill(reading);          // the task that is open is of the plan before this one
   } catch (error) {
     if (mine !== reads) return;
     render();
@@ -382,5 +413,6 @@ async function load() {
   }
 }
 
-Shell.page('tasks', { open, close: leave, changed: () => { chosen.done = DONE; render(); }, tick: load, kept: left => ({ ...chosen, story: filter.story, open: left ? opened() : null }) });
+Shell.page('tasks', { open, close: leave, changed: () => { chosen.done = DONE; render(); }, tick: load, key: e => Screen.key(e),
+  kept: left => ({ ...chosen, story: filter.story, open: left === 'under' ? reading && reading.under : left ? opened() : null, row: left === 'under' && reading ? reading.from : null }) });
 })();

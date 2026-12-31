@@ -96,6 +96,15 @@ const named = (s, titles) => called(s.story && titles && titles[s.story], nameFo
 /* a control that keeps the focus when the page is drawn again */
 const keyed = (key, e) => { e.dataset.k = key; return e; };
 
+/* how a check or a step came out, as a mark; a word beside it says the same */
+const MARKS = { good: 'M5 9.4l2.7 2.7L13 6.6', na: 'M5.5 9h7', open: '', thin: 'M6 9h.01M9 9h.01M12 9h.01', gap: 'M6 6l6 6M12 6l-6 6' };
+function mark(level) {
+  const s = svg('svg', { viewBox: '0 0 18 18', class: 'mk ' + level, 'aria-hidden': 'true' });
+  svg('circle', { cx: 9, cy: 9, r: 8 }, s);
+  if (MARKS[level]) svg('path', { d: MARKS[level] }, s);
+  return s;
+}
+
 /* a small choice of which exactly one is on; `pick` gets its key */
 function segmented(options, current, pick, label) {
   const s = el('div', 'seg');
@@ -370,6 +379,6 @@ function filterBar(root, changed, phone) {
   return { filter, clear, closeMenus, draw, hide, place };
 }
 
-root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, called, named, keyed, slides, slideHint,
+root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, called, named, keyed, mark, slides, slideHint,
   RESULT, MARK, NAMES, colour, nameOf, paint };
 })(this);

@@ -3,29 +3,20 @@
 (function () {
 'use strict';
 const L = ProofLogic;
-const { $, el, svg, button, tip, count, nameOf, keyed } = Parts;
+const { $, el, button, tip, count, nameOf, keyed, mark } = Parts;
 const { plain } = TaskLogic, { begun } = DecisionLogic, { tokens } = SessionLogic;
 const { filters } = Shell, { filter } = filters;
 const SHOWN = 20;                           // receipts before "more"
 const FEW = () => Shell.phone() ? 2 : 5;   // gaps before all are asked for
 const ASKED = 3;                            // lines of what was asked, before all of them
-const COMMITS = 3;
 
 const chosen = { shown: SHOWN, gaps: false, sums: false };      // Back brings it again
 let reading = null;                        // the receipt being read: { id, from, data or error, open: { part: true } }
 let got = null, view = null;
 let reads = 0;
 
-const MARKS = { good: 'M5 9.4l2.7 2.7L13 6.6', na: 'M5.5 9h7', open: '', thin: 'M6 9h.01M9 9h.01M12 9h.01', gap: 'M6 6l6 6M12 6l-6 6' };
-function mark(level) {
-  const s = svg('svg', { viewBox: '0 0 18 18', class: 'mk ' + level, 'aria-hidden': 'true' });
-  svg('circle', { cx: 9, cy: 9, r: 8 }, s);
-  if (MARKS[level]) svg('path', { d: MARKS[level] }, s);
-  return s;
-}
 /* a task's name stays on one line */
-const whole = text => text.replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060');
-const big = name => name[0].toUpperCase() + name.slice(1);
+const { whole } = Receipt;
 const words = (cls, text) => el('span', cls, text);
 const meta = (r, ...more) => [r.id, r.priority, r.lane !== 'unknown' && nameOf('lane', r.lane), ...more].filter(Boolean).join(' · ');
 const finished = r => r.state === 'doing' ? 'Not finished' : r.at ? `Finished ${L.date(r.at, got.now)}` : 'No day on record';
@@ -147,72 +138,6 @@ function shut() {
   if (again) again.focus({ preventScroll: true });
 }
 
-function way(key, text, href) {
-  const a = keyed('d:' + key, el('a', 'go', text));
-  a.href = href;
-  a.addEventListener('click', e => {
-    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;            // a new tab is the browser's
-    e.preventDefault();
-    Shell.visit(href);
-  });
-  return a;
-}
-const session = id => 'sessions?session=' + encodeURIComponent(id);
-
-/* a list of which only the first are shown until all are asked for */
-function some(part, list, few, draw, cls = '') {
-  const all = reading.open[part], ul = el('ul', cls), out = [ul];
-  for (const x of all ? list : list.slice(0, few)) ul.append(draw(x));
-  if (list.length > few) {
-    const b = keyed('d:' + part, button('rest', all ? 'Show fewer' : `Show all ${list.length}`, () => { reading.open[part] = !all; render(); }));
-    b.setAttribute('aria-expanded', !!all);
-    out.push(b);
-  }
-  return out;
-}
-const line = text => el('li', '', whole(begun(plain(text))));
-
-const FILES = { code: ['file with code', 'files with code'], test: ['test file', 'test files'], doc: ['document', 'documents'] };
-const WHERE = { pushed: 'out', main: 'waits', branch: 'on a branch' };
-
-const EVIDENCE = {
-  tests(r) {
-    const out = [], proof = r.proofs[0], t = r.checks.tests;
-    const more = [proof && proof.said && `The last try: ${proof.said} with it.`, ['proven', 'earlier', 'only'].includes(t.state) && t.suite && 'Every test passed again on what was pushed.',
-      t.files && `${count(t.files, 'test file')} came with it.`].filter(Boolean).join(' ');
-    if (more) out.push(el('p', 'mut', more));
-    if (r.told && t.state !== 'nocode') out.push(el('h4', '', `What the session wrote, ${L.date(r.told.at, got.now)}`), ...some('told', r.told.items, 2, line));
-    return out;
-  },
-  review(r) {
-    const out = [], v = r.checks.review;
-    if (r.verdict) out.push(el('h4', '', 'What the reviewer wrote'), el('p', 'words', whole(r.verdict)));
-    if (v.session) out.push(way('review', 'Open the review’s session', session(v.session)));
-    return out;
-  },
-  push(r) {
-    const says = r.deployed ? [el('h4', '', 'What the planning file says'), el('p', 'words', whole(begun(plain(r.deployed))))] : [];
-    if (!r.commits.length) return says;
-    const files = {};
-    for (const c of r.commits) for (const k in c.files) files[k] = (files[k] || 0) + c.files[k];
-    const changed = Object.keys(FILES).filter(k => files[k]).map(k => `${files[k]} ${FILES[k][files[k] === 1 ? 0 : 1]}`);
-    const out = [el('p', 'mut', `${count(r.commits.length + r.more_commits, 'commit')}` + (changed.length && !r.more_commits ? `, with ${TaskLogic.and(changed)}. A file counts once for each commit.` : '.'))];
-    return [...says, ...out, ...some('commits', [...r.commits].sort((a, b) => !!b.files.code - !!a.files.code), COMMITS, c => {
-      const li = el('li');
-      li.append(words('clamp', begun(plain(c.subject))), words('sub', `${c.id} · ${L.date(c.at, got.now)} · ${WHERE[c.where]}`));
-      return li;
-    }, 'record')];
-  },
-  live(r) {
-    const out = [];
-    if (r.live_said) out.push(el('p', 'words', whole(begun(plain(r.live_said)))));
-    if (r.led_to.length) {
-      for (const t of r.led_to) if (view.all.some(x => x.id === t.id)) out.push(keyed('led:' + t.id, button('rest led', `Open ${t.id}`, () => read(t.id))));
-    }
-    return out;
-  },
-};
-
 function sheet() {
   const root = $('#detail'), on = !!reading;
   if (!on && root.hidden) return;
@@ -228,33 +153,14 @@ function sheet() {
   top.append(keyed('d:back', button('dx', fromTask() ? 'Back to the task' : 'Back to the receipts', shut)));
   root.append(top);
   if (!r) { root.append(el('p', 'mut', error || 'Reading the receipt…')); return; }
+  const paper = Receipt.of({ now: got.now, open: reading.open, render, known: id => view.all.some(x => x.id === id), read }), { some, line } = paper;
   root.append(el('span', 'bd ' + ({ gap: 'failed', whole: 'done', doing: 'running' }[r.state] || ''), nameOf('proof', r.state)), el('h2', '', plain(r.title)),
     el('p', 'mut', meta({ ...r, lane: r.lane || 'unknown' }, finished(r))), el('p', 'trust', whole(L.says(r) + (r.checks.live.state === 'failed' ? ' ' + L.followed(r) : ''))));
-  root.append(el('h3', '', r.made && !r.made.whole ? 'What was done last' : r.state === 'doing' ? 'What is done so far' : 'What was done'));
-  if (r.made) root.append(...some('made', r.made.items, 2, line), el('p', 'mut', L.madeBy(r.made, got.now)));
-  else root.append(el('p', 'mut', 'Not on record: no session in the log says it.'));
+  root.append(...paper.made(r));
   if (r.criteria.length) {
-    root.append(el('h3', '', 'What it had to do'), ...some('asked', r.criteria, ASKED, line));
-    if (r.more_criteria && reading.open.asked) root.append(el('p', 'mut', `Its card has ${r.more_criteria} more.`));
+    root.append(...paper.asked(r, ASKED));
   } else if (r.origin) root.append(el('h3', '', 'What was asked'), el('p', 'words', whole(begun(plain(r.origin)))));
-  // what is wrong stands first, the others in the order of the list
-  for (const k of Object.keys(L.CHECKS).sort((a, b) => (r.checks[b].level === 'gap') - (r.checks[a].level === 'gap'))) {
-    const c = L.cell(k, r.checks[k], got.now), box = el('section', 'proof ' + c.level), head = el('h3');
-    head.append(mark(c.level), words('', L.CHECKS[k]), el('b', '', c.short));
-    box.append(head, el('p', 'words', c.long), ...EVIDENCE[k](r));
-    root.append(box);
-  }
-  const sum = el('section', 'proof total'), head = el('h3');
-  head.append(words('', 'Tokens'), el('b', '', r.tokens == null ? 'Not on record' : tokens(r.tokens)));
-  sum.append(head, el('p', 'mut', r.shared ? 'One of its sessions worked on several tasks, so its own part is not known.' : !r.sessions ? 'No session of it is in the log.'
-    : `${count(r.sessions, 'session')}, with ${r.sessions === 1 ? 'its' : 'their'} helpers.${r.missing ? ` ${r.missing} of them left no figure.` : ''}`));
-  sum.append(...some('runs', r.runs, 4, s => {
-    const li = el('li'), a = way('run:' + s.id, big(s.step || nameOf('kind', s.kind)), session(s.id));
-    li.append(a, words('sub', [L.date(s.start, got.now), s.model && nameOf('model', s.model), spent(s), s.result && nameOf('result', s.result)].filter(Boolean).join(' · ')));
-    return li;
-  }, 'record'));
-  if (r.sessions) sum.append(way('cost', 'Where its tokens went', 'cost?task=' + encodeURIComponent(r.id)));
-  root.append(sum);
+  root.append(...paper.checks(r), paper.total(r));
   if (r.decided.length) root.append(el('h3', '', 'What you decided'), ...some('decided', r.decided, 3, line));
   if (r.criteria.length && r.origin) root.append(el('h3', '', 'Where it came from'), el('p', 'words', whole(begun(plain(r.origin)))));
   root.scrollTop = same ? scrolled : 0;

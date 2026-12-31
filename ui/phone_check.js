@@ -343,7 +343,8 @@ async () => {
       { name: 'more receipts', open: () => press('[data-k=more]'), shut: () => {} },
     ] },
     tasks: { full: () => shown($('#now .tk')), must: [...(phone() ? ['the filter'] : ['Priority menu', 'Lane menu']), 'a filter on', 'one task', 'the live checks of a time', 'what waits for one thing', 'what was set aside', 'what is done'], open: [
-      { name: 'one task', within: '#detail', sheet: true, open: async () => { const b = $('#now .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
+      { name: 'one task', within: '#detail', sheet: true, open: async () => { const b = $('#now .tk'); if (!b) return false; b.click(); await wait(700); return true; }, shut: async () => { press('#detail .dx'); await wait(400); } },
+      ...['story', 'proof', 'runs', 'history'].map(id => ({ name: `one task: ${id}`, within: '#detail', sheet: true, open: async () => { const b = $('#now .tk'); if (!b) return false; b.click(); await wait(700); return press(`[data-k="part:${id}"]`); }, shut: async () => { press('#detail .dx'); await wait(400); } })),
       { name: 'the whole note', within: '#detail', sheet: true, open: async () => { if (!press('[data-k=note]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'the live checks of a time', within: '#detail', sheet: true, open: async () => { if (!press('[data-k^="day:"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },
       { name: 'what waits for one thing', within: '#detail', sheet: true, open: async () => { if (!press('[data-k^="hold:"]')) return false; await wait(400); return true; }, shut: () => press('#detail .dx') },

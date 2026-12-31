@@ -20,8 +20,8 @@
 - **On a phone** what the thumb needs lies at the foot of the screen (`#foot`), in this order: what may not be so (below), the
   night's arrows and Filter, the pages. The first four built pages sit in the bar; "All pages" lifts the menu as a sheet.
   Tapping the page you are on goes to its top; on an earlier night the Tonight tab is outlined, not filled, and goes to tonight. Held sideways the foot is one line.
-- **On a computer every page is in sight in the menu**, also on a low screen (down to 1280x720): with a mouse the entries share the room that is left, 28 to 44 px high
-  (`--pages`, page.css). What is touched keeps its 44 px, and the menu scrolls behind what runs.
+- **On a computer every page is in sight in the menu**, also on a low screen (down to 1280x720), the customer's screens as well: with a mouse the entries share the room that is really left, 28 to 44 px high
+  (page.css), however many lines what runs takes. What is touched keeps its 44 px, and the menu scrolls behind what runs.
 - **A tablet held upright** (761 to 920 px) has the menu as a narrow rail of the built pages. "Not built yet" is left out there.
 - **The filter on a phone is one sheet** with every choice, its counts and the hours, and a button that says what it would show
   ("Show 14 sessions"). On a computer the same elements lie in the bar with three menus: `filters.place` moves them.
@@ -38,6 +38,7 @@
   going Back**: Chrome's own Back passes over a page that adds one without a tap, and the owner would be out of the harness.
   On a computer a page's own panel opens beside the page, which stays live, and Back is Back. So a page changes its
   address only through `Shell.move(address, then)`, never by itself.
+- **What has a screen of its own lies over a computer's page too** (`Shell.over(shut, address, 1, true)`, `Screen`): a wide window, the page and the menu wait behind it, and a press beside it shuts it. So opening it draws the screen alone, not the page again. What lay open before it (a list, another task) is kept with the step (`kept('under')`), so that Back opens it again.
 - **Its way out is at its foot** (`reach` in the phone check). A page marks what else a thumb needs often with `data-thumb`.
 - **Every reading goes through `Shell.read(address)`**, which fails with words for the owner: offline, cannot be reached, does not
   answer (20 seconds), signed out (code-server's login came instead), or the harness's own error. The page then
@@ -476,7 +477,7 @@ cannot be read is said, never shown as an empty plan. It is main's copy, read fr
 - **How far those in progress are** is quoted, never summed: each row carries the end of its newest summary's title from the log ("built, full suite and fresh review owed"), with its day and hour, and the list says whose words they are.
   Where that says no more than "done", or the log cannot be read, the newest line of the file's record stands there as before. The file itself says it only by "review required" and "changes requested". What is built and waits for its tests it calls "in progress" too, in no field (a build's receipt is there from its first design,
   so it proves nothing built), so no count of it is given. What is marked is counted, on the card too when it does not show them all. A field for it is the autopilot's to add.
-- **Back from "Its proof" or "Its tokens and sessions"** leads to the open task again, as far down as it was read, and on a phone from there to its list. The other page is told where it was opened from (`state.from`): a receipt then adds no step of its own on a phone, and its way out reads "Back to the task".
+- **Back from its receipt, a session or its tokens** leads to the open task again, with the part that was open, as far down as it was read, and from there to its list. The other page is told where it was opened from (`state.from`): a receipt then adds no step of its own on a phone, and its way out reads "Back to the task".
 - **What waits** is a row for each thing it waits for: how many, and the first by name ("Two runs must agree, and 4 more"). The large number is of those only; what waits behind them is told apart ("and 1 more; 3 wait behind them"). Under a filter with 8 or fewer they stand one by one, each with all that comes before it, in order (`way`).
 - **The autopilot's own live checks** are three counts (past their last day, within 7 days, later or no day); each opens its list. One whose task is not in the file says what to look at in place of a name.
   A check whose last day is over is said to be so, never "to come" (`live_says`). The last day is the newest one that the check's own record sets ("deadline now …", "extended to …"),
@@ -486,7 +487,14 @@ cannot be read is said, never shown as an empty plan. It is main's copy, read fr
 - **Three lists**: open, set aside, done, each with its count under the filter. With nothing in the one on screen, the page names the one that has a match.
 - **The filter** is the shared bar with two groups of its own (Priority, Lane), which no other page offers. A task chosen on another page comes along, to the list it is in.
 - **Done** has first what failed its check in the live app, then the file's order: the file does not say when each was finished in a form that can be sorted. Trends does, from the log.
-- **One task** opens beside the page, in a phone's sheet, with no address of its own (the page keeps what was open, not a link one can send); from it one goes on to what it needs and what waits for it, and to its tokens on Cost.
+- **One task has a screen of its own** (`screenlogic.js`, `screen.js`; tests `tests/test_ui_screen_page.py`), at its own address (`tasks?task=WEB-1`): a reload and a shared link open it again, and the browser's Back shuts it, on a computer too.
+  - **At once:** its state, name, one sentence on where it stands, one on what it waits for or what comes next (in the colour of "needs you" when it is the owner's), and its five steps. A sentence is the first of its text, 24 words at most and then "…"; the whole stands behind a press.
+  - **Behind a press, one part open at a time:** its story, your decisions, its proof, its sessions and tokens, what waits for it, its history. Each row says what is in it; one with nothing in it says that and does not open. Any fact is two presses away at most.
+  - **Where it stands:** in progress: the end of its newest summary's title, else the newest line of the record that begins with its name; waiting: for what; done: the sentence of its receipt.
+  - **The steps** claim no more than the records: "Built" is done only for a finished task or one the file says waits for its review, as it calls built and unfinished work "in progress" alike. What is out of an unfinished task is "so far". While the receipt is read a step has no word; if it cannot be read: "not read", and the rest stands.
+    A task not begun has no receipt: "to come", or "not needed" for the review of a light one.
+  - **The one before and after it** go by the order of the page, by arrow, key (← →) or a swipe; the new address takes the place of the old one, so ten steps are one Back, and the part that was open stays the open one. A swipe that begins within 24 px of the edge is the browser's.
+  - **A pressed row stays under the finger** when the part above it shuts; it goes up only as far as is needed to see what it opened.
 - **The page's own reading goes before the menu's** (`shell.js`, every page): the server makes one reading at a time, and the night took 7 seconds where the plan took half of one.
 - **Left:** this track's own list (`harness-ui/TASKS.md`) is not in the file, so not here. The texts are the autopilot's: only its backticks are left out and its state words
   ("in_progress") said as words.
@@ -519,6 +527,7 @@ proofs the push gate keeps (`runs/proofs`), the reviewers' own files, and the lo
 ## What the page says (`web/prooflogic.js`, `web/proof.js`; tests `tests/test_ui_proof_page.py`, `tests/test_ui_proof_browser.py`)
 - **"A gap in its proof" is not "it is broken"**: the page never says a change is right or wrong, only what is on record of it. So never "nothing is wrong": "no gap so far", or what makes the record thin.
 - **What has a gap stands first**, with where its fault went; under a filter the list alone says it. In one receipt the check with the gap stands first too, the others in the order of the list.
+- **A receipt's evidence is drawn by `receipt.js`**, here and on a task's own screen, so the two cannot differ.
 - **The four checks** over what is finished: a bar each and its parts in words, adding up to all of them. Colour is by how it came out (green, grey for "not needed", striped for "to come", red); each also has a mark and a word. A press on one lists its receipts (two answers of one check: either; of two checks: both); it stands among the filters once it is chosen. The other answers of that check stay, so that one can be added. A phone shows the worst of each (a gap, then what is to come, then what is thin) until all is asked for.
 - **On a phone and a tablet** each mark carries its check's name, as there are no column heads.
 - **Every open receipt has its address** (`proof?task=WEB-41`; Tasks leads to it), also after a reload. From one receipt to the next Back leads to the first, and from Cost or a session back to the receipt; shutting it leads to the list at once (`shell.js`, `over` with an address). It opens beside the page, in a phone's sheet.

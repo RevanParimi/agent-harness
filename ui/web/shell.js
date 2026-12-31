@@ -11,8 +11,8 @@
    resize()   the window changed its size
    stays()    its own tab was tapped on another of its addresses: true, and said why, when that cannot be read now
    night(way) an arrow of the night in the header was tapped: 'earlier', 'later', or 'today' (the button beside it)
-   kept(left) what of the page's own state Back should bring again: a small plain object. `left`: another page is gone to, so what is open
-              may be in it as `open`; else a step for what opens is added, and Back shuts that
+   kept(left) what of the page's own state Back should bring again: a small plain object. `left`: true when another page is gone to, so what is open
+              may be in it as `open`; 'under' when what opens now has an address of its own: then what lay open before it may be; else Back only shuts what opens
    Only open() is needed. Moving between pages never loads the app again. */
 (function (root) {
 'use strict';
@@ -95,7 +95,7 @@ const held = () => layer && layer.step ? (history.state && history.state.deep) |
 /* `deep`: how many steps lie on each other, so that shutting the last one takes them all back */
 function step(address = '') {
   const s = history.state;
-  history.replaceState({ ...s, y: scrollY, kept: own().kept && own().kept() }, '');
+  history.replaceState({ ...s, y: scrollY, kept: own().kept && own().kept(address ? 'under' : false) }, '');
   history.pushState({ layer: true, address: !!address, deep: (s && s.layer ? s.deep : 0) + 1 }, '', address || location.href);
   layer.step = true;
   at = location.href;
@@ -113,8 +113,8 @@ function steps() {
   else if (held() > layer.depth && !history.state.address) { leaving = true; history.go(layer.depth - held()); }      // a level was shut by its button
 }
 
-function lift(name, shut, address, depth = 1) {
-  layer = { name, shut, address, depth, step: !!layer && layer.step };
+function lift(name, shut, address, depth = 1, wide = false) {
+  layer = { name, shut, address, depth, wide, step: !!layer && layer.step };
   steps();
   hold();
 }
@@ -128,15 +128,17 @@ function lower(name) {
 }
 
 /* `shut` is a page's own way to shut what it opened (one level of it; with `true` all of them), `address` the opened thing's own,
-   `depth` its level; without them the page is free again */
-const over = (shut, address, depth) => shut ? lift('own', shut, address, depth) : lower('own');
+   `depth` its level, `wide`: it lies over the page on a computer too, which then waits behind it; without them the page is free again */
+const over = (shut, address, depth, wide) => shut ? lift('own', shut, address, depth, wide) : lower('own');
 /* the browser is at another address already: what is open is being left, not shut */
 const left = () => location.href !== at;
 
 function hold() {
-  const behindIt = !!layer && PHONE.matches;
+  const wide = !!layer && layer.wide, behindIt = !!layer && (PHONE.matches || wide);
   $('#main').inert = $('#dock').inert = $('#stale').inert = behindIt;
   $('#tabs').inert = behindIt && layer.name !== 'menu';       // the menu opens above them, and "All pages" shuts it
+  $('#side').inert = wide;
+  $('#scrim').classList.toggle('wide', wide);
   $('#scrim').hidden = !behindIt;
 }
 
