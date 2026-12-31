@@ -168,7 +168,7 @@ class Nights(Page):
         trials = [session(f"t{n}", start=f"2027-03-10T1{n}:00:00Z", kind="bench", story=None, result=None, text=f"Trial {n}", peak=n * 1000) for n in (3, 2, 1)]
         got, rows = self.rows(*trials, session("a"))
         self.assertEqual(rows, [["2027-03-10", [["a"], ["t3", "t2", "t1"]]]])
-        self.assertEqual(self.call("group", got["days"][0]["rows"][1]["sessions"]), {"name": "3 bench trials", "says": "", "marks": [], "last": "none", "peak": 3000, "tokens": 3000000})
+        self.assertEqual(self.call("group", got["days"][0]["rows"][1]["sessions"]), {"name": "3 bench trials", "says": "Opus", "marks": [], "last": "none", "peak": 3000, "tokens": 3000000})
 
     def test_nothing_is_folded_where_one_compares_sizes_or_asked_for_one_task(self):
         some = [session("a"), session("b", start="2027-03-10T13:00:00Z", peak=9)]
@@ -196,9 +196,47 @@ class Nights(Page):
         self.assertEqual(line(True, text=None, step=None), {"name": "What it did is not recorded", "says": ""})
         self.assertEqual(line(kind="manual", story=None, step=None, text="Why is it slow?"), {"name": "Why is it slow?", "says": "Chat"})
         self.assertEqual(line(kind="manual", story=None, step=None, text=None), {"name": "A chat with no words recorded", "says": "Chat"})
-        self.assertEqual(line(kind="bench", story=None, step=None, text="Trial r1"), {"name": "Trial r1", "says": "Bench trial"})
+        self.assertEqual(line(kind="bench", story=None, step=None, text="Trial r1"), {"name": "Trial r1", "says": "Bench trial · Opus · 1.0M tokens"})
+        self.assertEqual(line("in", kind="bench", story=None, step=None, text="Trial r1", model="unknown", tokens=None), {"name": "Trial r1", "says": ""})
         self.assertEqual(line(story=None, step=None, text="It cleaned up."), {"name": "It cleaned up.", "says": "Task not recorded"})
         self.assertEqual(line(story=None, step=None, text=None, result="running"), {"name": "Running, named when it ends", "says": ""})
+
+    def test_under_its_task_a_row_does_not_say_the_tasks_number_again(self):
+        brief = lambda text: self.call("brief", text, "WEB-41")
+        for text, said in (("Reviewed WEB-41 (the menu, the foot). I built none of it.", "Reviewed it. I built none of it."), ("Queued WEB-41's full suite.", "Queued its full suite."),
+                           ("WEB-41: the menu stays.", "The menu stays."), ("WEB-41 is the list.", "It is the list."), ("Built scripts/a.py (WEB-41): it counts.", "Built scripts/a.py: it counts."),
+                           # left where "it" would not read, or where it is part of another name
+                           ("Read the whole WEB-41 change.", "Read the whole WEB-41 change."), ("Fixed it on story/WEB-41 and WEB-410.", "Fixed it on story/WEB-41 and WEB-410."), ("Merged the WEB-41.", "Merged the WEB-41.")):
+            self.assertEqual(brief(text), said)
+        self.assertEqual(self.call("line", session("a", text="Reviewed WEB-41 (the menu)."), {"WEB-41": "The menu"}, "in")["name"], "Reviewed it.")
+
+    def test_a_runs_name_is_no_tasks_name(self):
+        self.assertEqual(self.call("called", session("a", story="0310-2100-p1", step="watch reads")), "Watch reads")
+        self.assertEqual(self.call("called", session("a", story="0310-2100-p1", step=None)), "0310-2100-p1")
+
+    def test_a_search_says_where_its_words_are_when_the_row_does_not(self):
+        text = "Reviewed the change as one who built none of it: the filter also deletes true news of a company, so it goes back."
+        found = lambda q, shown="", **more: self.call("around", session("a", **{"text": text, **more}), q, shown)
+        self.assertEqual(found("true news"), "…the filter also deletes true news of a company, so it…")
+        self.assertEqual(found("reviewed"), "Reviewed the change as one who…")
+        self.assertEqual(found("back"), "…company, so it goes back.")
+        self.assertEqual((found("news", "All the News"), found("", ""), found("nowhere")), (None, None, None))
+        self.assertEqual(found("fresh", text=None, step="fresh review"), "Fresh review")
+
+    def test_a_night_says_its_bad_ends_wherever_they_stand(self):
+        data = log(session("a", result="failed"), session("b", result="you"), session("c", result="failed"), session("d"))
+        self.assertEqual(self.view(data, night="2027-03-10")["ends"], [["you", 1], ["failed", 2]])
+        self.assertEqual((self.view(data)["ends"], self.view(data, {"result": ["failed"]}, night="2027-03-10")["ends"]), ([], []))       # the whole log's are history; what is chosen needs no way to it
+
+    def test_a_size_that_is_not_recorded_is_never_called_a_small_one(self):
+        lost = dict(peak=None, tokens=None)
+        one = self.view(log(session("a", **lost)))
+        self.assertTrue(one["headline"].endswith(". Its size is not recorded."), one["headline"])
+        self.assertNotIn("tokens", one["subLine"])
+        self.assertIsNone(self.call("days", one, "late", 9)["days"][0]["tokens"])
+        self.assertIn("Their sizes are not recorded.", self.view(log(session("a", **lost), session("b", **lost)))["headline"])
+        self.assertIn("None went over the 200K budget, 1 not recorded.", self.view(log(session("a", **lost), session("b", peak=5)))["headline"])
+        self.assertIn("1 went over the 200K budget.", self.view(log(session("a", **lost), session("b", peak=300000)))["headline"])
 
     def test_the_next_session_is_the_next_one_of_the_list_and_ends_at_its_ends(self):
         data = log(session("a"), session("b", start="2027-03-10T13:00:00Z", model="sonnet"), session("c", start="2027-03-10T12:45:00Z"))

@@ -52,7 +52,7 @@ function level(peak, scale) {
 
 const LOUD = ['you', 'failed', 'back', 'running'];        // how it ended, where that is more than a quiet word
 /* when, what, how it ended, how big: the same places for one session and for a folded row */
-function fill(box, { story, start, name, says, marks, quiet, peak, tokens, last }) {
+function fill(box, { story, start, name, says, marks, quiet, peak, tokens, last, hit }) {
   const by = chosen.order === 'tokens', size = by ? tokens : peak, said = el('span', 'who'), big = el('span', 'size');
   box.style.setProperty('--c', last === 'none' ? '#C9C5D8' : paint(last));
   const id = view.titles[story] && says.startsWith(story);          // a number is never broken at its hyphen
@@ -63,7 +63,7 @@ function fill(box, { story, start, name, says, marks, quiet, peak, tokens, last 
   if (!by) big.append(level(peak, view.scale));
   big.append(el('strong', !by && peak > log.budget ? 'over' : '', size == null ? 'Not recorded' : L.tokens(size)));
   if (!by && peak > log.budget) big.append(el('span', 'vh', ' past the budget'));
-  box.append(el('span', 'when', (chosen.order === 'late' ? '' : ist(start, { day: 'numeric', month: 'short' }) + ', ') + time(start)), name, said, big);
+  box.append(el('span', 'when', (chosen.order === 'late' ? '' : ist(start, { day: 'numeric', month: 'short' }) + ', ') + time(start)), name, said, big, ...(hit ? [el('span', 'hit', hit)] : []));
   return box;
 }
 
@@ -71,14 +71,17 @@ function fill(box, { story, start, name, says, marks, quiet, peak, tokens, last 
 function row(s, within) {
   const { name, says } = L.line(s, view.titles, within), a = follows(keyed('open:' + s.id, el('a', 'ses' + (within === 'in' ? ' in' : ''))), () => read(s.id, 'open:' + s.id));
   a.href = addressOf(s.id);
-  const loud = LOUD.includes(s.result);
-  return fill(a, { ...s, name: el('strong', 'name' + (!within && view.titles[s.story] ? ' tt' : ''), name), says, marks: loud ? [badgeOf(s)] : [], quiet: loud || s.result === 'none' ? '' : RESULT[s.result], last: s.result });
+  const loud = LOUD.includes(s.result), above = within ? `${s.story || ''} ${view.titles[s.story] || ''}` : '';
+  return fill(a, { ...s, name: el('strong', 'name' + (!within && view.titles[s.story] ? ' tt' : ''), name), says, marks: loud ? [badgeOf(s)] : [], quiet: loud || s.result === 'none' ? '' : RESULT[s.result], last: s.result, hit: L.around(s, view.q, `${name} ${says} ${above}`) });
 }
 
 /* several of one task: the row unfolds them under it */
 function folded(r) {
-  const g = L.group(r.sessions), first = r.sessions[0], is = chosen.unfolded.includes(r.key), all = chosen.whole.includes(r.key), title = first.kind !== 'bench' && view.titles[first.story];
-  const b = keyed('fold:' + r.key, button('ses grp', null, () => { chosen.unfolded = is ? chosen.unfolded.filter(k => k !== r.key) : [...chosen.unfolded, r.key]; relist(); }));
+  const g = L.group(r.sessions), first = r.sessions[0];
+  // a search opens the row whose own words do not say why it was found; what is remembered of that one is that it was shut
+  const found = view.q && r.sessions.some(s => L.around(s, view.q, `${first.story || ''} ${view.titles[first.story] || ''}`)), key = found ? `shut ${view.q} ${r.key}` : r.key;
+  const pressed = chosen.unfolded.includes(key), is = pressed !== !!found, all = chosen.whole.includes(r.key), title = first.kind !== 'bench' && view.titles[first.story];
+  const b = keyed('fold:' + r.key, button('ses grp', null, () => { chosen.unfolded = pressed ? chosen.unfolded.filter(k => k !== key) : [...chosen.unfolded, key]; relist(); }));
   b.setAttribute('aria-expanded', is);
   fill(b, { ...g, story: first.story, start: first.start, name: el('strong', 'name' + (title ? ' tt' : ''), g.name || title || first.story), says: [title && first.story, g.says].filter(Boolean).join(' · ') });
   if (!is) return [b];
@@ -122,19 +125,18 @@ function list() {
   box.id = 'list';
   const head = el('div', 'ph');
   head.append(el('h2', '', count(view.sessions.length, 'session')), Parts.segmented({ late: 'Latest', peak: 'Highest context', tokens: 'Most tokens' },
-    chosen.order, k => { chosen.order = k; chosen.shown = PAGE; render(); }, 'Order'));
+    chosen.order, k => { chosen.order = k; chosen.shown = PAGE; view = L.view(log, filter, night(), k); relist(); }, 'Order'));
   box.append(head);
   if (!view.sessions.length) box.append(el('p', 'none', 'No session matches. Clear a filter to see them.'));
   if (view.sessions.length) {
-    const heads = el('p', 'sesh', chosen.order === 'tokens' ? 'Tokens' : 'Highest context');
-    box.append(heads);
+    if (chosen.order === 'late') box.append(el('p', 'sesh', 'Highest context'));        // in another order the pressed button says what the figures are
   }
   const { days, left, older } = L.days(view, chosen.order, chosen.shown);
   for (const group of days) {
     const part = el('div', 'day');
     if (group.day) {
       const h = el('p', 'dayhead');
-      h.append(el('strong', '', day(group.day + 'T12:00:00+05:30')), el('span', 'mut', `${count(group.count, 'session')} · ${L.tokens(group.tokens)} tokens`));
+      h.append(el('strong', '', day(group.day + 'T12:00:00+05:30')), el('span', 'mut', count(group.count, 'session') + (group.tokens == null ? '' : ` · ${L.tokens(group.tokens)} tokens`)));
       part.append(h);
     }
     for (const r of group.rows) part.append(...(r.sessions.length > 1 ? folded(r) : [row(r.sessions[0], view.alone)]));
@@ -163,6 +165,9 @@ function drawList() {
   let instead = null;                        // what stands in place of a search that cannot be told yet
   if (filter.q.trim() && Shell.missing(log)) [view, instead] = Shell.unsure(view, log);
   Shell.behind(view.behind);
+  const out = $('#out');                    // how a night's bad ends are found, however far down they stand
+  out.hidden = !view.ends.length || !!instead;
+  out.replaceChildren(...view.ends.flatMap(([key, n], i) => [i ? ' · ' : '', keyed('end:' + key, button('', `${n} ${RESULT[key].toLowerCase()}`, () => { filter.result = [key]; changed(); }))]));
   ways = { earlier: view.earlier, later: view.later || (n && 'every') };       // after the newest night comes every night
   Shell.away(!!n);
   Shell.drawNight(n, { ...ways, label: 'Every night', today: n && 'Every night' });
@@ -430,10 +435,16 @@ function read(id, from) {
   shown().querySelector('.dx').focus({ preventScroll: true });
   return fetched(reading);
 }
+/* one that failed or was sent back says why somewhere in what it did: that part is open, and whole, until another is pressed */
+function unfold(mine) {
+  const d = mine.data;
+  if (mine.part !== undefined || d.kind !== 'phase' || !['back', 'failed'].includes(d.result) || !(d.done_items.length || d.last_answer)) return;
+  Object.assign(mine, { part: 'did', itself: true, parts: { ...mine.parts, did: true, last: true } });
+}
 /* what was read of it since the app was opened stands there at once, and is read again when the log is newer */
 async function fetched(mine) {
   const had = known.get(mine.id);
-  if (had && !mine.data) { mine.data = had; redraw(); }
+  if (had && !mine.data) { mine.data = had; unfold(mine); redraw(); }
   if (mine.data && log && mine.data.collected_at === log.collected_at) return;
   let got;
   try { got = await Shell.read('session.json?id=' + encodeURIComponent(mine.id)); } catch (error) { got = { error: error.message }; }
@@ -444,7 +455,7 @@ async function fetched(mine) {
   }
   if (reading !== mine) return;
   mine.error = got.error;
-  if (!got.error) mine.data = got;
+  if (!got.error) { const fresh = !mine.data; mine.data = got; if (fresh) unfold(mine); }
   redraw();
 }
 /* the ones before and after it go by time, among those of the list; the next takes the place of this one, so that ten of them are still one Back */
@@ -453,7 +464,7 @@ function turn(way) {
   const id = beside(way === 'before' ? -1 : 1);
   if (!id) return;
   Shell.move(addressOf(id), () => {
-    reading = { id, from: reading.from, under: reading.under, part: reading.part, parts: {} };
+    reading = { id, from: reading.from, under: reading.under, part: reading.itself ? undefined : reading.part, parts: {} };
     sheet();
     fetched(reading);
     const b = shown().querySelector(`[data-k="d:${way}"]`);
@@ -472,12 +483,12 @@ async function again({ y, link, ...was }) {
   else if (!shown().contains(document.activeElement)) { shown().tabIndex = -1; shown().focus({ preventScroll: true }); }      // the next Tab is in the window, not on the page behind it
 }
 /* what Back needs for that: never what was read */
-const opened = () => reading && { id: reading.id, from: reading.from, under: reading.under, part: reading.part, parts: reading.parts, y: shown().scrollTop };
+const opened = () => reading && { id: reading.id, from: reading.from, under: reading.under, part: reading.part, itself: reading.itself, parts: reading.parts, y: shown().scrollTop };
 
 const cameFrom = () => (history.state || {}).from;            // the page it was opened from: the way out leads back to it
 const focusOn = key => { const row = key && document.querySelector(`#detail:not([hidden]) [data-k="${CSS.escape(key)}"], #page [data-k="${CSS.escape(key)}"]`); if (row) row.focus({ preventScroll: true }); };
 function shut() {
-  const { from } = reading, before = history.state && history.state.address;
+  const { from } = reading, before = history.state && history.state.layer;        // a phone has a step of its own for one that came by its address
   if (!Shell.left() && (before || cameFrom())) { history.back(); return; }          // Back knows what lay before it
   reading = null;
   if (Shell.left()) { sheet(); return; }          // the browser went there already, and draws it
@@ -505,7 +516,7 @@ function sheet() {
   const v = data && L.one(data), name = id => { const s = id && view.all.find(s => s.id === id); return s ? L.line(s, view.titles).name + ', ' + time(s.start) : null; };
   const say = v && { badge: data.result ? badgeOf(data) : ['', nameOf('kind', data.kind)], title: v.title, facts: v.facts, now: v.now, next: v.next, asks: v.asks, steps: [], parts: v.parts };
   Screen.draw({ kind: 'Session', say, back: mine.under ? 'Back to the session' : from === 'tonight' ? 'Back to the night' : from === 'tasks' ? 'Back to the task' : from ? 'Back' : 'Back to the sessions', shut, step: turn,
-    before: name(beside(-1)), after: name(beside(1)), open: mine.part, press: id => Screen.hold(id, () => { mine.part = mine.part === id ? null : id; redraw(); }), fill: id => part(id, v), error: mine.error });
+    before: name(beside(-1)), after: name(beside(1)), open: mine.part, press: id => Screen.hold(id, () => { mine.part = mine.part === id ? null : id; mine.itself = false; redraw(); }), fill: id => part(id, v), error: mine.error });
   if (say) Shell.title(v.title);
   root.scrollTop = same ? scrolled : 0;
 }

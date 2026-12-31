@@ -50,6 +50,9 @@ def full_log(folder: Path) -> Path:
     add("sessions", session_id="sbig.h", kind="subagent", parent_id="sbig", started=at(5), ended=at(9), model="claude-haiku-5-5",
         context_peak=70000, tool_calls=4, input=5000)
     add("tools", session_id="sbig", tool_use_id="ta", call_n=5, ts=at(5), name="Agent", out_chars=0, note="Fresh review")
+    # a review that was sent back, and why only in its fourth point
+    db.execute("UPDATE summaries SET title = 'WEB-2 · fresh review · light · sent back', body = ? WHERE run_id = '8-2'",
+               ("**What I did**\n- Reviewed WEB-2 (the foot) as one who wrote none of it, line by line and twice, and it keeps no true news.\n- Read it.\n- Ran it.\n- The filter deletes too much.\n",))
     # a phase by day with no summary, and a last answer with a space at the end of its lines
     add("phases", run_id="mute", session_id="smute", started="2025-02-02T06:00:00Z", ended="2025-02-02T07:00:00Z", status="DONE", model="opus", kind="story")
     add("sessions", session_id="smute", kind="phase", run_id="mute", started="2025-02-02T06:00:00Z", ended="2025-02-02T07:00:00Z",
@@ -117,7 +120,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.first = [await text(p, all), await see(p, '#list .grp')];
   out.level = await p.locator('#list .ses .lvl').first().evaluate(e => [...e.children].map(i => i.getBoundingClientRect().width / e.getBoundingClientRect().width));
   await click(p, '[data-k="Order:tokens"]');
-  out.tokens = [await text(p, '#list .sesh'), await text(p, '#list .size'), await see(p, '#list .lvl')];
+  out.tokens = [await see(p, '#list .sesh'), await text(p, '#list .size'), await see(p, '#list .lvl')];
 
   // 2. Back brings the list as it was: its order, how much of it, and the place
   await click(p, '[data-k="Order:late"]'); await click(p, '[data-k=more]'); await click(p, '[data-k=more]');
@@ -178,6 +181,22 @@ const base = process.argv[1], out = {}, errors = [];
   out.parent = [at(p), await now(p)];
   await click(p, dx); await click(p, dx);
   out.upAgain = [at(p), await p.locator('[data-k="part:help"]').getAttribute('aria-expanded'), await p.evaluate(() => document.activeElement.dataset.k)];
+
+  // a search says where it found what the row does not show, and unfolds the row it lies in; shut there it stays shut
+  await p.goto(base + 'sessions'); await ready(p);
+  await p.locator('.find').fill('true news'); await ready(p);
+  out.hit = [await see(p, all), await text(p, '#list .hit')];
+  await p.locator('.find').fill('did the thing'); await ready(p);
+  out.hits = [await p.locator('#list .grp').first().getAttribute('aria-expanded'), await see(p, '.inside .ses')];
+  await click(p, '#list .grp'); out.hits.push(await p.locator('#list .grp').first().getAttribute('aria-expanded'));
+  // sent back, it says at once why, until something else is pressed; and it does not open the next one's
+  await p.goto(base + 'sessions?night=2025-03-08'); await ready(p);
+  out.end = [await text(p, '#out')];
+  await click(p, '#out button'); out.end.push(await see(p, all), await see(p, '#out'), await text(p, '.fbtn.on'));
+  await click(p, ses);
+  out.why = [await p.locator('[data-k="part:did"]').getAttribute('aria-expanded'), await text(p, '#did .points')];
+  await p.goto(base + 'sessions?session=8-2'); await ready(p);
+  await click(p, '[data-k="d:before"]'); out.why.push(await p.locator('#detail [aria-expanded=true]').count());
 
   // 5. the arrows go through the list as filtered, in time, and take one step of the history together
   await p.goto(base + 'sessions'); await ready(p);
@@ -256,6 +275,10 @@ const base = process.argv[1], out = {}, errors = [];
   out.phoneSteps = await p.evaluate(() => { const r = document.querySelector('#steps').getBoundingClientRect(); return r.top >= -1 && r.top < innerHeight / 2; });
   await p.evaluate(() => history.back()); await p.waitForTimeout(200); await ready(p);
   out.phoneDirect = [at(p), await see(p, '#detail'), await see(p, all)];
+  await p.goto(base + 'sessions?session=big'); await ready(p);
+  await click(p, dx); await p.waitForTimeout(200);
+  out.phoneLeft = [at(p), await see(p, '#detail')];
+  await p.reload(); await ready(p); out.phoneLeft.push(at(p), await see(p, '#detail'));
   // from tonight's sheet on a phone, Back lands on the night and not on an empty step
   await p.goto(base + '?night=2025-03-09'); await ready(p);
   await click(p, '#late .open'); await click(p, '[data-k="d:whole"]');
@@ -333,7 +356,7 @@ class Browser(unittest.TestCase):
     def test_in_the_other_orders_each_session_has_its_row_and_the_figure_of_the_order(self):
         self.assertTrue(self.got["first"][0].startswith("9 Mar, 20:30 WEB-7, implement"), self.got["first"])
         self.assertEqual(self.got["first"][1], 0)
-        self.assertEqual(self.got["tokens"], ["Tokens", "9.1M", 0])
+        self.assertEqual(self.got["tokens"], [0, "9.1M", 0])
 
     def test_back_brings_the_list_as_it_was_left(self):
         self.assertEqual(self.got["opened"], [True, True, True])
@@ -387,6 +410,17 @@ class Browser(unittest.TestCase):
         self.assertIn("This session grew", self.got["parent"][1])
         self.assertEqual(self.got["upAgain"], ["sessions?session=big", "true", "help:sbig.h"])
 
+    def test_a_search_shows_the_words_it_found_and_opens_the_row_they_are_in(self):
+        self.assertEqual(self.got["hit"][0], 1)
+        self.assertIn("true news", self.got["hit"][1])
+        self.assertEqual(self.got["hits"], ["true", 2, "false"])
+
+    def test_a_nights_bad_end_is_one_press_away_and_says_why(self):
+        self.assertEqual(self.got["end"], ["1 sent back", 1, 0, "Result: Sent back"])
+        self.assertEqual(self.got["why"][0], "true")
+        self.assertIn("The filter deletes too much.", self.got["why"][1])
+        self.assertEqual(self.got["why"][2], 0)
+
     def test_the_arrows_follow_the_filtered_list_and_one_back_leaves_them(self):
         self.assertEqual(self.got["found"], 11)                          # 1 and 10 to 19
         self.assertEqual(self.got["ends"], [True, True])
@@ -433,6 +467,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["phoneList"], ["sessions", 0])
         self.assertEqual(self.got["phoneDirect"], ["sessions", 0, 14])
         self.assertTrue(self.got["phoneSteps"])
+        self.assertEqual(self.got["phoneLeft"], ["sessions", 0, "sessions", 0])           # by its button too, and for good
 
     def test_back_on_a_phone_lands_on_the_night(self):
         self.assertEqual(self.got["phoneBack"], ["?night=2025-03-09", 0, False])

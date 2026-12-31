@@ -74,6 +74,9 @@
     tokens: (a, b) => (b.tokens ?? -1) - (a.tokens ?? -1) || b.at - a.at,
   };
 
+  /* the tokens of these together; null when none of them has any on record */
+  const sum = sessions => sessions.reduce((a, s) => s.tokens == null ? a : (a || 0) + s.tokens, null);
+
   function headline(v, budget, f) {
     const n = v.sessions.length;
     if (!v.all.length) return v.night ? `No session began on the night of ${date(v.night)}.` : 'The log holds no session yet.';
@@ -81,7 +84,9 @@
     const past = `the ${budget / 1000}K budget`;
     const alone = f.story && !f.q && !GROUPS.some(g => f[g].length);      // a task alone is named
     const where = alone ? ` of ${quoted(v.titles, f.story)}${v.night ? ` on the night of ${date(v.night)}` : ''}` : v.filtered ? (n === 1 ? ' matches' : ' match') : v.night ? ` on the night of ${date(v.night)}` : ` since ${date(dayOf(v.all.reduce((a, s) => s.at < a.at ? s : a).start))}`;
-    const over = !v.over ? `None went over ${past}` : n === 1 ? `It went over ${past}`
+    const unknown = v.sessions.filter(s => s.peak == null).length;      // no size is not a small one
+    const over = unknown === n ? (n === 1 ? 'Its size is not recorded' : 'Their sizes are not recorded')
+      : !v.over ? `None went over ${past}${unknown ? `, ${unknown.toLocaleString('en-US')} not recorded` : ''}` : n === 1 ? `It went over ${past}`
       : v.over === n ? `All went over ${past}` : `${v.over.toLocaleString('en-US')} went over ${past}`;
     return `${some(n, 'session')}${where}. ${over}.`;
   }
@@ -107,10 +112,12 @@
     }
 
     const over = sessions.filter(s => s.peak > data.budget).length;
-    const total = sessions.reduce((a, s) => a + (s.tokens || 0), 0);
+    const total = sum(sessions);
     const nights = [...new Set(every.map(s => nightOf(s.start)).filter(Boolean))].sort();
     const v = {
-      night: night || null, all, sessions, titles, facets, alone: !!f.story, filtered: f.on, narrowed: false, over, tokens: total,
+      night: night || null, all, sessions, titles, facets, alone: !!f.story, filtered: f.on, narrowed: false, over, tokens: total, q: f.q,
+      // the ends of a night that are no good ones, each to be asked for; over the whole log they are history
+      ends: night && !f.result.length ? ['you', 'failed', 'back'].map(key => [key, sessions.filter(s => s.result === key).length]).filter(([, n]) => n) : [],
       // from "every night" the arrow leads to the newest one
       earlier: (night ? nights.filter(n => n < night) : nights).pop() || null,
       later: night ? nights.find(n => n > night) || null : null,
@@ -126,7 +133,7 @@
     const kinds = [[of('phase'), n => `${n.toLocaleString('en-US')} by the autopilot`], [of('manual'), n => some(n, 'chat')], [of('bench'), n => some(n, 'bench trial')]]
       .filter(([n]) => n).map(([n, say]) => say(n));
     const t = data.collected_at && local(data.collected_at);
-    v.subLine = (f.story && titles[f.story] ? f.story + ' · ' : '') + (sessions.length ? `${kinds.join(', ')}${helpers ? `, with ${some(helpers, 'helper')}` : ''}. ${tokens(total)} tokens.` : '')
+    v.subLine = (f.story && titles[f.story] ? f.story + ' · ' : '') + (sessions.length ? `${kinds.join(', ')}${helpers ? `, with ${some(helpers, 'helper')}` : ''}.${total == null ? '' : ` ${tokens(total)} tokens.`}` : '')
       + (t ? ` Log read ${t.toUTCString().slice(0, 3)} ${t.toISOString().slice(11, 16)}.` : '');
     v.behind = data.collected_at && now - Date.parse(data.collected_at) > HOUR ? data.collected_at : null;
     return v;
@@ -146,18 +153,38 @@
   }
   const cap = text => text ? text[0].toUpperCase() + text.slice(1) : '';
   const UNNAMED = { manual: 'A chat with no words recorded', bench: 'A trial with no name in the log', subagent: 'A helper' }, KIND = { manual: 'Chat', bench: 'Bench trial', subagent: 'Helper' };
-  const called = s => s.story ? s.step ? `${s.story}, ${s.step}` : s.story : KIND[s.kind] ? s.text || UNNAMED[s.kind] : s.result === 'running' ? 'Running, named when it ends' : 'Task not recorded';
+  const RUN = /^\d{4}-\d{4}-p\d+$/;          // a run's name in a task's place says nothing
+  const called = s => s.story && s.step && RUN.test(s.story) ? cap(s.step) : s.story ? s.step ? `${s.story}, ${s.step}` : s.story : KIND[s.kind] ? s.text || UNNAMED[s.kind] : s.result === 'running' ? 'Running, named when it ends' : 'Task not recorded';
+
+  /* what it did, under its task: that one's number, and what stands in brackets after it, are above already. Left where "it" would not read well */
+  function brief(text, story) {
+    const id = story.replace(/[^\w-]/g, '\\$&'), after = "(?=[.,:;)]|$|\\s+(?:in|is|was|from|and|to|on|at|for|with|by|has|as|after|again)\\b)";
+    let out = plain(text).replace(new RegExp(`\\s*\\(${id}\\)`), '').replace(new RegExp(`((?:^|\\s)${id})\\s+\\([^()]*\\)`), '$1');
+    out = out.replace(new RegExp(`^${id}:\\s+`), '').replace(new RegExp(`(^|\\s)${id}(['’]s\\b|${after})`, 'g'), (all, gap, own, at) => /\b(?:the|a|an|whole|this|story|task)$/i.test(out.slice(0, at)) ? all : gap + (own ? 'its' : 'it'));
+    return cap(out);
+  }
+
+  /* where a search found a session by words that its row does not show: the few words around them, or null */
+  function around(s, q, shown) {
+    if (!q || shown.toLowerCase().includes(q)) return null;
+    const text = plain(s.text), at = text.toLowerCase().indexOf(q);
+    if (at < 0) return s.step && s.step.toLowerCase().includes(q) ? cap(s.step) : null;
+    const before = text.slice(0, at).split(' '), rest = text.slice(at + q.length).split(' ');
+    return (before.length > 5 ? '…' : '') + before.slice(-5).join(' ') + text.slice(at, at + q.length) + (rest.length > 6 ? rest.slice(0, 6).join(' ').replace(/[\s,;:.]+$/, '') + '…' : rest.join(' '));
+  }
 
   /* a session's row: its name and a quieter line. `within`: its task is named above it, so the row says what it did */
   function line(s, titles, within) {
     const title = s.story && (titles || {})[s.story];
-    if (within && !KIND[s.kind]) return s.text ? { name: few(s.text, FEW), says: cap(s.step) } : { name: cap(s.step) || 'What it did is not recorded', says: '' };
+    if (within && !KIND[s.kind]) return s.text ? { name: few(brief(s.text, s.story), FEW), says: cap(s.step) } : { name: cap(s.step) || 'What it did is not recorded', says: '' };
     if (title) return { name: title, says: called(s) };
+    if (s.kind === 'bench' && !s.story) return { name: few(called(s), FEW), says: [within ? '' : KIND.bench, cap(MODEL(s)), s.tokens == null ? '' : tokens(s.tokens) + ' tokens'].filter(Boolean).join(' · ') };
     if (KIND[s.kind] && !s.story) return { name: few(called(s), FEW), says: KIND[s.kind] };
     if (!s.story && s.text) return { name: few(s.text, FEW), says: called(s) };
     return { name: called(s), says: '' };
   }
 
+  const MODEL = s => s.model && s.model !== 'unknown' ? s.model : '';
   const LAST = { done: 'completed', handed: 'handed over', running: 'running' };
   /* what a folded row says of its sessions, the newest first: how many, how the last ended, and each kind of end that is not a good one */
   function group(sessions) {
@@ -168,8 +195,8 @@
     if (of('back').length) marks.push(['back', `${of('back').length} sent back`]);
     if (over) marks.push(['', `${over} stopped for you, settled`]);
     const trials = sessions[0].kind === 'bench', most = key => sessions.reduce((a, s) => s[key] == null ? a : Math.max(a || 0, s[key]), null);
-    return { name: trials ? some(n, 'bench trial') : null, says: trials ? '' : some(n, 'session') + (LAST[last] ? `, the last ${LAST[last]}` : ''), marks, last, peak: most('peak'),
-      tokens: sessions.reduce((a, s) => s.tokens == null ? a : (a || 0) + s.tokens, null) };
+    return { name: trials ? some(n, 'bench trial') : null, says: trials ? [...new Set(sessions.map(MODEL).filter(Boolean))].map(cap).join(', ') : some(n, 'session') + (LAST[last] ? `, the last ${LAST[last]}` : ''), marks, last, peak: most('peak'),
+      tokens: sum(sessions) };
   }
 
   /* The list: the first `most` rows by the day they began; in another order there is one part with no day. A day's sessions of one task are one row, where its newest
@@ -180,9 +207,9 @@
     for (const s of v.sessions) {
       const day = late ? dayOf(s.start) : null;
       let part = out[out.length - 1];
-      if (!part || part.day !== day) out.push(part = { day, count: 0, tokens: 0, rows: [] });
+      if (!part || part.day !== day) out.push(part = { day, count: 0, tokens: null, rows: [] });
       part.count++;
-      part.tokens += s.tokens || 0;
+      if (s.tokens != null) part.tokens = (part.tokens || 0) + s.tokens;
       const key = late && !v.alone && (s.kind === 'bench' ? 'trials' : s.story), there = key && part.rows.find(r => r.key === `${day} ${key}`);
       if (there) { there.sessions.push(s); continue; }
       part.rows.push({ key: key ? `${day} ${key}` : s.id, sessions: [s], n: rows++ });
@@ -316,7 +343,7 @@
     return path ? [s.target.slice(s.target.lastIndexOf('/') + 1), s.target.slice(0, s.target.lastIndexOf('/'))] : [s.target || s.tool, null];
   }
 
-  const api = { cutName, quoted, wordsIn, line, group, called, about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
+  const api = { cutName, quoted, wordsIn, line, brief, around, group, called, about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SessionLogic = api;
 })(this);

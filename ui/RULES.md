@@ -318,6 +318,11 @@ A question's growth is given only when the calls of all questions add up to the 
 - **A day's sessions of one task are one row** (`days`, `group`), where its newest stands, though a chat or another task ran between them; so are a day's bench trials. It says how many, how the last ended, and how many failed, were sent back or stopped for the owner, so that folding hides
   nothing that went wrong; its size is the highest of them. A press opens them under it, each with the first words of what it did; twelve, then "Show all". Nothing is folded in the two orders of size, where one compares sessions, nor when one task alone is asked for.
 - **14 rows, then "Show more"**, which counts the sessions left, not the rows. The first answer of a visit has the words of the newest 60 and of every chat (`named_by_words`): a chat has no other name, and 14 rows can reach far back.
+- **Under its task a row leaves out what stands above it** (`brief`): the task's number is "it" or "its", or stays where that would not read, and the brackets after it go. The whole text is on the session's own screen.
+- **A search says where it found what a row does not show** (`around`): "Found:" and the few words around it, and the folded row it lies in is open; shut by a press, it stays shut for that search.
+- **A night's bad ends stand under its headline** ("1 stopped for you · 1 failed", `ends`), each a press that filters: they may lie far down. Not over the whole log, where they are history.
+- **A size that is not recorded is not a small one**: the headline says so, and a day with no tokens on record names none.
+- **One that failed or was sent back opens with what it did, whole** (`unfold`), as the reason stands somewhere in it and cannot be picked out safely. That is not carried to the next one.
 - **On a phone "How big they grew" is one row** that opens the bars; shutting it takes its choice out of the filter.
 - **The bars in the list** share one scale of 500K; the few longer ones are drawn cut off at the right, with their figure beside them. In the
   order "Highest context" the longest is the scale, for there it is what one compares. A phone shows the figure alone. Past the budget it is red, and says so to a screen reader.
