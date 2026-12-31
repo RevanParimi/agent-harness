@@ -159,7 +159,7 @@
       lanes[lane] = at;
       return { id: s.id, at, lane, beyond: s.ratio > top, out: s.landed === 'over' || s.landed === 'under' };
     });
-    return { dots, lanes: lanes.length, far: most > top ? `up to ${P.far(most)}` : '' };
+    return { dots, lanes: lanes.length, far: most > top ? `to ${P.far(most)}` : '' };
   }
 
   function openOf(list, what) {

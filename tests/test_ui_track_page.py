@@ -170,7 +170,7 @@ class List(Page):
             self.assertAlmostEqual(d["at"], min(1, by[d["id"]]["ratio"] / v["top"]))
             self.assertEqual(d["out"], by[d["id"]]["landed"] in ("over", "under"))
         self.assertEqual([d["id"] for d in got["dots"] if d["beyond"]], ["B-1"])
-        self.assertRegex(got["far"], r"^up to \d+ times$")
+        self.assertRegex(got["far"], r"^to \d+ times$")
         self.assertEqual(self.call("cloudOf", v["list"][:0], v["top"], .03)["far"], "")
         for lane in range(got["lanes"]):
             at = sorted(d["at"] for d in got["dots"] if d["lane"] == lane)

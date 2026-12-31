@@ -68,7 +68,7 @@ function scale(top, few, far) {
   add(0, '0');
   add(1, 'estimated');
   for (let x = 1 + step; x <= top; x += step) if (!few || x + step > top) add(x, `${x} times`);
-  if (far) { [...plot.children].filter(t => parseFloat(t.style.left) > 66).forEach(t => t.remove()); plot.append(said('far', far)); }
+  if (far) { [...plot.children].filter(t => parseFloat(t.style.left) > 60).forEach(t => t.remove()); plot.append(said('far', far)); }
   line.append(plot);
   line.setAttribute('aria-hidden', 'true');
   return line;

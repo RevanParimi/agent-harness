@@ -239,7 +239,7 @@ class Driven(unittest.TestCase):
         self.assertAlmostEqual(cloud["mid"], 1 / top, delta=.005)
         for at, row in zip(cloud["dots"], sorted(self.got["model"]["rows"], key=lambda r: r["ratio"]), strict=True):
             self.assertAlmostEqual(at, min(1, row["ratio"] / top), delta=.005)
-        self.assertEqual((got["edge"], got["far"]), (1, ["up to 9.0 times"]))                       # nobody reads its place as its value
+        self.assertEqual((got["edge"], got["far"]), (1, ["to 9.0 times"]))                       # nobody reads its place as its value
         self.assertLess(got["words"], 300)
 
     def test_dark_is_outside_the_range_in_the_rows_too(self):
