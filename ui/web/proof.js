@@ -85,7 +85,7 @@ function pick(id, b) {
   chosen.weeks = {};
   // the press is seen at once, the lists come with the next picture: on a slow phone both together take too long
   b.setAttribute('aria-pressed', filter.check.includes(id));
-  requestAnimationFrame(() => setTimeout(() => {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
     if (!view) return;
     render();
     if (Shell.phone() && filter.check.length) $('#receipts').scrollIntoView();

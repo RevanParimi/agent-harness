@@ -737,6 +737,8 @@ button.srow[aria-expanded=true]::after{transform:translateY(-50%) rotate(90deg)}
 .fold .n{margin-left:auto;color:var(--ink);font-variant-numeric:tabular-nums}
 #receipts .fold .srow{display:grid;grid-template-columns:236px minmax(0,1fr) 180px}
 #receipts .fold .meter{display:flex;margin:0}
+#receipts .fold .meter:empty{visibility:hidden}
+.aweek{contain:layout}      /* a press elsewhere on the page does not lay out every row again */
 .marked{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:0 11px;align-items:center}
 button.srow.marked{min-height:52px}
 #detail .trust{font-size:19px;font-weight:500;line-height:1.35;margin-top:16px}
@@ -789,8 +791,9 @@ button.srow.marked{min-height:52px}
 #nofault .al{grid-template-columns:minmax(0,1fr) 86px}
 .al .last1{display:none}
 #nofault .strip{order:1;grid-column:1/-1;height:12px}
-#nofault .skey{margin-top:10px}
+#nofault .skey{margin-top:10px;padding-bottom:10px}
 .sum1{font-size:15px;margin-bottom:8px}
+.gn b{color:var(--ink)}
 .gn .sub{display:block;font-size:14px;font-weight:400;color:var(--ink2)}
 div.al.flat{padding:10px 0;min-height:44px;line-height:1.35;overflow-wrap:anywhere}
 .al .what>span{display:block}
@@ -1061,6 +1064,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #receipts .fold .srow{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px}      /* a week in one column, as on a phone */
   #receipts .fold .meter{height:8px;margin-top:3px}
+  #receipts .fold .meter:empty{display:none}
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
   #rail{padding:24px 8px 0;height:calc(100vh - 24px)}
   #logo{justify-content:center;padding:0 0 20px}
@@ -1284,6 +1288,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .means{padding:4px 0 10px}
   #receipts .fold .srow{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px}
   #receipts .fold .meter{height:8px;margin-top:3px}
+  #receipts .fold .meter:empty{display:none}
   .two{grid-template-columns:minmax(0,1fr)}
   #word{padding:12px}
   #word .t.heard{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}      /* the headline has just said it; what comes next is to be read without scrolling */
