@@ -447,20 +447,23 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .dec h3 .open:hover,.dec h3 .open:hover .tt{text-decoration-color:currentColor}
 .dec .who{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;color:var(--ink2);font-size:14px;line-height:1.35}
 .dec .points{max-width:78ch}
-.dec .points strong{font-weight:500}
 .dec .points li:only-child{list-style:none;margin-left:-18px}
-.dec .rest{justify-self:start;margin:2px 0 -6px}
-.lanehead{scroll-margin-top:8px;padding:12px 0 8px;font-size:15px;color:var(--ink2)}
-.dayhead+.jumps{margin:0 0 6px}
-.lanehead:focus{outline:0}
-.dec.line{padding-block:4px}
-.dec.line::before{top:9px;bottom:9px}
-.dec.line .when,.dec.line .one{grid-row:1}
-.dec.line .when{align-self:center}
-.one{position:relative;width:100%;min-height:40px;padding-inline-end:30px;text-align:start;font-size:16px;line-height:1.35}
-.one .name{overflow-wrap:anywhere}
-.one .sub{font-size:14px;color:var(--ink2);white-space:nowrap}
-.one::after{content:'›';position:absolute;inset-inline-end:10px;top:50%;transform:translateY(-54%) rotate(90deg);font-size:20px;line-height:1;color:var(--ink2)}
+/* the decisions: a night, its parts, and under each task its decisions, a line each */
+#took.lines .day{margin:0;contain:layout}
+#took.lines .day:first-of-type{margin-top:14px}
+#took.lines .fold .srow{min-height:48px}
+#took .day>.fold:first-child .srow b{font-size:17px}
+#took .day>.fold:not(:first-child),#took .seg+.day>.fold{border-top-color:#EEEBF5}
+.whose{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr);gap:0 12px;padding:10px 0 8px}
+.whose+.whose{border-top:1px solid #EEEBF5}
+.whose .when{font-size:14px;line-height:1.45;color:var(--ink2);font-variant-numeric:tabular-nums}
+.whose h4{font-size:14px;font-weight:400;line-height:1.45;color:var(--ink2);overflow-wrap:anywhere}
+.whose ul{grid-column:2;list-style:none;margin:0;padding:0}
+.whose li{margin:0}
+.one{position:relative;width:calc(100% + 8px);min-height:40px;margin:0 -8px;padding:7px 34px 7px 8px;border-radius:8px;text-align:start;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.one:hover{background:#F3F0FB}
+.one::after{content:'›';position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-55%);font-size:22px;line-height:1;color:var(--ink2)}
+#took .day>.all{width:100%;margin:4px 0 12px}
 .dec>.mut,.then{margin-top:6px;font-size:14px;color:var(--ink2)}
 .then a{display:inline-flex;align-items:center;min-height:40px;margin:-6px 0;color:var(--ink);text-underline-offset:4px}
 mark{background:#FFE9A8;color:inherit;border-radius:3px}
@@ -778,7 +781,7 @@ button.srow.marked{min-height:52px}
 #nofault>.fold,.agroup:first-of-type .fold{border-top:0}
 #nofault .srow{display:block}
 #problems .meter{margin:12px 0 6px}
-#found>.fold{border-top:0}
+#found>.fold,#when1>.fold,#by>.fold{border-top:0}
 #found .hb.plot{height:190px;margin-left:30px;margin-top:20px}
 #found .axis span{text-indent:-30px}
 #found .ends{margin-left:30px}
@@ -1318,12 +1321,12 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #took .seg{flex:1}
   .dec{grid-template-columns:minmax(0,1fr);gap:3px;padding:14px 2px 14px 16px}
   .dec::before{left:2px}
-  .dec.line{grid-template-columns:78px minmax(0,1fr);gap:0 10px}
-  .dec.line .one{grid-column:2;min-height:44px;padding-block:4px}
-  .dec.line .when{flex-wrap:wrap}
-  .jumps .chip1{min-height:44px}
-  .one .sub{display:block}
-  .one .dot{display:none}
+  .whose{grid-template-columns:minmax(0,1fr) auto}
+  .whose .when{grid-column:2;grid-row:1}
+  .whose h4{grid-column:1;grid-row:1}
+  .whose ul{grid-column:1/-1}
+  .one{min-height:44px}
+  #when1:not(:has(.plot)),#by:not(:has(.part)){padding-block:0}
   .dec>*,.dec .when{grid-column:1;grid-row:auto}
   .dec .when{display:flex;gap:0 8px;align-items:baseline}
   #rings,.tile,#you,#bad,#line,#late{grid-column:1/-1;grid-row:auto}

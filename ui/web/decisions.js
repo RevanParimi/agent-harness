@@ -1,27 +1,35 @@
-/* The Decisions page: what was decided for the owner, and what waits for them. The open questions first, then every
-   decision or question by night, with the shared filter. It draws what decisionlogic.js worked out from decisions.json.
+/* The Decisions page: what was decided for the owner, and what waits for them. The open questions first, then every decision by night, one line each, or every
+   question, with the shared filter. A press on a decision opens its reason and what else its summary holds on a screen of its own, with an address (?decision=…).
+   It draws what decisionlogic.js worked out from decisions.json.
    Everything from the log is put on the page as text, never as HTML. */
 (function () {
 'use strict';
 const L = DecisionLogic;
-const { $, el, button, tip, ist, count, nameOf, colour, called, keyed } = Parts;
+const { $, el, button, tip, ist, count, nameOf, colour, called, keyed, folder } = Parts;
 const { filters } = Shell, { filter } = filters;
-const step = () => Shell.phone() ? 10 : 20;   // and how many more at a press: a slow phone draws ten in time
-const page = () => Shell.phone() ? 6 : 20;   // summaries before "more"; few on a phone, where the bars and the tasks come after them
-const FEW = 4, TASKS = 6;                  // shown before "more": decisions of one summary, tasks
+const step = () => Shell.phone() ? 10 : 20;   // how many more at a press: a slow phone draws ten in time
+const page = () => Shell.phone() ? 6 : 20;   // questions before "more"; few on a phone, where the bars and the tasks come after them
+const first = () => view.night || view.words.length || filter.story ? (Shell.phone() ? 12 : 30) : Shell.phone() ? 5 : 8;      // decisions in sight before a press: more where the owner asked for something
+const nightsOf = () => Shell.phone() ? 5 : 7;        // and nights
+const TASKS = 6;                           // tasks before "more"
 const FIRST = () => Shell.phone() ? 3 : 6; // open questions on the page itself
-const STATE = { open: 'No answer on record', beside: 'From other chats', old: 'Older, no answer', again: 'Asked again', settled: 'No longer asked' };
+const { STATE } = L;
 const LISTS = { took: 'Decisions', asks: 'Questions' };
 
-const chosen = { what: 'took', state: 'all', shown: page(), whole: {}, tasks: false };         // Back brings it again
+/* `folds`: the rows that a press opened or shut; `more`: how many decisions of a part, by its key; `nights`: how many of them. Back brings it again */
+const fresh = () => ({ shown: page(), folds: {}, more: {}, nights: 0, tasks: false });
+const chosen = { what: 'took', state: 'all', ...fresh() };
 let reading = null;                        // the summary being read: { id, from, data or error }
 let all = null;                            // every open question is read beside the page: { from } the key of what opened it, { at } the one it begins with
-let log = null, view = null, picked = null, ways = {};        // picked: the bar a finger chose
+let log = null, view = null, picked = null, ways = {}, drawn = null;        // picked: the bar a finger chose; drawn: of what the page was drawn, null: it is not there
+let groups = [], start = {};               // the decisions by night, and what of them stands unfolded at first
 let reads = 0, lastRead = '';
 
 const param = name => new URLSearchParams(location.search).get(name);
 const night = () => { const n = param('night'); return n && /^\d{4}-\d\d-\d\d$/.test(n) && !Number.isNaN(Date.parse(n)) ? n : null; };
 const addressOf = n => 'decisions' + (n ? '?night=' + n : '');
+const own = () => param('decision');
+const place = id => addressOf(night()) + (night() ? '&' : '?') + 'decision=' + encodeURIComponent(id);
 const time = text => ist(text, { hour: '2-digit', minute: '2-digit' });
 
 const panel = (id, title, ...more) => {
@@ -78,7 +86,7 @@ function shutSummary(whole) {
   sheet(y);
   focusOn(key);
 }
-const focusOn = key => { const e = document.querySelector(`[data-k="${CSS.escape(key)}"]`); if (e) e.focus({ preventScroll: true }); };
+const focusOn = key => { const e = key && document.querySelector(`[data-k="${CSS.escape(key)}"]`); if (e) e.focus({ preventScroll: true }); };
 
 /* ---------- what waits ---------- */
 
@@ -154,16 +162,23 @@ function summary(root) {
   const name = el('h2');
   name.append(...(view.titles[data.name] ? called(view.titles[data.name], data.name) : [L.begun(data.name)]));
   root.append(name, el('p', 'mut', [L.moment(data.at), data.step].filter(Boolean).join(' · ')));
+  root.append(...told(data));
+}
+/* a summary, part by part */
+function told(data) {
+  const out = [];
   for (const part of data.parts) {
-    if (part.title) root.append(el('h3', part.title === 'Needs you' ? 'open-ask' : '', part.title));
+    if (part.title) out.push(el('h3', part.title === 'Needs you' ? 'open-ask' : '', part.title));
     const ul = el('ul');
     for (const item of part.items) ul.append(el('li', '', L.begun(item)));
-    root.append(ul);
+    out.push(ul);
   }
+  return out;
 }
 
 /* beside the page, on a phone in a sheet: a summary, or every open question; `y`: how far the questions were read before the summary */
 function sheet(y) {
+  if (shelf.is()) { shelf.sheet(); return; }
   const root = $('#detail'), asks = !reading && all && view.open.length + view.others.length > 0, on = !!reading || asks;
   if (!on && root.hidden) return;                // nothing is open and nothing was: on a phone the rest would measure the page
   const what = reading ? reading.id : 'asks', same = !root.hidden && root.dataset.id === what, scrolled = root.scrollTop;
@@ -185,61 +200,25 @@ function sheet(y) {
 
 /* ---------- the list ---------- */
 
-function decided(text) {
-  const li = el('li'), [choice, rest] = L.halves(L.begun(text));
-  if (view.what === 'asks') return words(li, L.begun(text));
-  if (choice) li.append(words(el('strong'), choice));
-  return words(li, rest);
-}
-
-const hour = (e, day) => { const when = el('p', 'when'); when.append(el('strong', '', time(e.at)), ...(day ? [el('span', '', day)] : [])); return when; };
-
-/* light work in short: what it was and how much it decided; a press opens it where it stands, and only that is drawn */
-function lined(e, day) {
-  const card = el('article', 'dec line'), b = keyed('line:' + e.id, button('one', null, () => unfold(card, e, day, true)));
-  card.style.setProperty('--c', colour('work', e.work));
-  b.setAttribute('aria-expanded', false);
-  const name = el('span', 'name');
-  name.append(...(view.titles[e.story] ? about(e, true) : [L.inShort(e)]));
-  b.append(name, ' ', el('span', 'dot', '· '), el('span', 'sub', count(e.texts.length, e.draft ? 'proposal' : 'decision')));
-  card.append(hour(e, day), b);
-  return card;
-}
-function unfold(card, e, day, on) {
-  chosen.whole['line' + e.id] = on;
-  card.replaceWith(row(e, day));
-  focusOn((on ? 'open:' : 'line:') + e.id);
-}
-
+/* one question of the list, whole */
 function row(e, day) {
-  if (e.line && !chosen.whole['line' + e.id]) return lined(e, day);
-  const card = el('article', 'dec'), title = el('h3'), who = el('p', 'who'), when = hour(e, day);
+  const card = el('article', 'dec'), title = el('h3'), who = el('p', 'who'), when = el('p', 'when'), name = about(e, true);
   card.style.setProperty('--c', colour('work', e.work));
-  const name = about(e, true);
+  when.append(el('strong', '', time(e.at)), ...(day ? [el('span', '', day)] : []));
   title.append(e.session ? toSession(e.session, 'open:' + e.id, 'open', ...name) : toSummary(e.id, 'open:' + e.id, 'open', ...name));
-  if (view.what === 'asks') who.append(el('span', 'bd ' + (e.asks.state === 'open' ? 'you' : e.asks.state), STATE[e.asks.state]), ...optional(e));
-  who.append(el('span', '', [e.kind === 'phase' ? nameOf('kind', 'phase') : e.kind === 'manual' ? 'Outside the autopilot' : '',
-    e.work === 'unknown' ? '' : nameOf('work', e.work)].filter(Boolean).join(' · ')));
-  card.append(when, title, who);
-  const ul = el('ul', 'points'), whole = chosen.whole[view.what + e.id] || view.words.length > 0, n = e.texts.length;      // what was searched for is never folded
-  ul.append(...(whole ? e.texts : e.texts.slice(0, n > FEW + 1 ? FEW : n)).map(decided));
-  if (e.remark && view.what === 'took') card.append(el('p', 'mut', L.big(e.remark) + '.'));
-  card.append(ul);
-  if (n > FEW + 1 && !view.words.length) {
-    const b = keyed('fold:' + e.id, button('rest', whole ? 'Show fewer' : `Show all ${n}`, () => { chosen.whole[view.what + e.id] = !whole; render(); }));
-    b.setAttribute('aria-expanded', !!whole);
-    card.append(b);
-  }
-  if (e.line) card.append(keyed('line:' + e.id, button('rest', 'In short again', () => unfold(card, e, day, false))));
-  if (e.left) card.append(el('p', 'mut', `${count(e.left, 'more decision')} of this summary ${e.left > 1 ? 'do' : 'does'} not match.`));
-  const became = view.what === 'asks' && e.asks.then && L.became(e, view.titles);
+  who.append(el('span', 'bd ' + (e.asks.state === 'open' ? 'you' : e.asks.state), STATE[e.asks.state]), ...optional(e), el('span', '', by(e).join(' · ')));
+  const ul = el('ul', 'points'), became = L.became(e, view.titles);
+  ul.append(...e.texts.map(text => words(el('li'), L.begun(text))));
+  card.append(when, title, who, ul);
   if (became) {
     const p = el('p', 'then');
-    p.append(e.asks.then.session ? toSession(e.asks.then.session, 'then:' + e.id, '', became) : became);
+    p.append(e.asks.then && e.asks.then.session ? toSession(e.asks.then.session, 'then:' + e.id, '', became) : became);
     card.append(p);
   }
   return card;
 }
+/* who wrote a summary, and for which kind of work */
+const by = e => [e.kind === 'phase' ? nameOf('kind', 'phase') : e.kind === 'manual' ? 'Outside the autopilot' : '', e.work === 'unknown' ? '' : nameOf('work', e.work)].filter(Boolean);
 
 function list() {
   const box = el('section'), head = el('div', 'ph');
@@ -247,6 +226,7 @@ function list() {
   head.append(Parts.segmented({ took: `${view.took.toLocaleString('en-GB')} ${view.took === 1 ? 'decision' : 'decisions'}`, asks: count(view.asked, 'question') },
     chosen.what, k => { Object.assign(chosen, { what: k, state: 'all', shown: page() }); picked = null; render(); }, 'List'));
   box.append(head);
+  box.classList.toggle('lines', view.what === 'took');
   if (view.what === 'asks') {
     const states = el('div', 'states');
     states.setAttribute('role', 'group');
@@ -264,65 +244,142 @@ function list() {
     box.append(el('p', 'none', view.what === 'took' ? (view.asked ? 'No decision here. There are questions, one tap away.' : 'No decision here.')
       : view.took ? 'No question here. There are decisions, one tap away.' : 'No question here.'));
   }
-  summaries(box, 0);
+  if (view.what === 'asks') questions(box, 0); else shelves(box);
   return box;
 }
-const amount = g => [(g.count || !g.drafted) && count(g.count, view.what === 'took' ? 'decision' : 'question'), g.drafted && count(g.drafted, 'proposal')].filter(Boolean).join(' and ');
-/* to a later part of a night, which is drawn first when it is not yet */
-function jump(box, night, p) {
-  if (chosen.shown <= p.at) {
-    const from = chosen.shown;
-    chosen.shown = p.at + step();
-    box.querySelector('[data-k=more]').remove();
-    summaries(box, from);
+
+/* ---------- the decisions ---------- */
+
+const isOpen = (key, first) => chosen.folds[key] ?? !!first;
+const dated = n => 'Night of ' + ist(n + 'T12:00:00+05:30', { weekday: 'short', day: 'numeric', month: 'short' });
+
+/* the nights as rows, the newest unfolded as far as there is room (`start`) */
+function shelves(box) {
+  const most = Math.max(chosen.nights, nightsOf()), all = groups.length <= most + 1, shown = all ? groups : groups.slice(0, most), left = groups.length - shown.length;
+  box.append(...shown.map(oneNight));
+  if (left) {
+    const more = Math.min(left, step());
+    box.append(keyed('nights', button('all', more === left ? `Show the ${left} earlier nights` : `Show ${more} more of ${left} earlier nights`, () => { chosen.nights = most + more; relist(); })));
   }
-  const head = box.querySelector(`[data-k="part:${night}:${p.key}"]`);
-  head.scrollIntoView({ block: 'start' });
-  head.focus({ preventScroll: true });
 }
+function oneNight(g) {
+  const box = el('div', 'day'), is = !!view.night || isOpen(g.key, start[g.key]);
+  box.dataset.night = g.night;
+  if (!view.night) box.append(folder(g.key, is, () => turn(g, g.key, is), el('b', '', dated(g.night)), el('span', '', L.holding(g))));
+  if (is) for (const p of g.parts) box.append(...onePart(g, p));
+  return box;
+}
+/* a part of a night: its name with its count, and its decisions under their tasks */
+function onePart(g, p) {
+  // a night that was unfolded by a press shows its first part at once
+  const single = g.parts.length === 1, is = single || isOpen(p.key, start[p.key] || (!start[g.key] && p === g.parts[0])), out = [];
+  if (!single) out.push(folder(p.key, is, () => turn(g, p.key, is), el('b', '', p.name), el('span', 'n', L.amount(p))));
+  if (!is) return out;
+  const { tasks, left } = L.firsts(p, chosen.more[p.key] || start[p.key] || step());
+  for (const t of tasks) out.push(oneTask(t));
+  if (left) {
+    const more = Math.min(left, step());
+    out.push(keyed('more:' + p.key, button('all', more === left ? `Show the other ${left}` : `Show ${more} more of ${left}`, () => { chosen.more[p.key] = (chosen.more[p.key] || start[p.key] || step()) + more; again(g); })));
+  }
+  return out;
+}
+/* one task's decisions, a line each; what a search found stands there whole, as the word may be in the reason */
+function oneTask(t) {
+  const box = el('section', 'whose'), h = el('h4'), when = el('span', 'when', time(t.at)), ul = el('ul');
+  h.append(...called(view.titles[t.story], t.name, words), ...(t.draft ? [' ', el('span', 'bd', 'Only proposed')] : []));
+  for (const item of t.items) {
+    const li = el('li'), key = 'take:' + item.id, { says } = L.gist(item.text);
+    li.append(words(keyed(key, button('one', null, () => shelf.read(item.id, key))), view.words.length ? L.begun(item.text) : says));
+    ul.append(li);
+  }
+  box.append(when, h, ul);
+  return box;
+}
+/* what only unfolds: that night alone is drawn again, or the list */
+function turn(g, key, is) { chosen.folds[key] = !is; again(g); }
+function again(g) {
+  const held = document.activeElement && document.activeElement.dataset.k, box = $(`#took [data-night="${g.night}"]`), at = held && /^more:/.test(held) ? box.querySelectorAll('.one').length : -1;
+  const now = oneNight(g);
+  box.replaceWith(now);
+  drawn = of();
+  if (at >= 0 && !document.querySelector(`[data-k="${CSS.escape(held)}"]`)) now.querySelectorAll('.one')[at].focus({ preventScroll: true });       // the button is gone: the first of what it brought
+  else focusOn(held);
+}
+function relist() {
+  const at = document.querySelectorAll('#took .day').length;
+  $('#took').replaceWith(list());
+  drawn = of();
+  const b = $('#took [data-k=nights]') || document.querySelectorAll('#took .day')[at].querySelector('button');
+  b.focus({ preventScroll: true });
+}
+
+/* ---------- one decision ---------- */
+
+/* the summary it stands in: read when it is asked for */
+function wholeSummary(mine) {
+  const { e } = L.pick(view, mine.id), got = mine.parts.summary;
+  if (!got) {
+    const ask = mine.parts.summary = {}, done = more => { Object.assign(ask, more); shelf.redraw(); };
+    Shell.read('summary.json?id=' + encodeURIComponent(e.id)).then(data => done({ data }), error => { done({ error: error.message }); mine.parts.summary = null; });
+  }
+  return !got || (!got.data && !got.error) ? [el('p', 'mut', 'Reading the summary…')] : got.error ? [el('p', 'mut', got.error)] : told(got.data);
+}
+function fill(id, mine) {
+  const { e, i } = L.pick(view, mine.id);
+  if (id === 'summary') return wholeSummary(mine);
+  const ul = el('ul'), became = id === 'asks' && L.became(e, view.titles);
+  ul.append(...(id === 'asks' ? e.asks.items : e.took.filter((_, k) => k !== i)).map(text => el('li', '', L.begun(text))));
+  return [ul, ...(became ? [el('p', 'mut', became)] : [])];
+}
+const shelf = Screen.shelf({
+  kind: 'Decision', out: 'Back to the decisions', own, address: place, home: () => addressOf(night()), fill, page: () => render(),
+  // the arrows go through the decisions of its night, as the list has them
+  order(mine) { const e = known(mine.id), g = e && groups.find(g => g.night === e.night); return g ? g.parts.flatMap(p => p.tasks).flatMap(t => t.items).map(x => x.id) : []; },
+  name: id => L.gist(L.pick(view, id).text).says,
+  say(mine) { const e = known(mine.id); return e && L.one(view, mine.id, by(e)); },
+  picture(mine) {
+    const e = known(mine.id), a = e.session && keyed('d:session', el('a', 'go', 'Open the session that decided it'));
+    if (!a) return null;
+    a.href = 'sessions?session=' + encodeURIComponent(e.session);
+    a.addEventListener('click', event => {
+      if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;            // a new tab is the browser's
+      event.preventDefault();
+      shelf.visit(a.getAttribute('href'), 'd:session');
+    });
+    return a;
+  },
+  error: () => view && !log.brief && 'This decision is not on record.',
+});
+/* its summary, once its words are here (the first answer of a visit has only the newest) */
+const known = id => { const found = view && L.pick(view, id); return found && !(log.brief && found.text === '…') ? found.e : null; };
+
+/* ---------- the questions ---------- */
+
 /* the list from the `from`th on: more of it is put under what stands there, and the rest of the page is left as it is */
-function summaries(box, from) {
+function questions(box, from) {
   let at = 0;
   for (const group of L.nights(view, chosen.shown)) {
     const start = at, begun = start < from;
     at += group.list.length;
     if (at <= from) continue;
-    const part = begun ? box.querySelector('.day:last-of-type') : el('div', 'day'), h = el('p', 'dayhead');
+    const part = begun ? box.querySelector('.day:last-of-type') : el('div', 'day');
     if (!view.night && !begun) {
-      h.append(el('strong', '', 'Night of ' + ist(group.night + 'T12:00:00+05:30', { weekday: 'short', day: 'numeric', month: 'short' })),
-        el('span', 'mut', amount(group)));
+      const h = el('p', 'dayhead');
+      h.append(el('strong', '', dated(group.night)), el('span', 'mut', count(group.count, 'question')));
       part.append(h);
     }
-    // the later parts of a night can be far down: they are named, with what they hold, before the first
-    if (!begun && group.all.length) {
-      const to = el('div', 'states jumps');
-      to.setAttribute('role', 'group');
-      to.setAttribute('aria-label', 'Further down in this night');
-      for (const p of group.all.slice(1)) {
-        const b = keyed(`to:${group.night}:${p.key}`, button('chip1', '↓ ' + p.short, () => jump(box, group.night, p))), n = el('b', ''), whole = count(p.count, 'decision');
-        // read out as it is seen, with the word that the number leaves out
-        if (p.count || !p.drafted) n.append(whole.slice(0, whole.indexOf(' ')), el('span', 'vh', whole.slice(whole.indexOf(' '))));
-        if (p.drafted) n.append((p.count ? ' + ' : '') + count(p.drafted, 'proposal'));
-        b.append(' ', n);
-        to.append(b);
-      }
-      part.append(to);
-    }
-    let i = start;
-    for (const { name, list, ...p } of group.parts) {
-      let said = null;                       // the day stands where it changes, not in every row
-      if (name && i >= from) { const head = keyed(`part:${group.night}:${p.key}`, el('p', 'lanehead', `${name}: ${amount(p)}`)); head.tabIndex = -1; part.append(head); }
-      part.append(...list.map(e => { const day = ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' }), is = day !== said; said = day; return i++ >= from && row(e, is && day); }).filter(Boolean));
-    }
+    let i = start, said = null;              // the day stands where it changes, not in every row
+    part.append(...group.list.map(e => { const day = ist(e.at, { weekday: 'short', day: 'numeric', month: 'short' }), is = day !== said; said = day; return i++ >= from && row(e, is && day); }).filter(Boolean));
     if (!begun) box.append(part);
   }
   const left = view.list.length - chosen.shown;
   if (left > 0) {
-    box.append(keyed('more', button('all', `Show ${Math.min(step(), left)} more of ${left} ${view.what === 'took' ? 'summaries' : 'questions'}`, () => {
+    box.append(keyed('more', button('all', `Show ${Math.min(step(), left)} more of ${left} questions`, () => {
       const from = chosen.shown;
       chosen.shown += step();
       box.querySelector('[data-k=more]').remove();
-      summaries(box, from);
+      questions(box, from);
+      drawn = of();
       const next = box.querySelector('[data-k=more]');
       if (next) next.focus({ preventScroll: true });
     })));
@@ -331,9 +388,16 @@ function summaries(box, from) {
 
 /* ---------- when, and for which tasks ---------- */
 
+/* on a phone, where the list comes first, each of them is a row that a press unfolds; true: it is open */
+function lifted(p, key, title, draw) {
+  const is = isOpen(key);
+  p.append(folder(key, is, () => { chosen.folds[key] = !is; $('#' + p.id).replaceWith(draw()); drawn = of(); focusOn(key); }, el('b', '', title)));
+  return is;
+}
+
 function chart() {
-  const v = view, n = v.bars.length, noun = LISTS[v.what];
-  const p = panel('when1', v.unit === 'week' ? `${noun} week by week` : `${noun} night by night`);
+  const v = view, n = v.bars.length, noun = LISTS[v.what], title = v.unit === 'week' ? `${noun} week by week` : `${noun} night by night`, p = panel('when1', !Shell.phone() && title);
+  if (Shell.phone() && !lifted(p, 'chart', title, chart)) return p;
   const most = L.most(v), top = Math.max(1, ...v.bars.map(b => b.count)) * 1.06, step = Math.max(1, Parts.stepFor(top));
   const plot = el('div', 'plot'), axis = el('div', 'axis'), bars = el('div', 'bars');
   bars.setAttribute('role', 'img');
@@ -383,7 +447,9 @@ function tasks() {
   const v = view, n = v.tasks.length, shown = chosen.tasks ? v.tasks.slice(0, 40) : v.tasks.slice(0, TASKS);
   const on = v.tasks.find(t => t.on);
   if (on && !shown.includes(on)) shown.push(on);
-  const p = panel('by', `Tasks with the most ${LISTS[v.what].toLowerCase()}`, el('p', 'mut', 'Choose one to see only those.'));
+  const title = `Tasks with the most ${LISTS[v.what].toLowerCase()}`, p = panel('by', !Shell.phone() && title);
+  if (Shell.phone() && !lifted(p, 'most', title, tasks)) return p;
+  p.append(el('p', 'mut', 'Choose one to see only those.'));
   for (const t of shown) {
     const b = keyed('task:' + t.story, button('part bare' + (t.on ? ' on' : ''), null, () => { filter.story = t.on ? null : t.story; changed(); if (Shell.phone()) $('#took').scrollIntoView({ block: 'start' }); }));
     b.setAttribute('aria-pressed', t.on);
@@ -406,9 +472,14 @@ function tasks() {
 
 /* ---------- reading and drawing ---------- */
 
+const titled = () => Shell.title(night() ? `Decisions, night of ${Shell.dateOf(night())}` : 'Decisions');
+const of = () => [log.collected_at, log.tonight, log.brief, log.lost, night(), JSON.stringify([filter, chosen]), Shell.phone()].join('|');
+
 function draw() {
   const n = night();
   view = L.view(log, filter, n, chosen.what, chosen.what === 'asks' ? chosen.state : 'all');
+  groups = chosen.what === 'took' ? L.shelves(view) : [];
+  start = L.unfolded(groups, first());
   Shell.headline(view.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0'), view.subLine);        // a number stays with its word
   let instead = null;                        // what stands in place of a search that cannot be told yet
   if (view.words.length && Shell.missing(log)) [view, instead] = Shell.unsure(view, log);
@@ -417,7 +488,7 @@ function draw() {
   Shell.away(!!n);
   Shell.drawNight(n, { ...ways, label: 'Every night', today: n && 'Every night' });
   Shell.carry(n === log.tonight ? null : n);
-  Shell.title(n ? `Decisions, night of ${Shell.dateOf(n)}` : 'Decisions');
+  titled();
   if (log.entries.length) filters.draw(view, n ? 'The whole night' : 'Everything'); else filters.hide();
   const grid = el('div', 'grid');
   if (instead) grid.append(waits(), instead);            // what waits for the owner does not hang on the search
@@ -428,19 +499,20 @@ function draw() {
     grid.append(waits(), side, list());
   } else grid.append(el('p', 'none', 'It fills with the first summary a session writes.'));
   $('#page').replaceChildren(grid);
+  drawn = of();
   sheet();
 }
 
 function render() {
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
-  if (log) draw();
+  if (log) draw(); else shelf.sheet();
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
 
 function changed() {
-  chosen.shown = page();
+  Object.assign(chosen, { shown: page(), folds: Shell.phone() ? { chart: chosen.folds.chart, most: chosen.folds.most } : {}, more: {}, nights: 0 });
   picked = null;
   render();
 }
@@ -448,21 +520,25 @@ function changed() {
 function leave() {
   reads++;
   view = picked = reading = all = null;
+  shelf.leave();
   tip(null);
 }
 
 function open(was) {
+  const stood = view, id = own(), { open: left, row: from, ...rest } = was || {};
   leave();
-  if (was) Object.assign(chosen, was); else Object.assign(chosen, { shown: page(), whole: {}, tasks: false });
+  Object.assign(chosen, was ? rest : fresh());
   // Tonight leads to the questions of its night
   if (!was && (history.state || {}).list) Object.assign(chosen, { what: history.state.list, state: 'all' });
-  if (log) render();
+  if (log && stood && drawn === of()) { view = stood; Shell.away(!!night()); titled(); sheet(); }        // it lies there as it was drawn
+  else if (log) render();
   else {
     $('#page').textContent = '';
     Shell.drawNight(night(), { label: 'Every night' });
     Shell.waiting();
   }
-  return load();
+  if (!id) { shelf.focusOn(from); return load(); }
+  return Promise.all([shelf.again({ ...(left && left.id === id ? left : { id }), ...(from && { link: from }) }), load()]);
 }
 
 async function load() {
@@ -489,15 +565,16 @@ async function load() {
 
 Shell.page('decisions', {
   open,
-  close: leave,
+  close() { leave(); drawn = null; },
   changed,
   tick: load,
+  key: e => Screen.key(e),
   night(way) {
     const to = way === 'today' ? 'every' : ways[way];
     if (!to) return;
-    chosen.shown = page();
+    Object.assign(chosen, fresh());
     Shell.visit(addressOf(to === 'every' ? null : to));
   },
-  kept: () => ({ ...chosen }),
+  kept: how => ({ ...chosen, folds: { ...chosen.folds }, more: { ...chosen.more }, ...shelf.kept(how) }),
 });
 })();

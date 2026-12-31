@@ -82,7 +82,7 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     p = await see('costOne', 'cost?task=' + ids.short, 'h1');
     got.costOne.same = await text(p, '#most [data-k=same]');
     await p.context().close();
-    p = await see('decisions', 'decisions', `#took [data-k="open:now-${ids.long}"]`);
+    p = await see('decisions', 'decisions', `#took .whose:has([data-k^="take:now-${ids.long}."]) h4`);
     got.decisions.asks = await p.locator('#waits .tk .sub').evaluateAll(all => all.map(e => e.textContent.replace(/\s+/g, ' ')));
     got.decisions.tasks = await p.locator('#by .part .name').evaluateAll(all => all.map(e => e.textContent.replace(/\s+/g, ' ')));
     await p.locator('#waits .tk').first().click(); await ready(p);
@@ -90,7 +90,7 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     await p.locator('#detail .dx').click(); await ready(p);
     const search = async q => { if (width === 360) await p.evaluate(() => { const f = document.querySelector('.find'); f.closest('.fsheet').classList.add('open'); }); await p.locator('.find').fill(q); await ready(p); };
     await search('menu JUMPS');
-    got.decisions.found = [await text(p, 'h1'), await p.locator('#took .open mark').evaluateAll(all => all.slice(0, 2).map(e => e.textContent))];
+    got.decisions.found = [await text(p, 'h1'), await p.locator('#took h4 mark').evaluateAll(all => all.slice(0, 2).map(e => e.textContent))];
     await p.context().close();
     p = await see('trends', 'trends?week=2025-02-24', `#ended [data-k="task:${ids.long}"] .name`);
     await p.context().close();

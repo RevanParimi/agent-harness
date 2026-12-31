@@ -43,6 +43,9 @@ class Page(unittest.TestCase):
     def view(self, data=ALL, chosen=None, night=None, what="took", state="all"):
         return self.call("view", data, chosen, night, what, state)
 
+    def shelves(self, data=ALL, **more):
+        return self.call("shelves", self.view(data, **more))
+
     def ids(self, **more):
         return [e["id"] for e in self.view(**more)["list"]]
 
@@ -151,7 +154,12 @@ class Drafts(Page):
         self.assertIn("3 decisions were taken for you", got["headline"])
         self.assertTrue(got["subLine"].startswith("3 decisions since"))
         self.assertEqual((sum(b["count"] for b in got["bars"]), got["tasks"][0]["count"]), (3, 3))
-        self.assertEqual([(n["count"], n["drafted"]) for n in self.call("nights", got, 20)], [(3, 2)])
+        night = self.call("shelves", got)[0]
+        self.assertEqual((night["count"], night["drafted"], self.call("holding", night)), (3, 2, "3 decisions and 2 proposals"))
+        # one task: what is only proposed stands apart from what is decided
+        self.assertEqual([(t["draft"], len(t["items"])) for t in night["parts"][0]["tasks"]], [(True, 2), (False, 3)])
+        only = self.shelves(log(entry("x", took=["A."], draft=True)))[0]
+        self.assertEqual(self.call("holding", only), "1 proposal")
 
     def test_a_search_that_finds_only_proposals_says_so(self):
         got = self.view(self.DATA, chosen={"q": "b."})
@@ -186,7 +194,7 @@ class Listed(Page):
     def test_a_search_finds_all_its_words_in_the_text_or_the_task(self):
         self.assertEqual(self.ids(chosen={"q": "NAME kept"}), ["a"])
         got = self.view(chosen={"q": "kept"})
-        self.assertEqual([(e["texts"], e["left"]) for e in got["list"]], [(["Kept the old name: nobody reads it."], 1)])
+        self.assertEqual([e["texts"] for e in got["list"]], [["Kept the old name: nobody reads it."]])
         self.assertEqual(got["took"], 1)
         # a word of the task's name brings all its decisions, and one more word narrows them
         self.assertEqual(self.view(chosen={"q": "web-41"})["took"], 3)
@@ -209,11 +217,11 @@ class Listed(Page):
         self.assertEqual(self.view(what="asks", chosen={"story": "WEB-41"})["show"], "Show 2 questions")
         self.assertEqual(self.view(chosen={"q": "zzz"})["show"], "Nothing matches")
 
-    def test_the_list_is_by_night_and_a_night_says_all_it_has(self):
-        got = self.call("nights", self.view(), 2)
-        self.assertEqual([(g["night"], g["count"], [e["id"] for e in g["list"]]) for g in got], [("2027-03-10", 2, ["a"]), ("2027-03-09", 1, ["b"])])
-        many = [entry(f"m{i}", took=["x"]) for i in range(3)]
-        self.assertEqual([(g["count"], len(g["list"])) for g in self.call("nights", self.view(log(*many)), 2)], [(3, 2)])
+    def test_the_questions_are_by_night_and_a_night_says_all_it_has(self):
+        got = self.call("nights", self.view(what="asks"), 2)
+        self.assertEqual([(g["night"], g["count"], [e["id"] for e in g["list"]]) for g in got], [("2027-03-10", 1, ["a"]), ("2027-03-08", 1, ["d"])])
+        many = [entry(f"m{i}", asks=["x?"]) for i in range(3)]
+        self.assertEqual([(g["count"], len(g["list"])) for g in self.call("nights", self.view(log(*many), what="asks"), 2)], [(3, 2)])
 
 
 class Order(Page):
@@ -222,44 +230,113 @@ class Order(Page):
                entry("before", at="2027-03-09T15:00:00Z", night="2027-03-09", took=["F."], lane="decision"))
 
     def test_the_work_that_decides_about_money_is_first_in_its_night(self):
-        got = self.view(self.DATA)
-        self.assertEqual([e["id"] for e in got["list"]], ["money", "hand", "late", "chat", "before"])
-        self.assertEqual([e["id"] for e in got["list"] if e["line"]], ["late", "chat"])
-        self.assertEqual([(g["night"], g["count"]) for g in self.call("nights", got, 20)], [("2027-03-10", 5), ("2027-03-09", 1)])
-        # each part of a night is named where a night has more than one
-        self.assertEqual([[p["name"] for p in g["parts"]] for g in self.call("nights", got, 20)],
-                         [["Work that touches money or access", "Other work", "Light work and other chats, in short"], [None]])
+        self.assertEqual([e["id"] for e in self.view(self.DATA)["list"]], ["money", "hand", "late", "chat", "before"])
+        got = self.shelves(self.DATA)
+        self.assertEqual([(g["key"], g["count"], g["money"]) for g in got], [("n:2027-03-10", 5, 1), ("n:2027-03-09", 1, 1)])
+        self.assertEqual([[(p["name"], p["count"]) for p in g["parts"]] for g in got],
+                         [[("Work that touches money or access", 1), ("Other work", 1), ("Light work and other chats", 3)], [("Work that touches money or access", 1)]])
 
-    def test_a_part_is_named_the_same_however_much_of_the_night_is_shown(self):
-        first = self.call("nights", self.view(self.DATA), 1)
-        self.assertEqual([(p["name"], [e["id"] for e in p["list"]]) for p in first[0]["parts"]], [("Work that touches money or access", ["money"])])
+    def test_a_folded_night_says_how_much_of_it_is_about_money_or_access(self):
+        self.assertEqual([self.call("holding", g) for g in self.shelves(self.DATA)], ["5 decisions, 1 in work on money or access", "1 decision"])
+        self.assertEqual(self.call("holding", self.shelves(log(ONE))[0]), "2 decisions")
 
-    def test_the_later_parts_of_a_night_are_known_before_they_are_drawn(self):
-        got = self.call("nights", self.view(self.DATA), 1)[0]
-        self.assertEqual([(p["short"], p["count"], p["drafted"], p["at"]) for p in got["all"]], [("Money or access", 1, 0, 0), ("Other work", 1, 0, 1), ("Light and chats", 3, 0, 2)])
-        self.assertEqual(self.call("nights", self.view(self.DATA), 20)[1]["all"], [])
+    def test_what_several_summaries_of_one_task_decided_stands_under_its_name_once(self):
+        got = self.shelves(log(entry("n", at="2027-03-10T20:00:00Z", took=["A.", "B."]), entry("o", at="2027-03-10T19:00:00Z", story="API-9", took=["C."]),
+                               entry("p", at="2027-03-10T18:00:00Z", took=["D."]), entry("c1", story=None, took=["E."]), entry("c2", story=None, took=["F."])))
+        self.assertEqual([(t["story"], t["at"][11:13], [x["id"] for x in t["items"]]) for t in got[0]["parts"][0]["tasks"]],
+                         [("WEB-41", "20", ["n.0", "n.1", "p.0"]), ("API-9", "19", ["o.0"]), (None, "14", ["c1.0"]), (None, "14", ["c2.0"])])      # two chats with no task are two
 
-    def test_a_night_of_light_work_only_is_shown_whole(self):
-        light = [entry(f"l{i}", took=["A."], lane="light") for i in range(3)]
-        got = self.view(log(*light))
-        self.assertEqual([e["line"] for e in got["list"]], [False] * 3)
-        # what the filter leaves counts, not what the night held
-        some = self.view(log(*light, entry("m", took=["B."], lane="decision", work="review")), chosen={"work": ["build"]})
-        self.assertEqual([e["line"] for e in some["list"]], [False] * 3)
+    def test_a_search_leaves_a_decision_its_own_address(self):
+        got = self.shelves(log(entry("a", took=["Red.", "Blue.", "Red again."])), chosen={"q": "again"})
+        self.assertEqual((got[0]["count"], got[0]["parts"][0]["tasks"][0]["items"]), (1, [{"id": "a.2", "text": "Red again."}]))
 
-    def test_a_short_line_leaves_out_what_its_heading_says(self):
+    def test_the_newest_stands_unfolded_until_enough_is_in_sight(self):
+        got = self.shelves(self.DATA)
+        self.assertEqual(self.call("unfolded", got, 1), {"n:2027-03-10": True, "p:2027-03-10:0": 3})
+        self.assertEqual(self.call("unfolded", got, 5), {"n:2027-03-10": True, "p:2027-03-10:0": 5, "p:2027-03-10:1": 4, "p:2027-03-10:2": 3})
+        self.assertEqual(list(self.call("unfolded", got, 6))[-2:], ["n:2027-03-09", "p:2027-03-09:0"])
+        self.assertEqual(self.call("unfolded", [], 6), {})
+
+    def test_the_first_of_a_part_and_how_many_are_left(self):
+        part = self.shelves(log(entry("a", took=list("ABCD")), entry("b", at="2027-03-10T12:00:00Z", story="API-9", took=list("EFGH"))))[0]["parts"][0]
+        def says(most):
+            got = self.call("firsts", part, most)
+            return [[x["text"] for x in t["items"]] for t in got["tasks"]], got["left"]
+        self.assertEqual(says(3), ([["A", "B", "C"]], 5))
+        self.assertEqual(says(5), ([["A", "B", "C", "D"], ["E"]], 3))
+        self.assertEqual(says(6), ([list("ABCD"), list("EFGH")], 0))            # a rest of two is shown
+
+    def test_a_chats_name_leaves_out_what_its_heading_says(self):
         self.assertEqual(self.call("inShort", entry("x", beside=True) | {"name": "the seat map (owner's chat, not a StockAgent task)", "step": None}), "The seat map")
-        self.assertEqual(self.call("inShort", entry("x") | {"name": "WEB-1 (part 2)"}), "WEB-1 (part 2), implement")
+        self.assertEqual(self.call("inShort", entry("x") | {"name": "WEB-1 (part 2)"}), "WEB-1 (part 2)")
 
-    def test_what_was_searched_for_or_one_task_is_in_no_single_line(self):
-        for chosen in ({"q": "web-41"}, {"story": "WEB-41"}):
-            self.assertEqual([e["id"] for e in self.view(self.DATA, chosen=chosen)["list"] if e["line"]], [], chosen)
-        self.assertTrue(any(e["line"] for e in self.view(self.DATA, chosen={"work": ["build"]})["list"]))
-
-    def test_questions_stay_newest_first_and_whole(self):
+    def test_questions_stay_newest_first(self):
         asks = log(entry("m", at="2027-03-10T15:00:00Z", asks=["1?"], lane="decision"), entry("l", at="2027-03-10T20:00:00Z", asks=["2?"], lane="light"))
-        got = self.view(asks, what="asks")
-        self.assertEqual([(e["id"], e["line"]) for e in got["list"]], [("l", False), ("m", False)])
+        self.assertEqual([e["id"] for e in self.view(asks, what="asks")["list"]], ["l", "m"])
+
+
+class Line(Page):
+    """A decision in one line, and what is left for the press."""
+    def says(self, text):
+        got = self.call("gist", text)
+        return got["says"], got["why"]
+
+    def test_the_line_ends_where_the_reason_begins(self):
+        for text, line, why in (
+                ("The old name of the seat map is kept: nobody reads it, and a new one costs a day.", "The old name of the seat map is kept", "Nobody reads it, and a new one costs a day."),
+                ("no second lock is built beside theirs; the first one holds, as the test shows.", "No second lock is built beside theirs", "The first one holds, as the test shows."),
+                ("The seat map waits for the new hall. It opens on 3 May.", "The seat map waits for the new hall. It opens on 3 May", None),
+                ("The seat map waits for the new hall in the old town. It opens on 3 May.", "The seat map waits for the new hall in the old town", "It opens on 3 May."),
+                ("The new page is built on the branch, because its tests need both of the halls.", "The new page is built on the branch", "Because its tests need both of the halls."),
+                ("Accepted on the condition that all of it passes, as main had changed one file.", "Accepted on the condition that all of it passes", "As main had changed one file.")):
+            self.assertEqual(self.says(text), (line, why))
+
+    def test_a_short_one_stands_as_it_is_written(self):
+        self.assertEqual(self.says("Kept the old name: nobody reads it."), ("Kept the old name: nobody reads it", None))
+        self.assertEqual(self.says("And so on..."), ("And so on...", None))
+        long = "The seat map keeps the colours that the old hall had on its own printed plan."
+        self.assertEqual(self.says(long), (long[:-1], None))
+
+    def test_a_label_before_a_colon_says_nothing_alone(self):
+        self.assertEqual(self.says("Left as limits: the push still looks only between two phases; nothing else reads the mark.")[0],
+                         "Left as limits: the push still looks only between two phases")
+
+    def test_a_line_is_not_ended_inside_brackets_or_a_quote(self):
+        self.assertEqual(self.says("Put the seats of the hall (red; blue; green) on one page: it is read on a phone.")[0], "Put the seats of the hall (red; blue; green) on one page")
+        self.assertEqual(self.says('The page of the hall says "it is full: come back" and no more; it was asked for.')[0], 'The page of the hall says "it is full: come back" and no more')
+
+    def test_one_with_no_such_place_is_broken_off_and_says_so_and_the_press_has_all_of_it(self):
+        text = "The seat map of the old hall and the one of the new hall are drawn from the same list of seats and are never edited by hand"
+        line, why = self.says(text)
+        self.assertEqual((line, why), ("The seat map of the old hall and the one of the new hall are drawn from the same…", text))
+        self.assertLessEqual(len(line), 86)
+
+
+class One(Page):
+    DATA = {**log(entry("a", took=["The old name of the seat map is kept: nobody reads it at all.", "One page."], asks=["Which colour?"], lane="decision"), entry("b", took=["Yes."], draft=True, remark="nothing is decided")),
+            "titles": {"WEB-41": "The menu jumps"}}
+
+    def one(self, ident, chosen=None):
+        return self.call("one", self.view(self.DATA, chosen), ident, ["Autopilot", "Build"])
+
+    def test_a_decision_says_its_reason_and_where_it_comes_from(self):
+        got = self.one("a.0")
+        self.assertEqual((got["badge"][1], got["title"], got["now"]), ("Decision", "The old name of the seat map is kept", "Nobody reads it at all."))
+        self.assertEqual(got["facts"], "The menu jumps (WEB-41) · implement · Wed 10 Mar 20:00 · Autopilot · Build")
+        self.assertEqual(got["next"], "It belongs to work that touches money or access.")
+        self.assertEqual([(p["id"], p["says"], p.get("empty", False)) for p in got["parts"]],
+                         [("beside", "1 more in the same summary", False), ("asks", "No answer on record", False), ("summary", "What the session wrote at its end", False)])
+
+    def test_one_that_is_all_said_and_one_only_proposed(self):
+        self.assertEqual((self.one("a.1")["title"], self.one("a.1")["now"]), ("One page", "The summary says no more about it."))
+        got = self.one("b.0")
+        self.assertEqual((got["badge"][1], got["next"]), ("Proposal", "Nothing is decided."))
+        self.assertEqual([p["empty"] for p in got["parts"][:2]], [True, True])
+
+    def test_a_filter_hides_none_from_its_address_and_a_wrong_one_finds_none(self):
+        self.assertEqual(self.one("a.1", {"q": "zzz"})["title"], "One page")
+        for wrong in ("a.2", "a", "zz.0", "a.x", ""):
+            self.assertIsNone(self.call("pick", self.view(self.DATA), wrong), wrong)
 
 
 class Chart(Page):
@@ -302,11 +379,6 @@ class Tasks(Page):
 
 
 class Words(Page):
-    def test_a_decision_is_its_choice_and_why(self):
-        self.assertEqual(self.call("halves", "Kept the old name: nobody reads it."), ["Kept the old name:", " nobody reads it."])
-        for text in ("One page, not two.", "At 10:30 it was left.", "It is: so", "x" * 100 + ": long"):
-            self.assertEqual(self.call("halves", text), [None, text])
-
     def test_a_text_begins_with_a_capital_but_a_name_stays_as_it_is(self):
         self.assertEqual([self.call("begun", t) for t in ("may I stop it?", "run.sh is gone", "later: the rest", "x", "Kept")],
                          ["May I stop it?", "run.sh is gone", "Later: the rest", "x", "Kept"])

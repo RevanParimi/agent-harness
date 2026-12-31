@@ -627,7 +627,7 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 6. the first answer lacks long words: they come by themselves, the page stays where it is, and what was searched for meanwhile is found
   out.words = {};
-  for (const [at, rows, field, item] of [['sessions', 'sessions', 'text', '#list .inside .name'], ['decisions', 'entries', 'took', '.points li'], ['cost', 'sessions', 'text', '.grid'], ['trends', 'sessions', 'text', '.grid']]) {
+  for (const [at, rows, field, item] of [['sessions', 'sessions', 'text', '#list .inside .name'], ['decisions', 'entries', 'took', '#took .one'], ['cost', 'sessions', 'text', '.grid'], ['trends', 'sessions', 'text', '.grid']]) {
     let whole = null, lost = at === 'decisions';
     p = await open(at, p => p.route(/\.json(\?|$)/, async r => {
       const url = r.request().url();

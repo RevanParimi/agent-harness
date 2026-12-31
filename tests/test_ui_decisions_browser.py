@@ -88,7 +88,7 @@ const base = process.argv[1], out = {}, errors = [];
     return all.some(r => r.right > end) || all.some((r, i) => all.slice(i + 1).some(o => r.left < o.right - 1 && o.left < r.right - 1 && r.top < o.bottom - 6 && o.top < r.bottom - 6)); }).map(b => b.dataset.k); })];
   out.rows = await texts(p, '#waits .asks2 .tk');
   out.arrows = await p.evaluate(() => [...document.querySelectorAll('#waits .asks2 .tk')].filter(b => getComputedStyle(b, '::after').content !== '"›"').length);
-  out.html = await p.locator('#page i:not([style]):not(.past), #took .points b').count();
+  out.html = await p.locator('#page i:not([style]):not(.past), #took .one b, #detail .said1 i').count();
   await click(p, '[data-k=waits]');
   out.cards = await texts(p, '#detail .ask1');
   out.redrawn = await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; return true; });
@@ -105,28 +105,55 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '#detail .dx');
   out.atOne.push(await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took').getAttribute('data-same'));
   await p.setViewportSize({ width: 1440, height: 900 });
-  // one written by hand has no session: its summary is read beside the page
-  await click(p, '[data-k="open:x1"]');
-  await p.waitForSelector('#detail h2');
-  out.summary = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await texts(p, '#detail li'), at(p)];
-  await p.keyboard.press('Escape');
-  out.summaryShut = [await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k)];
-  out.row = await text(p, '.dec:has-text("WEB-30")');
-  out.days = await p.locator('.day').first().locator('.dec .when').evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ')));
-  out.choice = await text(p, '.dec:has-text("WEB-30") .points strong');
-  await click(p, '.dec:has-text("WEB-30") .rest');
-  out.unfolded = await p.locator('.dec:has-text("WEB-30") li').count();
-  out.shown = await p.locator('.dec').count();
-  await p.evaluate(() => { const first = document.querySelector('.dec'); first.dataset.same = 'yes'; window.wholeList = () => [...document.querySelectorAll('.dec h3')].map(e => e.innerText); });
-  await click(p, '[data-k=more]');
-  out.more = await p.locator('.dec').count();
-  // more of the list is put under it: nothing else is drawn again, and it reads as if it had been drawn at once
-  out.grown = [await p.locator('.dec[data-same]').count()];
-  const grown = await p.evaluate(() => [...document.querySelectorAll('#took .day')].map(d => d.innerText));
-  await p.evaluate(() => Shell.filters.filter && document.querySelector('[data-k="task:WEB-30"], [data-k^="task:"]').click()); await ready(p);
-  await p.evaluate(() => document.querySelector('[data-k^="task:"][aria-pressed=true]').click()); await ready(p);
-  while (await p.locator('.dec').count() < out.more) await click(p, '[data-k=more]');
-  out.grown.push(JSON.stringify(grown) === JSON.stringify(await p.evaluate(() => [...document.querySelectorAll('#took .day')].map(d => d.innerText))));
+  // the newest night stands unfolded, a line a decision; the others are rows with what they hold
+  const lines = () => texts(p, '#took .one'), folds = () => texts(p, '#took .srow'), screen = async () => [await text(p, '#detail .bd'), await text(p, '#detail h2'), await text(p, '#detail .snow'), await text(p, '#detail .snext')];
+  out.lines = [await folds(), await lines(), await texts(p, '#took h4'), await texts(p, '#took .whose .when')];
+  await p.evaluate(() => { document.querySelector('#took [data-night="2025-03-30"]').dataset.same = 'yes'; });
+  // a night unfolds where it stands, and alone is drawn again
+  await click(p, '[data-k="n:2025-03-29"]');
+  out.unfolded = [await p.locator('#took [data-night="2025-03-29"] .one').count(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took .day[data-same]').count(), await p.locator('[data-k="n:2025-03-29"]').getAttribute('aria-expanded')];
+  await click(p, '[data-k="n:2025-03-29"]');
+  out.unfolded.push(await p.locator('#took [data-night="2025-03-29"] .one').count());
+  // a press on a decision: its reason, on a screen of its own with an address; the page behind it is not drawn again
+  await click(p, '[data-k="take:t30.0"]');
+  out.one = [await screen(), at(p), await p.title(), await texts(p, '#detail .srow'), await text(p, '#detail .place')];
+  await click(p, '#detail [data-k="part:beside"]');
+  out.one.push(await texts(p, '#detail .sbody li'));
+  await click(p, '#detail [data-k="part:summary"]');
+  await p.waitForSelector('#detail .sbody h3');
+  out.one.push(await texts(p, '#detail .sbody h3'), await texts(p, '#detail .sbody li'));
+  await p.keyboard.press('ArrowRight'); await p.waitForTimeout(250);
+  out.next = [await text(p, '#detail h2'), at(p), await text(p, '#detail .place'), await texts(p, '#detail .sbody h3')];
+  await p.reload(); await ready(p);
+  out.next.push(await text(p, '#detail h2'), await p.locator('#took .one').count());
+  // to its session, and Back into it
+  await click(p, '#detail [data-k="d:session"]');
+  out.session = [at(p)];
+  await p.goBack(); await ready(p);
+  out.session.push(at(p), await text(p, '#detail h2'), await p.evaluate(() => document.activeElement.dataset.k));
+  await click(p, '#detail .dx');
+  out.session.push(at(p), await p.locator('#detail').isHidden());
+  await click(p, '[data-k="take:t30.3"]');
+  await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
+  await p.goBack(); await p.waitForTimeout(250);
+  out.session.push(at(p), await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took').getAttribute('data-same'));
+  // a chat's decision has no session: its summary is read in it
+  await click(p, '[data-k="take:x1.0"]');
+  out.chat = [await screen(), await p.locator('#detail [data-k="d:session"]').count()];
+  await click(p, '#detail [data-k="part:asks"]');
+  out.chat.push(await text(p, '#detail [data-k="part:asks"]'), await texts(p, '#detail .sbody li'));
+  await p.keyboard.press('Escape'); await ready(p);
+  await p.goto(base + 'decisions?decision=nobody.4'); await ready(p);
+  out.wrong = [await text(p, '#detail'), await p.locator('#took .day').count()];
+  await click(p, '#detail .dx'); await ready(p);
+  out.wrong.push(at(p), await p.locator('#detail').isHidden());
+  // more nights are put under the first ones
+  out.nights = [await p.locator('#took .day').count(), await text(p, '[data-k=nights]')];
+  await click(p, '[data-k=nights]');
+  out.nights.push(await p.locator('#took .day').count(), await text(p, '[data-k=nights]'));
+  await click(p, '[data-k=nights]');
+  out.nights.push(await p.locator('#took .day').count(), await p.locator('[data-k=nights]').count(), await p.evaluate(() => document.activeElement.dataset.k));
+  await click(p, '[data-k="n:2025-03-28"]');
 
   // 2. the bars are as high as their counts, and a click opens the night; Back brings the list as it was
   out.bars = await p.locator('#when1 .bars > i').evaluateAll(all => all.map(b => b.getBoundingClientRect().height));
@@ -136,22 +163,21 @@ const base = process.argv[1], out = {}, errors = [];
   out.told = await text(p, '#when1 .told');
   await p.mouse.click(...spot);
   await ready(p);
-  out.night = [at(p), await text(p, 'h1'), await p.locator('.dec').count(), await text(p, '#waits h2'), await text(p, '#night'), await p.locator('#waits .tk').count()];
+  out.night = [at(p), await text(p, 'h1'), await p.locator('#took .one').count(), await p.locator('#took .srow').count(), await text(p, '#waits h2'), await text(p, '#night'), await p.locator('#waits .tk').count()];
   await click(p, '[data-k=waits]');
   out.unfold = await p.locator('#detail .ask1').count();
   await click(p, '#detail .dx');
   await p.goBack();
   await ready(p);
-  out.back = [at(p), await p.locator('.dec').count()];
-  await click(p, '.dec:has-text("WEB-30") .rest');            // folded again first: the search is to unfold it
+  out.back = [at(p), await p.locator('#took .day').count(), await p.locator('#took [data-night="2025-03-28"] .one').count()];
 
   // 3. the search marks what it found, in both lists
   await p.fill('.find', 'kept small');
   await ready(p);
-  out.search = [await text(p, 'h1'), await p.locator('.dec').first().locator('mark').allInnerTexts(), await text(p, '.dec .mut')];
+  out.search = [await text(p, 'h1'), await p.locator('#took .one').first().locator('mark').allInnerTexts(), await text(p, '#took .one'), await p.locator('#took .one').count()];
   await p.fill('.find', 'web-30');
   await ready(p);
-  out.wholeFound = [await p.locator('.dec li').count(), await p.locator('.dec .rest').count()];
+  out.wholeFound = [await p.locator('#took .one').count(), await p.locator('#took .whose .all, #took [data-k^="more:"]').count()];
   await p.fill('.find', 'blue');
   await click(p, '[data-k="List:asks"]');
   out.asks = [await texts(p, '#took .seg button'), await texts(p, '.dec h3'), await text(p, '#waits h2')];
@@ -170,10 +196,6 @@ const base = process.argv[1], out = {}, errors = [];
   out.task = [await text(p, 'h1'), await p.locator('#by .part').count(), await p.locator('#by .part').first().getAttribute('aria-pressed')];
   await click(p, '#by .part');
   out.untask = await text(p, 'h1');
-  await click(p, '.dec a.open');
-  out.session = at(p);
-  await click(p, '#detail .dx');
-  out.returned = at(p);
   await p.context().close();
 
   // 6. the night of Tonight goes along
@@ -214,7 +236,10 @@ const base = process.argv[1], out = {}, errors = [];
   await p.fill('.find', 'part');
   await click(p, '.fshow');
   await p.waitForTimeout(200);
-  out.led = await p.evaluate(() => { const r = document.querySelector('#took').getBoundingClientRect(); return [Math.round(r.top), document.querySelectorAll('.dec').length]; });
+  out.led = await p.evaluate(() => { const r = document.querySelector('#took').getBoundingClientRect(); return [Math.round(r.top), document.querySelectorAll('#took .one').length]; });
+  out.onPhone = [await p.locator('#when1 .bars').count(), await p.locator('#by .part').count()];
+  await click(p, '[data-k=chart]');
+  out.onPhone.push(await p.locator('#when1 .bars').count(), await p.locator('#took').count(), await p.evaluate(() => document.activeElement.dataset.k));
   await p.locator('.chip').first().click();
   const tap = await p.locator('#when1 .bars i').nth(4).evaluate(e => { e.scrollIntoView({ block: 'center' }); const a = e.getBoundingClientRect(); return [(a.left + a.right) / 2, a.bottom - 4]; });
   await p.touchscreen.tap(...tap);
@@ -237,10 +262,13 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '[data-k=others]');
   out.apart.push(await text(p, '#detail .apart'), await p.locator('#detail .ask1').count());
   await click(p, '#detail .dx');
-  out.ten = [await text(p, '[data-k=more]'), await p.locator('.dec').count()];
-  await click(p, '[data-k=more]');
-  out.ten.push(await p.locator('.dec').count());
+  out.few = [await p.locator('#took .day').count(), await p.locator('#took .one').count()];
+  await click(p, '[data-k="take:t30.1"]');
+  out.phoneOne = [await text(p, '#detail h2'), at(p), await p.evaluate(() => { const r = document.querySelector('#detail').getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight; })];
+  await p.goBack(); await p.waitForTimeout(250);
+  out.phoneOne.push(at(p), await p.locator('#detail').isHidden());
   // a task chosen at the foot of a phone's page leads to its list
+  await click(p, '[data-k=most]');
   await p.locator('[data-k^="task:"]').nth(1).scrollIntoViewIfNeeded();
   await click(p, '[data-k^="task:"] >> nth=1'); await ready(p);
   out.toList = await p.evaluate(() => { const y = document.querySelector('#took').getBoundingClientRect().top; return y > -5 && y < 200; });
@@ -252,45 +280,45 @@ const base = process.argv[1], out = {}, errors = [];
     await p.context().close();
   }
 
-  // a night with every kind of work: what decides about money first, light work and other chats in one line that opens where it stands
-  const lanes = got => { if (!got.entries) return got; const of = id => got.entries.find(e => e.id === id), to = (id, more) => Object.assign(of(id), { night: '2025-03-30' }, more);
-    to('t29', { lane: 'light' }); to('t28', { lane: 'light', at: '2025-03-29T13:00:00Z' }); to('x1', { beside: false }); of('t28').asks.optional = true; of('t28').asks.items = ['Optional: may <i>it</i> go live?', 'To know: it is slow.']; return got; };
+  // a night with every kind of work: what decides about money first, the later parts are rows; what is only proposed says so
+  const lanes = got => { if (!got.entries) return got; const of = id => got.entries.find(e => e.id === id), to = (id, more) => Object.assign(of(id), { night: '2025-03-30' }, more), first = of('t30');
+    to('t29', { lane: 'light' }); to('t28', { lane: 'light', at: '2025-03-29T13:00:00Z' }); to('x1', { beside: false }); of('t28').asks.optional = true; of('t28').asks.items = ['Optional: may <i>it</i> go live?', 'To know: it is slow.'];
+    return { ...got, entries: [...got.entries, ...Array.from({ length: 4 }, (_, n) => ({ ...first, id: 'more' + n })), { ...first, id: 'drafted', name: 'WEB-30', lane: null, asks: null, draft: true, remark: 'nothing is decided', took: ['Yes?'] }] }; };
   out.lanes = [];
   for (const [w, h] of [[1440, 900], [360, 800]]) {
     p = await open('decisions', w, h, lanes);
-    const day = p.locator('#took .day').first(), shape = await day.evaluate(d => [...d.children].filter(e => !e.matches('.dayhead, .jumps')).map(e => e.matches('.lanehead') ? e.innerText : (e.matches('.line') ? 'line ' : 'whole ') + e.querySelector('h3,.name').innerText));
-    const line = p.locator('.dec.line').first(), one = await line.evaluate(e => [e.innerText.replace(/\s+/g, ' ').trim(), e.querySelector('.one').offsetHeight, e.offsetHeight < 75]);
-    await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
-    await line.locator('.one').click();
-    const open1 = [await p.evaluate(() => document.activeElement.dataset.k), await p.locator('.dec.line').count(), await p.locator('.dec:has([data-k="line:t29"]) li').count(), await p.locator('#took').getAttribute('data-same')];
-    await p.locator('.dec [data-k="line:t29"]').click();
-    const shut1 = [await p.evaluate(() => document.activeElement.dataset.k), await p.locator('.dec.line').count(), await p.locator('#took').getAttribute('data-same')];
-    const days = await day.locator('.dec.line .when').evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ')));
-    out.lanes.push([shape, one, open1, shut1, days, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)]);
+    const night = '#took [data-night="2025-03-30"]';
+    const got = [await texts(p, night + ' .srow'), await p.locator(night + ' .one').count(), await texts(p, night + ' h4'), await text(p, night + ' .all')];
+    await click(p, night + ' .all');
+    got.push(await p.locator(night + ' .one').count(), await text(p, night + ' .all'), await p.evaluate(() => document.activeElement.dataset.k));
+    while (await p.locator(night + ' .all').count()) await click(p, night + ' .all');
+    got.push(await p.locator(night + ' .one').count(), await p.evaluate(() => document.activeElement.dataset.k));
+    await click(p, '[data-k="p:2025-03-30:0"]');
+    await click(p, '[data-k="p:2025-03-30:1"]');
+    got.push(await texts(p, night + ' .whose .bd'), await p.locator(night + ' .one').count(), await p.locator('#took button').evaluateAll(all => all.filter(e => e.offsetHeight < 40).length), await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    out.lanes.push(got);
     if (w > 1000) {
-      await line.locator('.one').click();
+      await click(p, '[data-k="take:drafted.0"]');
+      out.draft = await screen();
+      await p.keyboard.press('Escape'); await ready(p);
       await click(p, '#menu a[data-page=trends]');
       await p.goBack(); await ready(p);
-      out.kept1 = [await p.locator('.dec.line').count(), await p.locator('.dec [data-k="line:t29"]').innerText()];
+      out.kept1 = [await p.locator(night + ' .one').count(), await p.locator('[data-k="p:2025-03-30:0"]').getAttribute('aria-expanded')];
       out.optional = [await text(p, '#waits .mut'), await text(p, '[data-k="q:t28"]'), await p.locator('#waits .bd').count()];
       await click(p, '[data-k=waits]');
       out.optional.push(await texts(p, '#detail .ask1:has(.bd)'));
       await p.keyboard.press('Escape');
       await click(p, '[data-k="List:asks"]');
-      out.optional.push(await texts(p, '.dec:has-text("WEB-28") .bd'), await p.locator('.dec.line, .lanehead').count());
+      out.optional.push(await texts(p, '.dec:has-text("WEB-28") .bd'));
+      out.ask = await text(p, '.dec:has-text("WEB-28")');
+      await click(p, '[data-k="open:x1"]');
+      await p.waitForSelector('#detail h2');
+      out.summary = [await text(p, '#detail h2'), await texts(p, '#detail h3'), await texts(p, '#detail li'), at(p)];
+      await p.keyboard.press('Escape');
+      out.summaryShut = [await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k)];
     }
     await p.context().close();
   }
-
-  // the later parts of a long night are named before the first, and one tap leads there, though they were not drawn yet
-  p = await open('decisions', 390, 844, got => { if (!got.entries) return got; const of = id => got.entries.find(e => e.id === id), first = of('t30'); Object.assign(of('t29'), { night: '2025-03-30', lane: 'light' });
-    return { ...got, entries: [...got.entries, ...Array.from({ length: 12 }, (_, n) => ({ ...first, id: 'more' + n })), { ...first, id: 'drafted', lane: null, asks: null, draft: true, took: ['Yes?'] }] }; });
-  out.jump = [await p.locator('.jumps').first().locator('button').evaluateAll(all => all.map(e => e.innerText.replace(/\s+/g, ' ').trim())), await p.locator('.dec.line').count(), await p.locator('.jumps button').evaluateAll(all => all.every(e => e.offsetHeight >= 44)), await p.locator('.jumps button').first().ariaSnapshot()];
-  await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
-  await p.locator('[data-k="to:2025-03-30:2"]').tap(); await p.waitForTimeout(200);
-  out.jump.push(await p.locator('.dec.line').count(), await p.locator('#took').getAttribute('data-same'), await p.evaluate(() => document.activeElement.dataset.k),
-    await p.locator('[data-k="part:2025-03-30:2"]').evaluate(e => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom < document.querySelector('#foot').getBoundingClientRect().top; }));
-  await p.context().close();
 
   // 8. nothing waits; an empty log; a log that cannot be read
   p = await open('decisions', 1440, 900, got => ({ ...got, entries: got.entries.filter(e => !e.asks) }));
@@ -352,40 +380,51 @@ class Browser(unittest.TestCase):
     def test_a_question_of_another_chat_stands_apart(self):
         self.assertEqual(self.got["apart"], ["2 recent questions with no answer on record", "1 question from your chats about other things", "From your chats about other things: 1", 3])
 
-    def test_more_of_the_list_is_put_under_it_and_a_task_leads_to_its_list_on_a_phone(self):
-        self.assertEqual(self.got["ten"][1:], [6, 16])
-        self.assertTrue(self.got["ten"][0].startswith("Show 10 more of "))
-        self.assertEqual((self.got["grown"], self.got["toList"]), ([1, True], True))
+    def test_the_newest_night_is_unfolded_a_line_a_decision(self):
+        folds, lines, tasks, when = self.got["lines"]
+        self.assertEqual(folds[:4], ["Night of Sun 30 Mar 8 decisions, 7 in work on money or access", "Work that touches money or access 7 decisions", "Other work 1 decision", "Night of Sat 29 Mar 2 decisions"])
+        self.assertEqual(lines, ["Kept <b>part 30</b> small: it is read often", "One page, not two", *(f"Extra choice {n}" for n in range(1, 6)), "Left it alone"])
+        self.assertEqual((tasks, when), (["WEB-30", "The login"], ["20:00", "20:30"]))
+        self.assertEqual(self.got["unfolded"], [2, "n:2025-03-29", 1, "true", 0])
+        self.assertEqual(self.got["nights"], [7, "Show 20 more of 23 earlier nights", 27, "Show the 3 earlier nights", 30, 0, "n:2025-03-03"])
 
-    def test_a_night_has_the_work_about_money_first_and_light_work_in_one_line(self):
-        whole = ["Work that touches money or access: 7 decisions", "whole WEB-30, review", "Other work: 1 decision", "whole The login", "Light work and other chats, in short: 4 decisions", "line WEB-29, build", "line WEB-28, build"]
-        for (shape, one, opened, shut, days, fits), least, dot in zip(self.got["lanes"], (40, 44), ("· ", "")):
-            self.assertEqual(shape, whole)
-            self.assertEqual((one[0], one[2]), (f"20:00 Sat 29 Mar WEB-29, build {dot}2 decisions", True), one)
-            self.assertGreaterEqual(one[1], least)
-            self.assertEqual((opened, shut), (["open:t29", 1, 2, "yes"], ["line:t29", 2, "yes"]))      # opened where it stands; the page is not drawn again
-            self.assertEqual(days, ["20:00 Sat 29 Mar", "18:30"])               # the same day is not said again
-            self.assertTrue(fits)
-        self.assertEqual(self.got["kept1"], [1, "In short again"])           # Back brings it opened
+    def test_a_press_opens_the_reason_at_an_address_of_its_own(self):
+        said, at, title, rows, place, beside, heads, summary = self.got["one"]
+        self.assertEqual(said, ["Decision", "Kept <b>part 30</b> small: it is read often", "The summary says no more about it.", "It belongs to work that touches money or access."])
+        self.assertEqual((at, title, place), ("decisions?decision=t30.0", "Harness · Kept <b>part 30</b> small: it is read often", "1 of 8"))
+        self.assertEqual(rows, ["Decided with it 6 more in the same summary", "What it asked you Nothing", "The whole summary What the session wrote at its end"])
+        self.assertEqual(beside, ["One page, not two.", *(f"Extra choice {n}." for n in range(1, 6))])
+        self.assertEqual((heads, len(summary)), (["What I did", "Decisions I took"], 8))
+        # the next one keeps the part that is open, and a reload finds it again
+        self.assertEqual(self.got["next"], ["One page, not two", "decisions?decision=t30.1", "2 of 8", ["What I did", "Decisions I took"], "One page, not two", 8])
+        self.assertEqual(self.got["session"], ["sessions?session=p30", "decisions?decision=t30.1", "One page, not two", "d:session", "decisions", True, "decisions", True, "take:t30.3", "yes"])
+        self.assertEqual(self.got["phoneOne"], ["One page, not two", "decisions?decision=t30.1", True, "decisions", True])
 
-    def test_a_tap_leads_to_a_later_part_of_a_long_night(self):
-        self.assertEqual(self.got["jump"], [["↓ Other work 1 decision + 1 proposal", "↓ Light and chats 2 decisions"], 0, True, '- button "↓ Other work 1 decision + 1 proposal"', 1, "yes", "part:2025-03-30:2", True])
+    def test_a_chats_decision_and_one_that_is_not_there(self):
+        self.assertEqual(self.got["chat"], [["Decision", "Left it alone", "The summary says no more about it.", ""], 0, "What it asked you No answer on record", ["May I sign in again?"]])
+        self.assertIn("This decision is not on record.", self.got["wrong"][0])
+        self.assertEqual(self.got["wrong"][1:], [7, "decisions", True])
+
+    def test_on_a_phone_fewer_stand_there_and_the_bars_and_tasks_are_a_row_each(self):
+        self.assertEqual((self.got["few"], self.got["toList"]), ([5, 7], True))
+        self.assertEqual(self.got["onPhone"], [0, 0, 1, 1, "chart"])
+
+    def test_a_night_has_the_work_about_money_first_and_its_later_parts_as_rows(self):
+        rows = ["Night of Sun 30 Mar 40 decisions and 1 proposal, 35 in work on money or access", "Work that touches money or access 35 decisions", "Other work 1 decision and 1 proposal", "Light work and other chats 4 decisions"]
+        for got, (first, more, then, left) in zip(self.got["lanes"], ((8, "Show 20 more of 27", 28, "Show the other 7"), (5, "Show 10 more of 30", 15, "Show 10 more of 20"))):
+            self.assertEqual(got[:7], [rows, first, ["WEB-30"], more, then, left, "more:p:2025-03-30:0"])
+            self.assertEqual(got[7], 35)
+            self.assertRegex(got[8], r"^take:")                          # the button is gone: the first of what it brought has the keyboard's place
+            self.assertEqual(got[9:], [["Only proposed"], 2, 0, True])
+        self.assertEqual(self.got["draft"], ["Proposal", "Yes?", "The summary says no more about it.", "Nothing is decided."])
+        self.assertEqual(self.got["kept1"], [2, "false"])               # Back brings it as it was left
 
     def test_an_optional_question_is_marked_wherever_it_stands(self):
-        note, row, marks, cards, badges, lines = self.got["optional"]
+        note, row, marks, cards, badges = self.got["optional"]
         self.assertEqual((note, row, marks), ("1 of the 3 is optional. Some may be answered already.", "May <i>it</i> go live? · and 1 more Optional WEB-28 · Sat 29 Mar 18:30", 1))
         self.assertEqual(cards, ["WEB-28 Optional asked Sat 29 Mar 18:30 Optional: may <i>it</i> go live? To know: it is slow. Open the session"])
-        self.assertEqual((badges, lines), (["No answer on record", "Optional"], 0))
-
-    def test_the_day_stands_at_the_head_of_each_part_of_a_night(self):
-        self.assertEqual(self.got["days"], ["20:00 Sun 30 Mar", "20:30 Sun 30 Mar"])
-
-    def test_a_summary_says_when_who_and_each_decision_with_its_choice_first(self):
-        self.assertIn("20:00 Sun 30 Mar WEB-30, review Autopilot · Review Kept <b>part 30</b> small: it is read often. One page, not two. Extra choice 1.",
-                      self.got["row"])
-        self.assertIn("Show all 7", self.got["row"])
-        self.assertEqual((self.got["choice"], self.got["unfolded"]), ("Kept <b>part 30</b> small:", 7))
-        self.assertEqual((self.got["shown"], self.got["more"]), (20, 31))
+        self.assertEqual(badges, ["No answer on record", "Optional"])
+        self.assertEqual(self.got["ask"], "18:30 Sat 29 Mar WEB-28, build No answer on record Optional Autopilot · Build Optional: may <i>it</i> go live? To know: it is slow.")
 
     def test_one_with_no_session_can_be_read_whole(self):
         self.assertEqual(self.got["summary"], ["The login", ["Decisions I took", "Needs you", "Next"],
@@ -406,14 +445,14 @@ class Browser(unittest.TestCase):
     def test_a_click_on_a_bar_opens_its_night_and_back_brings_the_list_as_it_was(self):
         self.assertEqual(self.got["told"], "Night of Sat 29 March: 2 decisions.")
         self.assertEqual(self.got["night"], ["decisions?night=2025-03-29",
-                                             "2 decisions were taken for you on the night of 29 March. 1 question was asked, and is no longer asked.", 1,
+                                             "2 decisions were taken for you on the night of 29 March. 1 question was asked, and is no longer asked.", 2, 0,
                                              "3 recent questions with no answer on record", "‹ Night of 29 March ›", 0])
         self.assertEqual(self.got["unfold"], 3)
-        self.assertEqual(self.got["back"], ["decisions", 31])
+        self.assertEqual(self.got["back"], ["decisions", 30, 2])
 
     def test_the_search_finds_and_marks(self):
-        self.assertEqual(self.got["search"], ["30 decisions and no question match.", ["Kept", "small"], "6 more decisions of this summary do not match."])
-        self.assertEqual(self.got["wholeFound"], [7, 0])              # after a search every match, nothing folded
+        self.assertEqual(self.got["search"], ["30 decisions and no question match.", ["Kept", "small"], "Kept <b>part 30</b> small: it is read often.", 30])
+        self.assertEqual(self.got["wholeFound"], [7, 0])              # after a search every match, whole and unfolded
         self.assertEqual(self.got["asks"], [["0 decisions", "1 question"], ["WEB-27, build"], "3 recent questions with no answer on record"])
 
     def test_the_questions_by_what_became_of_them(self):
@@ -426,14 +465,13 @@ class Browser(unittest.TestCase):
         self.assertRegex(head, r"^WEB-\d+: \d+ decisions and (no|1) question\.$")
         self.assertEqual((others, on), (6, "true"))
         self.assertEqual(self.got["untask"], self.got["head"])
-        self.assertEqual((self.got["session"], self.got["returned"]), ("sessions?session=p30", "decisions"))
         self.assertEqual(self.got["carried"], "decisions?night=2025-03-28")
 
     def test_on_a_phone_the_open_questions_are_a_sheet_that_back_shuts(self):
         self.assertEqual((self.got["phoneCards"], self.got["tablet"]), (3, [3, 2]))
         self.assertEqual(self.got["sheet"], [3, 3, True])
         self.assertEqual(self.got["deep"], [2, 1, 0])               # a step for each level, and none added on the way back
-        self.assertEqual((self.got["stillAsks"], self.got["led"][1]), (3, 6))
+        self.assertEqual((self.got["stillAsks"], self.got["led"][1]), (3, 12))
         self.assertTrue(0 <= self.got["led"][0] <= 60, self.got["led"])
         self.assertEqual(self.got["shut"], [True, "decisions", "waits"])
         self.assertEqual(self.got["show"], ["Show 66 decisions", "Task or word"])

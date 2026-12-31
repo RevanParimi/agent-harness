@@ -338,13 +338,14 @@ async () => {
       { name: 'the sessions that took the most', open: () => press('[data-k="List:sessions"]'), shut: () => press('[data-k="List:tasks"]') },
       { name: 'one task', open: () => press('#most .part'), shut: () => $('.clear').click() },
     ] },
-    // a summary with a session of its own is a link to that, and only the others open over the page
-    decisions: { full: () => shown($('#took .dec')), get must() { return [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the open questions', ...($('#took button.open') ? ['one summary'] : []), 'the list of questions', 'a bar of the chart', 'one task']; }, open: [
+    // the bars and the tasks are rows on a phone, unfolded first
+    decisions: { full: () => shown($('#took .one')), get must() { return [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the open questions', ...($('#took .one') ? ['one decision', 'one decision: summary'] : []), 'an earlier night', 'the list of questions', 'a bar of the chart', 'one task']; }, open: [
       { name: 'the open questions', within: '#detail', sheet: true, open: () => press('[data-k=waits]'), shut: () => press('#detail .dx') },
-      { name: 'one summary', within: '#detail', sheet: true, open: async () => { const b = $('#took button.open'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
+      ...['', 'beside', 'summary'].map(id => ({ name: 'one decision' + (id && ': ' + id), within: '#detail', sheet: true, open: async () => { const b = $('#took .one'); if (!b) return false; b.click(); await wait(400); return !id || part(id); }, shut: async () => { press('#detail .dx'); await wait(400); } })),
+      { name: 'an earlier night', open: () => press('#took .srow[aria-expanded=false]'), shut: () => {} },
       { name: 'the list of questions', open: () => press('[data-k="List:asks"]'), shut: () => press('[data-k="List:took"]') },
-      { name: 'a bar of the chart', open: () => { const e = $('#when1 .bars'), all = [...e.children], i = all.findIndex(b => b.offsetHeight), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
-      { name: 'one task', open: () => press('#by .part'), shut: () => $('.clear').click() },
+      { name: 'a bar of the chart', open: async () => { if (!$('#when1 .bars') && !press('[data-k=chart]')) return false; await wait(200); const e = $('#when1 .bars'), all = [...e.children], i = all.findIndex(b => b.offsetHeight), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
+      { name: 'one task', open: async () => { if (!$('#by .part') && !press('[data-k=most]')) return false; await wait(200); return press('#by .part'); }, shut: () => $('.clear').click() },
     ] },
     proof: { full: () => shown($('#receipts .tk')), must: [...(phone() ? ['the filter'] : ['Proof menu', 'Priority menu', 'Lane menu', 'Time menu']), 'a filter on', 'a week', 'every answer of the checks', 'one receipt', 'one receipt: live'], open: [
       { name: 'one receipt', within: '#detail', sheet: true, open: async () => { const b = $('#receipts .tk'); if (!b) return false; b.click(); await wait(600); return true; }, shut: async () => { press('#detail .dx'); await wait(400); } },
