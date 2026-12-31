@@ -149,13 +149,13 @@ class Says(Page):
     def test_all_that_waits(self):
         got = self.view(estimate())
         self.assertEqual(got["headline"], "The 5 tasks not begun yet would take about 15 units and 9.4 hours of work.")
-        self.assertEqual(got["subLine"], "An estimate, not proven: likely 8.2 to 28 units and 4.0 to 17 hours. From 185 finished tasks, in the log as of 11 March, 08:30.")
+        self.assertEqual(got["subLine"], "An estimate, not proven. From 185 finished tasks, in the log as of 11 March, 08:30.")
 
     def test_some_and_one(self):
         self.assertTrue(self.view(estimate(3), {"stories": ["WEB-1", "WEB-2", "WEB-3"]})["headline"].startswith("These 3 tasks would take about 15 units"))
         one = self.view(estimate(1, ids=["WEB-2"]), {"stories": ["WEB-2"]})
         self.assertTrue(one["headline"].startswith("“The work of WEB-2” would take about 15 units"), one["headline"])
-        self.assertTrue(one["subLine"].startswith("WEB-2. An estimate, not proven: likely"), one["subLine"])
+        self.assertTrue(one["subLine"].startswith("WEB-2. An estimate, not proven. From"), one["subLine"])
         long = self.view(estimate(1), q=queue(queue=[waits("WEB-1", title="Verify the final architecture and what the operator reads about it before anything goes live")]))
         self.assertTrue(long["headline"].startswith("“Verify the final architecture and what the operator reads …” would take"), long["headline"])
         self.assertTrue(self.view(estimate(1), q=queue(queue=[waits("WEB-1", title=None)]))["headline"].startswith("WEB-1 would take about"))
@@ -164,7 +164,7 @@ class Says(Page):
         t = {"units": span(.31, .52, 1.04), "hours": span(.1, .4, .96)}
         got = self.view(estimate(1, ids=["WEB-2"], total=t, past_total=t), {"stories": ["WEB-2"]})
         self.assertEqual(got["headline"], "“The work of WEB-2” would take about 0.5 units and 24 minutes of work.")
-        self.assertIn("likely 0.3 to 1.0 units and 6 to 58 minutes.", got["subLine"])
+        self.assertEqual(got["short"], ["About 0.5 units (0.3 to 1.0)", "24 minutes (6 to 58)"])
 
     def test_one_unit_is_one_unit(self):
         t = {"units": span(.5, 1.0, 2), "hours": span(.5, 1.0, 2)}
@@ -173,7 +173,7 @@ class Says(Page):
     def test_a_model_never_compared_gives_no_total_and_the_pasts_is_named_as_such(self):
         got = self.view(unmeasured(), {"models": {"build": SONNET}})
         self.assertEqual(got["headline"], "What the 5 tasks not begun yet would take with Sonnet 5.6 building is not measured.")
-        self.assertTrue(got["subLine"].startswith("With the models of the past: about 15 units and 9.4 hours of work, likely 8.2 to 28 units and 4.0 to 17 hours. An estimate, not proven."), got["subLine"])
+        self.assertTrue(got["subLine"].startswith("With the models of the past: about 15 units and 9.4 hours of work. An estimate, not proven."), got["subLine"])
         self.assertEqual((got["title"], self.view(estimate())["title"]), ("What it would take with the models of the past", "What it would take"))
         row = got["jobs"][1]
         self.assertEqual((row["units"], row["hours"], row["measured"], row["sub"]), ("Not measured", "", False, "7.0 units and 5.0 hours with the models of the past"))
@@ -231,9 +231,14 @@ class Folded(Page):
         self.assertRegex(got["how"], r"^About [\d.]+ units? and .+ a task\.$")
         self.assertRegex(got["money"], r"^About \$[\d.,]+\.$")
 
-    def test_a_failed_test_stands_on_the_row(self):
+    def test_a_failed_test_stands_under_the_answer_with_its_reason_and_on_the_row(self):
         v = self.view(estimate())
-        self.assertEqual(v["folds"]["trust"], v["trust"][0]["head"])
+        self.assertEqual((v["warn"], v["folds"]["trust"]), (v["trust"][0]["head"], "Its test failed. Chats and model test runs are not in it."))
+        passed = [{**t, "verdict": "passed", "widest": 1.3} for t in estimate()["tested"]]
+        self.assertEqual(self.view(estimate(tested=passed))["warn"], "")
+
+    def test_the_two_figures_say_what_they_are(self):
+        self.assertEqual([r["about"] for r in self.view(estimate())["ranges"]], ["1 is as much as a million fresh input tokens", "not the time until it is done"])
 
     def test_a_note_on_a_chosen_model_is_announced(self):
         self.assertTrue(self.view(estimate(notes=["claude-haiku-5-5: a range too narrow"]))["folds"]["trust"].endswith(" There is a note on the models chosen."))
@@ -338,7 +343,7 @@ class Trust(Page):
         return [t["text"] for t in self.view(got, **how)["trust"]]
 
     def test_a_failed_test_is_told_with_its_reason_and_this_estimates_own_width(self):
-        self.assertEqual(self.view(estimate())["trust"][0], {"head": "Its test failed: the range is too wide.",
+        self.assertEqual(self.view(estimate())["trust"][0], {"failed": True, "head": "Its test on past runs of 10 tasks failed: their ranges were too wide.",
                          "text": "Here the upper end is 1.9 times the middle for units and 1.8 times for hours; the line we set is 1.5. On 135 past runs of 10 tasks, tried on 10 March, it was up to 1.7 times for units and 2.5 times for hours. The real units never passed it, nor did the real hours."})
         t = {"units": span(1.9, 8.5, 40), "hours": span(1, 4, 20)}
         self.assertTrue(self.view(estimate(1, total=t, past_total=t))["trust"][0]["text"].startswith("Here the upper end is 4.7 times the middle for units and 5.0 times for hours; the line we set is 1.5."))
@@ -346,12 +351,12 @@ class Trust(Page):
     def test_a_test_that_failed_as_the_real_use_passed_the_end(self):
         t = [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": .8, "widest": 1.4, "verdict": "failed"}, {"of": 10, "measure": "hours", "runs": 135, "separate": 14, "under": 1, "widest": 1.4, "verdict": "passed"}]
         got = self.view(estimate(tested=t))["trust"][0]
-        self.assertEqual(got["head"], "Its test failed: the real use was too often higher.")
+        self.assertEqual(got["head"], "Its test on past runs of 10 tasks failed: the real use was too often higher.")
         self.assertTrue(got["text"].endswith("The real units passed it in 20% of the runs, and the line is 10%. The real hours never did."), got["text"])
 
     def test_a_failure_of_the_hours_alone_is_a_failure(self):
         ok = {"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.4, "verdict": "passed"}
-        self.assertEqual(self.view(estimate(tested=[ok, {**ok, "measure": "hours", "widest": 2.5, "verdict": "failed"}]))["trust"][0]["head"], "Its test failed: the range is too wide.")
+        self.assertEqual(self.view(estimate(tested=[ok, {**ok, "measure": "hours", "widest": 2.5, "verdict": "failed"}]))["trust"][0]["head"], "Its test on past runs of 10 tasks failed: their ranges were too wide.")
 
     def test_a_split_that_failed_its_own_test_says_so(self):
         state, split = {"mode": "typed", "split": "a"}, {"state": "done", "stories": [{"title": "A", "what": ""}] * 5}
@@ -410,7 +415,7 @@ class Trust(Page):
 
     def test_only_a_test_that_failed_gives_the_reason(self):
         tests = [{"of": 10, "measure": "units", "runs": 135, "separate": 14, "under": 1, "widest": 1.66, "verdict": "failed"}, {"of": 10, "measure": "hours", "runs": 135, "separate": 9, "under": .8, "widest": 1.4, "verdict": "too few to say"}]
-        self.assertEqual(self.view(estimate(tested=tests))["trust"][0]["head"], "Its test failed: the range is too wide.")
+        self.assertEqual(self.view(estimate(tested=tests))["trust"][0]["head"], "Its test on past runs of 10 tasks failed: their ranges were too wide.")
 
     def test_the_day_of_its_test_is_said(self):
         self.assertIn("On 135 past runs of 10 tasks, tried on 10 March, it was up to 1.7 times", self.view(estimate())["trust"][0]["text"])

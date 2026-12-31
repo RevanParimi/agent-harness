@@ -73,6 +73,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.drawn = await p.locator('.es-plot').evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(), of = s => { const q = b.querySelector(s).getBoundingClientRect(); return [(q.left - r.left) / r.width, (q.right - r.left) / r.width]; }; return { half: of('.half'), typ: of('.typ') }; }));
   out.bigs = await texts(p, '.es-range .big');
   out.folded = { rows: await texts(p, '.fold button'), open: await p.locator('.fold button[aria-expanded=true]').count(), picks: await p.locator('.es-row').count(), words: await p.evaluate(() => document.querySelector('#main').innerText.trim().split(/\s+/).length) };
+  out.answer = await text(p, '#es-answer');
   await p.locator('[data-k=jobs]').click(); await p.locator('[data-k=trust]').click(); await p.locator('[data-k=how]').click(); await p.locator('[data-k=money]').click();
   out.focus = await p.evaluate(() => document.activeElement.dataset.k);
   out.how = await text(p, '[data-k=how] >> xpath=../following-sibling::div[1]');
@@ -215,7 +216,7 @@ class Driven(unittest.TestCase):
     def test_it_opens_on_all_that_waits_and_nothing_went_wrong_in_the_browser(self):
         got = self.got["all"]
         self.assertRegex(got["h1"], r"^The 11 tasks not begun yet would take about \d+ units and \d+ hours of work\.$")
-        self.assertRegex(got["sub"], r"^An estimate, not proven: likely [\d.]+ to \d+ units and [\d.]+ to \d+ hours\. From 73 finished tasks, in the log as of 11 March, 08:30\.$")
+        self.assertRegex(got["sub"], r"^An estimate, not proven\. From 73 finished tasks, in the log as of 11 March, 08:30\.$")
         self.assertEqual((got["at"], got["title"], got["menu"], self.got["errors"]), ("estimate", "Harness · Estimate", "Estimate", []))
         self.assertIn(f"about {round(got['figures']['units']['mid'])} units", got["h1"])
 
@@ -244,6 +245,8 @@ class Driven(unittest.TestCase):
         self.assertEqual([r.split("?")[0] for r in rows[:2]], ["How far can I trust it", "Which model does which job"])
         self.assertRegex(rows[0], r"Its test failed|Too few past runs")
         self.assertRegex(rows[3], r"^In dollars About \$[\d,.]+\.$")
+        self.assertRegex(self.got["answer"], r"Units · 1 is as much as a million fresh input tokens .+ Working time · not the time until it is done ")
+        self.assertRegex(self.got["answer"], r"Its test on past runs of \d+ tasks failed")
         self.assertLess(self.got["folded"]["words"], 250)
         self.assertEqual(self.got["focus"], "money")
         self.assertIn("1 unit costs as much as a million fresh input tokens.", self.got["how"])

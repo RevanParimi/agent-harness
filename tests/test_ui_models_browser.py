@@ -226,7 +226,7 @@ class Driven(unittest.TestCase):
 
     def test_on_a_phone_the_bar_lies_under_its_model_and_back_shuts_the_sheet(self):
         self.assertEqual((self.got["wide"], self.got["under"]), ([0, 0], [True, True]))
-        self.assertEqual((self.got["scales"], self.got["oneScale"], self.got["folded"]["axis"]), ([1, 1], 3, 1))                    # folded, the jobs share one scale; unfolded, each has its own
+        self.assertEqual((self.got["scales"], self.got["oneScale"], self.got["folded"]["axis"]), ([3, 3], 3, 1))                    # each job its own scale on a phone and where it is unfolded; folded on a computer they share one
         self.assertEqual((self.got["sheet"], self.got["back"]), (["models?task=build-1", True, 0], ["models", True]))
 
     def test_tries_without_factors_none_at_all_and_nothing_to_read(self):

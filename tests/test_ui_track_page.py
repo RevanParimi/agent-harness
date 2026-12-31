@@ -99,10 +99,10 @@ class Headline(Page):
 
     def test_the_hours_together(self):
         self.assertTrue(self.view(*SIX, what="hours")["subLine"].startswith("6 tasks are judged; the test takes at least 100. So far 3 took less than estimated, 2 more and 1 the same, by units as well. Together they took 14 hours, 1.1 times the 12 hours estimated. From the log"))
-        # where the two measures differ, both are said
+        # where the two measures differ, the other one is behind the switch
         mixed = self.view(*SIX[:5], story("WEB-6", 4.0, hours=1.0))["subLine"]
         self.assertIn("2 more and 1 the same. Together", mixed)
-        self.assertIn("By working time, 4 took less than estimated and 2 more.", mixed)
+        self.assertNotIn("orking time", mixed)
 
     def verdict(self, what="units", **line):
         return self.view(*SIX, what=what, line={what: {**PASSED, **line}})["headline"]
@@ -169,6 +169,9 @@ class List(Page):
         for d in got["dots"]:
             self.assertAlmostEqual(d["at"], min(1, by[d["id"]]["ratio"] / v["top"]))
             self.assertEqual(d["out"], by[d["id"]]["landed"] in ("over", "under"))
+        self.assertEqual([d["id"] for d in got["dots"] if d["beyond"]], ["B-1"])
+        self.assertRegex(got["far"], r"^up to \d+ times$")
+        self.assertEqual(self.call("cloudOf", v["list"][:0], v["top"], .03)["far"], "")
         for lane in range(got["lanes"]):
             at = sorted(d["at"] for d in got["dots"] if d["lane"] == lane)
             self.assertTrue(at and all(b - a >= .03 - 1e-9 for a, b in zip(at, at[1:])))

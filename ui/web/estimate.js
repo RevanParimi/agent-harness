@@ -42,10 +42,12 @@ function answer(v) {
       for (const [x, text] of [[r.low, r.from], [r.up, r.to]]) { const t = said('', text); t.style.left = at(x); t.classList.toggle('first', x < .1); ends.append(t); }
       track.append(ends);
     }
-    row.append(el('h3', '', r.title), el('p', 'big', r.big), track);
+    const name = el('h3', '', r.title);
+    if (r.about) name.append(said('', ' · ' + r.about));
+    row.append(name, el('p', 'big', r.big), track);
     p.append(row);
   }
-  p.append(el('p', 'es-held', v.held), ...(v.gone ? [el('p', 'es-held', whole(v.gone))] : []));
+  p.append(el('p', 'es-held', v.held), ...(v.warn ? [el('p', 'es-held', v.warn)] : []), ...(v.gone ? [el('p', 'es-held', whole(v.gone))] : []));
   return p;
 }
 

@@ -1589,7 +1589,8 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .tr-cloud{display:block;margin:14px 0 12px}
 .tr-cloud>.tr-plot{margin:0 9px;min-height:60px;border-radius:9px;background:#F8F6FE}
 .tr-cloud>.tr-plot .dot{top:auto;width:11px;height:11px;margin:0 0 0 -5.5px;box-shadow:0 0 0 1px #fff}
-.tr-cloud>.tr-plot .out,.tr-key .dot.out{background:var(--ink)}
+.tr-plot .dot.out,.tr-key .dot.out{background:var(--ink)}
+.tr-scale .tr-plot .far{left:auto!important;right:0;transform:none}
 .tr-key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--ink2);margin-top:14px}
 .tr-key span{display:flex;align-items:center;gap:7px}
 .tr-key .band{width:22px;height:12px;border-radius:6px;background:#D5C8F4}

@@ -161,7 +161,7 @@
     const never = Object.keys(JOB).filter(k => !d.jobs.some(j => j.job === k)).map(k => k === 'start' ? 'starting a session' : JOB[k].toLowerCase());
     if (never.length) notes.push(`Never compared: ${and(never)}.`);
     const held = cells.length - short.length;
-    return { heads: others.map(m => nameOf(m.key)), rows, notes, says: `${held === cells.length ? 'Every' : held ? `${held} of the ${cells.length}` : 'No'} figure${held && held < cells.length ? 's rest' : ' rests'} on enough tasks`, text: `Tasks needed before a figure is right to within about 25%. There are ${Math.min(...cells.map(e => e.held))} for each job now.`
+    return { heads: others.map(m => nameOf(m.key)), rows, notes, says: `${held === cells.length ? 'Every' : held ? `${held} of the ${cells.length}` : 'No'} figure${held && held < cells.length ? 's rest' : ' rests'} on enough tasks${held ? ', and only for small tasks like these' : ''}`, text: `Tasks needed before a figure is right to within about 25%. There are ${Math.min(...cells.map(e => e.held))} for each job now.`
       + (short.length && short.every(e => !e.tries) ? ' Where more are needed, more tries of the same ones would not help enough.' : '') + (short.length < cells.length ? ' That holds only for tasks like these.' : '') };
   }
 
@@ -203,12 +203,15 @@
     return !d.base ? 'Not compared yet' : b ? `${b.name} took ${b.big}${b.short ? `, ${b.short}` : ''}` : '';
   }
 
+  /* the jobs where a model differs clearly from the base stand first; by units, so that the switch moves no job */
+  const apart = (d, j) => d.models.some(m => d.base && m.key !== d.base && j.models[m.key] && ['more', 'less'].includes(told(factorOf(j.models[m.key], 'units'))));
+
   /* data: models.py's; what: units or hours */
   function view(d, what = 'units') {
     const { at, ...scale } = scaleOf(d, what);
     return {
       headline: headline(d, what), subLine: subLine(d, what), scale,
-      jobs: d.jobs.map(j => {
+      jobs: [...d.jobs].sort((a, b) => apart(d, b) - apart(d, a)).map(j => {
         const rows = d.models.filter(m => j.models[m.key]).map(m => rowOf(d, j, m.key, what, { ...scale, at }));
         return { job: j.job, name: jobOf(j.job), head: headOf(d, rows), says: verdict(d, j, what), means: MEANS[j.job] || '', rows, tasks: tasksOn(d, what, j) };
       }), sure: sureOf(d, what), grades: gradesOf(d, what), money: moneyOf(d),

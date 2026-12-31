@@ -101,7 +101,6 @@
     if (n > 1) {
       const used = sum('value'), mid = sum('mid');
       parts.push(`Together they ${w.did} ${w.say(used)}, ${off(used / mid, middleOf(what, mid))}.`);
-      if (its.length && !alike) parts.push(`${what === 'units' ? 'By working time' : 'By units'}, ${came(its, other(what))}.`);
     }
     if (data.collected_at) parts.push(`From the log as of ${moment(data.collected_at)}.`);
     if (gone) parts.push(`${gone} ${n ? 'more' : 'of them'} ${gone === 1 ? 'has finished or left its list' : 'have finished or left their lists'} since.`);
@@ -149,17 +148,17 @@
       return { ...g, says: g.list.length === 1 ? one(low) : g.key === 'over' ? `up to ${one(high)}` : g.key === 'under' ? `down to ${one(low)}` : `from ${P.far(low)} to ${P.far(high)}${high < 1 ? ' of' : ''} the estimate` };
     });
   }
-  /* all of them on one scale, each at its place, over and under each other where they would touch; `gap` is a dot's width as a share of the line */
+  /* all of them on one scale, each at its place, over and under each other where they would touch; one past the scale stands at its edge, and `far` says how far the farthest went; `gap` is a dot's width as a share of the line */
   function cloudOf(list, top, gap) {
-    const lanes = [];
+    const lanes = [], most = Math.max(0, ...list.map(s => s.ratio));
     const dots = [...list].sort((a, b) => a.ratio - b.ratio).map(s => {
       const at = Math.min(1, s.ratio / top);
       let lane = lanes.findIndex(last => at - last >= gap);
       if (lane < 0) lane = lanes.push(0) - 1;
       lanes[lane] = at;
-      return { id: s.id, at, lane, out: s.landed === 'over' || s.landed === 'under' };
+      return { id: s.id, at, lane, beyond: s.ratio > top, out: s.landed === 'over' || s.landed === 'under' };
     });
-    return { dots, lanes: lanes.length };
+    return { dots, lanes: lanes.length, far: most > top ? `up to ${P.far(most)}` : '' };
   }
 
   function openOf(list, what) {
@@ -235,7 +234,7 @@
         : `It is estimated at ${w.say(m.mid)}${m.up == null ? '' : `, likely ${w.range(m).replace(/ units$/, '')}`}. ${STANDS[s.stands][2]}`;
     return {
       id: s.id, name: nameOf(s), titled: !!s.title, where: s.where, size: s.size, lane: s.lane, judged, stands: s.stands, state: judged ? 'Judged' : ['late', 'partly'].includes(s.stands) ? 'Not judged' : STANDS[s.stands][0], said: said.trim(),
-      measures: ['units', 'hours'].map(k => { const x = measured(s, k), say = WHAT[k]; return { what: k, used: x.used == null ? null : say.say(x.used), estimate: say.say(x.mid), range: x.up == null ? null : say.range(x), ratio: x.ratio, from: x.from, to: x.to,
+      measures: ['units', 'hours'].map(k => { const x = measured(s, k), say = WHAT[k]; return { what: k, used: x.used == null ? null : say.say(x.used), estimate: say.say(x.mid), range: x.up == null ? null : say.range(x), ratio: x.ratio, landed: x.landed, from: x.from, to: x.to,
         top: Math.max(1, x.to || 0, Math.min(x.ratio || 0, FAR)) * AIR, beyond: x.ratio > Math.max(1, x.to || 0, FAR) * AIR }; }),
       jobs: jobsOf(s, what), why: !s.used ? expected(s, what) : near(m.ratio) ? 'Close to what was expected.' : judged ? why({ ...s, ...m, used: s.used }, what).replace(/^(Above|Below) its range\. /, '') : 'Each job beside what was expected of it.',
       made: moment(s.estimate.made_at) + (s.again.length ? `, and ${s.again.length === 1 ? 'once' : s.again.length + ' times'} before` : ''), when: `Estimated on ${moment(s.estimate.made_at)}, from ${some(s.estimate.known, 'finished task')}.` + (s.first ? ` Its work began on ${moment(s.first)} and ended on ${moment(s.last)}.` : ''),

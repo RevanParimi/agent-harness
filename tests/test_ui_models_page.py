@@ -184,7 +184,7 @@ class Rows(Page):
         for r in rows:
             self.assertTrue(0 <= r["from"] <= r["at"] <= r["to"] <= 1, r)
         at = {t["text"]: t["at"] for t in got["scale"]["ticks"]}
-        haiku = got["jobs"][1]["rows"][2]                                             # 3.354 (2.4 to 7.42)
+        haiku = got["jobs"][0]["rows"][2]                                             # 3.354 (2.4 to 7.42)
         for key, value in (("from", 2.4), ("at", 3.354), ("to", 7.42)):
             self.assertAlmostEqual((haiku[key] - at["1"]) / (at["2"] - at["1"]), math.log2(value))
         self.assertAlmostEqual(at["2"] - at["1"], at["1"] - at["½"], places=6)
@@ -193,7 +193,7 @@ class Rows(Page):
         self.assertEqual({r["at"] for j in got["jobs"] for r in j["rows"] if r["base"]}, {got["scale"]["one"]})
 
     def test_each_job_in_a_sentence(self):
-        says = lambda **how: [j["says"] for j in self.view(**how)["jobs"]]  # noqa: E731
+        says = lambda **how: [j["says"] for name in ("plan", "build", "review") for j in self.view(**how)["jobs"] if j["job"] == name]  # noqa: E731
         self.assertEqual(says(), ["No clear difference in units between Opus, Sonnet and Haiku. Passed: Opus 12, Sonnet 10, Haiku 11, of 12.",
                                   "No clear difference in units between Opus and Sonnet. Haiku used more. Passed: Opus 11, Sonnet 12, Haiku 8, of 12. Haiku never passed the 5-point task.",
                                   "Opus used the fewest units. Every try passed."])
@@ -213,21 +213,21 @@ class Rows(Page):
             for t in d["jobs"][1]["tasks"][2:]:
                 for r in t["models"]["haiku"]["runs"]:
                     r["passed"] = 0
-        self.assertTrue(self.view(but(change))["jobs"][1]["says"].endswith("Haiku never passed the 3-point and the 5-point tasks."))
+        self.assertTrue(self.view(but(change))["jobs"][0]["says"].endswith("Haiku never passed the 3-point and the 5-point tasks."))
         def once(d):
             d["jobs"][1]["tasks"][0]["models"]["opus"]["runs"][0]["passed"] = 0
-        self.assertNotIn("Opus never", self.view(but(once))["jobs"][1]["says"])
+        self.assertNotIn("Opus never", self.view(but(once))["jobs"][0]["says"])
 
     def test_what_passing_meant_is_said_for_each_job(self):
-        self.assertEqual([j["name"] for j in self.view()["jobs"]], ["Planning", "Building", "Reviewing"])
-        self.assertIn("never saw", self.view()["jobs"][1]["means"])
+        self.assertEqual([j["name"] for j in self.view()["jobs"]], ["Building", "Reviewing", "Planning"])
+        self.assertIn("never saw", self.view()["jobs"][0]["means"])
 
 
 class Tasks(Page):
     def test_every_try_of_every_model_on_each_task(self):
         jobs = self.view()["jobs"]
-        self.assertEqual([(j["name"], [r["id"] for r in j["tasks"]["rows"]]) for j in jobs], [(name, [f"{job}-{n}" for n in (1, 2, 3, 5)]) for name, job in (("Planning", "plan"), ("Building", "build"), ("Reviewing", "review"))])
-        got = jobs[1]["tasks"]
+        self.assertEqual([(j["name"], [r["id"] for r in j["tasks"]["rows"]]) for j in jobs], [(name, [f"{job}-{n}" for n in (1, 2, 3, 5)]) for name, job in (("Building", "build"), ("Reviewing", "review"), ("Planning", "plan"))])
+        got = jobs[0]["tasks"]
         self.assertEqual([(r["id"], r["name"], r["size"]) for r in got["rows"]][0], ("build-1", "The build of part 1", "1 point"))
         haiku = got["rows"][3]["models"][2]
         self.assertEqual((haiku["key"], haiku["big"], [d["state"] for d in haiku["dots"]]), ("haiku", "1.5", ["failed"] * 3))
@@ -237,35 +237,43 @@ class Tasks(Page):
     def test_a_grade_put_right_is_marked(self):
         def change(d):
             d["jobs"][1]["tasks"][2]["models"]["opus"]["runs"][0].update(graded=0, passed=1)
-        got = self.view(but(change))["jobs"][1]["tasks"]
+        got = self.view(but(change))["jobs"][0]["tasks"]
         self.assertEqual([d["state"] for d in got["rows"][2]["models"][0]["dots"]], ["righted", "passed", "passed"])
-        self.assertEqual((got["righted"], self.view()["jobs"][1]["tasks"]["righted"]), (True, False))
+        self.assertEqual((got["righted"], self.view()["jobs"][0]["tasks"]["righted"]), (True, False))
 
     def test_the_time_is_in_minutes(self):
-        self.assertEqual(self.view(what="hours")["jobs"][1]["tasks"]["rows"][0]["models"][0]["big"], "1 min")
-        dots = self.view(what="hours")["jobs"][1]["tasks"]["rows"][3]["models"][2]["dots"]
+        self.assertEqual(self.view(what="hours")["jobs"][0]["tasks"]["rows"][0]["models"][0]["big"], "1 min")
+        dots = self.view(what="hours")["jobs"][0]["tasks"]["rows"][3]["models"][2]["dots"]
         self.assertEqual([round(d["value"], 2) for d in dots], [.27, .3, .33])
 
     def test_a_task_without_a_name_has_its_id(self):
         def change(d):
             d["jobs"][1]["tasks"][0]["title"] = None
-        self.assertEqual(self.view(but(change))["jobs"][1]["tasks"]["rows"][0]["name"], "build-1")
+        self.assertEqual(self.view(but(change))["jobs"][0]["tasks"]["rows"][0]["name"], "build-1")
 
 
 class Folded(Page):
     """What stands there before a press: whether it passed, and what changes how a figure is read."""
 
     def test_a_job_says_what_the_base_took_and_whether_it_passed(self):
-        self.assertEqual([j["head"] for j in self.view()["jobs"]], ["Opus took 0.30 units", "Opus took 0.39 units, 11 of 12 passed", "Opus took 0.16 units"])
+        self.assertEqual([j["head"] for j in self.view()["jobs"]], ["Opus took 0.39 units, 11 of 12 passed", "Opus took 0.16 units", "Opus took 0.30 units"])
+
+    def test_the_jobs_with_a_clear_difference_stand_first_and_the_switch_moves_none(self):
+        order = lambda **how: [j["job"] for j in self.view(**how)["jobs"]]  # noqa: E731
+        self.assertEqual((order(), order(what="hours")), (["build", "review", "plan"],) * 2)
+
+        def change(d):
+            d["jobs"][0]["models"]["haiku"]["factors"]["units"] = factor(.5, .4, .7)
+        self.assertEqual([j["job"] for j in self.view(but(change))["jobs"]], ["plan", "build", "review"])
 
     def test_a_model_that_did_not_always_pass_says_so_beside_its_figure(self):
         rows = [[r["short"] for r in j["rows"]] for j in self.view()["jobs"]]
-        self.assertEqual(rows[0], ["", "10 of 12 passed", "11 of 12 passed"])
-        self.assertEqual(rows[1][2], "8 of 12 passed, never the 5-point task")
+        self.assertEqual(rows[2], ["", "10 of 12 passed", "11 of 12 passed"])
+        self.assertEqual(rows[0][2], "8 of 12 passed, never the 5-point task")
 
     def test_the_rows_under_them(self):
         got = self.view()
-        self.assertEqual(got["sure"]["says"], "2 of the 6 figures rest on enough tasks")
+        self.assertEqual(got["sure"]["says"], "2 of the 6 figures rest on enough tasks, and only for small tasks like these")
         self.assertTrue(got["grades"]["brief"].startswith("It helps Opus most: 11 of 12 passed instead of 8"))
         self.assertEqual(got["money"]["brief"], "Haiku cost the least for every job, but its price is 5 times higher in long calls")
 
@@ -277,7 +285,7 @@ class Folded(Page):
                         if m["enough"]:
                             m["enough"]["units"]["tasks"] = tasks
             return but(do)
-        self.assertEqual([self.view(change(t))["sure"]["says"] for t in ([6, 8], [0, 4])], ["No figure rests on enough tasks", "Every figure rests on enough tasks"])
+        self.assertEqual([self.view(change(t))["sure"]["says"] for t in ([6, 8], [0, 4])], ["No figure rests on enough tasks", "Every figure rests on enough tasks, and only for small tasks like these"])
 
     def test_a_task_says_who_passed_it(self):
         got = self.call("one", DATA, "build-5")

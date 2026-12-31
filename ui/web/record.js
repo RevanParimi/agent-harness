@@ -33,17 +33,19 @@ const panel = (id, title, ...more) => {
 
 /* the one drawing of this page: the range as a bar, the middle as a line, what was used as a dot. All of it in times the middle, so that
    the line stands at the same place in every row */
-function strip(x, top, dots) {
+function strip(x, top, dots, out) {
   const s = said('tr-strip'), plot = said('tr-plot');
   if (x.to != null) { const r = el('i', 'band'); r.style.left = at(x.from, top); r.style.width = (x.to - x.from) / top * 100 + '%'; plot.append(r); }
   const m = el('i', 'mid');
   m.style.left = at(1, top);
   plot.append(m);
-  dots.forEach(d => { const i = el('i', 'dot' + (d > top ? ' edge' : '')); i.style.left = at(d, top); plot.append(i); });
+  dots.forEach(d => { const i = el('i', 'dot' + (out ? ' out' : '') + (d > top ? ' edge' : '')); i.style.left = at(d, top); plot.append(i); });
   s.append(plot);
   s.setAttribute('aria-hidden', 'true');
   return s;
 }
+/* dark on this page is outside the range, violet inside it */
+const missed = x => x.landed === 'over' || x.landed === 'under';
 /* the past runs, each at its place in its own range: 0 is the lower end, 1 the middle, 2 the upper end */
 function spread(places, from, to) {
   const at = x => (x - from) / (to - from) * 100 + '%', box = said('tr-strip'), plot = said('tr-plot'), line = said('tr-scale'), names = said('tr-plot'), band = el('i', 'band'), mid = el('i', 'mid');
@@ -59,13 +61,14 @@ function spread(places, from, to) {
   for (const e of [box, line]) e.setAttribute('aria-hidden', 'true');
   return [box, line];
 }
-/* `few`: a row's own is narrow, so its last step stands for the others */
-function scale(top, few) {
+/* `few`: a row's own is narrow, so its last step stands for the others; `far`: how far a dot at the edge really went, in place of the steps beside it */
+function scale(top, few, far) {
   const line = said('tr-scale'), plot = said('tr-plot'), step = Math.ceil((top - 1) / 4) || 1;
   const add = (x, text) => { const t = said('', text); t.style.left = at(x, top); plot.append(t); };
   add(0, '0');
   add(1, 'estimated');
   for (let x = 1 + step; x <= top; x += step) if (!few || x + step > top) add(x, `${x} times`);
+  if (far) { [...plot.children].filter(t => parseFloat(t.style.left) > 66).forEach(t => t.remove()); plot.append(said('far', far)); }
   line.append(plot);
   line.setAttribute('aria-hidden', 'true');
   return line;
@@ -82,12 +85,12 @@ const measure = () => segmented(WHAT, chosen.what, k => { chosen.what = k; rende
 
 /* every judged one as a dot at its place, those outside their range darker */
 function cloud() {
-  const box = said('tr-cloud'), plot = said('tr-plot'), c = L.cloudOf(view.list, view.top, Shell.phone() ? .036 : .017), mid = el('i', 'mid');
+  const box = said('tr-cloud'), plot = said('tr-plot'), c = L.cloudOf(view.list, view.top, Shell.phone() ? .036 : .024), mid = el('i', 'mid');
   mid.style.left = at(1, view.top);
   plot.append(mid);
   plot.style.height = c.lanes * 12 + 14 + 'px';
-  for (const d of c.dots) { const i = el('i', 'dot' + (d.out ? ' out' : '')); i.style.left = d.at * 100 + '%'; i.style.bottom = d.lane * 12 + 7 + 'px'; plot.append(i); }
-  box.append(plot, scale(view.top));
+  for (const d of c.dots) { const i = el('i', 'dot' + (d.out ? ' out' : '') + (d.beyond ? ' edge' : '')); i.style.left = d.at * 100 + '%'; i.style.bottom = d.lane * 12 + 7 + 'px'; plot.append(i); }
+  box.append(plot, scale(view.top, false, c.far));
   box.setAttribute('role', 'img');
   box.setAttribute('aria-label', `${view.list.length} judged ${view.list.length === 1 ? 'task' : 'tasks'}, by what each used against its estimate. ${view.tallyLine}`);
   return box;
@@ -111,10 +114,10 @@ function landed(g) {
     const k = 'story:' + s.id, b = keyed(k, button('tr-row', null, () => shelf.read(s.id, k))), what = said('what'), fig = said('fig');
     what.append(said('name', whole(s.name)), said('sub', whole(s.sub)), ...(s.why ? [said('sub', s.why.replace(/^(Above|Below) its range\. ?/, ''))] : []));
     fig.append(el('b', '', s.big), said('sub', s.off));
-    b.append(what, strip(s, view.top, [s.ratio]), fig);
+    b.append(what, strip(s, view.top, [s.ratio], missed(s)), fig);
     rows.append(b);
   }
-  box.append(key(['band', 'The range estimated'], ['mid', 'Its middle'], ['dot', 'What the task used']), rows);
+  box.append(key(['band', 'The range estimated'], ['mid', 'Its middle'], ['dot' + (missed(g.list[0]) ? ' out' : ''), 'What the task used']), rows);
   if (left > 0) box.append(keyed('more:' + g.key, button('all', left <= MORE ? `Show the other ${left}` : `Show ${MORE} more of ${left}`, () => { chosen.more[g.key] = few + MORE; listed(); })));
   return box;
 }
@@ -199,7 +202,7 @@ function picture(mine) {
   for (const m of s.measures) {
     const box = el('div', 'tr-measure'), dl = el('dl');
     for (const [name, value] of [['Used', m.used || 'Not known yet'], ['Estimated', m.estimate], ['Likely', m.range || 'No range']]) dl.append(el('dt', '', name), el('dd', '', value));
-    box.append(el('h3', '', WHAT[m.what]), strip(m, m.top, m.ratio == null ? [] : [m.ratio]), dl);
+    box.append(el('h3', '', WHAT[m.what]), strip(m, m.top, m.ratio == null ? [] : [m.ratio], missed(m)), dl);
     on.append(box);
   }
   if (s.measures[0].used != null) ways.append(way('cost', 'See its sessions and tokens', 'cost?task=' + encodeURIComponent(s.id)), ...(s.where === 'state' ? [way('proof', 'See its proof', 'proof?task=' + encodeURIComponent(s.id))] : []));

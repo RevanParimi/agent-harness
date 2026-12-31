@@ -72,10 +72,10 @@ function jobs() {
   for (const j of view.jobs) {
     const g = el('section', 'md-job'), full = !!chosen.folds['job:' + j.job], rows = j.rows.filter(r => full || !r.base).map(r => line(r, full));
     const [head, body] = row('job:' + j.job, j.name, fives(j.head), () => [el('p', 'md-says', fives(j.says)), el('p', 'mut', j.means), ...rows, ...(got.base ? [axis(base.name)] : []), ...tasks(j)]);
-    g.append(head, ...(body ? [body] : rows));
+    g.append(head, ...(body ? [body] : rows), ...(got.base && !body && Shell.phone() ? [axis(base.name)] : []));
     box.append(g);
   }
-  if (got.base && view.jobs.some(j => !chosen.folds['job:' + j.job])) box.append(axis(base.name));
+  if (got.base && !Shell.phone() && view.jobs.some(j => !chosen.folds['job:' + j.job])) box.append(axis(base.name));
   p.append(box);
   if (got.base) p.append(way('to:estimate', 'Estimate a task with these figures', 'estimate'));
   return p;
@@ -140,7 +140,7 @@ function rest() {
   if (g) p.append(...row('grades', g.title, g.brief, () => [el('p', '', g.says), ...(g.helps ? [el('p', '', g.helps)] : []), ...(g.rows.length ? [table(['As first graded', 'Now'], g.rows.map(r => ({ name: r.name, cells: [r.was, r.now] })), 'md-was')] : [])]));
   p.append(...row('counted', 'How it is counted', chosen.what === 'units' ? 'Units are work, not a price' : 'Work without the waiting', () => [el('p', '', (chosen.what === 'units' ? 'Units weigh tokens the same way for every model: 1 unit is as much as a million fresh input tokens. They are not a price. ' : 'Working time is a model or its tools at work, without waiting. ')
     + 'A passed result pays for the failed tries too.')]));
-  if (m) p.append(...row('money', 'Dollars, last', m.brief, () => [...(m.says ? [el('p', '', m.says)] : []), table(m.heads, m.rows, 'md-paid'), ...(m.jump ? [el('p', '', m.jump)] : []), el('p', 'mut', 'For one passed result of these small tasks, at API prices: it measures use and is no bill.')]));
+  if (m) p.append(...row('money', 'In dollars', m.brief, () => [...(m.says ? [el('p', '', m.says)] : []), table(m.heads, m.rows, 'md-paid'), ...(m.jump ? [el('p', '', m.jump)] : []), el('p', 'mut', 'For one passed result of these small tasks, at API prices: it measures use and is no bill.')]));
   return p;
 }
 

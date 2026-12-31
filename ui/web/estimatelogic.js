@@ -100,7 +100,6 @@
   const dollars = v => '$' + (v < 9.95 ? v.toFixed(2) : Math.round(v).toLocaleString('en-US'));
   const unitRange = r => `${num(r.low)} to ${num(r.up)} units`;
   const hourRange = r => inMinutes(r.up) ? `${minutes(r.low)} to ${minutes(r.up)} minutes` : `${inMinutes(r.low) ? hours(r.low) : num(r.low)} to ${num(r.up)} hours`;
-  const likely = t => t.units.up == null || t.hours.up == null ? '' : `likely ${unitRange(t.units)} and ${hourRange(t.hours)}`;
 
   /* with "Sonnet 5.6 building and Opus 5.6 fixing" */
   function chosen(models) {
@@ -153,7 +152,7 @@
   }
 
   function trust(q, s, e) {
-    const out = [], now = e.total || e.past_total, far = r => (r.up / r.mid).toFixed(1), own = now.units.up == null ? '' : `Here the upper end is ${far(now.units)} times the middle for units${now.hours.up == null ? '' : ` and ${far(now.hours)} times for hours`}; the line we set is ${WIDE}. `;
+    const out = [], now = e.total || e.past_total, runs = u => `Its test on past runs of ${u.of} tasks failed`, far = r => (r.up / r.mid).toFixed(1), own = now.units.up == null ? '' : `Here the upper end is ${far(now.units)} times the middle for units${now.hours.up == null ? '' : ` and ${far(now.hours)} times for hours`}; the line we set is ${WIDE}. `;
     const u = e.tested.find(t => t.measure === 'units'), h = u && e.tested.find(t => t.measure === 'hours' && t.of === u.of), both = [u, h].filter(Boolean);
     if (!u) out.push({ head: 'This way of estimating was never tested here.', text: own + 'Nothing says how far off it is.' });
     else {
@@ -161,10 +160,10 @@
       const over = t => 1 - t.under, past = (t, short) => over(t) > 1e-9 ? `passed it in ${percent(over(t))} of the runs${over(t) > 1 - UNDER + 1e-9 ? `, and the line is ${percent(1 - UNDER)}` : ''}` : short ? 'never did' : 'never passed it';
       const real = !h ? `The real units ${past(u)}.` : over(u) <= 1e-9 && over(h) <= 1e-9 ? 'The real units never passed it, nor did the real hours.' : `The real units ${past(u)}. The real hours ${past(h, over(u) > 1e-9)}.`;
       const text = `${own}On ${u.runs} past runs of ${u.of} tasks${u.at ? `, tried on ${S.date(S.dayOf(u.at))},` : ''} it was up to ${u.widest.toFixed(1)} times for units${h ? ` and ${h.widest.toFixed(1)} times for hours` : ''}. ${real}`;
-      const head = passed ? 'It passed its test on past tasks.' : !failed ? 'Too few past runs to say.' : high ? 'Its test failed: the real use was too often higher.' : wide ? 'Its test failed: the range is too wide.' : 'Its test failed.';
-      out.push({ head, text: text + (!passed && !failed ? ` Only ${u.separate} of those runs share no task with another.` : '') });
+      const head = passed ? 'It passed its test on past tasks.' : !failed ? 'Too few past runs to say.' : high ? `${runs(u)}: the real use was too often higher.` : wide ? `${runs(u)}: their ranges were too wide.` : `${runs(u)}.`;
+      out.push({ head, failed, text: text + (!passed && !failed ? ` Only ${u.separate} of those runs share no task with another.` : '') });
     }
-    if (e.planned) out.push({ head: e.planned.passed ? 'How many tasks it becomes is the largest unknown.' : 'The number of tasks failed its test' + (out[0].head.startsWith('Its test failed') ? ' too.' : '.'), text: `One planned task became ${num(e.planned.middle)} real ones in ${e.planned.cases} past requirements, from ${num(e.planned.low)} to ${num(e.planned.high)}. The range holds both bad cases together, so it is wide. Each planned task counts the same.` });
+    if (e.planned) out.push({ head: e.planned.passed ? 'How many tasks it becomes is the largest unknown.' : 'The number of tasks failed its test' + (out[0].failed ? ' too.' : '.'), text: `One planned task became ${num(e.planned.middle)} real ones in ${e.planned.cases} past requirements, from ${num(e.planned.low)} to ${num(e.planned.high)}. The range holds both bad cases together, so it is wide. Each planned task counts the same.` });
     else out.push({ head: 'What of a task counts', ...counting(e) });
     if (e.notes.length) out.push({ head: 'About the models chosen', text: e.notes.map(n => upper(n.replace(/claude-[a-z\d-]+/g, modelName)) + '.').join(' '), href: 'models' });
     if (e.shared.chats || e.shared.bench) out.push({ head: 'Not in it', text: `Chats that belong to no task took another ${percent(e.shared.chats)} lately, and test runs of models ${percent(e.shared.bench)}.` });
@@ -192,7 +191,7 @@
   function rangeOf(title, r, say) {
     const top = (r.up == null ? r.mid : r.up) * AIR, small = say === hours && r.up != null;
     const bare = small && inMinutes(r.up) ? v => String(minutes(v)) : small && inMinutes(r.low) ? brief : num;
-    return { title, big: say(r.mid), top, mid: r.mid / top, low: r.low == null ? null : r.low / top, up: r.up == null ? null : r.up / top, from: r.low == null ? '' : bare(r.low), to: r.up == null ? '' : bare(r.up) };
+    return { title, about: MEANING[title], big: say(r.mid), top, mid: r.mid / top, low: r.low == null ? null : r.low / top, up: r.up == null ? null : r.up / top, from: r.low == null ? '' : bare(r.low), to: r.up == null ? '' : bare(r.up) };
   }
 
   /* a line for each family of models: "Opus 5.6 56%, 5.5 12%" */
@@ -233,6 +232,8 @@
     return `That is about ${units(each.units)} and ${hours(each.hours)} a task.` + (long.length && !e.planned ? ` ${middle}: a few long ones pull the average ${long.length === 1 ? `of the ${long[0]} ` : ''}up.` : '');
   }
 
+  /* two figures a first reader would take for something else */
+  const MEANING = { Units: '1 is as much as a million fresh input tokens', 'Working time': 'not the time until it is done' };
   const goneOf = e => e.gone.length ? `Left out: ${and(e.gone)} no longer wait${e.gone.length === 1 ? 's' : ''}.` : '';
 
   /* what each folded row says: what is in it, and first what changes how the answer is read */
@@ -240,7 +241,7 @@
     const most = jobs.reduce((a, b) => b.share > a.share ? b : a), open = jobs.filter(j => !j.measured).length, about = tested.find(x => x.href === 'models');
     return {
       jobs: (by ? upper(by) + '. ' : 'As in the past. ') + (open ? `${some(open, 'job')} ${open === 1 ? 'is' : 'are'} not measured.` : `${most.name} takes the most: ${most.units} of ${units(t.units.mid)}.`),
-      trust: [...tested.slice(0, e.planned ? 2 : 1).map(x => x.head), about && 'There is a note on the models chosen.'].filter(Boolean).join(' '),
+      trust: [...tested.slice(0, e.planned ? 2 : 1).map(x => x.failed ? 'Its test failed.' : x.head), (e.shared.chats || e.shared.bench) && 'Chats and model test runs are not in it.', about && 'There is a note on the models chosen.'].filter(Boolean).join(' '),
       how: e.count > 1 ? yard.split('. ')[0].replace('That is about', 'About').replace(/\.?$/, '.') : 'Units, working time, and a task of the past beside it.',
       money: money.head + '.',
     };
@@ -259,7 +260,7 @@
       return { ...base, headline, subLine };
     }
     const past = !e.total, t = e.total || e.past_total, by = chosen(s.models), who = subject(q, s, e), clock = q.collected_at && new Date(q.collected_at).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
-    const about = `about ${units(t.units.mid)} and ${hours(t.hours.mid)} of work`, wide = likely(t);
+    const about = `about ${units(t.units.mid)} and ${hours(t.hours.mid)} of work`;
     const planned = s.mode === 'typed' ? `, as ${some(e.count, 'planned task')}` : '';
     const from = `From ${some(e.known, 'finished task')}${clock ? `, in the log as of ${S.date(S.dayOf(q.collected_at))}, ${clock}` : ''}.`;
     const named = s.mode === 'waits' && e.count === 1 && who[0] === '“' ? `${e.ids[0]}. ` : '';
@@ -268,9 +269,9 @@
     return {
       ...base,
       headline: past ? `What ${who.replace('what you typed', 'you typed')} would take with ${by} is not measured.` : upper(`${by ? `with ${by}, ` : ''}${who} would take ${about}${planned}.`),
-      subLine: named + (past ? `With the models of the past: ${about}${wide ? ', ' + wide : ''}. An estimate, not proven. ${from}` : `An estimate, not proven${wide ? ': ' + wide : ''}. ${from}`),
+      subLine: named + (past ? `With the models of the past: ${about}. An estimate, not proven. ${from}` : `An estimate, not proven. ${from}`),
       ranges, short: ranges.map((r, i) => (i ? '' : 'About ') + r.big + (r.from ? ` (${r.from} to ${r.to})` : '')), yard, gone: goneOf(e), folds: foldsOf(e, t, jobs, tested, yard, money, by), title: 'What it would take' + (past ? ' with the models of the past' : ''),
-      held: held(e, t.units), jobs, trust: tested, money,
+      held: held(e, t.units), jobs, trust: tested, money, warn: tested[0].failed ? tested[0].head : '',
       note: [!e.compared && 'No two models have been compared on the same job yet. Choose another model and its job reads “Not measured”.', ...e.same_as.map(([a, b]) => `${modelName(a)} counts as ${modelName(b)}.`), 'Under each job: the models of the past.'].filter(Boolean).join(' '),
     };
   }
