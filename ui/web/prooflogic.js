@@ -130,19 +130,22 @@
   }
   const FOLDED = { gap: ['gap', 'with a gap'], open: ['open', 'still to come'], thin: ['thin', 'with a thin record'], whole: ['good'] };
   /* `seen` the newest first. Folded, a week still says how many of its tasks have a gap, wait for something or have a thin record */
-  function weeks(seen, now) {
-    const groups = new Map(), today = dayOf(now);
+  /* `all`: every receipt, when `seen` is only what a filter left: then a week says how many of its own match, and never that so few were finished */
+  function weeks(seen, now, all) {
+    const groups = new Map(), today = dayOf(now), of = r => r.state === 'doing' ? 'doing' : r.at ? monday(dayOf(r.at)) : 'none', whole = {};
+    for (const r of all || []) whole[of(r)] = (whole[of(r)] || 0) + 1;
+    const match = (key, n) => n === whole[key] ? (n === 1 ? 'the one there is matches' : `all ${n} match`) : `${n} of ${whole[key]} ${n === 1 ? 'matches' : 'match'}`;
     for (const r of seen) {
-      const key = r.state === 'doing' ? 'doing' : r.at ? monday(dayOf(r.at)) : 'none';
+      const key = of(r);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(r);
     }
     const place = k => k === 'doing' ? '9999' : k === 'none' ? '' : k;
     return [...groups].sort(([a], [b]) => place(a) < place(b) ? 1 : -1).map(([key, list]) => {
-      if (key === 'doing') return { key, name: 'Not finished yet', list, says: some(list.length, 'task'), bar: [] };
+      if (key === 'doing') return { key, name: 'Not finished yet', list, says: all ? match(key, list.length) : some(list.length, 'task'), bar: [] };
       const bar = Object.entries(FOLDED).map(([state, [level, words]]) => ({ level, words, count: list.filter(r => r.state === state).length })).filter(p => p.count), told = bar.filter(p => p.words);
       return { key, name: key === 'none' ? 'No day on record' : weekName(key, today), list, bar: bar.map(({ level, count }) => ({ level, count })),
-        says: [`${list.length} finished`, ...(told.length ? told.map(p => `${p.count} ${p.words}`) : ['all on record'])].join(' · ') };
+        says: [all ? match(key, list.length) : `${list.length} finished`, ...(told.length ? told.map(p => `${p.count} ${p.words}`) : [all && list.length === 1 ? 'on record' : 'all on record'])].join(' · ') };
     });
   }
 

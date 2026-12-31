@@ -15,6 +15,7 @@
     new: ['Not looked at yet', 'gap'], back: ['Came back', 'gap'], open: ['Not fixed', 'gap'], doing: ['Being fixed', 'open'], made: ['Fix not out yet', 'open'],
     out: ['Fix out, not proven', 'open'], fixed: ['Fixed', 'good'], closed: ['Closed without a task', 'thin'], unknown: ['Cannot be told', 'thin'],
   };
+  const BAD = Object.keys(STANDS).filter(s => STANDS[s][1] === 'gap');
   const LATELY = { yes: 'In the last 3 readings', no: 'Not in the last 3', unknown: 'Cannot be told' };
   const OPEN = ['new', 'back', 'coming'];    // what stands open at first: nobody looked at it, or it comes in spite of all; the rest is folded, with its count
   /* the list's own order: what is not fixed and still comes, before what is quiet */
@@ -72,18 +73,30 @@
     return `Its fix (${f.id}) ${went || 'is done, but when it went out is not on record'}.${since}${told && f.out && told > f.out ? ` But a session noted it on ${name(told)}.` : ''}${live}`;
   }
 
+  /* it still comes in spite of what was done: seen in the last readings, and of a fix that went out only what was seen after it */
+  const comes = p => p.lately === 'yes' && !['fixed', 'closed', 'unknown'].includes(p.state) && (p.state !== 'out' || p.fix.again.length > 0);
+  /* how one that still comes stands, alone and among others */
+  const COMES = [['new', 'nobody has looked at it yet', k => `${k} nobody has looked at yet`], ['back', 'it came back after its fix', k => `${k} came back after ${k === 1 ? 'its fix' : 'their fixes'}`], ['open', 'it is not fixed', k => `${k} ${k === 1 ? 'is' : 'are'} not fixed`],
+    ['doing', 'it is being fixed', k => `${k} ${k === 1 ? 'is' : 'are'} being fixed`], ['made', 'its fix is not out yet', k => `${k} ${k === 1 ? 'has' : 'have'} a fix that is not out yet`], ['out', 'it was seen after its fix went out', k => `${k} ${k === 1 ? 'was' : 'were'} seen after ${k === 1 ? 'its' : 'their'} fix went out`]];
+
+  /* the first line: does anything still come; how many are not fixed stands over the list */
   function headline(all, since) {
-    const n = s => all.filter(p => s.includes(p.state)).length, N = all.length, be = k => k === 1 ? 'is' : 'are';
+    const n = s => all.filter(p => s.includes(p.state)).length, N = all.length, still = all.filter(comes), K = still.length, bad = n(BAD);
     if (!N) return `Nothing has broken since ${long(since)}.`;
-    const lead = `${some(N, 'problem')} since ${long(since)}`, open = n(['open']), bare = all.filter(p => p.state === 'open' && !p.fix).length, fixed = n(['fixed']);
-    const unkept = bare && (bare === open ? ` and ${open === 1 ? 'has' : 'have'} no task` : `, ${bare} of them with no task`);
-    if (open === N && bare === N) return `${lead}: ${N === 1 ? 'it is not fixed, and has no task' : 'none is fixed, and none has a task'}.`;
-    if (open === N) return `${lead}, and ${N === 1 ? 'it is not' : 'none is'} fixed${bare ? `: ${bare} ${bare === 1 ? 'has' : 'have'} no task` : ''}.`;
-    if (fixed === N) return `${lead}, and ${N === 1 ? 'it is' : 'all are'} fixed.`;
-    if (n(['unknown']) === N) return `${lead}. Whether ${N === 1 ? 'it is' : 'they are'} fixed cannot be told.`;
-    const say = [[['new'], k => `${k} nobody has looked at yet`], [['back'], k => `${k} came back`], [['open'], k => `${k} ${be(k)} not fixed${unkept || ''}`], [['doing'], k => `${k} ${be(k)} being fixed`], [['made'], k => `${k} ${k === 1 ? 'has' : 'have'} a fix that is not out yet`],
-      [['out'], k => `${k} ${k === 1 ? 'has' : 'have'} a fix not proven yet`], [['fixed'], k => `${k} ${be(k)} fixed`], [['closed'], k => `${k} ${k === 1 ? 'was' : 'were'} closed`], [['unknown'], k => `of ${k} it cannot be told`]];
-    return `${lead}: ${list(say.map(([s, words]) => n(s) && words(n(s))).filter(Boolean))}.`;
+    if (n(['fixed']) === N) return `${some(N, 'problem')} since ${long(since)}, and ${N === 1 ? 'it is' : 'all are'} fixed.`;
+    if (n(['unknown']) === N) return `${some(N, 'problem')} since ${long(since)}. Whether ${N === 1 ? 'it is' : 'they are'} fixed cannot be told.`;
+    const parts = COMES.map(([s, one, more]) => { const k = still.filter(p => p.state === s).length; return k && (K === 1 ? one : more(k)); }).filter(Boolean);
+    if (K) return `${N === 1 ? 'The one problem' : K === N ? `All ${N} problems` : `${K} of ${N} problems`} still ${K === 1 ? 'comes' : 'come'}: ${list(parts)}.`;
+    const dark = all.some(p => p.lately !== 'no'), lead = N === 1 ? 'The one problem' : `None of ${N} problems`;
+    return `${lead} ${dark ? `is ${N === 1 ? 'not ' : ''}known to still come` : `was ${N === 1 ? 'not ' : ''}seen in the last ${PROVEN} readings`}${bad ? `, but ${N === 1 ? 'it is' : `${bad} ${bad === 1 ? 'is' : 'are'}`} not fixed` : ''}.`;
+  }
+
+  /* how many are not fixed, and that nobody takes one up which has no task */
+  function sum(all) {
+    const bad = all.filter(p => BAD.includes(p.state)), bare = bad.filter(p => !p.fix).length, k = bad.length;
+    if (!k) return null;
+    return (k === all.length ? (k === 1 ? 'It is not fixed' : 'None is fixed') : `${k} of ${all.length} ${k === 1 ? 'is' : 'are'} not fixed`)
+      + (!bare ? '.' : bare === k ? (k === 1 ? ', and it has no task.' : ', and none of these has a task.') : `, ${bare} of them with no task.`);
   }
 
   function warning(read, unread, now) {
@@ -124,6 +137,12 @@
       earlier: [...read].filter(d => !day || d < day).pop() || null, later: day ? [...read].find(d => d > day) || null : null,
     };
     for (const g of v.groups) g.open = on || !!day || v.groups.length === 1 || OPEN.includes(g.key);      // what was asked for is shown
+    // one that still comes is not folded without a word
+    for (const g of v.groups) {
+      const n = g.list.filter(comes).length, again = g.key === 'out' ? g.list.filter(p => p.fix.again.length).length : 0;
+      g.note = again ? `${again} seen again after ${again === 1 ? 'its fix' : 'their fixes'}` : n && ['doing', 'made'].includes(g.key) ? `${n} still ${n === 1 ? 'comes' : 'come'}` : '';
+    }
+    v.sum = on || day ? null : sum(all);
     v.noise = v.noise.filter(x => !day || x.seen.includes(day));
     const still = v.noise.filter(x => x.failing).length;
     v.quiet = v.noise.length ? { count: v.noise.length, says: some(v.noise.length, 'kind') + (still ? `; ${still === 1 ? '1 is a check that still does' : `${still} are checks that still do`} not pass` : '') } : null;

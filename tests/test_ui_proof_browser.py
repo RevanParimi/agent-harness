@@ -150,6 +150,7 @@ const base = process.argv[1], out = {}, errors = [];
   // 3. the filter, and Back from the tokens of one
   await p.fill('.find', 'part 1'); await ready(p);
   out.found = [await text(p, 'h1'), await p.locator('#gaps').count(), await p.locator('#receipts .tk').count()];
+  out.matched = (await weeks(p)).map(w => w[1]);
   await p.fill('.find', 'nowhere'); await ready(p);
   out.none = [await text(p, 'h1'), await text(p, '.none')];
   await click(p, '.clear');
@@ -212,7 +213,11 @@ const base = process.argv[1], out = {}, errors = [];
   await p.goBack(); await p.waitForTimeout(300);
   out.backAddress = [await p.locator('#detail').isHidden(), at(p)];
 
-  // 6. nothing begun, and records that cannot be read
+  // 6. a tablet: a week's words have the whole width
+  p = await open('proof', 768, 1024);
+  out.tablet = await p.locator('#receipts .fold').evaluateAll(all => Math.max(...all.map(h => h.offsetHeight)));
+
+  // 7. nothing begun, and records that cannot be read
   p = await open('proof', 390, 844, r => r.fulfill({ json: { now: '2027-03-10T06:00:00Z', seen: 'x', receipts: [] } }));
   out.empty = [await text(p, 'h1'), await text(p, '.none')];
   p = await open('proof', 390, 844, r => r.fulfill({ status: 503, json: { error: 'The receipts cannot be worked out.' } }));
@@ -300,6 +305,11 @@ class Driven(unittest.TestCase):
     def test_the_filter(self):
         self.assertEqual(self.got["found"], ["12 receipts match. 5 have something still to come.", 0, 12])
         self.assertEqual(self.got["none"], ["Nothing matches. Change the search or the filter to see the receipts again.", "No receipt here."])
+
+    def test_a_filter_says_how_many_of_a_week_match(self):
+        self.assertTrue(self.got["matched"])
+        self.assertTrue(all("match" in t or "the one there is" in t for t in self.got["matched"]), self.got["matched"])
+        self.assertLess(self.got["tablet"], 90)
 
     def test_an_answer_of_a_check_lists_its_receipts(self):
         self.assertEqual((self.got["picked"], self.got["unpicked"]), (["1 receipt matches. It has a gap.", 1, "sum:live:Failed", ["Seen live: Failed"]], 2))

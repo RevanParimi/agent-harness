@@ -119,14 +119,18 @@ function firsts(list, name, draw) {
     ...(left ? [keyed('more:' + name, button('all', left <= MORE ? `Show the other ${left}` : `Show ${MORE} more of ${left}`, () => { chosen.more[name] = few + MORE; redraw(...(name === 'noise' ? ['#nofault', noise] : ['#problems', problems])); }))] : [])];
 }
 
+/* a folded row says when something under it still comes */
+function named(g) { const e = words('gn'); e.append(el('b', '', g.name)); if (g.note) e.append(words('sub', g.note)); return e; }
+
 function problems() {
   const p = panel('problems', param() ? 'What was seen' : 'Is it fixed?', view.filtered ? '' : count(view.sessions.length, 'problem')), bar = el('div', 'meter tall');
   bar.setAttribute('aria-hidden', 'true');
   for (const g of view.groups) { const i = el('i', g.level); i.style.flexGrow = g.list.length; bar.append(i); }
   p.append(bar);
+  if (view.sum) p.append(el('p', 'sum1', view.sum));
   for (const g of view.groups) {
     const is = isOpen(g.key, g.open), box = el('section', 'agroup');
-    box.append(folder('group:' + g.key, is, () => { chosen.folds[g.key] = !is; redraw('#problems', problems); }, mark(g.level), el('b', '', g.name), words('n', g.list.length)));
+    box.append(folder('group:' + g.key, is, () => { chosen.folds[g.key] = !is; redraw('#problems', problems); }, mark(g.level), named(g), words('n', g.list.length)));
     if (is && g.key === 'fixed') box.append(el('p', 'mut', 'Fixed means: its check in production passed, and 3 readings since did not see it again.'));
     if (is) box.append(...firsts(g.list, g.key, x => { const k = 'problem:' + x.id, c = L.cure(x); return line(keyed(k, button('tk flat al', null, () => shelf.read(x.id, k))), x, plain(x.title), [x.task, c && 'its task: ' + c].filter(Boolean).join(' · '), L.hit(x, filter.q)); }));
     p.append(box);
@@ -141,7 +145,8 @@ function noise() {
   p.id = 'nofault';
   p.append(folder('noise', is, () => { chosen.folds.noise = !is; redraw('#nofault', noise); }, el('b', '', 'Looked at, and no fix planned'), words('', view.quiet.says)));
   if (is) p.append(el('p', 'mut', 'A session decided that these need no fix. That does not make them harmless.'),
-    ...firsts(view.noise, 'noise', x => line(el('div', 'flat al'), x, x.name, [x.count > 1 && `${x.count} different ones`, `seen on ${count(x.seen.length, 'day')}`, x.failing && `not passed on ${short(x.last)}`].filter(Boolean).join(' · '))));
+    ...firsts(view.noise, 'noise', x => line(el('div', 'flat al'), x, x.name, [x.count > 1 && `${x.count} different ones`, `seen on ${count(x.seen.length, 'day')}`, x.failing && `not passed on ${short(x.last)}`].filter(Boolean).join(' · '))),
+    key(...view.noise.map(x => x.strip)));
   return p;
 }
 
@@ -237,6 +242,8 @@ function draw() {
   titled();
   if (v.all.length) filters.draw(v, 'Every problem'); else filters.hide();
   const grid = el('div', 'grid'), beside = el('div', 'albeside');
+  // on a phone the button of the header is not there
+  if (day && Shell.phone()) grid.append(keyed('everyday', button('all', 'See every day', () => Shell.visit('alerts'))));
   if (v.warn) { const w = el('p', 'p warn1', v.warn); grid.append(w); }
   if (v.sessions.length) grid.append(problems());
   else grid.append(el('p', 'none', v.filtered ? 'No problem fits what is chosen.' : day ? 'Another day, or every day, is one tap away.' : 'What the next readings find will stand here.'));

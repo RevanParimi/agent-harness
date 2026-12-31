@@ -724,6 +724,7 @@ button.srow[aria-expanded=true]::after{transform:translateY(-50%) rotate(90deg)}
 .rc.head{font-size:14px;color:var(--ink2);padding-bottom:8px;text-align:center}
 .rc.head h2{color:var(--ink);text-align:left}
 .marks4{display:none}
+.means{padding:8px 0}
 .rc .what{min-width:0}
 .rc .what>span{display:block}
 .rc .name{font-size:16px}
@@ -779,7 +780,7 @@ button.srow.marked{min-height:52px}
 .skey i{width:14px;height:14px;border-radius:3px;flex:none}
 .skey .seen,.strip .seen{background:var(--violet)}
 .skey .known{background:#A48DE0}
-.skey .noted,.strip .noted{background:#fff;box-shadow:inset 0 0 0 2px var(--violet)}
+.skey .noted,.strip .noted{background:linear-gradient(to top,var(--violet) 45%,#ECE8F6 45%)}      /* half as high: a line around it fills up where a day is narrow */
 .skey .not,.strip .not{background:#ECE8F6}
 .skey .none,.strip .none{background:repeating-linear-gradient(135deg,#C9C5D8 0 1.5px,#fff 1.5px 4px)}
 .skey .out{width:3px;border-radius:0;background:var(--ink)}
@@ -787,7 +788,10 @@ button.srow.marked{min-height:52px}
 .al{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,150px) 86px;gap:4px 14px;align-items:center}
 #nofault .al{grid-template-columns:minmax(0,1fr) 86px}
 .al .last1{display:none}
-#nofault .strip{display:none!important}
+#nofault .strip{order:1;grid-column:1/-1;height:12px}
+#nofault .skey{margin-top:10px}
+.sum1{font-size:15px;margin-bottom:8px}
+.gn .sub{display:block;font-size:14px;font-weight:400;color:var(--ink2)}
 div.al.flat{padding:10px 0;min-height:44px;line-height:1.35;overflow-wrap:anywhere}
 .al .what>span{display:block}
 .al .name{font-size:16px;font-weight:400}
@@ -1055,6 +1059,8 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 @media(max-width:920px){.four,.nogap .four{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:52px minmax(0,1fr) 120px}}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
+  #receipts .fold .srow{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px}      /* a week in one column, as on a phone */
+  #receipts .fold .meter{height:8px;margin-top:3px}
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
   #rail{padding:24px 8px 0;height:calc(100vh - 24px)}
   #logo{justify-content:center;padding:0 0 20px}
@@ -1261,7 +1267,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #receipts{padding:16px 16px 12px}
   #problems{padding:16px 16px 14px}
   .al,#nofault .al{grid-template-columns:minmax(0,1fr)}
-  .al .strip,.al .last,#problems .skey{display:none!important}
+  #problems .strip,.al .last,#problems .skey{display:none!important}
   .al .last1{display:inline}
   .albeside{gap:12px}
   #gaps{padding:16px 16px 12px 26px}
@@ -1274,7 +1280,8 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .tk.rc{grid-template-columns:minmax(0,1fr) repeat(4,18px);gap:0 8px}
   .rc.head{display:block;padding:0}
   .rc.head span{display:none}
-  .marks4{display:block;margin:2px 0 8px}
+  .marks4{display:block;margin:2px 0 0}
+  .means{padding:4px 0 10px}
   #receipts .fold .srow{grid-template-columns:minmax(0,1fr);gap:3px;padding-block:9px}
   #receipts .fold .meter{height:8px;margin-top:3px}
   .two{grid-template-columns:minmax(0,1fr)}

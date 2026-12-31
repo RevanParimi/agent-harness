@@ -59,7 +59,7 @@ function sums() {
       const i = el('i', x.level), li = el('li');
       i.style.flexGrow = x.count;
       bar.append(i);
-      const b = keyed('sum:' + x.id, button('sum', null, () => pick(x.id)));
+      const b = keyed('sum:' + x.id, button('sum', null, () => pick(x.id, b)));
       b.setAttribute('aria-pressed', x.on);
       b.append(...say(x));
       li.append(b);
@@ -80,11 +80,16 @@ function sums() {
 }
 
 /* the receipts with one answer of a check */
-function pick(id) {
+function pick(id, b) {
   filter.check = filter.check.includes(id) ? filter.check.filter(k => k !== id) : [...filter.check, id];
   chosen.weeks = {};
-  render();
-  if (Shell.phone() && filter.check.length) $('#receipts').scrollIntoView();
+  // the press is seen at once, the lists come with the next picture: on a slow phone both together take too long
+  b.setAttribute('aria-pressed', filter.check.includes(id));
+  requestAnimationFrame(() => setTimeout(() => {
+    if (!view) return;
+    render();
+    if (Shell.phone() && filter.check.length) $('#receipts').scrollIntoView();
+  }));
 }
 
 /* one task: its name, and a mark for each check. What a mark means stands in the opened receipt; its name is there for who cannot see it, and under the mouse */
@@ -110,12 +115,19 @@ function week(w, first) {
   return box;
 }
 
+/* a tick and a cross need no words; the other three do */
+function means() {
+  const p = el('p', 'skey means');
+  for (const [level, text] of [['na', 'Not needed'], ['open', 'Still to come'], ['thin', 'Thin record']]) { const s = el('span', '', text); s.prepend(mark(level)); p.append(s); }
+  return p;
+}
+
 function receipts() {
-  const p = el('section', 'p'), head = el('div', 'rc head'), all = L.weeks(view.seen, got.now), few = chosen.older || all.length <= WEEKS + 1 ? all.length : WEEKS, newest = all.find(w => w.key !== 'doing') || all[0];
+  const p = el('section', 'p'), head = el('div', 'rc head'), all = L.weeks(view.seen, got.now, view.filtered ? view.all : null), few = chosen.older || all.length <= WEEKS + 1 ? all.length : WEEKS, newest = all.find(w => w.key !== 'doing') || all[0];
   p.id = 'receipts';
   head.append(el('h2', '', view.filtered ? 'Receipts' : 'By the week they were finished'), ...Object.values(L.CHECKS).map(name => words('', name)));
   for (const e of head.querySelectorAll('span')) e.setAttribute('aria-hidden', 'true');
-  p.append(head, el('p', 'mut marks4', 'The marks of a task: tests, review, pushed, seen live.'), ...all.slice(0, few).map(w => week(w, w === newest)));
+  p.append(head, el('p', 'mut marks4', 'The marks of a task: tests, review, pushed, seen live.'), means(), ...all.slice(0, few).map(w => week(w, w === newest)));
   if (few < all.length) {
     const b = keyed('older', button('all', `Show ${count(all.length - few, 'older week')}`, () => {
       const more = all.slice(few).map(w => week(w, false));

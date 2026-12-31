@@ -46,24 +46,43 @@ class Page(unittest.TestCase):
 
 
 class Headline(Page):
-    def head(self, *states, **more):
-        return self.view(rows=[problem(f"B-{i}", s, fix=fix() if s in ("out", "fixed", "made", "back") else None) for i, s in enumerate(states)], **more)["headline"]
+    def rows(self, *states, lately="no"):
+        return [problem(f"B-{i}", s, lately=lately, fix=fix() if s in ("out", "fixed", "made", "back", "doing") else None) for i, s in enumerate(states)]
 
-    def test_it_says_what_broke_and_whether_it_is_fixed(self):
-        self.assertEqual(self.head("open", "open", "out"), "3 problems since 1 March: 2 are not fixed and have no task, and 1 has a fix not proven yet.")
-        self.assertEqual(self.head("new", "back", "open", "fixed", "fixed"), "5 problems since 1 March: 1 nobody has looked at yet, 1 came back, 1 is not fixed and has no task, and 2 are fixed.")
-        self.assertEqual(self.head("open", "open"), "2 problems since 1 March: none is fixed, and none has a task.")
-        self.assertEqual(self.head("open"), "1 problem since 1 March: it is not fixed, and has no task.")
+    def head(self, *states, lately="no", **more):
+        return self.view(rows=self.rows(*states, lately=lately), **more)["headline"]
+
+    def test_it_says_first_whether_anything_still_comes(self):
+        still = self.rows("open", "open", "made", lately="yes")
+        rest = [{**r, "id": f"Q-{i}"} for i, r in enumerate(self.rows("open", "fixed", "out"))]
+        self.assertEqual(self.view(rows=still + rest)["headline"], "3 of 6 problems still come: 2 are not fixed, and 1 has a fix that is not out yet.")
+        self.assertEqual(self.view(rows=still[:1] + rest)["headline"], "1 of 4 problems still comes: it is not fixed.")
+        self.assertEqual(self.head("new", "back", "doing", lately="yes"), "All 3 problems still come: 1 nobody has looked at yet, 1 came back after its fix, and 1 is being fixed.")
+        self.assertEqual(self.head("made", lately="yes"), "The one problem still comes: its fix is not out yet.")
+        self.assertEqual(self.head("open", "open", "out"), "None of 3 problems was seen in the last 3 readings, but 2 are not fixed.")
+        self.assertEqual(self.head("open"), "The one problem was not seen in the last 3 readings, but it is not fixed.")
+        self.assertEqual(self.head("open", "out", lately="unknown"), "None of 2 problems is known to still come, but 1 is not fixed.")
         self.assertEqual(self.head("fixed", "fixed"), "2 problems since 1 March, and all are fixed.")
-        self.assertEqual(self.head("made", "doing"), "2 problems since 1 March: 1 is being fixed, and 1 has a fix that is not out yet.")
-        self.assertEqual(self.head("made", "made", "out"), "3 problems since 1 March: 2 have a fix that is not out yet, and 1 has a fix not proven yet.")
-        self.assertEqual(self.head("closed", "unknown", "open"), "3 problems since 1 March: 1 is not fixed and has no task, 1 was closed, and of 1 it cannot be told.")
 
-    def test_it_says_how_many_nobody_is_to_fix(self):
+    def test_what_was_seen_before_its_fix_went_out_does_not_still_come(self):
+        gone, again = fix(again=[]), fix(again=["2027-03-09"])
+        self.assertEqual(self.view(rows=[problem("WEB-3", "out", lately="yes", fix=gone)])["headline"], "The one problem is not known to still come.")
+        self.assertEqual(self.view(rows=[problem("WEB-3", "out", lately="yes", fix=again)])["headline"], "The one problem still comes: it was seen after its fix went out.")
+
+    def test_over_the_list_it_says_how_many_are_not_fixed_and_have_no_task(self):
         todo = problem("B-8", fix=fix(stands="waits", out=None))
-        self.assertEqual(self.view(rows=[todo])["headline"], "1 problem since 1 March, and it is not fixed.")
-        self.assertEqual(self.view(rows=[todo, problem("B-9")])["headline"], "2 problems since 1 March, and none is fixed: 1 has no task.")
-        self.assertEqual(self.view(rows=[todo, problem("B-9"), problem("WEB-3", "out", fix=fix())])["headline"], "3 problems since 1 March: 2 are not fixed, 1 of them with no task, and 1 has a fix not proven yet.")
+        say = lambda *rows, **more: self.view(rows=list(rows), **more)["sum"]
+        self.assertEqual(say(*self.rows("open", "new", "out", "fixed")), "2 of 4 are not fixed, and none of these has a task.")
+        self.assertEqual(say(todo, problem("B-9"), problem("WEB-3", "out", fix=fix())), "2 of 3 are not fixed, 1 of them with no task.")
+        self.assertEqual(say(todo, problem("WEB-3", "out", fix=fix())), "1 of 2 is not fixed.")
+        self.assertEqual(say(problem("B-9")), "It is not fixed, and it has no task.")
+        self.assertIsNone(say(*self.rows("out", "fixed")))
+        self.assertIsNone(self.view({"stands": ["open"]})["sum"])
+        self.assertIsNone(self.view(day="2027-03-10")["sum"])
+
+    def test_a_folded_row_says_when_something_under_it_still_comes(self):
+        rows = [problem("WEB-5", "made", lately="yes", fix=fix(out=None)), problem("WEB-6", "made", fix=fix(out=None)), problem("WEB-7", "doing", fix=fix(out=None)), problem("WEB-3", "out", fix=fix(again=["2027-03-07"])), problem("B-3")]
+        self.assertEqual({g["key"]: g["note"] for g in self.view(rows=rows)["groups"]}, {"quiet": "", "doing": "", "made": "1 still comes", "out": "1 seen again after its fix"})
 
     def test_when_no_record_can_be_read_it_says_so_of_all(self):
         self.assertEqual(self.head("unknown", "unknown"), "2 problems since 1 March. Whether they are fixed cannot be told.")
@@ -99,13 +118,12 @@ class Lists(Page):
         got = self.view()
         self.assertEqual([(g["key"], [p["id"] for p in g["list"]]) for g in got["groups"]], [("new", ["a1"]), ("coming", ["B-1", "B-2"]), ("quiet", ["B-3"]), ("out", ["WEB-3"]), ("fixed", ["WEB-4"])])
 
-    def test_the_first_line_and_the_list_name_the_same_states(self):
+    def test_the_list_names_each_state_once(self):
         """A fix that is made and waits to go out is not "being fixed" in one place and something else in another."""
         got = self.view(rows=[problem("WEB-5", "made", fix=fix(out=None)), problem("WEB-6", "made", fix=fix(out=None)), problem("WEB-7", "doing", fix=fix(out=None))])
         self.assertEqual([(g["key"], g["name"], len(g["list"])) for g in got["groups"]], [("doing", "Being fixed", 1), ("made", "The fix is made, but not out yet", 2)])
         whole = self.view(rows=[problem(f"B-{i}", s, fix=fix() if s in ("out", "fixed", "made", "back", "doing") else None) for i, s in enumerate(("new", "back", "open", "doing", "made", "out", "fixed", "closed"))])
         self.assertEqual([g["level"] for g in whole["groups"]], ["gap", "gap", "gap", "open", "open", "open", "good", "thin"])
-        self.assertEqual(got["headline"], "3 problems since 1 March: 1 is being fixed, and 2 have a fix that is not out yet.")
 
     def test_silence_that_proves_nothing_is_not_called_not_seen(self):
         got = self.view(rows=[problem("B-1", lately="unknown", quiet=None), problem("B-2")])
@@ -171,7 +189,7 @@ class Drawn(Page):
     def test_a_long_time_keeps_the_newest_four_weeks(self):
         days = [f"2027-02-{d:02}" for d in range(1, 29)] + DAYS
         self.assertEqual([self.view(days=days)["time"][i] for i in (0, -1)], ["2027-02-11", "2027-03-10"])
-        self.assertEqual(self.view(days=days)["headline"][:28], "6 problems since 1 February:")
+        self.assertEqual(self.view(days=days)["headline"][:26], "3 of 6 problems still come")
 
     def test_the_bars_are_the_problems_in_view_new_ones_apart(self):
         self.assertEqual([(b["day"][-2:], b["known"], b["fresh"]) for b in self.view()["bars"] if b["read"] and b["known"] + b["fresh"]], [("02", 0, 4), ("09", 1, 0), ("10", 1, 2)])
@@ -261,6 +279,8 @@ class One(Page):
         self.assertIsNone(hit(""))
         self.assertIsNone(hit("title b-1"))
         self.assertEqual(hit("menu"), "Errors in the log of “menu”")
+        self.assertEqual(hit("title menu"), "Errors in the log of “menu”")          # the word that the row does not show
+        self.assertIsNone(hit("title", entry={"title": None, "what": "a title of its own", "notes": []}))
         self.assertEqual(hit("known title"), "What is known.")
         self.assertEqual(hit("stops", entry={"title": None, "what": "one two three four five six seven stops here and there and then again it goes", "notes": []}), "…three four five six seven stops here and there and then again…")
 

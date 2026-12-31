@@ -117,6 +117,8 @@ const base = process.argv[1], out = {}, errors = [];
   out.row = [await text(p, '[data-k="problem:B-1"]'), await text(p, '[data-k="problem:WEB-3"] .sub')];
   out.noise = [await text(p, '#nofault'), await p.locator('#nofault .al.flat').count()];
   await click(p, '[data-k=noise]');
+  out.noiseDays = [await p.locator('#nofault .strip:visible').count(), await p.locator('#nofault .strip').first().evaluate(s => s.getBoundingClientRect().width / s.children.length >= 7), await p.locator('#nofault .skey:visible').count()];
+  out.sum = await text(p, '#problems .sum1');
   out.noise.push(await p.locator('#nofault .al.flat').count(), await p.locator('#nofault .al button').count());
   out.raw = (await p.locator('body').innerText()).includes('SECRET_ROW');
   out.fits = [await fits(p)];
@@ -183,6 +185,10 @@ const base = process.argv[1], out = {}, errors = [];
   out.arrows = [at(p)];
   await click(p, '#today');
   out.arrows.push(at(p));
+  // on a phone the way from a day to every day is on the page
+  p = await open('alerts?day=2027-03-02', 390, 844);
+  await click(p, '[data-k=everyday]');
+  out.everyday = [at(p), await p.locator('[data-k=everyday]').count()];
   p = await open('alerts?day=2027-03-06');
   out.unreadDay = [await text(p, 'h1'), await text(p, '.none')];
 
@@ -240,7 +246,7 @@ class Browser(unittest.TestCase):
 
     def test_the_head_says_what_broke_and_whether_it_is_fixed(self):
         head, sub, title, menus, hours = self.got["head"]
-        self.assertEqual(head, "14 problems since 1 March: 1 nobody has looked at yet, 10 are not fixed and have no task, 1 is being fixed, 1 has a fix not proven yet, and 1 is fixed.")
+        self.assertEqual(head, "10 of 14 problems still come: 1 nobody has looked at yet, and 9 are not fixed.")
         self.assertEqual(sub, "Production was last read Wed 10 Mar 18:30, and next today at 18:30.")
         self.assertEqual((title, menus, hours), ("Harness · Alerts", ["Fixed?", "Seen lately?"], 0))
 
@@ -266,6 +272,10 @@ class Browser(unittest.TestCase):
 
     def test_what_is_no_fault_is_one_row(self):
         self.assertEqual(self.got["noise"], ["Looked at, and no fix planned 5 kinds", 0, 5, 0])
+
+    def test_what_is_no_fault_has_its_days_and_the_list_its_sum(self):
+        self.assertEqual((self.got["noiseDays"], self.got["sum"]), ([5, True, 1], "11 of 14 are not fixed, and none of these has a task."))
+        self.assertEqual(self.got["everyday"], ["alerts", 0])
 
     def test_stored_text_is_text_and_no_line_of_a_log_is_there(self):
         self.assertEqual(self.got["html"], [0, "Fault 26 is <b>bold</b> in"])

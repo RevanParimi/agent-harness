@@ -189,6 +189,14 @@ class Weeks(Page):
         self.assertEqual(got[1]["bar"], [{"level": "gap", "count": 1}, {"level": "open", "count": 1}, {"level": "thin", "count": 1}, {"level": "good", "count": 1}])
         self.assertEqual(sum(len(w["list"]) for w in got), len(ROWS))
 
+    def test_under_a_filter_a_week_says_how_many_of_its_own_match_and_not_that_so_few_were_finished(self):
+        rows = [row("A"), row("B", tests="missing"), row("C"), row("D", at="2027-02-24T10:00:00Z"), row("G", done=False), row("H", done=False)]
+        some = [r for r in self.view(rows=rows)["seen"] if r["id"] in ("A", "B", "D", "G")]
+        got = self.calls(["weeks", some[:], NOW, self.view(rows=rows)["seen"]])[0]
+        self.assertEqual([(w["name"], w["says"].split(" · ")[0]) for w in got], [("Not finished yet", "1 of 2 matches"), ("This week", "2 of 3 match"), ("22 to 28 February", "the one there is matches")])
+        self.assertIn("1 with a gap", got[1]["says"])
+        self.assertNotIn("finished", " ".join(w["says"] for w in got))
+
     def test_a_gap_is_told_in_a_line_with_where_its_fault_went(self):
         def line(**more):
             return self.calls(["gapLine", row("A", **more)])[0]
