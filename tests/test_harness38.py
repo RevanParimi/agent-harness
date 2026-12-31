@@ -94,6 +94,16 @@ class TheMark(Box):
         self.assertEqual(self.box_said(), "--- the box: held by the full suite (since 12:22) · waiting: "
                                           "the push (next in line)")
 
+    def test_status_says_that_a_storys_suite_waits_for_the_push(self):
+        self.scenario("phase1.sh", "\n".join((
+            'touch "$SCEN/busy"; mkdir -p "$SANDBOX_AP/runs/suite" "$SANDBOX_AP/flags"',
+            'setsid -f flock "$SANDBOX_AP/runs/suite/lock" flock "$PUSH" sh -c \'i=0; '
+            'while [ -f "$SCEN/busy" ] && [ $i -lt 600 ]; do /bin/sleep 0.1; i=$((i+1)); done\'',
+            'while flock -n -s "$PUSH" true; do /bin/sleep 0.1; done',
+            '"$SANDBOX_AP/autopilot.sh" status > "$SCEN/status"', 'rm -f "$SCEN/busy"', "finish NOTHING_LEFT")))
+        self.run_autopilot(max_phases=1)
+        self.assertEqual(self.box_said(), "--- the box: free · waiting: a story's suite (after the push's)")
+
     def test_status_does_not_name_a_run_that_has_gone(self):
         self.lock.write_text('{"what": "the full suite", "pid": 999999999, "since": "2026-12-31T12:22:00+05:30"}')
         self.assertIn("--- the box: free\n", self.ap_sh("status").stdout)
@@ -154,7 +164,29 @@ class ABrowserCheck(Box):
             "finish NOTHING_LEFT")))
         self.scenario("on_sleep_10.sh", END_THERE)
         self.run_autopilot(max_phases=1)
+        self.assertIn("a push waits", self.read("box.out"))
         self.assertIn("rc 75", self.read("box.out"))
+
+    def test_it_steps_back_only_so_long(self):
+        # PAPER-3's driver reads no mark: a check that stepped back for as long as the mark counts might never run.
+        self.env["BACK_S"] = "2"
+        self.scenario("phase1.sh", "\n".join((
+            COMMIT, MARK, 'WAIT=30 "$BOX_SH" true >"$SCEN/box.out" 2>&1; echo "rc $?" >>"$SCEN/box.out"',
+            "finish NOTHING_LEFT")))
+        self.scenario("on_sleep_10.sh", END_THERE)
+        self.run_autopilot(max_phases=1)
+        self.assertIn("a push waits", self.read("box.out"))
+        self.assertIn("rc 0", self.read("box.out"))
+
+    def test_status_does_not_count_the_check_that_holds_the_box(self):
+        hold = ('touch "$SCEN/busy"\n'
+                'setsid -f "$BOX_SH" sh -c \'i=0; while [ -f "$SCEN/busy" ] && [ $i -lt 600 ]; do /bin/sleep 0.1; '
+                'i=$((i+1)); done\' >"$SCEN/box.out" 2>&1\n'
+                'until grep -q "BOX: yours" "$SCEN/box.out"; do /bin/sleep 0.1; done')
+        self.scenario("phase1.sh", "\n".join((
+            hold, '"$SANDBOX_AP/autopilot.sh" status > "$SCEN/status"', 'rm -f "$SCEN/busy"', "finish NOTHING_LEFT")))
+        self.run_autopilot(max_phases=1)
+        self.assertRegex(self.box_said(), r"^--- the box: held by a browser check of the harness screens \(since \d\d:\d\d\)$")
 
     def test_status_counts_the_checks_that_wait(self):
         self.scenario("phase1.sh", "\n".join((
