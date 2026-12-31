@@ -474,6 +474,7 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 .whose h4 button[aria-expanded=true]::after{transform:translateY(-50%) rotate(90deg)}
 #detail .shead h2.long{font-size:21px;line-height:1.35;letter-spacing:0}
 #detail .shead .mut+.mut{margin-top:14px}
+ul+.asrow{margin-top:16px}
 .asrow{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 14px;margin:0 0 14px;padding:12px 0 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;overflow-wrap:anywhere}
 .asrow dt{color:var(--ink2)}
 .asrow dd{margin:0}
@@ -1338,6 +1339,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .dec::before{left:2px}
   .whose{padding-left:0}
   .one,.whose h4 button,.whose .rest{min-height:44px}
+  #detail .shead .go{min-height:44px}
   #took [data-k^="n:"]{flex-wrap:wrap}
   .dec>*,.dec .when{grid-column:1;grid-row:auto}
   .dec .when{display:flex;gap:0 8px;align-items:baseline}

@@ -204,7 +204,7 @@
   }
   const amount = g => [(g.count || !g.drafted) && some(g.count, 'decision'), g.drafted && some(g.drafted, 'proposal')].filter(Boolean).join(' and ');
   /* what a folded night says */
-  const holding = g => amount(g) + (g.money && g.parts.length > 1 ? `, money or access: ${g.money}` : '');
+  const holding = (g, is) => amount(g) + (g.money && g.parts.length > 1 && !is ? `, money or access: ${g.money}` : '');
 
   /* how many of `n` are shown where `most` may be: a rest of one is no rest */
   const fit = (n, most) => n <= most + 1 ? n : most;
@@ -266,18 +266,18 @@
      sentence can be another decision or a condition: `more` says so. A sentence that takes back the first ("It now …", "But …") is not cut off from it. Where no such place comes in
      time the text stands whole if two lines hold it, else it is broken off with "…" (`broken`), and `why` is the whole text. `asks`: it asks the owner to say something */
   const ENDS = /: (?=\S)|; |\. (?=["“`(A-Z\d])|,? because |, (?:as|since|so) /g;
-  const NEXT = /; |\. (?=["“`(A-Z\d])/, BACK = /^(?:It now|But|Only|Except|Not)\b/, ASKS = /\b(?:say if|tell me if|your call)\b/i;
+  const NEXT = /; |\. (?=["“`(A-Z\d])/, BACK = /^(?:It now|But|Only|Except|Not)\b/, ASKS = /\b(?:say if|tell me if|your call|(?:needs|waits? for) your (?:word|OK))\b/i, RULE = /\bstanding rule\b/i, LEFT = /\b(?:not built|left)\b/i;
   const open = text => (text.match(/\(/g) || []).length > (text.match(/\)/g) || []).length || (text.match(/`/g) || []).length % 2 === 1 || (text.match(/"/g) || []).length % 2 === 1 || (text.match(/“/g) || []).length > (text.match(/”/g) || []).length;
   function gist(text) {
-    const t = begun(text), bare = t.replace(/([^.])\.$/, '$1'), asks = ASKS.test(t), whole = { says: bare, why: null, more: false, broken: false, asks };
+    const t = begun(text), bare = t.replace(/([^.])\.$/, '$1'), asks = ASKS.test(t) && !RULE.test(t), whole = { says: bare, why: null, more: false, broken: false, asks };
     if (t.length <= WHOLE) return whole;
     for (const m of t.matchAll(ENDS)) {
       const says = t.slice(0, m.index), colon = m[0][0] === ':', sentence = /^[;.]/.test(m[0]);
       if (m.index > LINE) break;
-      if (says.split(' ').length < (colon ? 5 : 3) || open(says)) continue;
+      if (says.split(' ').length < (colon ? 6 : 3) || open(says)) continue;
       const rest = t.slice(m.index).replace(/^[\s,;:.]+/, '');
       if (sentence && BACK.test(big(rest))) break;
-      return { says, why: big(rest), more: sentence || NEXT.test(rest), broken: false, asks };
+      return { says, why: big(rest), more: sentence || (colon ? LEFT.test(says) : /: (?=\S)/.test(rest)) || NEXT.test(rest), broken: false, asks };
     }
     if (bare.length <= TWO) return whole;
     return { says: t.slice(0, LINE + 1).replace(/[\s,;:.(]*\s\S*$/, '') + '…', why: t, more: false, broken: true, asks };
@@ -290,14 +290,14 @@
   }
   /* what stands on its own screen; `by`: who wrote it and which kind of work, in words */
   function one(v, id, by) {
-    const { e, text } = pick(v, id), { says, why, broken } = gist(text), n = e.took.length - 1, title = v.titles[e.story];
+    const { e, text } = pick(v, id), { says, why, broken, asks } = gist(text), n = e.took.length - 1, title = v.titles[e.story];
     return {
-      badge: ['', e.draft ? 'Proposal' : 'Decision'], title: broken ? why : says, long: broken, now: (!broken && why) || 'That is all that was written about it.', quiet: broken || !why,
+      badge: ['', e.draft ? 'Proposal' : 'Decision'], title: broken ? why : says, long: broken, now: (!broken && why) || (text.length <= WHOLE ? 'That is all that was written about it.' : ''), wants: asks && 'Asks you', quiet: broken || !why,
       facts: [title ? `${title} (${e.story})` : begun(e.name), e.step, moment(e.at), ...by].filter(Boolean).join(' · '),
       next: e.remark ? big(e.remark) + '.' : rank(e) ? '' : 'It belongs to work that touches money or access.', asks: false, steps: [],
       parts: [
         { id: 'beside', name: 'Decided with it', says: n ? `${n} more in the same summary` : 'Nothing else in that summary', empty: !n },
-        e.asks ? { id: 'asks', name: 'What it asked you', says: STATE[e.asks.state] + (e.asks.optional ? ', optional' : '') } : { id: 'asks', name: 'What it asked you', says: 'Nothing', empty: true },
+        e.asks ? { id: 'asks', name: 'What it asked you', says: STATE[e.asks.state] + (e.asks.optional ? ', optional' : '') } : { id: 'asks', name: 'What it asked you', says: asks ? 'Only in the decision above' : 'Nothing', empty: true },
         { id: 'summary', name: 'The whole summary', says: 'What the session wrote at its end' },
       ],
     };

@@ -394,7 +394,7 @@ class Browser(unittest.TestCase):
 
     def test_the_newest_night_is_unfolded_a_line_a_decision(self):
         folds, lines, tasks = self.got["lines"]
-        self.assertEqual(folds[:4], ["Sun 30 Mar 8 decisions, money or access: 7", "Work that touches money or access 7", "Other work 1", "Sat 29 Mar 2 decisions"])
+        self.assertEqual(folds[:4], ["Night of Sun 30 Mar 8 decisions", "Work that touches money or access 7", "Other work 1", "Night of Sat 29 Mar 2 decisions"])
         self.assertEqual(lines, ["Kept <b>part 30</b> small: it is read often", "One page, not two", "Extra choice 1", "Left it alone"])
         self.assertEqual(tasks, ["WEB-30 7", "The login"])
         self.assertEqual(self.got["unfolded"], [2, "n:2025-03-28", 1, "true", 0])
@@ -423,7 +423,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["onPhone"], [0, 0, 1, 1, "chart"])
 
     def test_a_night_has_the_work_about_money_first_and_its_later_parts_as_rows(self):
-        rows = ["Sun 30 Mar 40 decisions and 1 proposal, money or access: 35", "Work that touches money or access 35", "Other work 1 decision and 1 proposal", "Light work and other chats 4"]
+        rows = ["Night of Sun 30 Mar 40 decisions and 1 proposal", "Work that touches money or access 35", "Other work 1 decision and 1 proposal", "Light work and other chats 4"]
         for got, first, more in zip(self.got["lanes"], (6, 6), ("18 more", "10 more of 18")):
             self.assertEqual(got[:4], [rows, first, ["WEB-30 21", "WEB-8 14"], more])        # some of each task: the long one does not hide the next
             self.assertEqual((got[4], got[5].split(".")[0]), (35, "take:more2"))              # the first of what the last press brought has the keyboard's place
@@ -431,7 +431,7 @@ class Browser(unittest.TestCase):
             self.assertEqual(got[8:], [["WEB-29 2", "WEB-28 2"], 0, True])
         self.assertEqual(self.got["proposed"], ["Only proposed"])
         self.assertEqual(self.got["askrow"], "Yes, but one thing +\u00a0more Asks you".replace("\u00a0", " "))
-        self.assertEqual(self.got["draft"], ["Proposal", "Yes, but one thing", "Say if not: it is a long way from the old hall to the new one, and back.", "Nothing is decided."])
+        self.assertEqual(self.got["draft"], ["Proposal Asks you", "Yes, but one thing", "Say if not: it is a long way from the old hall to the new one, and back.", "Nothing is decided."])
         self.assertEqual((self.got["place"], self.got["kept1"]), ("2 of 2", [4, "false"]))               # Back brings it as it was left
 
     def test_an_optional_question_is_marked_wherever_it_stands(self):

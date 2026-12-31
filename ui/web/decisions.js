@@ -276,7 +276,7 @@ function shelves(box) {
 function oneNight(g) {
   const box = el('div', 'day'), is = !!view.night || isOpen(g.key, start[g.key]);
   box.dataset.night = g.night;
-  if (!view.night) box.append(folder(g.key, is, () => turn(g, g.key, is), el('b', '', dated(g.night).replace('Night of ', '')), el('span', '', L.holding(g))));
+  if (!view.night) box.append(folder(g.key, is, () => turn(g, g.key, is), el('b', '', dated(g.night)), el('span', '', L.holding(g, is))));
   if (is) for (const p of g.parts) box.append(...onePart(g, p));
   return box;
 }

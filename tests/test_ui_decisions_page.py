@@ -241,6 +241,7 @@ class Order(Page):
 
     def test_a_folded_night_says_how_much_of_it_is_about_money_or_access(self):
         self.assertEqual([self.call("holding", g) for g in self.shelves(self.DATA)], ["5 decisions, money or access: 1", "1 decision"])
+        self.assertEqual(self.call("holding", self.shelves(self.DATA)[0], True), "5 decisions")          # unfolded, its first part says it
         self.assertEqual(self.call("holding", self.shelves(log(ONE))[0]), "2 decisions")
 
     def test_what_several_summaries_of_one_task_decided_stands_under_its_name_once(self):
@@ -317,7 +318,18 @@ class Line(Page):
         asks = lambda text: self.call("gist", text)["asks"]
         self.assertTrue(asks("The seat map of the old hall goes first. Say if the prices should."))
         self.assertTrue(asks("Kept it: that is your call."))
+        self.assertTrue(asks("A new page for the prices. It waits for your word."))
+        self.assertTrue(asks("Left step 4 alone: it needs your word."))
         self.assertFalse(asks("All as recommended, by your word of 26 March."))
+        self.assertFalse(asks("The prices are not read: the standing rule needs your word in the same session."))
+
+    def test_five_words_before_a_colon_are_a_label_and_what_is_left_is_said(self):
+        got = self.call("gist", "The cost I have accepted: two of the seats that are held wait a day longer, also where the fall of the price is a real one.")
+        self.assertEqual((got["says"], got["broken"]), ("The cost I have accepted: two of the seats that are held wait a day longer, also…", True))
+        more = lambda text: self.call("gist", text)["more"]
+        self.assertTrue(more("One rare case is filed as a note, not built: such a seat shows a price that is too high."))
+        self.assertTrue(more("The cost I have accepted, as the hall had asked for: two of the seats that are held wait a day longer."))
+        self.assertFalse(more("One rare case is filed as a note for May: such a seat shows a price that is too high."))
 
     def test_a_short_one_stands_as_it_is_written(self):
         self.assertEqual(self.says("Kept the old name: nobody reads it."), ("Kept the old name: nobody reads it", None))
@@ -364,6 +376,10 @@ class One(Page):
     def test_one_that_is_all_said_and_one_only_proposed(self):
         self.assertEqual([self.one("a.1")[k] for k in ("title", "now", "quiet", "long")], ["One page", "That is all that was written about it.", True, False])
         self.assertEqual([self.one("a.0")[k] for k in ("quiet", "long")], [False, False])
+        whole = self.call("one", self.view(log(entry("w", took=["The seat map of the old hall and the one of the new hall are drawn from the same list of seats, never edited by hand"]))), "w.0", [])
+        self.assertEqual((whole["now"], whole["wants"]), ("", False))                # the title gives its reason itself
+        wants = self.call("one", self.view(log(entry("q", took=["The old map goes first. Say if not."]))), "q.0", [])
+        self.assertEqual((wants["wants"], next(x["says"] for x in wants["parts"] if x["id"] == "asks")), ("Asks you", "Only in the decision above"))
         text = "The seat map of the old hall and the one of the new hall are drawn from the same list of seats and are never edited by hand by anybody"
         got = self.call("one", self.view(log(entry("t", took=[text]))), "t.0", [])
         self.assertEqual((got["title"], got["long"], got["quiet"]), (text, True, True))              # what was broken off is the title, whole, and is not said twice
