@@ -200,7 +200,7 @@
   /* the words of a task that waits for the owner, with "(done)" after each task they name that is: the file's words do not say it, its list does */
   function with_done(text, all, id) {
     const done = new Set(all.filter(t => t.id !== id && t.state === 'done').map(t => t.id));
-    return text.replace(/(?<![\w-])[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+(?![\w]|-\w)/g, name => done.has(name) ? name + ' (done)' : name);
+    return text.replace(/(?<![\w-])[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+(?![\w]|-\w|\.\w)/g, name => done.has(name) ? name + ' (done)' : name);
   }
 
   /* How far those in progress are. The file marks only what waits for its review or was sent back; what is built and waits for its tests it calls

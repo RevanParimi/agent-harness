@@ -269,6 +269,10 @@ class Checks(Page):
         self.assertEqual(told("done", "done"), "Look first; B-1 (done) and B-2 (done) come first, B-2-W1 and B-11 later, A-1 last.")
         self.assertEqual(told("done", "todo"), "Look first; B-1 (done) and B-2 come first, B-2-W1 and B-11 later, A-1 last.")
 
+    def test_a_file_named_after_a_done_task_keeps_its_name(self):
+        all = self.view(state(task("A-1"), task("B-1", "done")))["all"]
+        self.assertEqual(self.call("with_done", "See runs/B-1.plan.md, then B-1.", all, "A-1"), "See runs/B-1.plan.md, then B-1 (done).")
+
     def test_the_active_task_stands_first_of_those_in_progress(self):
         got = self.view(state(task("A-1", "in_progress"), task("A-2", "in_progress"), active_task="A-2"))
         self.assertEqual((self.ids(got["doing"]), got["active"]), (["A-2", "A-1"], "A-2"))

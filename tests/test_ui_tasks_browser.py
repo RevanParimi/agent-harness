@@ -133,24 +133,39 @@ const base = process.argv[1], out = {}, errors = [];
   // 2. one task on its own screen over the page: at once what counts, the rest behind a press, one part at a time
   const stands = p => p.waitForFunction(() => document.querySelector('.screen .srow') && !/Reading…/.test(document.querySelector('#detail').innerText));
   const press = async (p, id) => { await p.locator(`[data-k="part:${id}"]`).click(); await p.waitForTimeout(60); };
-  const bodies = p => p.locator('.sbody').count();
+  const bodies = p => p.locator('.sbody:not(.none2)').count();
   await click(p, '[data-k="now:WEB-1"]');
   await stands(p);
   // a mouse that opens a task gets no ring on the first button of what it opened
   out.ring = await p.evaluate(() => [document.activeElement.className, document.activeElement.matches(':focus-visible')]);
   out.task = [at(p), await text(p, '#detail h2'), await text(p, '.snow'), await text(p, '.snext'), await texts(p, '.steps li'), await texts(p, '.srow'), await bodies(p)];
   out.box = await p.evaluate(() => { const r = document.querySelector('#detail').getBoundingClientRect(), d = document.querySelector('#detail'); return [r.width > 900 && r.left > 100 && innerWidth - r.right > 100, d.scrollHeight <= d.clientHeight, document.querySelector('#main').inert, document.querySelector('#side').inert, document.querySelector('#scrim').checkVisibility()]; });
+  const place = id => p.locator(`[data-k="part:${id}"]`).evaluate(e => Math.round(e.getBoundingClientRect().top)), stood = await place('history');
   await press(p, 'history');
+  out.beside = [await place('history') === stood];
   out.parts = [[await bodies(p), await p.locator('#detail .record li').count()]];
   await p.locator('#detail [data-k="d:record"]').click();
   out.parts.push([await bodies(p), await p.locator('#detail .record li').count()]);
-  const place = id => p.locator(`[data-k="part:${id}"]`).evaluate(e => Math.round(e.getBoundingClientRect().top));
+  // what is pressed stands beside the rows, and none of them moves; scrolled far down in a long one, the next opens at its beginning
+  const lies = () => p.evaluate(() => { const b = document.querySelector('.sbody').getBoundingClientRect(), r = document.querySelector('.sparts').getBoundingClientRect(), t = document.querySelector('.dtop').getBoundingClientRect(); return [b.left > r.right, b.top >= t.bottom - 1]; });
+  out.beside.push(...await lies());
+  await p.setViewportSize({ width: 1440, height: 560 });
+  await p.locator('#detail').evaluate(e => { e.scrollTop = 99999; });
+  out.beside.push(await p.locator('#detail').evaluate(e => e.scrollTop > 0) && (await lies())[1]);
   await press(p, 'story');
+  out.beside.push(...await lies());
+  await p.setViewportSize({ width: 1440, height: 900 });
   out.parts.push([await bodies(p), await texts(p, '.sbody h3')]);
   await press(p, 'yours');
   out.parts.push([await bodies(p), await texts(p, '.sbody h3'), await texts(p, '.sbody li')]);
   await press(p, 'yours');
   out.parts.push(await bodies(p));
+  // a window made narrow draws it in one column, the open part under its row
+  await press(p, 'around');
+  await p.setViewportSize({ width: 900, height: 900 }); await p.waitForTimeout(150);
+  out.narrow = await p.evaluate(() => [document.querySelector('#detail').classList.contains('beside'), !!document.querySelector('.spart .sbody')]);
+  await p.setViewportSize({ width: 1440, height: 900 }); await p.waitForTimeout(150);
+  out.narrow.push(await p.evaluate(() => !!document.querySelector('#detail.beside>.sbody .near')));
   await press(p, 'proof');
   out.proofPart = [await texts(p, '.sbody .proof h3 span'), await p.locator('.sbody .go').evaluateAll(all => all.map(a => a.getAttribute('href')))];
   out.taskHtml = await p.locator('#detail li i, #detail h2 b').count();
@@ -526,6 +541,8 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["box"], [True] * 5)             # over the page, whole without scrolling, the page and the menu wait behind it
         self.assertEqual(self.got["ring"], ["dx", False])
         self.assertEqual(self.got["parts"], [[1, 8], [1, 12], [1, ["What was done last", "How far it is, by its newest summary", "Where it came from"]], [1, ["What you decided"], ["Blue, not red."]], 0])
+        self.assertEqual(self.got["beside"], [True, True, True, False, True, True])      # scrolled down, its beginning is out of sight, and the next one's is not
+        self.assertEqual(self.got["narrow"], [False, True, True])
         self.assertEqual(self.got["proofPart"], [["Tests", "Review", "Pushed", "Seen live"], ["proof?task=WEB-1"]])
 
     def test_its_address_opens_it_again_and_back_shuts_it_on_a_computer_too(self):

@@ -633,24 +633,31 @@ button.like[aria-pressed=true]{background:#E7E0F8;border-radius:9px}
 /* ---------- one thing's own screen (screen.js) ---------- */
 #scrim.wide{display:block;position:fixed;inset:0;z-index:35;background:rgba(29,23,56,.42)}
 html:has(#scrim.wide:not([hidden])){overflow:hidden}
-#detail.screen{top:5vh;bottom:auto;max-height:90vh;left:0;right:0;margin:0 auto;width:min(1080px,calc(100vw - 64px));border-radius:18px;padding:0 36px 32px;box-shadow:0 30px 90px rgba(36,18,96,.45);display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:0 52px;align-content:start}
-#detail.screen[hidden]{display:none}
-.screen>*{grid-column:1/-1}
+#detail.screen{top:5vh;bottom:auto;max-height:90vh;left:0;right:0;margin:0 auto;width:min(1080px,calc(100vw - 64px));border-radius:18px;padding:0 36px 16px;box-shadow:0 30px 90px rgba(36,18,96,.45);display:block}
 .screen>.dtop{position:sticky;top:0;z-index:2;margin:0 -36px 22px;padding:8px 28px 8px 36px;background:#fff;border-bottom:1px solid var(--line)}
 .turn{width:44px;height:44px;border-radius:10px;font-size:26px;line-height:1;text-align:center}
 .turn:hover:not(:disabled){background:#F3F0FB}
 .turn:disabled{color:#A8A3BC;cursor:default}
-.screen>.shead{grid-column:1;position:sticky;top:83px;align-self:start}
-.screen>.sparts{grid-column:2;min-width:0}
+.sparts{min-width:0;border-top:1px solid var(--line)}
+/* wide enough: the rows on the left stay in sight, what is pressed stands beside them */
+#detail.beside{display:grid;grid-template-columns:320px minmax(0,1fr);gap:0 36px;align-content:start}
+#detail.beside[hidden]{display:none}
+.beside>.dtop,.beside>.shead{grid-column:1/-1}
+.beside>.sparts{position:sticky;top:61px;align-self:start}
+.beside>.sbody{padding:6px 0 24px 36px;border-left:1px solid var(--line);border-top:1px solid var(--line);min-width:0}
+.beside .srow[aria-expanded=true]{background:#E7E0F8}
+.beside button.srow[aria-expanded=true]::after{transform:translateY(-55%)}
+.none2 .mut{margin-top:16px}
 #detail .snow{font-size:19px;font-weight:500;line-height:1.35;margin-top:16px}
 #detail .snext{font-size:16px;line-height:1.45;margin-top:6px}
 #detail .snext.asks{margin-top:12px;padding:9px 13px;border-radius:9px;background:#FFE08A;color:#3B2B00}
-#detail .steps{list-style:none;padding:0;margin-top:24px;font-size:15px;line-height:1.3}
-#detail .steps li{position:relative;display:flex;gap:12px;margin:0;padding-bottom:15px}
+/* the five steps lie beside each other: the mark above, its word below */
+#detail .steps{list-style:none;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0 4px;margin:22px 0 20px;font-size:15px;line-height:1.3}
+#detail .steps li{position:relative;display:flex;flex-direction:column;gap:7px;margin:0}
 .steps .mk{position:relative;z-index:1}
-.steps li:not(:last-child)::after{content:'';position:absolute;left:8px;top:18px;bottom:0;width:2px;background:var(--line)}
+.steps li:not(:last-child)::after{content:'';position:absolute;left:18px;right:-4px;top:8px;height:2px;background:var(--line)}
 .steps .s-ok:not(:last-child)::after{background:#0E8073}
-.steps b{font-weight:500;margin-right:4px}
+.steps b{display:block;font-weight:500}
 .steps span{color:var(--ink2)}
 .steps .s-gap span{color:#8E1A30;font-weight:500}
 .mk.is circle{fill:#fff;stroke:var(--ink);stroke-width:5;r:6px}
@@ -1154,15 +1161,9 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .dx{min-height:46px}
   #detail.screen:not([hidden]){margin:0;padding-bottom:0;box-shadow:none;max-height:none}
   .screen>.dtop{top:auto;margin:20px -20px 0;padding:6px 12px calc(6px + var(--under)) 20px;border-bottom:0}
-  .screen>.shead{position:static}
   .turn{width:52px;height:46px}
-  /* the five steps lie beside each other: the mark above, its word below */
-  #detail .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0 4px;margin:20px 0 12px;font-size:13px}
-  #detail .steps li{flex-direction:column;gap:6px;padding:0}
-  .steps li:not(:last-child)::after{left:18px;right:-4px;top:8px;bottom:auto;width:auto;height:2px}
-  .steps b{display:block;margin:0}
+  #detail .steps{margin:20px 0 12px;font-size:13px}
   .srow{min-height:56px;padding-block:8px}
-  .sparts{border-top:1px solid var(--line)}
   .dn{width:46px;height:46px}
   .dall{align-self:flex-start}
 

@@ -413,6 +413,7 @@ async function load() {
   }
 }
 
+Screen.turned(redraw);
 Shell.page('tasks', { open, close: leave, changed: () => { chosen.done = DONE; render(); }, tick: load, key: e => Screen.key(e),
   kept: left => ({ ...chosen, story: filter.story, open: left === 'under' ? reading && reading.under : left ? opened() : null, row: left === 'under' && reading ? reading.from : null }) });
 })();

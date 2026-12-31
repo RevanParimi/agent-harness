@@ -144,6 +144,7 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('tasks');
   await click(p, '[data-k="List:done"]');
   await click(p, '[data-k="done:WEB-1"]');
+  await click(p, '[data-k="part:proof"]');
   await p.waitForSelector('[data-k="d:proof"]');
   await click(p, '[data-k="d:proof"]');
   await receipt(p);

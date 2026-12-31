@@ -4,6 +4,7 @@
 (function (root) {
 'use strict';
 const { $, el, button, keyed, mark } = Parts;
+const BESIDE = matchMedia('(min-width:1000px) and (min-height:501px)');       // what a press opens stands beside the rows; on a smaller screen it unfolds under its row
 const SWIPE = 60, EDGE = 24;               // px: how far a finger goes, and what is left to the browser's own swipe back
 const MARKS = { ok: 'good', na: 'na', to: 'open', thin: 'thin', gap: 'gap', is: 'is', wait: 'open' };
 const DONE = { ok: 'done', wait: 'still being read' };        // for a screen reader, where the mark alone says it
@@ -27,7 +28,9 @@ function draw({ kind, say, back, shut, step, before, after, open, press, fill, e
   }
   box.append(top);
   if (!say) { box.append(el('p', 'mut', error || 'Reading…')); return; }
-  const head = el('div', 'shead'), list = el('ol', 'steps'), parts = el('div', 'sparts');
+  const head = el('div', 'shead'), list = el('ol', 'steps'), parts = el('div', 'sparts'), beside = BESIDE.matches, body = el('div', 'sbody');
+  box.classList.toggle('beside', beside);
+  body.id = 'opened';
   head.append(el('span', 'bd ' + say.badge[0], say.badge[1]), el('h2', '', say.title), el('p', 'mut', say.facts), el('p', 'snow', say.now));
   const next = el('p', 'snext' + (say.asks ? ' asks' : ''), say.next);
   if (say.next) head.append(next);
@@ -47,17 +50,30 @@ function draw({ kind, say, back, shut, step, before, after, open, press, fill, e
     b.append(name, ' ', says);
     h.append(b);
     sec.append(h);
-    if (is) { const body = el('div', 'sbody'); body.append(...fill(p.id)); sec.append(body); }
+    if (is) {
+      b.setAttribute('aria-controls', 'opened');
+      body.append(...fill(p.id));
+      if (beside) { body.setAttribute('role', 'region'); body.setAttribute('aria-label', p.name); } else sec.append(body);
+    }
     parts.append(sec);
   }
   box.append(head, parts);
+  if (!beside) return;
+  if (!body.children.length) { body.classList.add('none2'); body.append(el('p', 'mut', 'Press one to read it here.')); }
+  box.append(body);
 }
 
-/* a pressed row stays under the finger, though the part above it was shut; where what it opened would not be seen, it goes up */
+/* Beside the rows what is pressed opens at its beginning, and no row moves. Under its row: that stays under the finger as far as the page can be scrolled, though the part above it
+   was shut; where what it opened would not be seen, it goes up */
 function hold(id, change) {
   const box = $('#detail'), row = () => box.querySelector(`[data-k="part:${id}"]`), was = row().getBoundingClientRect().top;
   change();
-  const b = row(), body = b.closest('.spart').querySelector('.sbody'), at = () => b.getBoundingClientRect(), view = box.getBoundingClientRect(), bar = box.querySelector('.dtop').getBoundingClientRect();
+  const b = row(), body = box.querySelector('.sbody'), at = () => b.getBoundingClientRect(), view = box.getBoundingClientRect(), bar = box.querySelector('.dtop').getBoundingClientRect();
+  if (box.classList.contains('beside')) {
+    const over = bar.bottom - body.getBoundingClientRect().top;
+    if (over > 0) box.scrollTop -= over;
+    return;
+  }
   box.scrollTop += at().top - was;
   if (!body) return;
   const head = bar.top <= view.top + 1 ? bar.bottom : view.top, foot = bar.top <= view.top + 1 ? view.bottom : bar.top;
@@ -76,7 +92,7 @@ function key(e) {
 
 function clear() {
   on = null;
-  $('#detail').classList.remove('screen');
+  $('#detail').classList.remove('screen', 'beside');
 }
 
 let from = null;
@@ -89,6 +105,6 @@ box.addEventListener('touchend', e => {
   if (Math.abs(x) >= SWIPE && Math.abs(y) < Math.abs(x) / 2 && on[way]) on.step(way);
 }, { passive: true });
 
-const api = { draw, hold, key, clear };
+const api = { draw, hold, key, clear, turned: again => BESIDE.addEventListener('change', () => on && again()) };
 root.Screen = api;
 })(this);
