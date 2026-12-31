@@ -208,6 +208,13 @@ const base = process.argv[1], out = {}, errors = [];
   await click(p, '[data-k=sums]');
   await click(p, '[data-k="sum:live:Failed"]');
   out.chips = [await texts(p, '.chip'), await p.evaluate(() => document.querySelector('#receipts .tk').getBoundingClientRect().bottom <= document.querySelector('#foot').getBoundingClientRect().top)];
+  // on a low screen the list stands above what is looked at: it is brought there
+  p = await open('proof', 360, 480);
+  await click(p, '[data-k=sums]');
+  await p.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await click(p, '[data-k="sum:review:Not needed"]');
+  await p.waitForTimeout(200);
+  out.brought = await p.evaluate(() => Math.round(document.querySelector('#receipts').getBoundingClientRect().top));
   p = await open('proof?task=WEB-1', 360, 800);
   await receipt(p);
   await p.goBack(); await p.waitForTimeout(300);
@@ -321,12 +328,13 @@ class Driven(unittest.TestCase):
         self.assertEqual(self.got["fromTasks"], ["proof?task=WEB-1", "It has a gap: its live check failed.", "Back to the task", "tasks?task=WEB-1"])
 
     def test_a_phone(self):
-        self.assertEqual(self.got["phone"], [3, ["Tests: No test.", "Review: Not needed.", "Pushed: Waits.", "Seen live: Not on record."], "The marks of a task: tests, review, pushed, seen live.", True])
+        self.assertEqual(self.got["phone"], [3, ["Tests: No test.", "Review: Not needed.", "Pushed: Waits.", "Seen live: Not on record."], "Marks: tests, review, pushed, seen live.", True])
         self.assertEqual(self.got["sheet"], [True, True])
         self.assertEqual(self.got["phoneHop"], ["The menu stands still", "proof?task=WEB-2", "Keep the menu from <b>jumping</b>", "proof?task=WEB-1", True, "proof"])
         self.assertEqual(self.got["phoneUp"], ["Keep the menu from <b>jumping</b>", "proof?task=WEB-1"])
         self.assertEqual(self.got["phoneOut"], [True, "proof", False])
         self.assertEqual(self.got["short"], ["How each check came out", 0, True])
+        self.assertTrue(-5 <= self.got["brought"] <= 60, self.got["brought"])
         self.assertEqual(self.got["chips"], [["Seen live: Failed ×"], True])
         self.assertEqual((self.got["back"], self.got["backAddress"]), ([True, "proof"], [True, "proof"]))
 

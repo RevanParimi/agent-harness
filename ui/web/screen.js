@@ -167,13 +167,12 @@ function shelf({ kind, out, own, address, home, order, name, load, say, picture,
     }, { instead: true });
   }
   function shut() {
-    const { from } = reading, before = history.state && history.state.layer;        // a phone has a step of its own for one that came by its address
+    const before = history.state && history.state.layer;        // a phone has a step of its own for one that came by its address
     if (!Shell.left() && (before || cameFrom())) { history.back(); return; }          // Back knows what lay before it
     reading = null;
     if (Shell.left()) { sheet(); return; }          // the browser went there already, and draws it
     if (own()) Shell.move(home(), () => {}, { instead: true });         // come by its address: nothing lies before it
     page();
-    focusOn(from);
   }
   /* Back brings what lay open here, with its part that was open, as far down as it was read */
   async function again({ y, link, ...was }) {

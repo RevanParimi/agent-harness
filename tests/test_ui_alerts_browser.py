@@ -187,10 +187,19 @@ const base = process.argv[1], out = {}, errors = [];
   out.arrows.push(at(p));
   // on a phone the way from a day to every day is on the page
   p = await open('alerts?day=2027-03-02', 390, 844);
+  const wide = await p.locator('[data-k=everyday]').evaluate(b => [b.offsetWidth > innerWidth * .8, b.offsetHeight >= 40]);
   await click(p, '[data-k=everyday]');
-  out.everyday = [at(p), await p.locator('[data-k=everyday]').count()];
+  out.everyday = [at(p), await p.locator('[data-k=everyday]').count(), ...wide];
   p = await open('alerts?day=2027-03-06');
   out.unreadDay = [await text(p, 'h1'), await text(p, '.none')];
+
+  p = await open('alerts', 1440, 900, changed(g => { g.problems.find(x => x.id === 'WEB-3').fix.again = ['2027-03-07']; }));
+  out.note = [await text(p, '[data-k="group:out"] .sub')];
+  await click(p, '[data-k="group:out"]');
+  out.note.push(await text(p, '[data-k="problem:WEB-3"] .sub'));
+  // the key of an opened problem shows the marks of its strip
+  await click(p, '[data-k="problem:B-1"]');
+  out.sameMark = await p.evaluate(() => ['.strip .noted', '.skey .noted'].map(s => getComputedStyle(document.querySelector('#detail ' + s)).backgroundImage)).then(([a, b]) => [a === b, a.includes('gradient')]);
 
   // 5. a phone and a tablet
   p = await open('alerts', 390, 844);
@@ -273,9 +282,13 @@ class Browser(unittest.TestCase):
     def test_what_is_no_fault_is_one_row(self):
         self.assertEqual(self.got["noise"], ["Looked at, and no fix planned 5 kinds", 0, 5, 0])
 
+    def test_a_folded_row_says_what_came_after_a_fix(self):
+        self.assertEqual(self.got["note"], ["1 seen again after its fix", "WEB-3 · seen again after its fix · its task: Title of WEB-3"])
+        self.assertEqual(self.got["sameMark"], [True, True])
+
     def test_what_is_no_fault_has_its_days_and_the_list_its_sum(self):
         self.assertEqual((self.got["noiseDays"], self.got["sum"]), ([5, True, 1], "11 of 14 are not fixed, and none of these has a task."))
-        self.assertEqual(self.got["everyday"], ["alerts", 0])
+        self.assertEqual(self.got["everyday"], ["alerts", 0, True, True])
 
     def test_stored_text_is_text_and_no_line_of_a_log_is_there(self):
         self.assertEqual(self.got["html"], [0, "Fault 26 is <b>bold</b> in"])

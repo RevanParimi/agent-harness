@@ -62,6 +62,7 @@ class Headline(Page):
         self.assertEqual(self.head("open", "open", "out"), "None of 3 problems was seen in the last 3 readings, but 2 are not fixed.")
         self.assertEqual(self.head("open"), "The one problem was not seen in the last 3 readings, but it is not fixed.")
         self.assertEqual(self.head("open", "out", lately="unknown"), "None of 2 problems is known to still come, but 1 is not fixed.")
+        self.assertEqual(self.view(rows=still[:1] + rest + self.rows("open", lately="unknown"))["headline"], "At least 1 of 5 problems still comes: it is not fixed.")
         self.assertEqual(self.head("fixed", "fixed"), "2 problems since 1 March, and all are fixed.")
 
     def test_what_was_seen_before_its_fix_went_out_does_not_still_come(self):
@@ -82,6 +83,9 @@ class Headline(Page):
 
     def test_a_folded_row_says_when_something_under_it_still_comes(self):
         rows = [problem("WEB-5", "made", lately="yes", fix=fix(out=None)), problem("WEB-6", "made", fix=fix(out=None)), problem("WEB-7", "doing", fix=fix(out=None)), problem("WEB-3", "out", fix=fix(again=["2027-03-07"])), problem("B-3")]
+        rows.insert(0, problem("WEB-9", "made", seen=("2027-03-01", "2027-03-02", "2027-03-03"), fix=fix(out=None)))
+        made = next(g for g in self.view(rows=rows)["groups"] if g["key"] == "made")
+        self.assertEqual(([p["id"] for p in made["list"]], made["told"]), (["WEB-5", "WEB-9", "WEB-6"], {"ids": ["WEB-5"], "says": "still comes"}))       # it stands first and says so
         self.assertEqual({g["key"]: g["note"] for g in self.view(rows=rows)["groups"]}, {"quiet": "", "doing": "", "made": "1 still comes", "out": "1 seen again after its fix"})
 
     def test_when_no_record_can_be_read_it_says_so_of_all(self):

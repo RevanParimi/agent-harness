@@ -127,7 +127,7 @@ function receipts() {
   p.id = 'receipts';
   head.append(el('h2', '', view.filtered ? 'Receipts' : 'By the week they were finished'), ...Object.values(L.CHECKS).map(name => words('', name)));
   for (const e of head.querySelectorAll('span')) e.setAttribute('aria-hidden', 'true');
-  p.append(head, el('p', 'mut marks4', 'The marks of a task: tests, review, pushed, seen live.'), means(), ...all.slice(0, few).map(w => week(w, w === newest)));
+  p.append(head, el('p', 'mut marks4', 'Marks: tests, review, pushed, seen live.'), means(), ...all.slice(0, few).map(w => week(w, w === newest)));
   if (few < all.length) {
     const b = keyed('older', button('all', `Show ${count(all.length - few, 'older week')}`, () => {
       const more = all.slice(few).map(w => week(w, false));

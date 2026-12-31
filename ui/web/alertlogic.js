@@ -86,7 +86,7 @@
     if (n(['fixed']) === N) return `${some(N, 'problem')} since ${long(since)}, and ${N === 1 ? 'it is' : 'all are'} fixed.`;
     if (n(['unknown']) === N) return `${some(N, 'problem')} since ${long(since)}. Whether ${N === 1 ? 'it is' : 'they are'} fixed cannot be told.`;
     const parts = COMES.map(([s, one, more]) => { const k = still.filter(p => p.state === s).length; return k && (K === 1 ? one : more(k)); }).filter(Boolean);
-    if (K) return `${N === 1 ? 'The one problem' : K === N ? `All ${N} problems` : `${K} of ${N} problems`} still ${K === 1 ? 'comes' : 'come'}: ${list(parts)}.`;
+    if (K) return `${N === 1 ? 'The one problem' : K === N ? `All ${N} problems` : `${all.some(p => p.lately === 'unknown' && !['fixed', 'closed'].includes(p.state)) ? 'At least ' : ''}${K} of ${N} problems`} still ${K === 1 ? 'comes' : 'come'}: ${list(parts)}.`;
     const dark = all.some(p => p.lately !== 'no'), lead = N === 1 ? 'The one problem' : `None of ${N} problems`;
     return `${lead} ${dark ? `is ${N === 1 ? 'not ' : ''}known to still come` : `was ${N === 1 ? 'not ' : ''}seen in the last ${PROVEN} readings`}${bad ? `, but ${N === 1 ? 'it is' : `${bad} ${bad === 1 ? 'is' : 'are'}`} not fixed` : ''}.`;
   }
@@ -139,8 +139,11 @@
     for (const g of v.groups) g.open = on || !!day || v.groups.length === 1 || OPEN.includes(g.key);      // what was asked for is shown
     // one that still comes is not folded without a word
     for (const g of v.groups) {
-      const n = g.list.filter(comes).length, again = g.key === 'out' ? g.list.filter(p => p.fix.again.length).length : 0;
-      g.note = again ? `${again} seen again after ${again === 1 ? 'its fix' : 'their fixes'}` : n && ['doing', 'made'].includes(g.key) ? `${n} still ${n === 1 ? 'comes' : 'come'}` : '';
+      const out = g.key === 'out', these = out ? g.list.filter(p => p.fix.again.length) : ['doing', 'made'].includes(g.key) ? g.list.filter(comes) : [], n = these.length;
+      g.note = !n ? '' : out ? `${n} seen again after ${n === 1 ? 'its fix' : 'their fixes'}` : `${n} still ${n === 1 ? 'comes' : 'come'}`;
+      // the row it speaks of stands first and says so itself
+      g.told = n ? { ids: these.map(p => p.id), says: out ? 'seen again after its fix' : 'still comes' } : null;
+      if (n) g.list = [...these, ...g.list.filter(p => !these.includes(p))];
     }
     v.sum = on || day ? null : sum(all);
     v.noise = v.noise.filter(x => !day || x.seen.includes(day));

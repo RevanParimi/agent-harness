@@ -624,7 +624,7 @@ What broke in production, and is it fixed. All read-only, from the daily triage'
 - **What cannot be read** (the list, the plan, git's record) is said, and a problem that hangs on it "cannot be told". Without the triage's own files this page alone fails.
 
 ## What the page says (`web/alertlogic.js`, `web/alerts.js`; tests `tests/test_ui_alerts_page.py`, `tests/test_ui_alerts_browser.py`)
-- **The first line answers whether anything still comes** (`comes`): seen in the last 3 readings, and of a fix that went out only what was seen after it. A folded row says it too ("1 still comes", "1 seen again after its fix"). When silence proves nothing it says "none is known to still come".
+- **The first line answers whether anything still comes** (`comes`): seen in the last 3 readings, and of a fix that went out only what was seen after it. A folded row says it too ("1 still comes", "1 seen again after its fix"), and the problem it speaks of stands first in it and says so. Where it cannot be told of some, the line says "At least 3 of 24", or "none is known to still come".
 - **No task** is said in the sentence over the list (`sum`) and on the problem: nobody takes it up until it gets one.
 - **The sum** says first what is not in order, and "fixed" only of what is proven. A quiet problem is "not fixed, but not seen lately": silence is no fix.
 - **What still comes stands open, the rest is one row with its count** (EASE-7; `OPEN`): nobody looked, came back, not fixed and still seen. A press unfolds a row. Under a filter, on a day, or with one state only, all stand open. The bar over them is the sum; there is no second list of the same counts.

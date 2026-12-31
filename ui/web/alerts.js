@@ -106,7 +106,7 @@ function chart() {
 /* `x` a problem, or a kind that is no fault: its name, a quieter line, on which days it was seen (not on a phone: there that is one press away), and the last of them */
 function line(tag, x, name, sub, hit) {
   const what = words('what'), last = words('last', `last ${short(x.last)}`), under = words('sub', whole(sub));
-  under.append(words('last1', `${sub ? ' · ' : ''}last seen ${short(x.last)}`));          // on a phone, in place of the other
+  if (!x.failing) under.append(words('last1', `${sub ? ' · ' : ''}last seen ${short(x.last)}`));          // on a phone, in place of the other; a check that failed has said the day
   what.append(words('name', whole(name)), under, ...(hit ? [words('sub hit', whole(hit))] : []));
   tag.append(what, strip(x.strip), last);
   return tag;
@@ -132,7 +132,7 @@ function problems() {
     const is = isOpen(g.key, g.open), box = el('section', 'agroup');
     box.append(folder('group:' + g.key, is, () => { chosen.folds[g.key] = !is; redraw('#problems', problems); }, mark(g.level), named(g), words('n', g.list.length)));
     if (is && g.key === 'fixed') box.append(el('p', 'mut', 'Fixed means: its check in production passed, and 3 readings since did not see it again.'));
-    if (is) box.append(...firsts(g.list, g.key, x => { const k = 'problem:' + x.id, c = L.cure(x); return line(keyed(k, button('tk flat al', null, () => shelf.read(x.id, k))), x, plain(x.title), [x.task, c && 'its task: ' + c].filter(Boolean).join(' · '), L.hit(x, filter.q)); }));
+    if (is) box.append(...firsts(g.list, g.key, x => { const k = 'problem:' + x.id, c = L.cure(x); return line(keyed(k, button('tk flat al', null, () => shelf.read(x.id, k))), x, plain(x.title), [x.task, g.told && g.told.ids.includes(x.id) && g.told.says, c && 'its task: ' + c].filter(Boolean).join(' · '), L.hit(x, filter.q)); }));
     p.append(box);
   }
   if (view.groups.some(g => isOpen(g.key, g.open))) p.append(key(...view.sessions.map(x => x.strip)));
