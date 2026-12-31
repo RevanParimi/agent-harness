@@ -1,50 +1,39 @@
-/* The Proof page: one receipt per task. It draws what prooflogic.js worked out from receipts.json, and one receipt with its evidence
-   from receipt.json. Everything from the records is put on the page as text, never as HTML. */
+/* The Proof page: one receipt per task, the gaps first, the finished ones folded by week; one receipt with its evidence on a screen of its own.
+   It draws what prooflogic.js worked out from receipts.json and receipt.json. Everything from the records is put on the page as text, never as HTML. */
 (function () {
 'use strict';
 const L = ProofLogic;
-const { $, el, button, tip, count, nameOf, keyed, mark } = Parts;
-const { plain } = TaskLogic, { begun } = DecisionLogic, { tokens } = SessionLogic;
+const { $, el, button, tip, count, keyed, mark } = Parts;
+const { plain, dayOf } = TaskLogic, { begun } = DecisionLogic;
 const { filters } = Shell, { filter } = filters;
-const SHOWN = 20;                           // receipts before "more"
-const FEW = () => Shell.phone() ? 2 : 5;   // gaps before all are asked for
-const ASKED = 3;                            // lines of what was asked, before all of them
+const FEW = 3;                              // gaps before all are asked for
+const FIRST = 6, MORE = 20;                 // receipts of a week before "more"
+const WEEKS = 6;                            // before the older ones are asked for
+const ASKED = 5, ALL = 12;                  // lines of what was asked, before all of them; matches that are few enough to stand there unfolded
 
-const chosen = { shown: SHOWN, gaps: false, sums: false };      // Back brings it again
-let reading = null;                        // the receipt being read: { id, from, data or error, open: { part: true } }
+const chosen = { weeks: {}, older: false, gaps: false, sums: false };      // `weeks`: how many receipts of one are shown, 0 when it was shut. Back brings it again
 let got = null, view = null;
-let reads = 0;
+let reads = 0, drawn = null;               // of what the page was drawn; null: it is not there
 
 /* a task's name stays on one line */
 const { whole } = Receipt;
 const words = (cls, text) => el('span', cls, text);
-const meta = (r, ...more) => [r.id, r.priority, r.lane !== 'unknown' && nameOf('lane', r.lane), ...more].filter(Boolean).join(' · ');
-const finished = r => r.state === 'doing' ? 'Not finished' : r.at ? `Finished ${L.date(r.at, got.now)}` : 'No day on record';
-const spent = r => r.tokens == null ? null : `${tokens(r.tokens)}\u00a0tokens`;
+const own = () => new URLSearchParams(location.search).get('task');
+const addressOf = id => 'proof?task=' + encodeURIComponent(id);
 
 /* ---------- the page ---------- */
 
-function row(r, where, cls, ...inside) {
-  const key = `${where}:${r.id}`, b = keyed(key, button('tk ' + cls, null, () => read(r.id, key)));
-  b.append(...inside.filter(Boolean));
-  if (reading && reading.id === r.id) b.classList.add('on');
-  return b;
-}
+const row = (r, where, cls, ...inside) => { const key = `${where}:${r.id}`, b = keyed(key, button('tk ' + cls, null, () => shelf.read(r.id, key))); b.append(...inside); return b; };
 
 /* what is wrong comes first, and what was done about it */
 function gaps() {
-  const p = el('section', 'p'), list = chosen.gaps ? view.gaps : view.gaps.slice(0, FEW());
+  const p = el('section', 'p'), all = chosen.gaps || view.gaps.length <= FEW + 1, head = el('div', 'ph');
   p.id = 'gaps';
-  const head = el('div', 'ph');
   head.append(el('h2', '', 'Look at these first'), el('span', 'mut', count(view.gaps.length, 'task')));
-  p.append(head);
-  for (const r of list) {
-    const live = r.checks.live.state === 'failed';
-    p.append(row(r, 'gap', 'flat', words('name', r.title), words('why', whole(begun(L.gapsOf(r).join(', and ')) + '.' + (live ? ' ' + L.followed(r) : ''))), words('sub', meta(r, finished(r)))));
-  }
-  if (view.gaps.length > FEW()) {
-    const b = keyed('gaps', button('rest', chosen.gaps ? 'Show fewer' : `Show all ${view.gaps.length}`, () => { chosen.gaps = !chosen.gaps; render(); }));
-    b.setAttribute('aria-expanded', chosen.gaps);
+  p.append(head, ...(all ? view.gaps : view.gaps.slice(0, FEW)).map(r => row(r, 'gap', 'flat op', words('name', r.title), words('why', whole(L.gapLine(r))), words('sub', r.id))));
+  if (view.gaps.length > FEW + 1) {
+    const b = keyed('gaps', button('rest', all ? 'Show fewer' : `Show all ${view.gaps.length}`, () => { chosen.gaps = !all; redraw('#gaps', gaps); }));
+    b.setAttribute('aria-expanded', all);
     p.append(b);
   }
   return p;
@@ -56,7 +45,12 @@ function sums() {
   p.id = 'checks4';
   const head = el('div', 'ph');
   head.append(el('h2', '', 'How each check came out'), el('span', 'mut', count(view.done, 'finished task')));
-  const phone = Shell.phone(), picked = view.sums.some(s => s.parts.some(x => x.on)), short = phone && !chosen.sums && !picked;
+  const picked = view.sums.some(s => s.parts.some(x => x.on)), short = !chosen.sums && !picked, turn = () => { chosen.sums = short; redraw('#checks4', sums); };
+  // on a phone the receipts come first, and this is one row until it is asked for
+  if (Shell.phone()) {
+    p.append(Parts.folder('sums', !short, picked ? () => { filter.check = []; chosen.sums = false; render(); } : turn, el('b', '', 'How each check came out')));
+    if (short) return p;
+  } else p.append(head);
   for (const s of view.sums) {
     const part = el('section'), bar = el('div', 'meter tall'), ul = el('ul');
     bar.setAttribute('aria-hidden', 'true');
@@ -72,13 +66,13 @@ function sums() {
       ul.append(li);
     }
     part.append(el('h3', '', s.name), bar);
-    // on a phone the four bars and the worst of each, until all is asked for
+    // at first the four bars and the worst of each
     if (short) { const li = el('p', 'worst'); li.append(...say(s.worst)); part.append(li); } else part.append(ul);
     box.append(part);
   }
-  p.append(head, box);
-  if (phone && !picked) {
-    const b = keyed('sums', button('rest', short ? 'Show every answer' : 'Show less', () => { chosen.sums = short; render(); }));
+  p.append(box);
+  if (!Shell.phone() && !picked) {
+    const b = keyed('sums', button('rest', short ? 'Show every answer' : 'Show less', turn));
     b.setAttribute('aria-expanded', !short);
     p.append(b);
   }
@@ -88,89 +82,89 @@ function sums() {
 /* the receipts with one answer of a check */
 function pick(id) {
   filter.check = filter.check.includes(id) ? filter.check.filter(k => k !== id) : [...filter.check, id];
-  chosen.shown = SHOWN;
+  chosen.weeks = {};
   render();
   if (Shell.phone() && filter.check.length) $('#receipts').scrollIntoView();
 }
 
+/* one task: its name, and a mark for each check. What a mark means stands in the opened receipt; its name is there for who cannot see it, and under the mouse */
+function receipt(r) {
+  const task = el('span', 'what');
+  task.append(words('name', r.title), words('sub', [r.id, r.at && L.date(r.at, got.now)].filter(Boolean).join(' · ')));
+  return row(r, 'receipt', 'flat rc', task, ...Object.keys(L.CHECKS).map(k => {
+    const c = L.cell(k, r.checks[k], got.now), e = el('span', 'ck');
+    e.append(mark(c.level), words('vh', `${L.CHECKS[k]}: ${c.short}. `));
+    e.title = `${L.CHECKS[k]}: ${c.short}`;
+    return e;
+  }));
+}
+
+/* a week as one row: how many were finished, and how many of them have a gap or wait for something. The newest stands open */
+function week(w, first) {
+  const box = el('section', 'aweek'), n = w.list.length, shown = chosen.weeks[w.key] ?? (first || (view.filtered && view.seen.length <= ALL) ? FIRST : 0), few = n <= shown + 1 ? n : shown, bar = el('span', 'meter tall');
+  const show = k => { chosen.weeks[w.key] = k; redraw(box, () => week(w, first)); };
+  bar.setAttribute('aria-hidden', 'true');
+  for (const x of w.bar) { const i = el('i', x.level); i.style.flexGrow = x.count; bar.append(i); }
+  const h = Parts.folder('week:' + w.key, !!shown, () => show(shown ? 0 : FIRST), el('b', '', w.name), words('', w.says.replace(/(\d) /g, '$1\u00a0')), bar);
+  box.append(h, ...(shown ? w.list.slice(0, few).map(receipt) : []), ...(shown && few < n ? [keyed('more:' + w.key, button('all', n - few <= MORE ? `Show the other ${n - few}` : `Show ${MORE} more of ${n - few}`, () => show(few + MORE)))] : []));
+  return box;
+}
+
 function receipts() {
-  const p = el('section', 'p'), left = view.seen.length - chosen.shown, head = el('div', 'rc head');
+  const p = el('section', 'p'), head = el('div', 'rc head'), all = L.weeks(view.seen, got.now), few = chosen.older || all.length <= WEEKS + 1 ? all.length : WEEKS, newest = all.find(w => w.key !== 'doing') || all[0];
   p.id = 'receipts';
-  const top = el('div', 'ph');
-  top.append(el('h2', '', 'Receipts'), el('span', 'mut', 'The newest first. Open one to see its evidence.'));
-  head.setAttribute('aria-hidden', 'true');
-  head.append(words('', 'Task'), ...Object.values(L.CHECKS).map(name => words('', name)));
-  p.append(top, head);
-  for (const r of view.seen.slice(0, chosen.shown)) {
-    const task = el('span', 'what');
-    task.append(words('name', r.title), words('sub', meta(r, finished(r), spent(r))));
-    p.append(row(r, 'receipt', 'flat rc', task, ...Object.keys(L.CHECKS).map(k => {
-      const c = L.cell(k, r.checks[k], got.now), e = el('span', 'ck ' + c.level);
-      e.append(mark(c.level), el('small', '', L.CHECKS[k] + ' '), words('', c.short));
-      return e;
-    })));
+  head.append(el('h2', '', view.filtered ? 'Receipts' : 'By the week they were finished'), ...Object.values(L.CHECKS).map(name => words('', name)));
+  for (const e of head.querySelectorAll('span')) e.setAttribute('aria-hidden', 'true');
+  p.append(head, el('p', 'mut marks4', 'The marks of a task: tests, review, pushed, seen live.'), ...all.slice(0, few).map(w => week(w, w === newest)));
+  if (few < all.length) {
+    const b = keyed('older', button('all', `Show ${count(all.length - few, 'older week')}`, () => {
+      const more = all.slice(few).map(w => week(w, false));
+      chosen.older = true;
+      b.replaceWith(...more);
+      drawn = of();
+      more[0].querySelector('button').focus({ preventScroll: true });
+    }));
+    p.append(b);
   }
-  if (left > 0) p.append(keyed('more', button('all', `Show ${Math.min(40, left)} more of ${left}`, () => { chosen.shown += 40; render(); })));
   return p;
 }
 
+/* what only unfolds: that part alone is drawn again, so that a press is answered at once */
+function redraw(where, draw) {
+  const held = document.activeElement && document.activeElement.dataset.k;
+  (typeof where === 'string' ? $(where) : where).replaceWith(draw());
+  drawn = of();
+  shelf.focusOn(held);
+}
+const of = () => [got.seen, dayOf(got.now), JSON.stringify([filter, chosen]), Shell.phone()].join('|');
+
 /* ---------- one receipt ---------- */
 
-const own = () => new URLSearchParams(location.search).get('task');
-
-async function read(id, from) {
-  const mine = reading = { id, from: from || (reading && reading.from) || 'receipt:' + id, open: {} };
-  render();
-  $('#detail .dx').focus({ preventScroll: true });
-  try { mine.data = await Shell.read('receipt.json?id=' + encodeURIComponent(id)); } catch (error) { mine.error = error.message; }
-  if (reading === mine) render();
-}
-
-const fromTask = () => (history.state || {}).from === 'tasks';           // opened from an open task on Tasks: the way out leads back to it
-function shut() {
-  if (fromTask() && !Shell.left()) { history.back(); return; }
-  const { from } = reading;
-  reading = null;
-  render();
-  // shut, the address is the page's own; left by Back, it is already another
-  if (own() && !Shell.left()) Shell.move('proof', () => {}, { instead: true });
-  const again = from && document.querySelector(`[data-k="${CSS.escape(from)}"]`);
-  if (again) again.focus({ preventScroll: true });
-}
-
-function sheet() {
-  const root = $('#detail'), on = !!reading;
-  if (!on && root.hidden) return;
-  const same = !root.hidden && root.dataset.id === (on ? reading.id : ''), scrolled = root.scrollTop;
-  root.dataset.id = on ? reading.id : '';
-  root.textContent = '';
-  root.hidden = !on;
-  root.classList.toggle('slip', on);
-  Shell.over(on && shut, on && 'proof?task=' + encodeURIComponent(reading.id));
-  if (!on) return;
-  root.setAttribute('aria-label', 'Receipt');
-  const top = el('div', 'dtop'), { data: r, error } = reading;
-  top.append(keyed('d:back', button('dx', fromTask() ? 'Back to the task' : 'Back to the receipts', shut)));
-  root.append(top);
-  if (!r) { root.append(el('p', 'mut', error || 'Reading the receipt…')); return; }
-  const paper = Receipt.of({ now: got.now, open: reading.open, render, known: id => view.all.some(x => x.id === id), read }), { some, line } = paper;
-  root.append(el('span', 'bd ' + ({ gap: 'failed', whole: 'done', doing: 'running' }[r.state] || ''), nameOf('proof', r.state)), el('h2', '', plain(r.title)),
-    el('p', 'mut', meta({ ...r, lane: r.lane || 'unknown' }, finished(r))), el('p', 'trust', whole(L.says(r) + (r.checks.live.state === 'failed' ? ' ' + L.followed(r) : ''))));
-  root.append(...paper.made(r));
-  if (r.criteria.length) {
-    root.append(...paper.asked(r, ASKED));
-  } else if (r.origin) root.append(el('h3', '', 'What was asked'), el('p', 'words', whole(begun(plain(r.origin)))));
-  root.append(...paper.checks(r), paper.total(r));
-  if (r.decided.length) root.append(el('h3', '', 'What you decided'), ...some('decided', r.decided, 3, line));
-  if (r.criteria.length && r.origin) root.append(el('h3', '', 'Where it came from'), el('p', 'words', whole(begun(plain(r.origin)))));
-  root.scrollTop = same ? scrolled : 0;
-}
+/* the way through the receipts goes as the page does: from a gap to the next gap, else from the newest to the oldest */
+const order = ({ id, from }) => { const list = !view ? [] : /^gap:/.test(from || '') ? view.gaps : view.seen; return (list.some(r => r.id === id) ? list : view ? view.all : []).map(r => r.id); };
+const read = mine => mine.data && !mine.data.error ? mine.data : null;
+const shelf = Screen.shelf({
+  kind: 'Receipt', out: 'Back to the receipts', own, address: addressOf, home: () => 'proof', order, page: () => render(),
+  name: id => view.all.find(r => r.id === id).title,
+  load: mine => Shell.read('receipt.json?id=' + encodeURIComponent(mine.id)),
+  error: mine => mine.data && mine.data.error,
+  say(mine) { const r = read(mine); return r && got && L.one(r, got.now); },
+  fill(part, mine) {
+    const r = read(mine), paper = Receipt.of({ now: got.now, open: mine.parts, render: shelf.redraw, known: id => view.all.some(x => x.id === id), read: id => shelf.read(id, 'led:' + id), visit: shelf.visit });
+    if (part in L.CHECKS) return paper.check(r, part);
+    if (part === 'made') return paper.made(r).slice(1);          // its row has said what it is
+    if (part === 'asked') return [...paper.asked(r, ASKED).slice(1), ...(r.origin ? [el('h3', '', 'Where it came from'), el('p', 'words', whole(begun(plain(r.origin))))] : [])];
+    if (part === 'runs') return [paper.total(r, 12)];
+    return paper.some('decided', r.decided, 5, paper.line);
+  },
+});
 
 /* ---------- reading and drawing ---------- */
 
 function draw() {
   view = L.view(got, filter);
   const v = view;
+  Shell.title('Proof');
   // a number stays with its word, and a task's name on one line
   Shell.headline(whole(v.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0')), v.subLine);
   if (v.all.length) filters.draw(v, 'Every receipt'); else filters.hide();
@@ -178,41 +172,45 @@ function draw() {
   if (!v.seen.length) grid.append(el('p', 'none', v.all.length ? 'No receipt here.' : 'The first one comes with the first task that is begun.'));
   else {
     if (v.gaps.length && !v.filtered) grid.append(gaps());
-    if (v.done > 1 || v.facets.check) grid.append(sums());
     if (!(v.gaps.length && !v.filtered)) grid.classList.add('nogap');
+    if (v.done > 1 || v.facets.check) grid.append(sums());
     grid.append(receipts());
   }
   $('#page').replaceChildren(grid);
-  sheet();
+  drawn = of();
+  shelf.sheet();
 }
 
 function render() {
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
-  if (got) draw();
+  if (got) draw(); else shelf.sheet();
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
 
 function leave() {
   reads++;
-  view = reading = null;
-  $('#detail').classList.remove('slip');
+  view = null;
+  shelf.leave();
   tip(null);
 }
 
 function open(was) {
+  const stood = view, asked = own();
   leave();
-  Object.assign(chosen, was ? { shown: was.shown, gaps: was.gaps, sums: was.sums } : { shown: SHOWN, gaps: false, sums: false });
+  const { open: left, row: from, story, ...rest } = was || {};
+  Object.assign(chosen, was ? rest : { weeks: {}, older: false, gaps: false, sums: false });
   // the task that Cost chose when it was opened from here goes again
-  if (was) filter.story = was.story;
-  if (got) render();
+  if (was) filter.story = story;
+  if (got && stood && drawn === of()) { view = stood; Shell.title('Proof'); shelf.sheet(); }       // it lies there as it was drawn
+  else if (got) render();
   else {
     $('#page').textContent = '';
     Shell.waiting();
   }
-  const asked = own(), show = () => asked && got && own() === asked && !reading && read(asked);
-  return Promise.all([show(), load().then(show)]);
+  if (!asked) { shelf.focusOn(from); return load(); }
+  return Promise.all([shelf.again({ ...(left && left.id === asked ? left : { id: asked }), ...(from && { link: from }) }), load()]);
 }
 
 async function load() {
@@ -224,7 +222,7 @@ async function load() {
     got = now.same ? { ...got, ...now } : now;
     Shell.unread(null);
     // drawn again only when something changed, so the page does not move while it is read
-    if (news) render();
+    if (news) { render(); shelf.fresh(); }
     else $('#sub').textContent = L.view(got, filter).subLine;
   } catch (error) {
     if (mine !== reads) return;
@@ -234,5 +232,6 @@ async function load() {
   }
 }
 
-Shell.page('proof', { open, close: leave, changed: () => { chosen.shown = SHOWN; render(); }, tick: load, kept: () => ({ ...chosen, story: filter.story }) });
+Shell.page('proof', { open, close() { leave(); drawn = null; }, changed: () => { chosen.weeks = {}; render(); }, tick: load, key: e => Screen.key(e),
+  kept: how => ({ ...chosen, weeks: { ...chosen.weeks }, story: filter.story, ...shelf.kept(how) }) });
 })();

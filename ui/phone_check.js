@@ -322,6 +322,8 @@ async () => {
   const reading = () => !!$('#page[aria-busy=true]');
   for (let left = typeof phoneCheckWait === 'number' ? phoneCheckWait : 10000; here && reading() && left > 0; left -= 100) await wait(100);
   // `full`: the page has something to show. Then every state in `must` has to open, or the check saw too little
+  // a part of an open record; one with nothing in it does not open, and the record is shut again
+  const part = async id => { for (let i = 0; i < 100 && !shown($('#detail .srow')); i++) await wait(50); if (press(`[data-k="part:${id}"]`)) return true; press('#detail .dx'); await wait(400); return false; };
   const OWN = {
     tonight: { full: () => shown($('#late')), must: [...(phone() ? ['the filter', 'the filter with a choice'] : ['Work menu', 'Result menu', 'Model menu']), 'a filter on', 'one session'], open: [
       { name: 'the questions', ...(phone() ? { within: '#detail', sheet: true } : {}), open: () => press('[data-k=questions]'), shut: () => press(phone() ? '#detail .dx' : '[data-k=questions]') },
@@ -344,10 +346,14 @@ async () => {
       { name: 'a bar of the chart', open: () => { const e = $('#when1 .bars'), all = [...e.children], i = all.findIndex(b => b.offsetHeight), r = all[i].getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; }, shut: () => {} },
       { name: 'one task', open: () => press('#by .part'), shut: () => $('.clear').click() },
     ] },
-    proof: { full: () => shown($('#receipts .tk')), must: [...(phone() ? ['the filter'] : ['Proof menu', 'Priority menu', 'Lane menu', 'Time menu']), 'a filter on', 'one receipt'], open: [
-      { name: 'one receipt', within: '#detail', sheet: true, open: async () => { const b = $('#receipts .tk'); if (!b) return false; b.click(); await wait(600); return true; }, shut: () => press('#detail .dx') },
+    proof: { full: () => shown($('#receipts .tk')), must: [...(phone() ? ['the filter'] : ['Proof menu', 'Priority menu', 'Lane menu', 'Time menu']), 'a filter on', 'a week', 'every answer of the checks', 'one receipt', 'one receipt: live'], open: [
+      { name: 'one receipt', within: '#detail', sheet: true, open: async () => { const b = $('#receipts .tk'); if (!b) return false; b.click(); await wait(600); return true; }, shut: async () => { press('#detail .dx'); await wait(400); } },
       { name: 'every gap', open: () => press('[data-k=gaps]'), shut: () => press('[data-k=gaps]') },
-      { name: 'more receipts', open: () => press('[data-k=more]'), shut: () => {} },
+      ...['live', 'tests', 'made', 'asked', 'runs'].map(id => ({ name: `one receipt: ${id}`, within: '#detail', sheet: true, open: async () => { const b = $('#gaps .tk, #receipts .tk'); if (!b) return false; b.click(); await wait(700); return part(id); }, shut: async () => { press('#detail .dx'); await wait(400); } })),
+      { name: 'every answer of the checks', open: () => press('[data-k=sums]'), shut: () => press('[data-k=sums]') },
+      { name: 'a week', open: () => press('[data-k^="week:"][aria-expanded=false]'), shut: () => {} },
+      { name: 'more receipts', open: () => press('[data-k^="more:"]'), shut: () => {} },
+      { name: 'the older weeks', open: () => press('[data-k=older]'), shut: () => {} },
     ] },
     tasks: { full: () => shown($('#now .tk')), must: [...(phone() ? ['the filter'] : ['Priority menu', 'Lane menu']), 'a filter on', 'one task', 'the live checks of a time', 'what waits for one thing', 'what was set aside', 'what is done'], open: [
       { name: 'one task', within: '#detail', sheet: true, open: async () => { const b = $('#now .tk'); if (!b) return false; b.click(); await wait(700); return true; }, shut: async () => { press('#detail .dx'); await wait(400); } },
@@ -358,10 +364,12 @@ async () => {
       { name: 'what was set aside', open: () => press('[data-k="List:aside"]'), shut: () => press('[data-k="List:plan"]') },
       { name: 'what is done', open: () => press('[data-k="List:done"]'), shut: () => press('[data-k="List:plan"]') },
     ] },
-    alerts: { full: () => shown($('#problems .tk')), must: [...(phone() ? ['the filter'] : ['Fixed? menu', 'Seen lately? menu']), 'a filter on', 'one problem', ...(/[?&]day=/.test(location.search) ? [] : ['a bar of the chart'])], open: [
-      { name: 'a bar of the chart', open: () => $('#found .bars') ? tapBar('#found .bars') : false, shut: () => tapBar('#found .bars') },
-      { name: 'one problem', within: '#detail', sheet: true, open: async () => { const b = $('#problems .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
-      { name: 'what is no fault', open: () => press('[data-k="more:noise"]'), shut: () => {} },
+    alerts: { full: () => shown($('#problems .tk')), must: [...(phone() ? ['the filter'] : ['Fixed? menu', 'Seen lately? menu']), 'a filter on', 'one problem', 'one problem: raised', ...(/[?&]day=/.test(location.search) ? [] : ['what is no fault', 'a bar of the chart'])], open: [
+      { name: 'a bar of the chart', open: async () => { if (!$('#found .bars') && !press('[data-k=found]')) return false; await wait(300); return tapBar('#found .bars'); }, shut: () => tapBar('#found .bars') },
+      { name: 'one problem', within: '#detail', sheet: true, open: async () => { const b = $('#problems .tk'); if (!b) return false; b.click(); await wait(400); return true; }, shut: async () => { press('#detail .dx'); await wait(400); } },
+      ...['fix', 'found', 'raised'].map(id => ({ name: `one problem: ${id}`, within: '#detail', sheet: true, open: async () => { const b = $('#problems .tk'); if (!b) return false; b.click(); await wait(400); return part(id); }, shut: async () => { press('#detail .dx'); await wait(400); } })),
+      { name: 'a folded group', open: () => press('#problems .fold button[aria-expanded=false]'), shut: () => {} },
+      { name: 'what is no fault', open: () => press('[data-k=noise]'), shut: () => press('[data-k=noise]') },
     ] },
     points: { full: () => shown($('#pt-broke .tk')), must: [...(phone() ? ['the filter'] : ['Points menu', 'Model menu']), 'a filter on', 'the working time', 'a dot of the chart', 'one story'], open: [
       { name: 'the working time', open: () => press('[data-k="Measure:hours"]'), shut: () => press('[data-k="Measure:tokens"]') },

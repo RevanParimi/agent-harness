@@ -105,6 +105,15 @@ function mark(level) {
   return s;
 }
 
+/* a row that unfolds what stands under it, as a heading of its page */
+function folder(key, is, press, ...inside) {
+  const h = el('h3', 'fold'), b = keyed(key, button('srow', null, press));
+  b.setAttribute('aria-expanded', is);
+  b.append(...inside);
+  h.append(b);
+  return h;
+}
+
 /* a small choice of which exactly one is on; `pick` gets its key */
 function segmented(options, current, pick, label) {
   const s = el('div', 'seg');
@@ -379,6 +388,6 @@ function filterBar(root, changed, phone) {
   return { filter, clear, closeMenus, draw, hide, place };
 }
 
-root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, called, named, keyed, mark, slides, slideHint,
+root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, called, named, keyed, mark, folder, slides, slideHint,
   RESULT, MARK, NAMES, colour, nameOf, paint };
 })(this);

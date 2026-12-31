@@ -3,7 +3,7 @@
 (function (root) {
   'use strict';
   const T = typeof module !== 'undefined' && module.exports ? require('./tasklogic.js') : root.TaskLogic;
-  const { dayName, dayOf, some, and } = T;
+  const { plain, dayName, dayOf, some, and } = T;
   const DAY = 86400000, IST = 330 * 60000;
   const SPAN = 28;                         // days in a strip and in the chart, at most
   const PROVEN = 3;                        // readings without it (alerts.py LATELY)
@@ -15,8 +15,8 @@
     new: ['Not looked at yet', 'gap'], back: ['Came back', 'gap'], open: ['Not fixed', 'gap'], doing: ['Being fixed', 'open'], made: ['Fix not out yet', 'open'],
     out: ['Fix out, not proven', 'open'], fixed: ['Fixed', 'good'], closed: ['Closed without a task', 'thin'], unknown: ['Cannot be told', 'thin'],
   };
-  const ALWAYS = ['new', 'open', 'doing', 'out', 'fixed'];                 // the way of a problem: also said when none is there
   const LATELY = { yes: 'In the last 3 readings', no: 'Not in the last 3', unknown: 'Cannot be told' };
+  const OPEN = ['new', 'back', 'coming'];    // what stands open at first: nobody looked at it, or it comes in spite of all; the rest is folded, with its count
   /* the list's own order: what is not fixed and still comes, before what is quiet */
   const LISTS = [
     ['new', 'Nobody has looked at these yet', p => p.state === 'new'],
@@ -86,15 +86,6 @@
     return `${lead}: ${list(say.map(([s, words]) => n(s) && words(n(s))).filter(Boolean))}.`;
   }
 
-  /* of what is not fixed: has it a task, and does it still come */
-  function openNote(open) {
-    const n = open.length, bare = open.filter(p => !p.fix).length, still = open.filter(p => p.lately === 'yes').length;
-    if (!n) return null;
-    const seen = 'seen lately';
-    if (n === 1) return (bare ? 'it has no task, ' : '') + (still ? '' : 'not ') + seen;
-    return (!bare ? '' : bare === n ? 'none has a task, ' : `${bare} ${bare === 1 ? 'has' : 'have'} no task, `) + `${still === n ? 'all' : still || 'none'} ${seen}`;
-  }
-
   function warning(read, unread, now) {
     const gone = read.at ? ` What broke after ${moment(read.at, now)} is not here.` : '';
     const lost = ['list', 'plan', 'fixes'].filter(k => unread.includes(k)).map(k => ({ list: 'the list of findings', plan: 'the planning file', fixes: 'the record of what went out' })[k]), names = and(lost);
@@ -126,13 +117,16 @@
     const often = (a, b) => b.seen.length - a.seen.length || (a.last < b.last ? 1 : a.last > b.last ? -1 : 0);
     const v = {
       now: data.now, all, time: shown, facets, filtered: on, narrowed: false, sessions: seen, find: 'Find a problem', to: '#problems', show: seen.length ? `Show ${some(seen.length, 'problem')}` : 'No problem matches',
-      groups: LISTS.map(([key, name, is]) => ({ key, name, list: seen.filter(is).sort(often) })).filter(g => g.list.length).map(g => ({ ...g, level: STANDS[g.list[0].state][1] })),        // the mark it wears in the sum
-      parts: Object.keys(STANDS).map(key => ({ key, name: STANDS[key][0], level: STANDS[key][1], on: f.stands.includes(key), sub: key === 'open' ? openNote(all.filter(p => p.state === 'open')) : null, count: all.filter(p => p.state === key).length })).filter(p => p.count || ALWAYS.includes(p.key)),
+      groups: LISTS.map(([key, name, is]) => ({ key, name, list: seen.filter(is).sort(often) })).filter(g => g.list.length).map(g => ({ ...g, level: STANDS[g.list[0].state][1] })),
       bars: shown.map(d => { const here = all.filter(p => (!on || seen.includes(p)) && p.seen.includes(d)), fresh = here.filter(p => p.first === d).length; return { day: d, read: read.has(d), known: here.length - fresh, fresh }; }),
       noise: data.noise.map(x => ({ ...x, strip: shown.map(d => ({ day: d, is: x.seen.includes(d) ? 'seen' : read.has(d) ? 'not' : 'none', out: false })) })),
       warn: warning(data.read, data.unread, data.now),
       earlier: [...read].filter(d => !day || d < day).pop() || null, later: day ? [...read].find(d => d > day) || null : null,
     };
+    for (const g of v.groups) g.open = on || !!day || v.groups.length === 1 || OPEN.includes(g.key);      // what was asked for is shown
+    v.noise = v.noise.filter(x => !day || x.seen.includes(day));
+    const still = v.noise.filter(x => x.failing).length;
+    v.quiet = v.noise.length ? { count: v.noise.length, says: some(v.noise.length, 'kind') + (still ? `; ${still === 1 ? '1 is a check that still does' : `${still} are checks that still do`} not pass` : '') } : null;
     if (!first) v.headline = 'Production has not been read yet.';
     else if (on) v.headline = seen.length ? `${seen.length} of ${some(pool.length, 'problem')} ${seen.length === 1 ? 'matches' : 'match'}.` : 'No problem matches.';
     else if (day) {
@@ -145,7 +139,36 @@
     return v;
   }
 
-  const api = { view, says, when, STANDS, long };
+  /* its task's name tells the cure: said only of one that has no sentence of its own on the list, as that is called by what was seen */
+  const cure = p => p.fix && !(p.entry && p.entry.title) && !p.title.endsWith(plain(p.fix.title)) ? plain(p.fix.title) : '';
+
+  /* where a search found a problem by words that its row does not show: what raised it, or the few words around them */
+  function hit(p, q) {
+    const shown = [p.id, p.task, plain(p.title), cure(p)].join(' ').toLowerCase(), word = wordsOf(q).find(w => !shown.includes(w));
+    if (!word) return null;
+    const has = t => t.toLowerCase().includes(word), cause = p.causes.find(c => has(c.name));
+    if (cause) return cause.name;
+    const text = [p.fix && p.fix.title, p.entry && p.entry.what, ...(p.entry ? p.entry.notes : [])].filter(Boolean).map(plain).find(has);
+    if (!text) return null;
+    const all = text.split(/\s+/), at = all.findIndex(has);
+    return (at > 5 ? '…' : '') + all.slice(Math.max(0, at - 5), at + 7).join(' ') + (at + 7 < all.length ? '…' : '');
+  }
+
+  /* one problem on its own screen: what counts at once, and a row for each of its parts */
+  function one(p, read, now) {
+    const [name, level] = STANDS[p.state], all = says(p, read, now), first = all.match(/^.*?[.](?= [A-Z])/), seen = when(p, now), e = p.entry, row = (id, title, text, empty) => ({ id, name: title, says: text, empty: !!empty });
+    const old = p.before.length > 1 ? 'the fixes that did not hold' : p.before.length ? 'the fix that did not hold' : '', with_ = text => text + (old ? ', and ' + old : ''), bare = p.state === 'open' && !p.fix && p.task;
+    return {
+      badge: [{ gap: 'failed', good: 'done', open: 'running' }[level] || '', name], title: plain(p.title), facts: p.task ? `${p.task} · ${seen[0].toLowerCase()}${seen.slice(1)}` : seen,
+      now: first ? first[0] : all, next: first ? all.slice(first[0].length + 1) : '', steps: [],
+      parts: [p.fix ? row('fix', 'Its fix', with_(plain(p.fix.title))) : bare ? row('fix', 'It has no task yet', with_('How to have it done'))
+        : row('fix', 'Its fix', old ? old[0].toUpperCase() + old.slice(1) : p.state === 'new' ? 'None yet' : p.state === 'unknown' ? 'Cannot be told' : 'No task is named for it', !old),
+      e && e.newest ? row('found', 'What a session wrote', e.newest.day ? `Last on ${dayName(e.newest.day, dayOf(now)).replace(/^\w+ /, '')}` : 'In its own words') : e && (e.brief || e.what || e.notes.length) ? row('found', 'What a session found', 'In its own words') : row('found', 'What a session found', 'Nothing yet', true),
+      row('raised', 'What raised it', p.causes.length > 1 ? `${p.causes.length} different ones` : p.causes[0].name)],
+    };
+  }
+
+  const api = { view, says, when, one, hit, cure, STANDS, long };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AlertLogic = api;
 })(this);

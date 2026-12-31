@@ -41,7 +41,7 @@ def invented_product(folder: Path) -> Path:
     (repo.path / "docs" / "review.md").write_text("**Verdict: accepted.** Every point holds.")
     repo.commit("start")
     for i in range(22):
-        repo.commit(f"OLD-{i}: part {i}", f"core/part{i}.py", f"tests/test_part{i}.py", at=f"2027-02-{i + 1:02}T10:00:00Z")
+        repo.commit(f"OLD-{i}: part {i}", f"core/part{i}.py", f"tests/test_part{i}.py", at=f"2027-02-{i + 1 if i < 14 else 15 + (i - 14) // 2:02}T10:00:00Z")      # eight of them in one week
     repo.push("2027-02-25T10:00:00Z")
     for i in range(6):
         repo.commit(f"WEB-1: step {i} of the menu", "core/menu.py", "tests/test_menu.py", at=f"2027-03-0{i + 1}T10:00:00Z")
@@ -64,7 +64,8 @@ const base = process.argv[1], out = {}, errors = [];
     p.setDefaultTimeout(8000);
     p.on('pageerror', e => errors.push(String(e)));
     p.on('console', m => m.type() === 'error' && !/outfit|503|404|ERR_FAILED/.test(m.location().url + m.text()) && errors.push(m.text()));
-    if (change) await p.route('**/receipts.json*', change);
+    // the invented weeks end on that day, whatever the day of the test
+    await p.route('**/receipts.json*', change || (async r => r.fulfill({ json: { ...await (await r.fetch()).json(), now: '2027-03-10T06:00:00Z' } })));
     await p.goto(base + path);
     await ready(p);
     return p;
@@ -75,50 +76,76 @@ const base = process.argv[1], out = {}, errors = [];
   const click = async (p, s) => { await p.locator(s).first().click(); await ready(p); };
   const at = p => new URL(p.url()).pathname.slice(1) + new URL(p.url()).search;
   const focus = p => p.evaluate(() => document.activeElement.dataset.k || document.activeElement.tagName);
-  const receipt = p => p.waitForSelector('#detail .total');
+  const receipt = p => p.waitForSelector('#detail .srow');
+  const press = async (p, id) => { await click(p, `[data-k="part:${id}"]`); return clean(await p.locator('#detail .sbody').innerText()); };
+  const weeks = async p => (await p.locator('#receipts .fold').evaluateAll(all => all.map(h => [h.querySelector('b').innerText, h.querySelector('span').innerText, h.firstChild.getAttribute('aria-expanded')]))).map(w => w.map(clean));
 
   // 1. a computer
   let p = await open('proof');
   out.head = [await text(p, 'h1'), await text(p, '#sub')];
   out.gaps = await texts(p, '#gaps .name, #gaps .why');
   out.html = await p.locator('#page b:text("jumping")').count();
-  out.sums = await texts(p, '#checks4 section');
-  out.rows = [await p.locator('#receipts .tk').count(), (await texts(p, '#receipts .tk')).slice(0, 3)];
+  out.sums = [await texts(p, '#checks4 h3'), await texts(p, '#checks4 .worst'), await p.locator('#checks4 .sum').count()];
+  await click(p, '[data-k=sums]');
+  out.sums.push(await p.locator('#checks4 .worst').count(), await p.locator('#checks4 .sum').count(), await focus(p));
+  await click(p, '[data-k=sums]');
+  out.weeks = await weeks(p);
+  out.bar = await p.locator('[data-k="week:2027-03-08"] .meter').evaluate(m => [...m.children].map(i => i.className));
+  out.rows = [await p.locator('#receipts .tk').count(), await p.locator('#receipts .tk .ck').evaluateAll(all => all.slice(0, 4).map(c => c.title)), await text(p, '#receipts .tk')];
   // each mark stands under its own column's head
-  out.columns = await p.evaluate(() => { const left = e => Math.round(e.getBoundingClientRect().left); const head = [...document.querySelectorAll('.rc.head span')].slice(1).map(left);
-    return [...document.querySelectorAll('.tk.rc')].every(r => [...r.querySelectorAll('.ck')].every((c, i) => Math.abs(left(c) - head[i]) <= 8)); });
-  await click(p, '[data-k=more]');
-  out.more = [await p.locator('#receipts .tk').count(), await p.locator('[data-k=more]').count()];
+  out.columns = await p.evaluate(() => { const middle = e => { const r = e.getBoundingClientRect(); return (r.left + r.right) / 2; }; const head = [...document.querySelectorAll('.rc.head span')].map(middle);
+    return [head.length, [...document.querySelectorAll('.tk.rc')].every(r => [...r.querySelectorAll('.mk')].every((c, i) => Math.abs(middle(c) - head[i]) <= 2))]; });
+  // a press unfolds a week under its row, the rest of it and the older weeks come when asked for
+  await click(p, '[data-k="week:2027-02-15"]');
+  out.unfolded = [await p.locator('#receipts .tk').count(), await focus(p)];
+  await click(p, '[data-k="more:2027-02-15"]');
+  await click(p, '[data-k="week:2027-03-08"]');
+  out.unfolded.push(await p.locator('#receipts .tk').count(), (await weeks(p)).map(w => w[2]).join(' '));
+  await click(p, '[data-k="week:2027-02-15"]');
+  await click(p, '[data-k="week:2027-03-08"]');
 
-  // 2. one receipt, its evidence, on to the task that followed, and shut with the focus back
+  // 2. one receipt: what it says at once, its parts one at a time, on to the task that followed, and shut with the focus back
   await click(p, '[data-k="gap:WEB-1"]');
   await receipt(p);
-  out.one = [await text(p, '#detail h2'), await text(p, '#detail .trust'), await texts(p, '#detail .proof>h3')];
-  out.asked = await p.locator('#detail ul:has(+ [data-k="d:asked"]) li').count();
-  await click(p, '[data-k="d:asked"]');
-  out.askedAll = [await p.locator('#detail ul:has(+ [data-k="d:asked"]) li').count(), await focus(p)];
+  out.one = [await text(p, '#detail h2'), await text(p, '#detail .snow'), await text(p, '#detail .snext'), await texts(p, '#detail .srow'), await p.locator('#detail .srow .mk').evaluateAll(all => all.map(m => m.getAttribute('class'))), await text(p, '#detail .place')];
+  out.live = await press(p, 'live');
+  out.liveHtml = await p.locator('#detail i:text("jumps"), #detail h2 b').count();
+  await press(p, 'asked');
+  out.asked = [await p.locator('#detail .sbody li').count(), await text(p, '#detail .sbody .words'), await p.locator('#detail [aria-expanded=true]').count()];
+  await press(p, 'push');
   out.commits = await texts(p, '#detail .record li .clamp');
-  out.oneHtml = await p.locator('#detail i:text("jumps"), #detail h2 b').count();
+  out.decided = await press(p, 'decided');
+  out.made = await press(p, 'made');
+  await press(p, 'live');
   await click(p, '[data-k="led:WEB-2"]');
   await receipt(p);
-  out.hop = [await text(p, '#detail h2'), await text(p, '#detail .trust'), at(p)];
+  out.hop = [await text(p, '#detail h2'), await text(p, '#detail .snow'), at(p), await text(p, '#detail .dx')];
   await p.goBack(); await ready(p); await receipt(p);
-  out.hopBack = [await text(p, '#detail h2'), at(p)];
+  out.hopBack = [await text(p, '#detail h2'), at(p), await p.locator('[data-k="part:live"]').getAttribute('aria-expanded')];
+  // the arrows go from one gap to the next when it was opened from there; the part stays open
+  out.turn = [await p.locator('[data-k="d:after"]').isDisabled()];
+  await p.keyboard.press('ArrowLeft'); await ready(p); await receipt(p);
+  out.turn.push(at(p), await p.locator('[data-k="part:live"]').getAttribute('aria-expanded'));
+  await p.keyboard.press('ArrowRight'); await ready(p); await receipt(p);
+  // to another page from a part, and back into it
   await click(p, '[data-k="led:WEB-2"]'); await receipt(p);
+  await press(p, 'runs');
   await click(p, '[data-k="d:cost"]');
-  out.toCost = at(p);
+  out.toCost = [at(p), await p.locator('#detail').isHidden()];
   await p.goBack(); await ready(p); await receipt(p);
-  out.costBack = [await text(p, '#detail h2'), at(p)];
+  out.costBack = [await text(p, '#detail h2'), at(p), await p.locator('[data-k="part:runs"]').getAttribute('aria-expanded'), await focus(p)];
   await p.reload(); await ready(p); await receipt(p);
   out.reload = [await text(p, '#detail h2'), at(p)];
-  await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+  // shut, it leads to the one it was opened from, and that to the list
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  out.steps = [await text(p, '#detail h2'), at(p)];
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   out.shut = [await p.locator('#detail').isHidden(), at(p)];
-  await click(p, '[data-k=more]');
+  await click(p, '[data-k="week:2025-03-03"]');
   await click(p, '[data-k="receipt:WEB-1"]');
   await receipt(p);
-  out.made = [(await texts(p, '#detail h3')).slice(0, 2), await text(p, '#detail h3 + ul')];
   await p.keyboard.press('Escape'); await p.waitForTimeout(200);
-  out.focus = await focus(p);
+  out.focus = [await focus(p), await p.title(), (await weeks(p)).map(w => w[2]).join(' ')];
 
   // 3. the filter, and Back from the tokens of one
   await p.fill('.find', 'part 1'); await ready(p);
@@ -127,6 +154,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.none = [await text(p, 'h1'), await text(p, '.none')];
   await click(p, '.clear');
   // an answer of a check lists its receipts, and goes again
+  await click(p, '[data-k=sums]');
   await click(p, '[data-k="sum:live:Failed"]');
   out.picked = [await text(p, 'h1'), await p.locator('#receipts .tk').count(), await focus(p), (await texts(p, '.fbtn')).filter(t => /:/.test(t))];
   await click(p, '[data-k="sum:live:Failed"]');
@@ -148,31 +176,34 @@ const base = process.argv[1], out = {}, errors = [];
   await p.waitForSelector('[data-k="d:proof"]');
   await click(p, '[data-k="d:proof"]');
   await receipt(p);
-  out.fromTasks = [at(p), await text(p, '#detail .trust')];
+  out.fromTasks = [at(p), await text(p, '#detail .snow'), await text(p, '#detail .dx')];
+  await click(p, '#detail .dx'); await p.waitForTimeout(200);
+  out.fromTasks.push(at(p));
 
   // 5. a phone: every mark says its check; a receipt is a sheet that Back shuts, also when it came by its address
   p = await open('proof', 360, 800);
-  out.phone = [(await texts(p, '#gaps .tk')).length, (await texts(p, '#receipts .ck')).slice(0, 4), await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)];
+  out.phone = [(await texts(p, '#gaps .tk')).length, (await texts(p, '#receipts .ck')).slice(0, 4), await text(p, '.marks4'), await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)];
   await click(p, '[data-k="receipt:WEB-4"]');
   await receipt(p);
   out.sheet = await p.evaluate(() => [document.querySelector('#main').inert, document.querySelector('#detail').getBoundingClientRect().bottom === innerHeight]);
   await p.goBack(); await ready(p);
   out.back = [await p.locator('#detail').isHidden(), at(p)];
   // from one receipt to the next: Back leads to the first, then to the list; the way out leads to the list at once
-  await click(p, '[data-k=gaps]');
-  await click(p, '[data-k="gap:WEB-1"]'); await receipt(p);
+  await click(p, '[data-k="gap:WEB-1"]'); await receipt(p); await press(p, 'live');
   await click(p, '[data-k="led:WEB-2"]'); await receipt(p);
   out.phoneHop = [await text(p, '#detail h2'), at(p)];
   await p.goBack(); await ready(p); await receipt(p);
   out.phoneHop.push(await text(p, '#detail h2'), at(p));
   await p.goBack(); await ready(p);
   out.phoneHop.push(await p.locator('#detail').isHidden(), at(p));
-  await click(p, '[data-k="gap:WEB-1"]'); await receipt(p);
+  await click(p, '[data-k="gap:WEB-1"]'); await receipt(p); await press(p, 'live');
   await click(p, '[data-k="led:WEB-2"]'); await receipt(p);
-  await click(p, '[data-k="d:back"]'); await p.waitForTimeout(300);
+  await click(p, '#detail .dx'); await p.waitForTimeout(300);
+  out.phoneUp = [await text(p, '#detail h2'), at(p)];
+  await click(p, '#detail .dx'); await p.waitForTimeout(300);
   out.phoneOut = [await p.locator('#detail').isHidden(), at(p), await p.evaluate(() => document.querySelector('#main').inert)];
-  // the four checks: the worst of each, all of them after a press, and one answer brings the list into view
-  out.short = [await texts(p, '#checks4 .worst'), await p.locator('#checks4 .sum').count(), await p.evaluate(() => !!(document.querySelector('#checks4').compareDocumentPosition(document.querySelector('#receipts')) & 4))];
+  // the four checks: one row under the receipts, all of them after a press, and one answer brings the list into view
+  out.short = [await text(p, '#checks4'), await p.locator('#checks4 .four').count(), await p.evaluate(() => document.querySelector('#checks4').getBoundingClientRect().top > document.querySelector('#receipts').getBoundingClientRect().top)];
   await click(p, '[data-k=sums]');
   await click(p, '[data-k="sum:live:Failed"]');
   out.chips = [await texts(p, '.chip'), await p.evaluate(() => document.querySelector('#receipts .tk').getBoundingClientRect().bottom <= document.querySelector('#foot').getBoundingClientRect().top)];
@@ -215,47 +246,77 @@ class Driven(unittest.TestCase):
     def test_what_is_wrong_stands_first(self):
         self.assertTrue(self.got["head"][0].startswith("3 of 26 finished tasks have a gap in their proof."), self.got["head"])
         self.assertEqual(self.got["gaps"], ["Its code came with no test", "No test came with its code.", "No review on record", "It is on the decision path and no review is on record.",
-                                            "Keep the menu from <b>jumping</b>", "Its live check failed. It went to WEB-2, which is done and seen working."])
+                                            "Keep the menu from <b>jumping</b>", "Its live check failed. It went to WEB-2 (done and seen working)."])
         self.assertEqual(self.got["html"], 0)
 
-    def test_the_four_checks_and_the_receipts(self):
-        self.assertEqual([s.split()[0] for s in self.got["sums"]], ["Tests", "Review", "Pushed", "Seen"])
-        self.assertEqual(self.got["rows"][0], 20)
-        self.assertTrue(self.got["columns"])
-        self.assertEqual(self.got["more"], [27, 0])
+    def test_the_four_checks(self):
+        names, worst, answers, *opened = self.got["sums"]
+        self.assertEqual((names, len(worst), answers), (["Tests", "Review", "Pushed", "Seen live"], 4, 0))
+        self.assertEqual((worst[0], worst[3]), ("No test 1", "Failed 1"))
+        self.assertEqual(opened[0], 0)
+        self.assertGreater(opened[1], 4)
+        self.assertEqual(opened[2], "sums")
+
+    def test_the_receipts_are_folded_by_week_and_the_newest_stands_open(self):
+        weeks = self.got["weeks"]
+        self.assertEqual([w[0] for w in weeks], ["Not finished yet", "This week", "15 to 21 February", "8 to 14 February", "1 to 7 February", "3 to 9 March 2025"])
+        self.assertEqual([w[2] for w in weeks], ["false", "true", "false", "false", "false", "false"])
+        self.assertEqual(weeks[1][1], "2 finished · 2 with a gap")
+        self.assertEqual(self.got["bar"], ["gap"])
+
+    def test_a_receipt_is_a_name_and_four_marks_that_can_be_heard(self):
+        count, marks, said = self.got["rows"]
+        self.assertEqual((count, len(marks)), (2, 4))
+        self.assertEqual([m.split(":")[0] for m in marks], ["Tests", "Review", "Pushed", "Seen live"])
+        self.assertTrue(all(m in said for m in marks), said)
+        self.assertEqual(self.got["columns"], [4, True])
+
+    def test_a_press_unfolds_a_week(self):
+        self.assertEqual(self.got["unfolded"], [8, "week:2027-02-15", 8, "false false true false false false"])
 
     def test_one_receipt(self):
-        self.assertEqual(self.got["one"], ["Keep the menu from <b>jumping</b>", "It has a gap: its live check failed. It went to WEB-2, which is done and seen working.",
-                                           ["Seen live Failed", "Tests Not on record", "Review Accepted", "Pushed 8 Mar 2027", "Tokens Not on record"]])
-        self.assertEqual((self.got["asked"], self.got["askedAll"]), (3, [5, "d:asked"]))
+        title, now, then, rows, marks, place = self.got["one"]
+        self.assertEqual((title, now, then), ("Keep the menu from <b>jumping</b>", "It has a gap: its live check failed.", "It went to WEB-2, which is done and seen working."))
+        self.assertEqual(rows, ["Seen live Failed", "Tests Not on record", "Review Accepted", "Pushed 8 Mar", "What was done last No session sums up the whole", "What it had to do 5 points, and where it came from",
+                                "Sessions and tokens 4 sessions, tokens not on record", "Your decisions 1 on record"])
+        self.assertEqual((marks, place), (["mk gap", "mk thin", "mk good", "mk good"], "3 of 3"))
+        self.assertIn("It still <i>jumps</i>.", self.got["live"])
+        self.assertEqual(self.got["liveHtml"], 0)
+        self.assertEqual(self.got["asked"], [5, "The owner: 'it jumps'.", 1])
         self.assertEqual(self.got["commits"], [f"WEB-1: step {i} of the menu" for i in (5, 4, 3)])
-        self.assertEqual(self.got["oneHtml"], 0)
-        self.assertEqual(self.got["hop"][0], "The menu stands still")
-        self.assertEqual(self.got["hop"][2], "proof?task=WEB-2")
-        self.assertEqual(self.got["hopBack"], ["Keep the menu from <b>jumping</b>", "proof?task=WEB-1"])
-        self.assertEqual((self.got["toCost"], self.got["costBack"], self.got["reload"]), ("cost?task=WEB-2", ["The menu stands still", "proof?task=WEB-2"], ["The menu stands still", "proof?task=WEB-2"]))
-        self.assertEqual(self.got["made"], [["What was done last", "What it had to do"], "Did the thing."])
-        self.assertEqual((self.got["shut"], self.got["focus"]), ([True, "proof"], "receipt:WEB-1"))
+        self.assertEqual(self.got["decided"], "Blue, not red.")
+        self.assertIn("Did the thing.", self.got["made"])
+
+    def test_from_one_to_the_next_and_back(self):
+        self.assertEqual(self.got["hop"], ["The menu stands still", "The record is thin: no run of its tests is on record.", "proof?task=WEB-2", "Back to WEB-1"])
+        self.assertEqual(self.got["hopBack"], ["Keep the menu from <b>jumping</b>", "proof?task=WEB-1", "true"])
+        self.assertEqual(self.got["turn"], [True, "proof?task=WEB-3", "true"])
+        self.assertEqual(self.got["toCost"], ["cost?task=WEB-2", True])
+        self.assertEqual(self.got["costBack"], ["The menu stands still", "proof?task=WEB-2", "true", "d:cost"])
+        self.assertEqual(self.got["reload"], ["The menu stands still", "proof?task=WEB-2"])
+        self.assertEqual((self.got["steps"], self.got["shut"]), (["Keep the menu from <b>jumping</b>", "proof?task=WEB-1"], [True, "proof"]))
+        self.assertEqual(self.got["focus"][:2], ["receipt:WEB-1", "Harness · Proof"])
 
     def test_the_filter(self):
         self.assertEqual(self.got["found"], ["12 receipts match. 5 have something still to come.", 0, 12])
         self.assertEqual(self.got["none"], ["Nothing matches. Change the search or the filter to see the receipts again.", "No receipt here."])
 
     def test_an_answer_of_a_check_lists_its_receipts(self):
-        self.assertEqual((self.got["picked"], self.got["unpicked"]), (["1 receipt matches. It has a gap.", 1, "sum:live:Failed", ["Seen live: Failed"]], 20))
+        self.assertEqual((self.got["picked"], self.got["unpicked"]), (["1 receipt matches. It has a gap.", 1, "sum:live:Failed", ["Seen live: Failed"]], 2))
 
     def test_a_receipt_has_an_address(self):
         self.assertEqual(self.got["address"], ["proof?task=WEB-1", "Keep the menu from <b>jumping</b>"])
         self.assertEqual(self.got["addressShut"], ["proof", True])
         self.assertEqual(self.got["unknown"], "This task has no receipt: it is not in the planning file, or not begun.")
-        self.assertEqual(self.got["fromTasks"][0], "proof?task=WEB-1")
+        self.assertEqual(self.got["fromTasks"], ["proof?task=WEB-1", "It has a gap: its live check failed.", "Back to the task", "tasks?task=WEB-1"])
 
     def test_a_phone(self):
-        self.assertEqual(self.got["phone"], [2, ["Tests No test", "Review Not needed", "Pushed Waits", "Seen live Not on record"], True])
+        self.assertEqual(self.got["phone"], [3, ["Tests: No test.", "Review: Not needed.", "Pushed: Waits.", "Seen live: Not on record."], "The marks of a task: tests, review, pushed, seen live.", True])
         self.assertEqual(self.got["sheet"], [True, True])
         self.assertEqual(self.got["phoneHop"], ["The menu stands still", "proof?task=WEB-2", "Keep the menu from <b>jumping</b>", "proof?task=WEB-1", True, "proof"])
+        self.assertEqual(self.got["phoneUp"], ["Keep the menu from <b>jumping</b>", "proof?task=WEB-1"])
         self.assertEqual(self.got["phoneOut"], [True, "proof", False])
-        self.assertEqual((len(self.got["short"][0]), *self.got["short"][1:]), (4, 0, True))
+        self.assertEqual(self.got["short"], ["How each check came out", 0, True])
         self.assertEqual(self.got["chips"], [["Seen live: Failed ×"], True])
         self.assertEqual((self.got["back"], self.got["backAddress"]), ([True, "proof"], [True, "proof"]))
 

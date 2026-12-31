@@ -2,7 +2,8 @@
    The rules are in ../RULES.md; change both together. */
 (function (root) {
   'use strict';
-  const T = typeof module !== 'undefined' && module.exports ? require('./tasklogic.js') : root.TaskLogic;
+  const node = typeof module !== 'undefined' && module.exports;
+  const T = node ? require('./tasklogic.js') : root.TaskLogic, S = node ? require('./sessionlogic.js') : root.SessionLogic;
   const { plain, dayName, dayOf, some, and } = T;
   const DAY = 86400000, IST = 330 * 60000;
   const WHEN = { d7: 7 * DAY, d30: 30 * DAY };
@@ -96,10 +97,17 @@
   }
 
   /* what was done about a live check that failed */
+  const how = t => t.listed ? 'in the backlog' : !t.done ? 'not done yet' : t.live === 'seen' ? 'done and seen working' : t.live === 'waits' ? 'done but not yet seen working' : 'done';
   function followed(r) {
-    const how = t => t.listed ? 'in the backlog' : !t.done ? 'not done yet' : t.live === 'seen' ? 'done and seen working' : t.live === 'waits' ? 'done but not yet seen working' : 'done', led = r.led_to;
+    const led = r.led_to;
     if (!led.length) return 'What was done about it is not on record.';
     return led.length === 1 ? `It went to ${led[0].id}, which is ${how(led[0])}.` : `It went to ${and(led.map(t => `${t.id} (${how(t)})`))}.`;
+  }
+
+  /* what is wrong with it, in the line of a card */
+  function gapLine(r) {
+    const text = gapsOf(r).join(', and '), led = r.led_to;
+    return text[0].toUpperCase() + text.slice(1) + '.' + (r.checks.live.state !== 'failed' ? '' : led.length ? ` It went to ${and(led.map(t => `${t.id} (${how(t)})`))}.` : ' ' + followed(r));
   }
 
   /* whose words "what was done" are */
@@ -107,6 +115,55 @@
     const day = date(made.at, now);
     return made.whole ? `In the words of the session that ${made.by === 'review' ? 'reviewed' : 'built'} it, ${day}.`
       : `${some(made.of, 'session')} worked on it, and none sums up the whole. This is from the last one that ${made.by === 'review' ? 'reviewed' : 'built'} it, ${day}.`;
+  }
+
+  /* ---------- the receipts, folded by the week they were finished in ---------- */
+
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const plus = (day, n) => new Date(Date.parse(day) + n * DAY).toISOString().slice(0, 10);
+  const monday = day => plus(day, -((new Date(day).getUTCDay() + 6) % 7));
+  function weekName(from, today) {
+    const now = monday(today), to = plus(from, 6), [a, b, y] = [from, to, today].map(d => d.slice(0, 4)), month = d => ' ' + MONTHS[d.slice(5, 7) - 1];
+    if (from === now) return 'This week';
+    if (from === plus(now, -7)) return 'Last week';
+    return `${+from.slice(8)}${from.slice(0, 7) !== to.slice(0, 7) ? month(from) : ''}${a !== b && a !== y ? ' ' + a : ''} to ${+to.slice(8)}${month(to)}${b !== y ? ' ' + b : ''}`;
+  }
+  const FOLDED = { gap: ['gap', 'with a gap'], open: ['open', 'still to come'], thin: ['thin', 'with a thin record'], whole: ['good'] };
+  /* `seen` the newest first. Folded, a week still says how many of its tasks have a gap, wait for something or have a thin record */
+  function weeks(seen, now) {
+    const groups = new Map(), today = dayOf(now);
+    for (const r of seen) {
+      const key = r.state === 'doing' ? 'doing' : r.at ? monday(dayOf(r.at)) : 'none';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
+    }
+    const place = k => k === 'doing' ? '9999' : k === 'none' ? '' : k;
+    return [...groups].sort(([a], [b]) => place(a) < place(b) ? 1 : -1).map(([key, list]) => {
+      if (key === 'doing') return { key, name: 'Not finished yet', list, says: some(list.length, 'task'), bar: [] };
+      const bar = Object.entries(FOLDED).map(([state, [level, words]]) => ({ level, words, count: list.filter(r => r.state === state).length })).filter(p => p.count), told = bar.filter(p => p.words);
+      return { key, name: key === 'none' ? 'No day on record' : weekName(key, today), list, bar: bar.map(({ level, count }) => ({ level, count })),
+        says: [`${list.length} finished`, ...(told.length ? told.map(p => `${p.count} ${p.words}`) : ['all on record'])].join(' · ') };
+    });
+  }
+
+  /* ---------- one receipt on its own screen ---------- */
+
+  const BADGE = { gap: ['failed', 'A gap in it'], open: ['', 'Still to come'], thin: ['', 'A thin record'], whole: ['done', 'All on record'], doing: ['running', 'Not finished'] };
+  const LANE = { decision: 'Decision path', light: 'Light' };
+  /* `r` receipt.json. Its four checks are its first four parts, the one with the gap before the others: there each mark has its word */
+  function one(r, now) {
+    const said = says(r), thin = said.indexOf(' The record is thin'), on = r.state === 'doing', row = (id, name, text, empty, level) => ({ id, name, says: text, empty: !!empty, ...(level && { level }) });
+    const checks = Object.keys(CHECKS).sort((a, b) => (r.checks[b].level === 'gap') - (r.checks[a].level === 'gap')).map(k => { const c = cell(k, r.checks[k], now); return row(k, CHECKS[k], c.short, false, c.level); });
+    const points = r.criteria.length + (r.more_criteria || 0), n = r.decided.length;
+    return {
+      badge: BADGE[r.state], title: plain(r.title), facts: [r.id, r.priority, LANE[r.lane], on ? 'not finished' : r.at ? `finished ${date(r.at, now)}` : 'no day on record'].filter(Boolean).join(' · '),
+      now: thin > 0 ? said.slice(0, thin) : said, next: thin > 0 ? said.slice(thin + 1) : r.checks.live.state === 'failed' ? followed(r) : '', steps: [],
+      parts: [...checks,
+        row('made', r.made && !r.made.whole ? 'What was done last' : on ? 'What is done so far' : 'What was done', !r.made ? 'Not on record' : r.made.whole ? 'In its session’s words' : 'No session sums up the whole', !r.made),
+        row('asked', !points ? 'What was asked' : r.status === 'done' ? 'What it had to do' : 'What it has to do', points ? some(points, 'point') + (r.origin ? ', and where it came from' : '') : r.origin ? 'Where it came from' : 'Not on record', !points && !r.origin),
+        row('runs', 'Sessions and tokens', !r.sessions ? 'None in the log' : `${some(r.sessions, 'session')}, ${r.tokens == null ? 'tokens not on record' : S.tokens(r.tokens) + ' tokens'}`, !r.sessions),
+        row('decided', 'Your decisions', n ? `${n} on record` : 'None recorded', !n)],
+    };
   }
 
   function headline(v, f) {
@@ -176,7 +233,7 @@
     return v;
   }
 
-  const api = { view, cell, says, followed, madeBy, gapsOf, date, CHECKS };
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  const api = { view, cell, says, followed, gapLine, madeBy, gapsOf, weeks, one, date, CHECKS };
+  if (node) module.exports = api;
   else root.ProofLogic = api;
 })(this);

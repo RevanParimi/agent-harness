@@ -1,32 +1,26 @@
-/* The Alerts page: what broke in production, as the daily reading grouped it, and whether it is fixed. One problem (?problem=…) and one day (?day=…)
+/* The Alerts page: what broke in production, as the daily reading grouped it, and whether it is fixed: a row for each place a problem can stand in, what still comes unfolded; one problem on a screen of its own. One problem (?problem=…) and one day (?day=…)
    have an address of their own. It draws what alertlogic.js worked out from alerts.json. Everything from the records is put on the page as text, never as HTML. */
 (function () {
 'use strict';
 const L = AlertLogic;
-const { $, el, svg, button, keyed, tip, count } = Parts;
+const { $, el, button, keyed, tip, count, mark, folder } = Parts;
 const { plain, dayName, dayOf } = TaskLogic, { begun } = DecisionLogic;
 const { filters } = Shell, { filter } = filters;
-const FEW = 6, NONE = 3, MORE = 20;                    // of a list, shown before "more"
+const FEW = 6, MORE = 20;                              // of a list, shown before "more"
 
-const fresh = { more: {} };
-const chosen = { ...fresh };                           // Back brings it again
-let got = null, view = null, reads = 0, reading = null, picked = null;         // reading: the problem being read, { id, from, open }; picked: the bar a finger chose
+const fresh = () => ({ more: {}, folds: {}, found: false });
+const chosen = fresh();                                // `folds`: the rows that a press opened or shut. Back brings it again
+let got = null, view = null, reads = 0, picked = null, drawn = null;         // picked: the bar a finger chose; drawn: of what the page was drawn, null: it is not there
+let day = null;                                        // the day the list was last on: while a problem is open its address is there, with the day
 
 const asked = name => new URLSearchParams(location.search).get(name);
+const own = () => asked('problem');
 const param = () => { const d = asked('day'); return d && /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d)) ? d : null; };
 const base = () => 'alerts' + (param() ? '?day=' + param() : '');
 const addressOf = id => base() + (param() ? '&' : '?') + 'problem=' + encodeURIComponent(id);
 const whole = text => text.replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060');              // a task's name stays on one line
 const words = (cls, text) => el('span', cls, text);
 const short = day => dayName(day, dayOf(got.now)).replace(/^\w+ /, '');
-
-const MARKS = { good: 'M5 9.4l2.7 2.7L13 6.6', open: '', thin: 'M6 9h.01M9 9h.01M12 9h.01', gap: 'M6 6l6 6M12 6l-6 6' };
-function mark(level) {
-  const s = svg('svg', { viewBox: '0 0 18 18', class: 'mk ' + level, 'aria-hidden': 'true' });
-  svg('circle', { cx: 9, cy: 9, r: 8 }, s);
-  if (MARKS[level]) svg('path', { d: MARKS[level] }, s);
-  return s;
-}
 
 const panel = (id, title, side) => {
   const p = el('section', 'p'), head = el('div', 'ph');
@@ -55,35 +49,15 @@ function key(...strips) {
   return k;
 }
 
-/* ---------- the two sums ---------- */
-
-function stand() {
-  const p = panel('stand', 'Is it fixed?', count(view.all.length, 'problem')), bar = el('div', 'meter tall'), ul = el('ul');
-  bar.setAttribute('aria-hidden', 'true');
-  for (const x of view.parts) {
-    const i = el('i', x.level), li = el('li'), b = keyed('stand:' + x.key, button('sum', null, () => pick(x.key)));
-    i.style.flexGrow = x.count;
-    if (x.count) bar.append(i);
-    b.disabled = !x.count && !x.on;
-    b.setAttribute('aria-pressed', x.on);
-    const what = words('', x.name);
-    if (x.sub) what.append(words('sub', x.sub));
-    b.append(mark(x.level), what, el('b', '', x.count));
-    li.append(b);
-    ul.append(li);
-  }
-  p.append(bar, ul, el('p', 'mut how', 'Fixed means: its check in production passed, and 3 readings since did not see it again.'));
-  return p;
-}
-function pick(k) {
-  filter.stands = filter.stands.includes(k) ? filter.stands.filter(x => x !== k) : [...filter.stands, k];
-  chosen.more = {};
-  render();
-  if (Shell.phone() && filter.stands.length) $('#problems').scrollIntoView();
-}
+/* ---------- each day's reading ---------- */
 
 function chart() {
-  const p = panel('found', 'Seen in each day’s reading'), list = view.bars, high = Math.max(1, ...list.map(b => b.known + b.fresh)), n = list.length;
+  const phone = Shell.phone(), title = 'Seen in each day’s reading', p = phone ? el('section', 'p') : panel('found', title), list = view.bars, high = Math.max(1, ...list.map(b => b.known + b.fresh)), n = list.length;
+  p.id = 'found';
+  if (phone) {                             // the problems come first there
+    p.append(folder('found', chosen.found, () => { chosen.found = !chosen.found; redraw('#found', chart); }, el('b', '', title)));
+    if (!chosen.found) return p;
+  }
   const k = el('p', 'skey');
   for (const [cls, text] of [['seen', 'New'], ['known', 'Known already']]) { const s = el('span', '', text); s.prepend(el('i', cls)); k.append(s); }
   const steps = Parts.stepFor(high), top = Math.max(high * 1.08, Math.ceil(high / steps) * steps), plot = el('div', 'plot hb'), axis = el('div', 'axis'), box = el('div', 'bars opens');
@@ -121,7 +95,7 @@ function chart() {
   };
   foot.append(said, go);
   plot.append(axis, box);
-  p.firstChild.append(k);
+  if (phone) p.append(k); else p.firstChild.append(k);
   p.append(plot, ends, foot);
   show(picked);
   return p;
@@ -129,89 +103,72 @@ function chart() {
 
 /* ---------- the problems ---------- */
 
-/* one that has no sentence on the list is called by what was seen: its task's name tells the cure, not the fault */
-const cure = p => p.fix && !(p.entry && p.entry.title) && !p.title.endsWith(plain(p.fix.title)) ? 'its task: ' + plain(p.fix.title) : '';
-const seenAs = p => p.causes[0].name === p.title ? '' : p.causes[0].name + (p.causes.length > 1 ? `, and ${p.causes.length - 1} more` : '');
-const days = x => count(x.seen.length, 'day');
-
-function line(tag, x, name, sub) {
-  const what = words('what'), last = words('last');
-  what.append(words('name', whole(name)), ...(sub ? [words('sub', whole(sub))] : []));
-  last.append(words('', short(x.last)), words('sub', days(x)));
-  last.firstChild.prepend(el('small', '', 'Last seen '));
-  last.lastChild.prepend(el('small', '', 'on '));
+/* `x` a problem, or a kind that is no fault: its name, a quieter line, on which days it was seen (not on a phone: there that is one press away), and the last of them */
+function line(tag, x, name, sub, hit) {
+  const what = words('what'), last = words('last', `last ${short(x.last)}`), under = words('sub', whole(sub));
+  under.append(words('last1', `${sub ? ' · ' : ''}last seen ${short(x.last)}`));          // on a phone, in place of the other
+  what.append(words('name', whole(name)), under, ...(hit ? [words('sub hit', whole(hit))] : []));
   tag.append(what, strip(x.strip), last);
   return tag;
 }
-const head = first => {
-  const h = el('div', 'al head'), ends = words('dates');
-  h.setAttribute('aria-hidden', 'true');
-  ends.append(words('', short(view.time[0])), words('', short(view.time[view.time.length - 1])));
-  h.append(words('', first), ends, words('', 'Last seen'));
-  return h;
-};
-
-/* the first of a list, and a button for the rest */
-function firsts(list, name, few, draw) {
-  const left = list.length - (chosen.more[name] || few);
-  return [...list.slice(0, chosen.more[name] || few).map(draw),
-    ...(left > 0 ? [keyed('more:' + name, button('all', left <= MORE ? `Show the other ${left}` : `Show ${MORE} more of ${left}`, () => { chosen.more[name] = (chosen.more[name] || few) + MORE; render(); }))] : [])];
+const isOpen = (key, first) => chosen.folds[key] ?? first;
+/* the first of a list, never all but one, and a button for the rest */
+function firsts(list, name, draw) {
+  const few = chosen.more[name] || FEW, left = list.length > few + 1 ? list.length - few : 0;
+  return [...(left ? list.slice(0, few) : list).map(draw),
+    ...(left ? [keyed('more:' + name, button('all', left <= MORE ? `Show the other ${left}` : `Show ${MORE} more of ${left}`, () => { chosen.more[name] = few + MORE; redraw(...(name === 'noise' ? ['#nofault', noise] : ['#problems', problems])); }))] : [])];
 }
 
-function problems(day) {
-  const p = panel('problems', day ? 'What was seen' : 'Problems');
-  p.append(key(...view.sessions.map(x => x.strip)), head('Problem'));
+function problems() {
+  const p = panel('problems', param() ? 'What was seen' : 'Is it fixed?', view.filtered ? '' : count(view.sessions.length, 'problem')), bar = el('div', 'meter tall');
+  bar.setAttribute('aria-hidden', 'true');
+  for (const g of view.groups) { const i = el('i', g.level); i.style.flexGrow = g.list.length; bar.append(i); }
+  p.append(bar);
   for (const g of view.groups) {
-    const box = el('section', 'agroup'), h = el('h3');
-    h.append(mark(g.level), words('', g.name), el('b', '', g.list.length));
-    box.append(h, ...firsts(g.list, g.key, FEW, x => {
-      const k = 'problem:' + x.id, b = keyed(k, button('tk flat al', null, () => read(x.id, k)));
-      if (reading && reading.id === x.id) b.classList.add('on');
-      return line(b, x, plain(x.title), [x.task, cure(x), cure(x) ? '' : seenAs(x)].filter(Boolean).join(' · '));
-    }));
+    const is = isOpen(g.key, g.open), box = el('section', 'agroup');
+    box.append(folder('group:' + g.key, is, () => { chosen.folds[g.key] = !is; redraw('#problems', problems); }, mark(g.level), el('b', '', g.name), words('n', g.list.length)));
+    if (is && g.key === 'fixed') box.append(el('p', 'mut', 'Fixed means: its check in production passed, and 3 readings since did not see it again.'));
+    if (is) box.append(...firsts(g.list, g.key, x => { const k = 'problem:' + x.id, c = L.cure(x); return line(keyed(k, button('tk flat al', null, () => shelf.read(x.id, k))), x, plain(x.title), [x.task, c && 'its task: ' + c].filter(Boolean).join(' · '), L.hit(x, filter.q)); }));
     p.append(box);
   }
+  if (view.groups.some(g => isOpen(g.key, g.open))) p.append(key(...view.sessions.map(x => x.strip)));
   return p;
 }
 
-function noise(day) {
-  const list = day ? view.noise.filter(x => x.seen.includes(day)) : view.noise;
-  if (!list.length) return null;
-  const p = panel('nofault', 'Looked at, and no fix planned', count(list.length, 'kind'));
-  p.append(el('p', 'mut', 'A session decided that these need no fix. That does not make them harmless.'), head('What it was'),
-    ...firsts(list, 'noise', NONE, x => line(el('div', 'flat al'), x, x.name, [x.count > 1 && `${x.count} different ones`, x.failing && `not passed on ${short(x.last)}`].filter(Boolean).join(' · '))));
+/* what a session decided needs no fix: folded, it says how much of it still does not pass */
+function noise() {
+  const p = el('section', 'p'), is = isOpen('noise', false);
+  p.id = 'nofault';
+  p.append(folder('noise', is, () => { chosen.folds.noise = !is; redraw('#nofault', noise); }, el('b', '', 'Looked at, and no fix planned'), words('', view.quiet.says)));
+  if (is) p.append(el('p', 'mut', 'A session decided that these need no fix. That does not make them harmless.'),
+    ...firsts(view.noise, 'noise', x => line(el('div', 'flat al'), x, x.name, [x.count > 1 && `${x.count} different ones`, `seen on ${count(x.seen.length, 'day')}`, x.failing && `not passed on ${short(x.last)}`].filter(Boolean).join(' · '))));
   return p;
 }
+
+/* what only unfolds: that part alone is drawn again */
+function redraw(where, draw) {
+  const held = document.activeElement && document.activeElement.dataset.k;
+  $(where).replaceWith(draw());
+  drawn = of();
+  shelf.focusOn(held);
+}
+const of = () => [got.seen, dayOf(got.now), day, JSON.stringify([filter, chosen, got.read]), Shell.phone()].join('|');
 
 /* ---------- one problem ---------- */
 
-function read(id, from) {
-  reading = { id, from: from || (reading && reading.from) || 'problem:' + id, open: {} };
-  render();
-  $('#detail .dx').focus({ preventScroll: true });
-}
-function shut() {
-  const { from } = reading;
-  reading = null;
-  render();
-  if (asked('problem') && !Shell.left()) Shell.move(base(), () => {}, { instead: true });
-  const again = from && document.querySelector(`[data-k="${CSS.escape(from)}"]`);
-  if (again) again.focus({ preventScroll: true });
-}
-function way(key, text, href, first) {
+function way(key, text, href) {
   const a = keyed('d:' + key, el('a', 'go', whole(text)));
   a.href = href;
   a.addEventListener('click', e => {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;                 // a new tab is the browser's
     e.preventDefault();
-    if (first) first();
-    Shell.visit(href);
+    shelf.visit(href, 'd:' + key);
   });
   return a;
 }
-/* a task that is begun has a receipt; one that is not is found on Tasks, which has no address for one task */
+/* a task that is begun has a receipt; one that is not has its own screen on Tasks */
 const taskWay = f => f.stands === 'done' || f.stands === 'doing' ? way('fix:' + f.id, `See the proof of ${f.id}`, 'proof?task=' + encodeURIComponent(f.id))
-  : way('fix:' + f.id, `See the task ${f.id}`, 'tasks', () => { filter.story = f.id; });
+  : way('fix:' + f.id, `See the task ${f.id}`, 'tasks?task=' + encodeURIComponent(f.id));
 
 /* what is on the list waits there: the words of the list are its own, and not a promise */
 function untaken(p) {
@@ -223,102 +180,105 @@ function untaken(p) {
   return out;
 }
 
-function sheet() {
-  const root = $('#detail');
-  if (reading && !view.all.some(p => p.id === reading.id)) reading.gone = true;
-  if (!reading && root.hidden) return;
-  const same = !root.hidden && root.dataset.id === (reading ? reading.id : ''), scrolled = root.scrollTop;
-  root.dataset.id = reading ? reading.id : '';
-  root.textContent = '';
-  root.hidden = !reading;
-  root.classList.toggle('slip', !!reading);
-  Shell.over(reading && shut, reading && addressOf(reading.id));
-  if (!reading) return;
-  root.setAttribute('aria-label', 'Problem');
-  const top = el('div', 'dtop'), p = view.all.find(x => x.id === reading.id);
-  top.append(keyed('d:back', button('dx', 'Back to the problems', shut)));
-  root.append(top);
-  if (!p) { root.append(el('p', 'mut', 'This problem is not on record. It may have been given to a task since.')); return; }
-  const [name, level] = L.STANDS[p.state], e = p.entry;
-  root.append(el('span', 'bd ' + ({ gap: 'failed', good: 'done', open: 'running' }[level] || ''), name), el('h2', '', whole(plain(p.title))), ...(p.task ? [el('p', 'mut', whole(p.task))] : []),
-    el('p', 'trust', whole(L.says(p, got.read, got.now))), ...(cure(p) ? [el('p', 'words', whole(begun(cure(p)) + '.'))] : []));
-  if (p.fix) root.append(taskWay(p.fix));
-  const on = el('div', 'days1'), ends = el('p', 'dates');
-  ends.append(words('', short(view.time[0])), words('', short(view.time[view.time.length - 1])));
-  on.append(strip(p.strip), ends, key(p.strip));
-  root.append(el('h3', '', 'When it was seen'), el('p', 'mut', L.when(p, got.now) + '.'), on);
-  if (p.state === 'open' && !p.fix && p.task) root.append(el('h3', '', 'It has no task yet'), ...untaken(p));
-  if (e && e.newest) root.append(el('h3', '', `What a session wrote last${e.newest.day ? ', on ' + short(e.newest.day) : ''}`), el('p', 'words', whole(e.newest.text)));
-  else if (e && e.brief) root.append(el('h3', '', 'What a session found'), el('p', 'words', whole(e.brief)));
-  const ul = el('ul', 'record');
-  for (const c of p.causes) {
-    const li = el('li');
-    li.append(words('', c.name), words('sub', [c.count > 1 && `${c.count} different ones`, `on ${count(c.days, 'day')}`, `last ${short(c.last)}`].filter(Boolean).join(' · ')));
-    ul.append(li);
+/* what stands behind each press */
+function part(id, p, mine) {
+  const e = p.entry, text = (title, ...more) => [el('h3', '', title), ...more];
+  if (id === 'fix') return [...(p.fix ? [el('p', 'words', whole(begun(plain(p.fix.title)) + '.')), taskWay(p.fix)] : p.state === 'open' && p.task ? untaken(p) : []),
+    ...(p.before.length ? text(p.before.length > 1 ? 'The fixes that did not hold' : 'The fix that did not hold', ...p.before.map(b => taskWay({ id: b.id, stands: 'done' }))) : [])];
+  if (id === 'raised') {
+    const ul = el('ul', 'record');
+    for (const c of p.causes) {
+      const li = el('li');
+      li.append(words('', c.name), words('sub', [c.count > 1 && `${c.count} different ones`, `on ${count(c.days, 'day')}`, `last ${short(c.last)}`].filter(Boolean).join(' · ')));
+      ul.append(li);
+    }
+    return [ul];
   }
-  root.append(el('h3', '', 'What raised it'), ul);
-  if (p.before.length) root.append(el('h3', '', p.before.length > 1 ? 'The fixes that did not hold' : 'The fix that did not hold'), ...p.before.map(b => taskWay({ id: b.id, stands: 'done' })));
-  if (e && (e.what || e.notes.length)) {
-    const all = reading.open.words, b = keyed('d:words', button('rest', all ? 'Hide the sessions’ own words' : 'Read the sessions’ own words', () => { reading.open.words = !all; render(); }));
-    b.setAttribute('aria-expanded', !!all);
-    root.append(b);
-    if (all && e.what) root.append(el('h3', '', 'What was found'), el('p', 'words', whole(begun(e.what))));
-    if (all && e.notes.length) {
-      const notes = el('ul', 'notes');
-      for (const n of e.notes) notes.append(el('li', '', whole(n)));
-      root.append(el('h3', '', 'Written since, the newest first'), notes);
+  const out = e.newest ? text(`The last of it${e.newest.day ? ', on ' + short(e.newest.day) : ''}`, el('p', 'words', whole(e.newest.text))) : e.brief ? [el('p', 'words', whole(e.brief))] : [];
+  if (e.what && e.what !== e.brief) out.push(...text('What was found', el('p', 'words', whole(begun(e.what)))));
+  if (e.notes.length) {
+    const all = mine.parts.notes || e.notes.length <= 3, notes = el('ul', 'notes');
+    for (const n of all ? e.notes : e.notes.slice(0, 2)) notes.append(el('li', '', whole(n)));
+    out.push(...text('Written since, the newest first', notes));
+    if (e.notes.length > 3) {
+      const b = keyed('d:words', button('rest', all ? 'Show fewer' : `Show all ${e.notes.length}`, () => { mine.parts.notes = !all; shelf.redraw(); }));
+      b.setAttribute('aria-expanded', !!all);
+      out.push(b);
     }
   }
-  root.scrollTop = same ? scrolled : 0;
+  return out;
 }
+const problem = mine => view && view.all.find(x => x.id === mine.id);
+/* on which days it was seen, and when a fix went out: whether it still comes is seen there at once */
+function picture(mine) {
+  const p = problem(mine), on = el('div', 'days1'), ends = el('p', 'dates');
+  ends.append(words('', short(view.time[0])), words('', short(view.time[view.time.length - 1])));
+  on.append(strip(p.strip), ends, key(p.strip));
+  return on;
+}
+const shelf = Screen.shelf({
+  kind: 'Problem', out: 'Back to the problems', own, address: addressOf, home: base, picture, page: () => render(),
+  order(mine) { const list = view ? view.groups.flatMap(g => g.list) : []; return (list.some(x => x.id === mine.id) ? list : view ? view.all : []).map(x => x.id); },
+  name: id => plain(view.all.find(x => x.id === id).title),
+  say(mine) { const p = problem(mine); return p && L.one(p, got.read, got.now); },
+  fill: (id, mine) => part(id, problem(mine), mine),
+  error: () => view && 'This problem is not on record. It may have been given to a task since.',
+});
 
 /* ---------- reading and drawing ---------- */
 
+const titled = () => Shell.title(['Alerts', day && Shell.dateOf(day)].filter(Boolean).join(', '));
 function draw() {
-  const day = param(), v = view = L.view(got, filter, day);
+  day = param();
+  const v = view = L.view(got, filter, day);
   Shell.headline(whole(v.headline.replace(/(\d) (?=[a-z])/g, '$1\u00a0')), v.subLine);
   Shell.away(!!day);
   Shell.drawNight(day, { earlier: v.earlier, later: v.later || day, label: 'Every day', today: day && 'Every day', unit: 'day' });
-  Shell.title(['Alerts', day && Shell.dateOf(day)].filter(Boolean).join(', '));
+  titled();
   if (v.all.length) filters.draw(v, 'Every problem'); else filters.hide();
-  const grid = el('div', 'grid');
+  const grid = el('div', 'grid'), beside = el('div', 'albeside');
   if (v.warn) { const w = el('p', 'p warn1', v.warn); grid.append(w); }
-  if (!day && v.all.length) grid.append(stand(), chart());
-  if (v.sessions.length) grid.append(problems(day));
+  if (v.sessions.length) grid.append(problems());
   else grid.append(el('p', 'none', v.filtered ? 'No problem fits what is chosen.' : day ? 'Another day, or every day, is one tap away.' : 'What the next readings find will stand here.'));
-  const quiet = !v.filtered && noise(day);
-  if (quiet) grid.append(quiet);
+  if (!day && v.all.length) beside.append(chart());
+  if (!v.filtered && v.quiet) beside.append(noise());
+  if (beside.children.length) grid.append(beside);
   $('#page').replaceChildren(grid);
-  sheet();
+  drawn = of();
+  shelf.sheet();
 }
 
 function render() {
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
-  if (got) draw();
+  if (got) draw(); else shelf.sheet();
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
 
 function leave() {
   reads++;
-  view = reading = picked = null;
-  $('#detail').classList.remove('slip');
+  view = picked = null;
+  shelf.leave();
   tip(null);
 }
 
 function open(was) {
+  const stood = view, id = own();
   leave();
-  Object.assign(chosen, { more: was && was.more ? { ...was.more } : {} });
-  if (got) render();
+  const { open: left, row: from, ...rest } = was || {};
+  Object.assign(chosen, fresh(), rest);
+  const same = got && stood && day === param() && drawn === of();
+  day = param();
+  if (same) { view = stood; Shell.away(!!day); titled(); shelf.sheet(); }       // it lies there as it was drawn
+  else if (got) render();
   else {
     $('#page').textContent = '';
-    Shell.drawNight(param(), { label: 'Every day', unit: 'day' });
+    Shell.drawNight(day, { label: 'Every day', unit: 'day' });
     Shell.waiting();
   }
-  const id = asked('problem'), show = () => id && got && asked('problem') === id && !reading && read(id);
-  show();
-  return load().then(show);
+  if (!id) { shelf.focusOn(from); return load(); }
+  return Promise.all([shelf.again({ ...(left && left.id === id ? left : { id }), ...(from && { link: from }) }), load()]);
 }
 
 async function load() {
@@ -341,13 +301,14 @@ async function load() {
 
 Shell.page('alerts', {
   open,
-  close: leave,
-  changed: () => { chosen.more = {}; render(); },
+  close() { leave(); drawn = null; },
+  changed: () => { Object.assign(chosen, { more: {}, folds: {} }); render(); },
   tick: load,
+  key: e => Screen.key(e),
   night(way) {
     const to = way === 'today' || (way === 'later' && !view.later) ? null : view && view[way];
     Shell.visit('alerts' + (to ? '?day=' + to : ''));
   },
-  kept: () => ({ more: { ...chosen.more } }),
+  kept: how => ({ more: { ...chosen.more }, folds: { ...chosen.folds }, found: chosen.found, ...shelf.kept(how) }),
 });
 })();

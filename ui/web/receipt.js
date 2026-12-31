@@ -78,12 +78,14 @@ function of({ now, open, render, known, read, visit = address => Shell.visit(add
     },
   };
 
+  /* one check: what its answer means, then what is on record of it */
+  const check = (r, k) => [el('p', 'words', L.cell(k, r.checks[k], now).long), ...EVIDENCE[k](r)];
   /* what is wrong stands first, the others in the order of the list */
   function checks(r) {
     return Object.keys(L.CHECKS).sort((a, b) => (r.checks[b].level === 'gap') - (r.checks[a].level === 'gap')).map(k => {
       const c = L.cell(k, r.checks[k], now), box = el('section', 'proof ' + c.level), head = el('h3');
       head.append(mark(c.level), words('', L.CHECKS[k]), el('b', '', c.short));
-      box.append(head, el('p', 'words', c.long), ...EVIDENCE[k](r));
+      box.append(head, ...check(r, k));
       return box;
     });
   }
@@ -114,7 +116,7 @@ function of({ now, open, render, known, read, visit = address => Shell.visit(add
     return [el('h3', '', r.status === 'done' ? 'What it had to do' : 'What it has to do'), ...some('asked', r.criteria, few, line), ...(r.more_criteria && (open.asked || r.criteria.length <= few) ? [el('p', 'mut', `Its card has ${r.more_criteria} more.`)] : [])];
   }
 
-  return { way, some, line, checks, total, made, asked };
+  return { way, some, line, check, checks, total, made, asked };
 }
 
 const api = { of, whole };

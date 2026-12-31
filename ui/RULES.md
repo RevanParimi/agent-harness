@@ -50,7 +50,7 @@
 - **Nights read since the app was opened stay in its memory** (12 at most, gone when it is shut): with no connection the arrows
   and Back still show them. A night never read is not gone to: the one on screen stays, and the line says why (the Tonight tab asks the page first: `stays`).
 - **What a page opens is over the page on a phone**, never a panel that pushes it down. **One session, receipt, problem or other record
-  fills the screen** (`#detail.whole`, `.slip`), its way back at the foot; what one chooses from (the filter, the night's tasks, one planned task,
+  fills the screen** (`#detail.whole`, `.screen`, `.slip`), its way back at the foot; what one chooses from (the filter, the night's tasks, one planned task,
   the questions) stays a sheet, with the page still to be seen above it.
 - **Tables on a phone are cards** (tests: `tests/test_ui_phone_pages.py`): the name over the whole width and not cut by the page (this track's own rows are shortened by `estimates.py`, as they are whole descriptions), its figures under it, each with its
   own label. Where a real `table` is drawn as cards its parts carry their roles, so that a screen reader still finds a table. A matrix of
@@ -501,6 +501,7 @@ cannot be read is said, never shown as an empty plan. It is main's copy, read fr
 - **Three lists**: open, set aside, done, each with its count under the filter. With nothing in the one on screen, the page names the one that has a match.
 - **The filter** is the shared bar with two groups of its own (Priority, Lane), which no other page offers. A task chosen on another page comes along, to the list it is in.
 - **Done** has first what failed its check in the live app, then the file's order: the file does not say when each was finished in a form that can be sorted. Trends does, from the log.
+- **A page of a list and its records takes `Screen.shelf`** (EASE-7; Proof and Alerts): it holds what is open, reads it, and does the way out, Back, the arrows, the focus and "cannot be read". The page gives its address, its order, `say` (what stands there at once) and `fill` (one part). Tasks and Sessions came before it and have their own copy of the same.
 - **One task has a screen of its own** (`screenlogic.js`, `screen.js`; tests `tests/test_ui_screen_page.py`), at its own address (`tasks?task=WEB-1`): a reload and a shared link open it again, and the browser's Back shuts it, on a computer too.
   - **At once:** its state, name, one sentence on where it stands, one on what it waits for or what comes next (in the colour of "needs you" when it is the owner's), and its five steps. A sentence is the first of its text, 24 words at most and then "…"; the whole stands behind a press.
   - **Behind a press, one part open at a time:** its story, your decisions, its proof, its sessions and tokens, what waits for it, its history. On a computer it stands beside the rows, and none of them moves; on a phone, or in a window under 1000 px, it unfolds under its row. Each row says what is in it; one with nothing in it says that and does not open. Any fact is two presses away at most.
@@ -545,11 +546,12 @@ proofs the push gate keeps (`runs/proofs`), the reviewers' own files, and the lo
 
 ## What the page says (`web/prooflogic.js`, `web/proof.js`; tests `tests/test_ui_proof_page.py`, `tests/test_ui_proof_browser.py`)
 - **"A gap in its proof" is not "it is broken"**: the page never says a change is right or wrong, only what is on record of it. So never "nothing is wrong": "no gap so far", or what makes the record thin.
-- **What has a gap stands first**, with where its fault went; under a filter the list alone says it. In one receipt the check with the gap stands first too, the others in the order of the list.
+- **What has a gap stands first**, with where its fault went (`gapLine`, one sentence); three of them, the rest after a press; under a filter the list alone says it. In one receipt the check with the gap stands first too, the others in the order of the list.
+- **The receipts are folded by the week they were finished in** (EASE-7; `weeks`, Monday to Sunday, by the harness's own time): a week is one row that says how many, how many have a gap, still wait or have a thin record, and draws it. The newest stands open with six; what is not finished yet has a row of its own, before all weeks. Six weeks, the older ones after a press. Under a filter that leaves twelve or fewer nothing is folded. What was unfolded stays so on Back.
 - **A receipt's evidence is drawn by `receipt.js`**, here and on a task's own screen, so the two cannot differ.
-- **The four checks** over what is finished: a bar each and its parts in words, adding up to all of them. Colour is by how it came out (green, grey for "not needed", striped for "to come", red); each also has a mark and a word. A press on one lists its receipts (two answers of one check: either; of two checks: both); it stands among the filters once it is chosen. The other answers of that check stay, so that one can be added. A phone shows the worst of each (a gap, then what is to come, then what is thin) until all is asked for.
-- **On a phone and a tablet** each mark carries its check's name, as there are no column heads.
-- **Every open receipt has its address** (`proof?task=WEB-41`; Tasks leads to it), also after a reload. From one receipt to the next Back leads to the first, and from Cost or a session back to the receipt; shutting it leads to the list at once (`shell.js`, `over` with an address). It opens beside the page, in a phone's sheet.
+- **The four checks** over what is finished: a bar each and its parts in words, adding up to all of them. Colour is by how it came out (green, grey for "not needed", striped for "to come", red); each also has a mark and a word. A press on one lists its receipts (two answers of one check: either; of two checks: both); it stands among the filters once it is chosen. The other answers of that check stay, so that one can be added. At first the bars and the worst of each (a gap, then what is to come, then what is thin); every answer after a press. On a phone all of it is one row under the receipts.
+- **A mark in the list has no word beside it:** the opened receipt says it (`one`: the first four of its parts are the checks, each with its mark and its answer). The word is still there for a screen reader, and under the mouse. On a computer the columns have heads; on a phone and a tablet one line says the order of the four.
+- **One receipt has a screen of its own** (`proof?task=WEB-41`; `Screen.shelf`), over the list, also after a reload and from Tasks. At once: what is wrong or missing, in one sentence, and where it went. One part open at a time, and it stays open in the next receipt. The arrows go through the gaps when it was opened from there, else through the list. From one receipt to the next, to Cost or to a session: Back leads to the one before, with its part open.
 - **A file counts once for each commit** that changed it, so the sums are of changes, not of files.
 - **Left:** "What was done last" can open in the middle of a story. Taking the newest "Built ..." line of any session was tried and let a part stand for the whole (the second review, 24 Dec). GitHub's own test run and the deploy are not in any of the five records. This track's own tasks are not in the planning file, so have no receipt.
 
@@ -624,9 +626,14 @@ What broke in production, and is it fixed. All read-only, from the daily triage'
 ## What the page says (`web/alertlogic.js`, `web/alerts.js`; tests `tests/test_ui_alerts_page.py`, `tests/test_ui_alerts_browser.py`)
 - **No task** is said in the first line, in the sum and on the problem: nobody takes it up until it gets one.
 - **The sum** says first what is not in order, and "fixed" only of what is proven. A quiet problem is "not fixed, but not seen lately": silence is no fix.
+- **What still comes stands open, the rest is one row with its count** (EASE-7; `OPEN`): nobody looked, came back, not fixed and still seen. A press unfolds a row. Under a filter, on a day, or with one state only, all stand open. The bar over them is the sum; there is no second list of the same counts.
 - **The order:** nobody looked, came back, not fixed and still seen, not fixed but quiet, not fixed and not to be told (only the app's own list named it), being fixed, its fix made but not out yet, out but not proven, fixed, closed. The first line, the sum and the list name the same states. In each, the one seen on most days first.
 - **The strip** of a problem is the last 28 days: seen, only noted by a session (an outline), read and not seen, not read (striped), and a line on the day each of its fixes went out.
 - **The bars** are problems seen that day, not errors: the new ones on top. A day with no reading is striped, never zero.
+- **In the list of a phone** the strip is left out: the opened problem has it, with its days. The chart of the days and what is no fault are one row each there.
+- **What is no fault** is one row: how many kinds, and how many of them are checks that still do not pass.
+- **One problem has a screen of its own** (`Screen.shelf`; `alertlogic.one`): is it fixed, in one sentence, and why it can be said; its strip; and three parts: its fix or how to have one, what a session wrote, what raised it.
+- **A search says where it found something** that the row does not show (`hit`).
 - **One problem** (`alerts?problem=B-20`) and **one day** (`alerts?day=2027-03-10`) have an address.
 - **A warning** stands when the reading is switched off, failed or late: what broke since is then not on the page.
 - **The filter**: Fixed?, Seen lately? and search. What another page chose waits.

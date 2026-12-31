@@ -86,6 +86,7 @@ const base = process.argv[1], out = {}, errors = [];
   const text = async (p, s) => (await p.locator(s + ':visible').count()) ? clean(await p.locator(s + ':visible').first().innerText()) : '';
   const texts = async (p, s) => (await p.locator(s).evaluateAll(all => all.map(e => e.innerText))).map(clean);
   const click = async (p, s) => { await p.locator(s).first().click(); await ready(p); };
+  const focus = p => p.evaluate(() => document.activeElement.dataset.k);
   const at = p => new URL(p.url()).pathname.slice(1) + new URL(p.url()).search;
   const fits = p => p.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, ...[...document.querySelectorAll('#page .p')].filter(e => [...e.querySelectorAll('*')].some(x => x.getClientRects().length && x.getBoundingClientRect().right > e.getBoundingClientRect().right + 1)).map(e => e.id)]);
   const bar = (p, i) => p.locator('#found .bars').evaluate((e, i) => { const r = e.children[i].getBoundingClientRect(); return [(r.left + r.right) / 2, r.bottom - 6]; }, i);
@@ -93,51 +94,77 @@ const base = process.argv[1], out = {}, errors = [];
   // 1. a computer, every day
   let p = await open('alerts');
   out.head = [await text(p, 'h1'), await text(p, '#sub'), await p.title(), await texts(p, '.fbtn:visible'), await p.locator('.range:visible').count()];
-  out.stand = await texts(p, '#stand li');
   // what is drawn is what is written: the parts of the bar, and the height of each day
-  out.meter = await p.locator('#stand .meter').evaluate(m => [...m.children].map(i => [i.className, +(i.getBoundingClientRect().width / m.getBoundingClientRect().width).toFixed(2)]));
+  out.meter = await p.locator('#problems .meter').evaluate(m => [...m.children].map(i => [i.className, +(i.getBoundingClientRect().width / m.getBoundingClientRect().width).toFixed(2)]));
   out.bars = await p.locator('#found .bars').evaluate(b => { const h = b.getBoundingClientRect().height; return [...b.children].map(x => [x.className.includes('nil'), ...['fresh', 'known'].map(c => { const i = x.querySelector('.' + c); return i ? +(i.getBoundingClientRect().height / h).toFixed(2) : 0; })]); });
   out.axis = await texts(p, '#found .axis span');
-  out.groups = await texts(p, '.agroup h3');
-  out.rows = await p.locator('.agroup').evaluateAll(all => all.map(g => g.querySelectorAll('.tk').length));
-  const strip = id => p.locator(`[data-k="problem:${id}"] .strip i`).evaluateAll(all => all.map(i => i.className).join(' '));
-  out.strips = [await strip('B-1'), await strip('WEB-3')];
-  out.row = await text(p, '[data-k="problem:B-1"]');
-  out.html = [await p.locator('#problems b b, #problems .name b').count(), (await text(p, '[data-k="problem:B-27"] .name')).slice(0, 26)];
+  const groups = async p => (await p.locator('.agroup').evaluateAll(all => all.map(g => [g.querySelector('.fold').innerText, g.querySelector('.fold button').getAttribute('aria-expanded'), g.querySelectorAll('.tk').length]))).map(([t, ...x]) => [clean(t), ...x]);
+  out.groups = await groups(p);
+  out.html = [await p.locator('#problems .name b').count(), (await text(p, '[data-k="problem:B-26"] .name')).slice(0, 26)];
   await click(p, '[data-k="more:coming"]');
-  out.more = await p.locator('.agroup').nth(1).locator('.tk').count();
-  out.noise = [await p.locator('#nofault .al.flat').count(), await p.locator('#nofault button').count(), await text(p, '#nofault .mut')];
+  out.more = [await p.locator('.agroup').nth(1).locator('.tk').count()];
+  const strip = id => p.locator(`[data-k="problem:${id}"] .strip i`).evaluateAll(all => all.map(i => i.className).join(' '));
+  // a press unfolds a group under its row, which keeps the focus; another shuts it
+  await click(p, '[data-k="group:out"]');
+  out.fold = [(await groups(p))[4], await focus(p)];
+  await click(p, '[data-k="group:fixed"]');
+  out.fold.push(await text(p, '.agroup:last-of-type .mut'));
+  await click(p, '[data-k="group:fixed"]');
+  await click(p, '[data-k="group:quiet"]');
+  await click(p, '[data-k="group:new"]');
+  out.fold.push((await groups(p)).map(g => g[1]).join(' '));
+  out.strips = [await strip('B-1'), await strip('WEB-3')];
+  out.row = [await text(p, '[data-k="problem:B-1"]'), await text(p, '[data-k="problem:WEB-3"] .sub')];
+  out.noise = [await text(p, '#nofault'), await p.locator('#nofault .al.flat').count()];
+  await click(p, '[data-k=noise]');
+  out.noise.push(await p.locator('#nofault .al.flat').count(), await p.locator('#nofault .al button').count());
   out.raw = (await p.locator('body').innerText()).includes('SECRET_ROW');
   out.fits = [await fits(p)];
 
   // 2. one problem, by the keyboard; its address, its notes, and the way back
   await p.locator('[data-k="problem:B-5"]').focus();
   await p.keyboard.press('Enter'); await ready(p);
-  out.one = [at(p), await text(p, '#detail .bd'), await text(p, '#detail h2'), await text(p, '#detail .trust'), await texts(p, '#detail h3')];
-  const ps = await texts(p, '#detail>p');
-  out.untaken = [ps[ps.length - 1], ...ps.slice(-4, -1)];
-  out.notes = [await p.locator('#detail>.notes li').count(), await text(p, '[data-k="d:words"]')];
-  await click(p, '[data-k="d:words"]');
-  out.notes.push(await p.locator('#detail>.notes li').count(), await p.evaluate(() => document.activeElement.dataset.k));
+  const parts = async p => (await texts(p, '#detail .srow'));
+  const press = async (p, id) => { await click(p, `[data-k="part:${id}"]`); return clean(await p.locator('#detail .sbody').innerText()); };
+  out.one = [at(p), await text(p, '#detail .bd'), await text(p, '#detail h2'), await text(p, '#detail .snow'), await text(p, '#detail .snext'), await parts(p), await p.title(), await p.locator('#detail .strip i').count(), await text(p, '#detail .dtop')];
+  out.untaken = await press(p, 'fix');
+  out.found = await press(p, 'found');
+  out.open = [await p.locator('#detail [aria-expanded=true]').count(), await focus(p)];
   await p.keyboard.press('Escape'); await ready(p);
-  out.shut = [at(p), await p.evaluate(() => document.activeElement.dataset.k)];
+  out.shut = [at(p), await focus(p), (await groups(p)).map(g => g[1]).join(' ')];
   await click(p, '[data-k="problem:WEB-3"]');
-  out.fix = [await text(p, '#detail .trust'), await text(p, '#detail .go'), await p.locator('#detail .strip .out').count()];
-  out.named = [await text(p, '#detail h2'), await text(p, '#detail .trust+.words'), (await texts(p, '[data-k="problem:WEB-3"] .sub'))[0]];
+  out.fix = [await text(p, '#detail .snow'), await text(p, '#detail .snext'), await p.locator('#detail .strip .out').count(), (await parts(p))[0]];
+  await press(p, 'fix');
   await click(p, '#detail .go');
-  out.proof = at(p);
+  await p.waitForSelector('#detail .snow');
+  out.proof = [at(p), await text(p, '#detail .dx')];
+  await click(p, '#detail .dx');
+  await p.waitForTimeout(200);
+  out.back = [at(p), await p.locator('#detail [aria-expanded=true]').count(), await focus(p)];
+  // the one after it and the one before, by arrow and by key, in the order of the list: one Back
+  await click(p, '[data-k="d:after"]');
+  out.turn = [at(p)];
+  await p.keyboard.press('ArrowLeft'); await ready(p); await p.keyboard.press('ArrowLeft'); await ready(p);
+  out.turn.push(at(p));
   await p.goBack(); await ready(p);
-  out.back = [at(p), await p.locator('#detail').isVisible()];
+  out.turn.push(at(p), await p.locator('#detail').isHidden());
+  // one with no task yet begun leads to its own screen on Tasks
   p = await open('alerts?problem=B-1');
+  await press(p, 'raised');
   out.direct = [await text(p, '#detail h2'), await texts(p, '#detail .record li')];
+  await click(p, '#detail .dx');
+  out.direct.push(at(p), await p.locator('#detail').isHidden());
   p = await open('alerts?problem=B-99');
   out.gone = await text(p, '#detail>.mut');
 
   // 3. the filter: from the sum, and from the search; it follows nobody to a day it does not fit
   p = await open('alerts');
-  await click(p, '[data-k="stand:out"]');
-  out.picked = [await text(p, 'h1'), await p.locator('.agroup .tk').count(), await p.locator('#nofault').count(), await p.locator('[data-k="stand:out"]').getAttribute('aria-pressed')];
-  await click(p, '[data-k="stand:out"]');
+  await p.evaluate(() => { Shell.filters.filter.stands = ['out']; }); await p.locator('.find').fill('title'); await ready(p);
+  out.picked = [await text(p, 'h1'), await groups(p), await p.locator('#nofault').count()];
+  await click(p, '.clear');
+  // what a search found by words that its row does not show
+  await p.locator('.find').fill('crashed'); await ready(p);
+  out.hit = [await text(p, 'h1'), await text(p, '[data-k="problem:B-1"] .hit')];
   await p.locator('.find').fill('zebra'); await ready(p);
   out.none = [await text(p, 'h1'), await text(p, '.none')];
   await click(p, '.clear');
@@ -147,7 +174,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.mouse.move(x, y);
   out.told = await text(p, '#found .told');
   await p.mouse.click(x, y); await ready(p);
-  out.day = [at(p), await text(p, 'h1'), await p.title(), await text(p, '#night'), await texts(p, '.agroup h3'), await p.locator('#nofault .al.flat').count(), await p.locator('#stand,#found').count()];
+  out.day = [at(p), await text(p, 'h1'), await p.title(), await text(p, '#night'), await texts(p, '.agroup h3'), await text(p, '#nofault'), await p.locator('#found').count(), (await groups(p)).map(g => g[1]).join(' ')];
   await click(p, '[data-k="problem:B-1"]');
   out.dayOne = at(p);
   await click(p, '#detail .dx');
@@ -161,15 +188,17 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 5. a phone and a tablet
   p = await open('alerts', 390, 844);
+  out.phoneFold = [await p.locator('#found .bars').count(), await p.locator('#problems .strip:visible').count(), await p.locator('#problems .skey:visible').count()];
   out.order = await p.locator('#page .p').evaluateAll(all => all.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map(e => e.id));
-  out.zero = await p.locator('#stand li:visible').count();
-  out.phoneRow = await text(p, '[data-k="problem:B-1"] .last');
-  await p.locator('#found').scrollIntoViewIfNeeded();
+  out.phoneRow = await text(p, '[data-k="problem:B-1"]');
+  await click(p, '[data-k=found]');
+  await p.evaluate(() => document.querySelector('#found .bars').scrollIntoView({ block: 'center' }));
   [x, y] = await bar(p, 1);
   await p.touchscreen.tap(x, y);
   out.tap = [at(p), await text(p, '[data-k="open:day"]')];
   out.fits.push(await fits(p));
-  await click(p, '[data-k="problem:B-27"]');
+  await click(p, '[data-k="problem:B-26"]');
+  out.whole = await p.locator('#detail').evaluate(d => { const r = d.getBoundingClientRect(); return [r.top, r.bottom === innerHeight, document.querySelector('#main').inert]; });
   out.fits.push(await p.locator('#detail').evaluate(d => [d.scrollWidth <= d.clientWidth]));
   // the way back stays over what runs under it, held sideways too
   p = await open('alerts?problem=B-1', 800, 290);
@@ -180,8 +209,6 @@ const base = process.argv[1], out = {}, errors = [];
   const changed = f => async r => { const got = await (await r.fetch()).json(); f(got); await r.fulfill({ contentType: 'application/json', body: JSON.stringify(got) }); };
   p = await open('alerts', 1440, 900, changed(g => { g.read.late = true; }));
   out.late = await text(p, '.warn1');
-  p = await open('alerts', 390, 844, changed(g => { g.problems = g.problems.filter(x => x.state === 'open'); }));
-  out.zero = [out.zero, await p.locator('#stand li:visible').count()];                  // a place with none is left out on a phone
   p = await open('alerts', 1440, 900, changed(g => { g.problems = []; g.noise = []; }));
   out.empty = [await text(p, 'h1'), await text(p, '.none'), await p.locator('.fbtn:visible').count()];
   p = await open('alerts', 1440, 900, r => r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"The daily reading of production cannot be read."}' }));
@@ -218,8 +245,7 @@ class Browser(unittest.TestCase):
         self.assertEqual((title, menus, hours), ("Harness · Alerts", ["Fixed?", "Seen lately?"], 0))
 
     def test_the_sum_and_the_days_are_drawn_as_they_are_counted(self):
-        self.assertEqual(self.got["stand"], ["Not looked at yet 1", "Not fixed none has a task, 9 seen lately 10", "Being fixed 1", "Fix out, not proven 1", "Fixed 1"])
-        for (level, wide), (want, n) in zip(self.got["meter"], (("gap", 1), ("gap", 10), ("open", 1), ("open", 1), ("good", 1)), strict=True):
+        for (level, wide), (want, n) in zip(self.got["meter"], (("gap", 1), ("gap", 9), ("gap", 1), ("open", 1), ("open", 1), ("good", 1)), strict=True):
             self.assertEqual(level, want)
             self.assertAlmostEqual(wide, n / 14, delta=.02)
         most = 10 * 1.08                                      # nine new and one known on the last day
@@ -230,53 +256,58 @@ class Browser(unittest.TestCase):
             self.assertAlmostEqual(got[1], fresh / most, delta=.02)
             self.assertAlmostEqual(got[2], known / most, delta=.02)
 
-    def test_the_list_goes_from_what_is_worst_and_shows_when_each_was_seen(self):
-        self.assertEqual(self.got["groups"], ["Nobody has looked at these yet 1", "Not fixed, and seen in the last 3 readings 9", "Not fixed, but not seen lately 1", "Being fixed 1", "The fix is out, but not proven yet 1", "Fixed 1"])
-        self.assertEqual(self.got["rows"], [1, 6, 1, 1, 1, 1])
-        self.assertEqual(self.got["more"], 9)
+    def test_what_still_comes_stands_open_and_the_rest_is_one_row_with_its_count(self):
+        self.assertEqual(self.got["groups"], [["Nobody has looked at these yet 1", "true", 1], ["Not fixed, and seen in the last 3 readings 9", "true", 6], ["Not fixed, but not seen lately 1", "false", 0],
+                                              ["Being fixed 1", "false", 0], ["The fix is out, but not proven yet 1", "false", 0], ["Fixed 1", "false", 0]])
+        self.assertEqual(self.got["more"], [9])
+        self.assertEqual(self.got["fold"], [["The fix is out, but not proven yet 1", "true", 1], "group:out", "Fixed means: its check in production passed, and 3 readings since did not see it again.", "false true true false true false"])
         self.assertEqual(self.got["strips"], ["not seen not seen noted none noted not seen seen", "not seen seen not not out none not not not not"])
-        self.assertEqual(self.got["row"], 'A cut answer reads as "all well" B-1 · Errors in the log of “menu”, and 1 more Last seen 10 Mar on 4 days')
+        self.assertEqual(self.got["row"], ['A cut answer reads as "all well" B-1 last 10 Mar', "WEB-3 · its task: Title of WEB-3"])
 
-    def test_what_is_no_fault_stands_apart(self):
-        self.assertEqual(self.got["noise"], [3, 1, "5 kinds"])
+    def test_what_is_no_fault_is_one_row(self):
+        self.assertEqual(self.got["noise"], ["Looked at, and no fix planned 5 kinds", 0, 5, 0])
 
     def test_stored_text_is_text_and_no_line_of_a_log_is_there(self):
-        self.assertEqual(self.got["html"], [0, "Fault 27 is <b>bold</b> in"])
+        self.assertEqual(self.got["html"], [0, "Fault 26 is <b>bold</b> in"])
         self.assertFalse(self.got["raw"])
 
     def test_one_problem_answers_whether_it_is_fixed(self):
-        address, state, title, says, parts = self.got["one"]
-        self.assertEqual((address, state, title), ("alerts?problem=B-5", "Not fixed", "The page opens slowly after a deploy"))
-        self.assertEqual(says, "It is not fixed. It stands on the list of findings, with no task of its own. The last 6 readings did not see it, which does not make it fixed.")
-        self.assertEqual(parts, ["When it was seen", "It has no task yet", "What a session wrote last, on 8 Mar", "What raised it"])
-        self.assertEqual(self.got["notes"], [0, "Read the sessions’ own words", 2, "d:words"])
-        self.assertEqual(self.got["untaken"], ["Still slow once.", "It starts when it gets one. To have it done, ask for it by its name, B-5.", "The list’s own condition for a task, as written:", "WEB-5 is built"])
-        self.assertEqual(self.got["shut"], ["alerts", "problem:B-5"])
-        self.assertEqual(self.got["direct"], ['A cut answer reads as "all well"', ["Errors in the log of “menu” on 4 days · last 10 Mar", "The job “menu” crashed on 1 day · last 9 Mar"]])
+        self.assertEqual(self.got["one"], ["alerts?problem=B-5", "Not fixed", "The page opens slowly after a deploy", "It is not fixed.", "It stands on the list of findings, with no task of its own. The last 6 readings did not see it, which does not make it fixed.",
+                                           ["It has no task yet How to have it done", "What a session wrote Last on 8 Mar", "What raised it Errors in the log of “menu”"], "Harness · The page opens slowly after a deploy", 10, "Back to the problems ‹ 11 of 14 ›"])
+        self.assertEqual(self.got["untaken"], "It starts when it gets one. To have it done, ask for it by its name, B-5. The list’s own condition for a task, as written: WEB-5 is built")
+        self.assertTrue(self.got["found"].startswith("The last of it, on 8 Mar Still slow once."), self.got["found"])
+        self.assertIn("Written since, the newest first", self.got["found"])
+        self.assertEqual(self.got["open"], [1, "part:found"])
+        self.assertEqual(self.got["shut"], ["alerts", "problem:B-5", "false true true false true false"])
+        self.assertEqual(self.got["direct"], ['A cut answer reads as "all well"', ["Errors in the log of “menu” on 4 days · last 10 Mar", "The job “menu” crashed on 1 day · last 9 Mar"], "alerts", True])
         self.assertEqual(self.got["gone"], "This problem is not on record. It may have been given to a task since.")
 
     def test_a_fix_leads_to_its_proof_and_back(self):
-        self.assertEqual(self.got["fix"], ["Its fix (WEB-3) went out on Fri 5 Mar. None of the 4 readings since saw it again. Its check in production is still to come.", "See the proof of WEB-3", 1])
-        self.assertEqual(self.got["named"], ["Errors in the log of “menu”", "Its task: Title of WEB-3.", "WEB-3 · its task: Title of WEB-3"])
-        self.assertEqual((self.got["proof"], self.got["back"]), ("proof?task=WEB-3", ["alerts?problem=WEB-3", True]))
+        self.assertEqual(self.got["fix"], ["Its fix (WEB-3) went out on Fri 5 Mar.", "None of the 4 readings since saw it again. Its check in production is still to come.", 1, "Its fix Title of WEB-3"])
+        self.assertEqual((self.got["proof"], self.got["back"]), (["proof?task=WEB-3", "Back to the problem"], ["alerts?problem=WEB-3", 1, "d:fix:WEB-3"]))
+
+    def test_the_arrows_go_through_the_list(self):
+        self.assertEqual(self.got["turn"], ["alerts?problem=WEB-8", "alerts?problem=B-6", "alerts", True])
 
     def test_the_filter(self):
-        self.assertEqual(self.got["picked"], ["1 of 14 problems matches.", 1, 0, "true"])
+        self.assertEqual(self.got["picked"], ["1 of 14 problems matches.", [["The fix is out, but not proven yet 1", "true", 1]], 0])
+        self.assertEqual(self.got["hit"], ["1 of 14 problems matches.", "The job “menu” crashed"])
         self.assertEqual(self.got["none"], ["No problem matches.", "No problem fits what is chosen."])
 
     def test_a_day_has_its_own_page(self):
         self.assertEqual(self.got["told"], "Tue 2 Mar: 4 problems seen, all for the first time.")
-        address, head, title, night, groups, noise, sums = self.got["day"]
+        address, head, title, night, groups, noise, sums, folds = self.got["day"]
         self.assertEqual((address, head, title, night), ("alerts?day=2027-03-02", "4 problems were seen on 2 March, all for the first time.", "Harness · Alerts, 2 March", "‹ Tue 2 March ›"))
-        self.assertEqual((len(groups), noise, sums), (4, 3, 0))
+        self.assertEqual((len(groups), noise, sums, folds), (4, "Looked at, and no fix planned 5 kinds", 0, "true true true true"))
         self.assertEqual((self.got["dayOne"], self.got["dayShut"]), ("alerts?day=2027-03-02&problem=B-1", "alerts?day=2027-03-02"))
         self.assertEqual(self.got["arrows"], ["alerts?day=2027-03-03", "alerts"])
         self.assertEqual(self.got["unreadDay"], ["Production was not read on 6 March.", "Another day, or every day, is one tap away."])
 
-    def test_a_phone_has_the_sum_then_the_problems_and_a_tap_reads_a_bar_out(self):
-        self.assertEqual(self.got["order"], ["stand", "problems", "found", "nofault"])
-        self.assertEqual((self.got["zero"], self.got["phoneRow"]), ([5, 1], "Last seen 10 Mar on 4 days"))
+    def test_a_phone_has_the_problems_first_and_a_tap_reads_a_bar_out(self):
+        self.assertEqual(self.got["order"], ["problems", "found", "nofault"])
+        self.assertEqual((self.got["phoneFold"], self.got["phoneRow"]), ([0, 0, 0], 'A cut answer reads as "all well" B-1 · last seen 10 Mar'))
         self.assertEqual(self.got["tap"], ["alerts", "See this day"])
+        self.assertEqual(self.got["whole"], [0, True, True])
 
     def test_the_way_back_is_never_painted_over(self):
         self.assertEqual(self.got["over"], [True, True])

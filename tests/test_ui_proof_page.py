@@ -170,5 +170,66 @@ class Lists(Page):
         self.assertEqual((self.view()["show"], self.view({"q": "nowhere"})["show"]), ("Show 7 receipts", "No receipt matches"))
 
 
+class Weeks(Page):
+    """The finished receipts, folded by week (EASE-7)."""
+    def weeks(self, rows):
+        return self.calls(["weeks", self.view(rows=rows)["seen"], NOW])[0]
+
+    def test_they_are_folded_by_the_week_they_were_finished_in_the_newest_first(self):
+        got = self.weeks([row("A", at="2027-03-08T00:00:00Z"), row("B", at="2027-03-07T18:31:00Z"), row("C", at="2027-03-07T18:29:00Z"), row("D", at="2027-02-24T10:00:00Z"), row("E", at="2026-12-31T10:00:00Z"),
+                          row("F", at=None), row("G", done=False), row("H", at="2027-02-22T10:00:00Z")])
+        self.assertEqual([(w["name"], self.ids(w["list"])) for w in got],
+                         [("Not finished yet", ["G"]), ("This week", ["A", "B"]), ("Last week", ["C"]), ("22 to 28 February", ["D", "H"]), ("28 December 2026 to 3 January", ["E"]), ("No day on record", ["F"])])       # Monday begins at midnight in India
+        self.assertEqual(len({w["key"] for w in got}), len(got))
+
+    def test_a_week_hides_no_gap_and_nothing_that_is_still_to_come(self):
+        got = self.weeks(ROWS)
+        self.assertEqual([(w["name"], w["says"]) for w in got], [("Not finished yet", "1 task"), ("This week", "4 finished · 1 with a gap · 1 still to come · 1 with a thin record"),
+                                                                ("28 December 2026 to 3 January", "1 finished · 1 with a gap"), ("No day on record", "1 finished · all on record")])
+        self.assertEqual(got[1]["bar"], [{"level": "gap", "count": 1}, {"level": "open", "count": 1}, {"level": "thin", "count": 1}, {"level": "good", "count": 1}])
+        self.assertEqual(sum(len(w["list"]) for w in got), len(ROWS))
+
+    def test_a_gap_is_told_in_a_line_with_where_its_fault_went(self):
+        def line(**more):
+            return self.calls(["gapLine", row("A", **more)])[0]
+        self.assertEqual(line(tests="missing"), "No test came with its code.")
+        self.assertEqual(line(live="failed", led_to=[{"id": "B-7", "done": False, "live": "unknown", "listed": True}]), "Its live check failed. It went to B-7 (in the backlog).")
+        self.assertEqual(line(live="failed", led_to=[{"id": "WEB-2", "done": True, "live": "waits"}, {"id": "B-7", "done": False, "live": "unknown", "listed": True}]),
+                         "Its live check failed. It went to WEB-2 (done but not yet seen working) and B-7 (in the backlog).")
+        self.assertEqual(line(live="failed", tests="missing"), "No test came with its code, and its live check failed. What was done about it is not on record.")
+
+
+class One(Page):
+    """What the opened receipt says at once and in the rows of its parts (EASE-7)."""
+    def one(self, r, **more):
+        whole = {"begun": True, "origin": "The owner: it jumps.", "criteria": ["a", "b"], "more_criteria": 1, "decided": ["Blue."], "made": {"whole": True, "by": "build", "at": NOW, "of": 1, "items": ["x"]}, "runs": [], **more}
+        return self.calls(["one", {**r, **whole}, NOW])[0]
+
+    def test_at_once_it_says_how_it_stands_and_where_the_fault_went(self):
+        got = self.one(row("WEB-1", live="failed", led_to=[{"id": "WEB-2", "done": True, "live": "seen"}]))
+        self.assertEqual((got["badge"], got["title"], got["facts"]), (["failed", "A gap in it"], "Title of WEB-1", "WEB-1 · P2 · Light · finished 9 Mar"))
+        self.assertEqual((got["now"], got["next"]), ("It has a gap: its live check failed.", "It went to WEB-2, which is done and seen working."))
+        got = self.one(row("WEB-3", push="waits", live="waits", tests="earlier", lane=None, at=None))
+        self.assertEqual((got["now"], got["next"], got["facts"]), ("No gap so far. Still to come: its push and its live check.", "The record is thin: its tests are proven only in part.", "WEB-3 · P2 · no day on record"))
+        self.assertEqual(self.one(row("WEB-6", done=False))["facts"], "WEB-6 · P2 · Light · not finished")
+
+    def test_the_four_marks_of_the_list_have_their_words_here_the_gap_first(self):
+        got = self.one(row("WEB-1", live="failed", tests="earlier", review="light"))["parts"]
+        self.assertEqual([(p["name"], p["says"], p.get("level")) for p in got[:4]], [("Seen live", "Failed", "gap"), ("Tests", "Proven in part", "thin"), ("Review", "Not needed", "na"), ("Pushed", "10 Mar", "good")])
+        self.assertTrue(all(not p["empty"] for p in got[:4]))
+
+    def test_each_other_part_says_what_is_in_it(self):
+        def rest(**more):
+            return [(p["id"], p["name"], p["says"], p["empty"]) for p in self.one(row("WEB-1"), **more)["parts"][4:]]
+        self.assertEqual(rest(), [("made", "What was done", "In its session’s words", False), ("asked", "What it had to do", "3 points, and where it came from", False),
+                                  ("runs", "Sessions and tokens", "2 sessions, 1.2M tokens", False), ("decided", "Your decisions", "1 on record", False)])
+        self.assertEqual(rest(made={"whole": False, "by": "build", "at": NOW, "of": 3, "items": ["x"]}, criteria=[], more_criteria=0, decided=[], tokens=None, sessions=0),
+                         [("made", "What was done last", "No session sums up the whole", False), ("asked", "What was asked", "Where it came from", False), ("runs", "Sessions and tokens", "None in the log", True), ("decided", "Your decisions", "None recorded", True)])
+        self.assertEqual(rest(made=None, criteria=[], more_criteria=0, origin=None, tokens=None)[:3],
+                         [("made", "What was done", "Not on record", True), ("asked", "What was asked", "Not on record", True), ("runs", "Sessions and tokens", "2 sessions, tokens not on record", False)])
+        self.assertEqual(self.one(row("WEB-6", done=False))["parts"][4]["name"], "What is done so far")
+        self.assertEqual(self.one(row("WEB-6", done=False))["parts"][5]["name"], "What it has to do")
+
+
 if __name__ == "__main__":
     unittest.main()

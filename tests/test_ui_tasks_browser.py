@@ -360,7 +360,7 @@ const base = process.argv[1], out = {}, errors = [];
     await stands(p);
     await press(p, 'proof');
     await click(p, '#detail .go[href^="proof"]');
-    await p.waitForSelector('#detail.slip h2'); await p.waitForTimeout(200);
+    await p.waitForSelector('#detail.screen .snow'); await p.waitForTimeout(200);
     out.proof.push(at(p), await text(p, '#detail .dx'));
     await back(); await ready(p);
     await p.waitForSelector('#detail .go[href^="proof"]');
