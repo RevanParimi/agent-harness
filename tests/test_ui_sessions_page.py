@@ -161,6 +161,8 @@ class Nights(Page):
         # what is left is counted in rows and in sessions
         got, _ = self.rows(*some, most=1)
         self.assertEqual((got["left"], got["older"]), (4, 4))
+        got, _ = self.rows(session("x", start="2027-03-10T16:00:00Z", story="WEB-3"), *some[:1], *some[2:3], most=1)
+        self.assertEqual((got["left"], got["older"]), (1, 2))
 
     def test_the_trials_of_a_day_are_one_row(self):
         trials = [session(f"t{n}", start=f"2027-03-10T1{n}:00:00Z", kind="bench", story=None, result=None, text=f"Trial {n}", peak=n * 1000) for n in (3, 2, 1)]

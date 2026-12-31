@@ -4,7 +4,7 @@
 - **One list of pages**, `pages.js`: name, question, icon, address. The menu, the phone's bar, the titles and the
   addresses come from it; `server.py` answers the same ids. A page becomes a link the day `ready: true` is set.
   Until then the menu names it under "Not built yet", as plain text with no icon: no entry leads nowhere. Its address says so.
-- **An address** is the page's id (`sessions`), Tonight's is the bare one; one session has its own (`sessions?session=<run or id>`). All are relative, because behind
+- **An address** is the page's id (`sessions`), Tonight's is the bare one; one session has its own (`sessions?session=<run or id>`), as a task has. All are relative, because behind
   code-server the app lives at `/proxy/<port>/`. Moving between pages keeps the app loaded; Back works; a click for
   a new tab is the browser's. Back returns to the same place on the page. The title names an earlier night.
 - **One filter** for the whole app (`Shell.filters`): it stays on from page to page and is drawn by the same bar. A
@@ -217,9 +217,8 @@ said of whether it is finished or out. The Estimate page takes the same column f
 - **An id is never broken** at its hyphen ("PR-" on one line, "24" on the next); the step after it may go to the next line. A title and its id stand whole in every row, whatever their length.
 - **On Cost, on a phone**, a name has the row's whole width and its three figures stand under it in columns: beside them a title took six lines.
 - **Inside a sentence** the title stands in quotes and is cut at 60 characters, at a word, when it has more than 70 (`Logic.quoted`); the id then opens the line under the headline. A title that was cut stands whole on
-  the same page: in the rows, and on one session at the head of what it did.
-- **One session's headline speaks of the session** ("“…”: this session grew to 287K"): another of the same task can have stayed within the budget. On a phone a headline with a title leaves
-  out what filled it, which the panel of that name says.
+  the same page, in the rows.
+- **One session's screen has its task's title whole and speaks of the session** ("This session grew to 287K"): another of the same task can have stayed within the budget.
 - **The search** finds a task by a word of its title too.
 - **The phone's filter chip** has the beginning of the title and the whole id. The "Clear" button has the id only.
 - **A question that a later summary of the same task closed** says "by this task"; one closed by another names that one, as does one of a chat, whose name others share.
@@ -314,20 +313,25 @@ A question's growth is given only when the calls of all questions add up to the 
 ## What the page says (`web/sessionlogic.js`, `web/sessions.js`; tests `tests/test_ui_sessions_page.py`, `tests/test_ui_sessions_browser.py`)
 - **Past the budget** is more than 200,000 tokens of context, counted unrounded. Red is that part, nothing else.
 - **The sizes** (under 100K, to 200K, to 300K, over) are bars and a filter in one. Their counts follow the other filters.
+- **One line a session** (EASE-6; `line`): when it began, its task by title (the id and the step under it), how it ended, and how high its context went. A chat is its first words, eleven at most. How it ended is a quiet word when that is "completed" or
+  "handed over", and a badge when it is more. What it did, its model, tokens, dollars and length are on its own screen, one press away or two; in the order "Most tokens" the figure is the tokens.
+- **A day's sessions of one task are one row** (`days`, `group`), where its newest stands, though a chat or another task ran between them; so are a day's bench trials. It says how many, how the last ended, and how many failed, were sent back or stopped for the owner, so that folding hides
+  nothing that went wrong; its size is the highest of them. A press opens them under it, each with the first words of what it did; twelve, then "Show all". Nothing is folded in the two orders of size, where one compares sessions, nor when one task alone is asked for.
+- **14 rows, then "Show more"**, which counts the sessions left, not the rows. The first answer of a visit has the words of the newest 60 and of every chat (`named_by_words`): a chat has no other name, and 14 rows can reach far back.
+- **On a phone "How big they grew" is one row** that opens the bars; shutting it takes its choice out of the filter.
 - **The bars in the list** share one scale of 500K; the few longer ones are drawn cut off at the right, with their figure beside them. In the
-  order "Highest context" the longest is the scale, for there it is what one compares.
-- **On a computer the figures stand in columns** under a heading row (highest context, tokens, dollars), aligned at the right. A session that a
-  usage-limit pause covered says "… of it paused" after its length.
+  order "Highest context" the longest is the scale, for there it is what one compares. A phone shows the figure alone. Past the budget it is red, and says so to a screen reader.
 - **A length** counts from the minute it began in to the minute it ended in, as Tonight does and as the times beside it say.
 - **A session over more than one day** names the day at every moment, and its questions stand under the day they were asked.
 - **A bar of the growth** says how much came in and which group brought the most of it, and only then the biggest single call.
 - **A Read, Edit or Write that took ten minutes** did not work that long: it reads "probably waiting", for the log does not say on what.
 - **Every night, or one**: the arrow left of "Every night" leads to the newest; right of the newest night comes every night again. On one
   night "Time" is not offered. The hours chosen on Tonight are not applied here, and are not shown as if they were.
-- **One session** answers in this order: how big and what filled most of it (the headline), what it did, how it grew, what filled it,
-  its tools, its biggest calls, its helpers, what it was told. "Most of it" is said from half on, otherwise "the largest part". Parts under
+- **One session has a screen of its own** (`Screen`, as a task has; `one`, `sections`), at its address, over the list. **At once:** how it ended, its task, who ran it and when, how big it grew and what filled most of it, and what it asked of the owner or else the first
+  sentence of what it did. **Behind a press, one part open at a time:** what it did, how it grew (with what filled it), its figures, its tools (with its biggest calls), what it was told, its helpers. "Most of it" is said from half on, otherwise "the largest part". Parts under
   1% are one line. A tool shows its own calls; the notes of the system are left out until asked for.
-- **The arrows** beside "All sessions" go through the list as it is filtered, in time, and stop at its ends.
+- **The arrows** (keys, swipe) go through the list as it is filtered, in time, and stop at its ends; ten steps are one Back, and the part that was open stays the open one. A helper opens over the session that started it, and Back leads there. Opened from another page, its way out leads back to that page.
+- **What was read stays readable** with no connection: the last 12 sessions opened are in the app's memory.
 - `haiku` has the colour `#B5762A`, checked beside Opus and Sonnet with the validator (worst pair 22.9 for colour-blind eyes, 8 needed).
 
 # The Cost page's data (`cost.py`; tests `tests/test_ui_cost.py`)

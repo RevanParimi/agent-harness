@@ -182,20 +182,16 @@ class Sessions(sessions_page.Page):
 
     def test_the_figures_are_said_of_the_session_never_of_its_task(self):
         for peak, says in ((150000, "stayed within the budget, at 150K."), (217000, "grew to 217K, 17K past the budget.")):       # two sessions of one task
-            self.assertEqual(self.call("one", sessions_page.detail(peak=peak, filled=[], title="The menu jumps"))["headline"], f"“The menu jumps”: this session {says}")
-        self.assertEqual(self.call("one", sessions_page.detail(peak=150000, filled=[], title=None, kind="manual"))["headline"], "WEB-41: this chat stayed within the budget, at 150K.")
-
-    def test_on_a_phone_a_titled_headline_leaves_what_filled_it_to_its_panel(self):
-        both = [self.call("one", sessions_page.detail(title="The menu jumps"), short)["headline"] for short in (False, True)]
-        self.assertEqual(both, ["“The menu jumps”: this session grew to 383K, 183K past the budget. The files it read filled most of it.",
-                                "“The menu jumps”: this session grew to 383K, 183K past the budget."])
+            got = self.call("one", sessions_page.detail(peak=peak, filled=[], title="The menu jumps"))
+            self.assertEqual((got["title"], got["now"]), ("The menu jumps", f"This session {says}"))
+        self.assertEqual(self.call("one", sessions_page.detail(peak=150000, filled=[], title=None, kind="manual"))["now"], "This chat stayed within the budget, at 150K.")
 
     def test_one_session_is_called_by_the_title_of_its_task(self):
-        say = lambda **more: self.call("one", sessions_page.detail(filled=[], **more))["headline"]  # noqa: E731
-        self.assertEqual(say(title="The menu jumps"), "“The menu jumps”: this session grew to 383K, 183K past the budget.")
-        self.assertEqual(say(title=LONG), "“The words that let an announcement change the menu are read …”: this session grew to 383K, 183K past the budget.")
-        self.assertEqual(say(title=None), "WEB-41: this session grew to 383K, 183K past the budget.")
-        self.assertEqual(say(title=None, story=None), "This session grew to 383K, 183K past the budget.")
+        say = lambda **more: [self.call("one", sessions_page.detail(filled=[], **more))[k] for k in ("title", "facts")]  # noqa: E731
+        self.assertEqual(say(title=LONG)[0], LONG)                            # it stands whole, and its id with its facts
+        self.assertTrue(say(title=LONG)[1].startswith("WEB-41 · Build · "))
+        self.assertEqual(say(title=None)[0], "WEB-41, build")
+        self.assertEqual(say(title=None, story=None)[0], "Task not recorded")
 
 
 class Cost(cost_page.Page):

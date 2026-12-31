@@ -15,6 +15,7 @@ let one = {}, data = null;                 // of that session: what is unfolded 
 let log = null, view = null;               // the list as read, and as filtered
 let reads = 0, ways = {}, lastRead = '';
 const known = new Map();
+let drawn = null;                          // of what the list on the page was drawn; null: it is not there
 let listNight = null;                      // the night the list was last on
 
 const param = name => new URLSearchParams(location.search).get(name);
@@ -77,13 +78,13 @@ function row(s, within) {
 /* several of one task: the row unfolds them under it */
 function folded(r) {
   const g = L.group(r.sessions), first = r.sessions[0], is = chosen.unfolded.includes(r.key), all = chosen.whole.includes(r.key), title = first.kind !== 'bench' && view.titles[first.story];
-  const b = keyed('fold:' + r.key, button('ses grp', null, () => { chosen.unfolded = is ? chosen.unfolded.filter(k => k !== r.key) : [...chosen.unfolded, r.key]; render(); }));
+  const b = keyed('fold:' + r.key, button('ses grp', null, () => { chosen.unfolded = is ? chosen.unfolded.filter(k => k !== r.key) : [...chosen.unfolded, r.key]; relist(); }));
   b.setAttribute('aria-expanded', is);
   fill(b, { ...g, story: first.story, start: first.start, name: el('strong', 'name' + (title ? ' tt' : ''), g.name || title || first.story), says: [title && first.story, g.says].filter(Boolean).join(' · ') });
   if (!is) return [b];
   const box = el('div', 'inside'), n = r.sessions.length, some = all || n <= MOST + 1 ? r.sessions : r.sessions.slice(0, MOST);
   box.append(...some.map(s => row(s, 'in')));
-  if (some.length < n) box.append(keyed('all:' + r.key, button('rest', `Show all ${n}`, () => { chosen.whole = [...chosen.whole, r.key]; render(); })));
+  if (some.length < n) box.append(keyed('all:' + r.key, button('rest', `Show all ${n}`, () => { chosen.whole = [...chosen.whole, r.key]; relist(); })));
   return [b, box];
 }
 
@@ -106,7 +107,7 @@ function sizes() {
     plot.append(b);
   }
   if (Shell.phone()) {                       // the list comes first there
-    const on = chosen.sizes || !!filter.size.length, b = keyed('sizes', button('srow', null, () => { chosen.sizes = !on; if (on) filter.size = []; render(); }));
+    const on = chosen.sizes || !!filter.size.length, b = keyed('sizes', button('srow', null, () => { chosen.sizes = !on; if (on && filter.size.length) { filter.size = []; changed(); } else relist('#sizes', sizes); }));
     b.setAttribute('aria-expanded', on);
     b.append(el('b', '', 'How big they grew'));
     box.append(b);
@@ -139,9 +140,21 @@ function list() {
     for (const r of group.rows) part.append(...(r.sessions.length > 1 ? folded(r) : [row(r.sessions[0], view.alone)]));
     box.append(part);
   }
-  if (left) box.append(keyed('more', button('all', `Show more: ${older.toLocaleString('en-US')} ${chosen.order === 'late' ? 'older' : 'left'}`, () => { chosen.shown += 2 * PAGE; render(); })));
+  if (left) box.append(keyed('more', button('all', `Show more: ${older.toLocaleString('en-US')} ${chosen.order === 'late' ? 'older' : 'left'}`, () => { chosen.shown += 2 * PAGE; relist(); })));
   return box;
 }
+
+/* what only unfolds: that part alone is drawn again, as the sums stay as they are */
+function relist(where = '#list', draw = list) {
+  const held = document.activeElement && document.activeElement.dataset.k;
+  $(where).replaceWith(draw());
+  drawn = of();
+  focusOn(held);
+}
+
+/* the list lies behind an open session as it was drawn: shutting that one draws it again only when it would be another */
+const of = () => [log.collected_at, log.brief, log.lost, night(), JSON.stringify([filter, chosen])].join('|');
+const titled = n => Shell.title(n ? `Sessions, night of ${Shell.dateOf(n)}` : 'Sessions');
 
 function drawList() {
   const n = night();
@@ -155,13 +168,14 @@ function drawList() {
   Shell.drawNight(n, { ...ways, label: 'Every night', today: n && 'Every night' });
   Shell.carry(n === log.tonight ? null : n);
   listNight = n;
-  Shell.title(n ? `Sessions, night of ${Shell.dateOf(n)}` : 'Sessions');
+  titled(n);
   if (view.all.length) filters.draw(view, n ? 'The whole night' : 'Every session'); else filters.hide();
   const grid = el('div', 'grid');
   if (instead) grid.append(instead);
   else if (view.all.length) grid.append(sizes(), list());
   else grid.append(el('p', 'none', 'Another night, or every night, is one tap away.'));
   $('#page').replaceChildren(grid);
+  drawn = of();
   sheet();
 }
 
@@ -516,15 +530,20 @@ function leave() {
   reads++;
   view = reading = null;
   Screen.clear();
-  lastRead = '';
   tip(null);
 }
 
 async function open(was) {
+  const stood = view;
   leave();
   const { open: left, row, ...rest } = was || {}, id = param('session'), mine = reads;
   Object.assign(chosen, rest);
-  if (log) render();
+  if (log && stood && drawn === of()) {
+    view = stood;
+    titled(listNight);
+    Shell.away(!!listNight);
+    sheet();
+  } else if (log) render();
   else {
     $('#page').textContent = '';
     if (id) Shell.headline('Reading the session…'); else { Shell.drawNight(night(), { label: 'Every night' }); Shell.waiting(); }
@@ -562,7 +581,7 @@ async function load() {
 Screen.turned(redraw);
 Shell.page('sessions', {
   open,
-  close: leave,
+  close() { leave(); drawn = null; },
   changed,
   tick: load,
   key: e => Screen.key(e),
