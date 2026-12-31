@@ -91,6 +91,10 @@
     return `${some(n, 'session')}${where}. ${over}.`;
   }
 
+  const scaleOf = (sessions, budget, order) => Math.max(budget * SCALE, ...(order === 'peak' ? sessions.map(s => s.peak || 0) : []));
+  /* the same view in another order: nothing is counted again */
+  const ordered = (v, budget, order) => ({ ...v, sessions: [...v.sessions].sort(ORDER[order] || ORDER.late), scale: scaleOf(v.sessions, budget, order) });
+
   /* it stopped for the owner, and that is over; one the log says nothing more about may still wait */
   const settled = s => !!s.asks && s.asks !== 'open';
 
@@ -126,7 +130,7 @@
       later: night ? nights.find(n => n > night) || null : null,
       // the scale of every bar in the list, whatever the filter; a bar longer than it is drawn as cut off
       // (except in the order of size itself, where the longest is what one looks for)
-      scale: Math.max(data.budget * SCALE, ...(order === 'peak' ? sessions.map(s => s.peak || 0) : [])),
+      scale: scaleOf(sessions, data.budget, order),
       sizes: facets.size.filter(o => o.key !== 'unknown' || o.count),
     };
     for (const [key] of SIZES) if (!v.sizes.some(o => o.key === key)) v.sizes.push({ key, on: false, count: 0 });
@@ -349,7 +353,7 @@
     return path ? [s.target.slice(s.target.lastIndexOf('/') + 1), s.target.slice(0, s.target.lastIndexOf('/'))] : [s.target || s.tool, null];
   }
 
-  const api = { cutName, quoted, wordsIn, line, brief, around, group, called, about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
+  const api = { cutName, quoted, wordsIn, line, brief, around, group, called, about, moment, told, toolLine, view, ordered, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SessionLogic = api;
 })(this);

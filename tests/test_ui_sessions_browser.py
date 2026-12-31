@@ -202,6 +202,9 @@ const base = process.argv[1], out = {}, errors = [];
   out.why = [await p.locator('[data-k="part:did"]').getAttribute('aria-expanded'), await text(p, '#did .points')];
   await p.goto(base + 'sessions?session=8-2'); await ready(p);
   await click(p, '[data-k="d:before"]'); out.why.push(await p.locator('#detail [aria-expanded=true]').count());
+  // a part one opened oneself is open in the next one too
+  await part(p, 'figures'); await click(p, '[data-k="d:before"]');
+  out.stays = [at(p) !== 'sessions?session=8-2', await p.locator('[data-k="part:figures"]').getAttribute('aria-expanded')];
 
   // 5. the arrows go through the list as filtered, in time, and take one step of the history together
   await p.goto(base + 'sessions'); await ready(p);
@@ -228,6 +231,13 @@ const base = process.argv[1], out = {}, errors = [];
   const behind = await text(p, 'h1');
   await click(p, dx);
   out.nightKept = [behind === out.night[1], at(p), await text(p, '#night')];
+  // a newer log that comes while a session is open draws the list behind it, still of that night
+  await click(p, ses);
+  await p.route('**/sessions.json*', async r => { const got = await (await r.fetch({ url: base + 'sessions.json' })).json(); await r.fulfill({ json: { ...got, collected_at: '2026-12-30T12:59:00Z' } }); });
+  await p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(400);
+  out.nightBehind = [/Log read Wed 18:29/.test(await p.locator('#sub').textContent()), (await p.locator('h1').textContent()) === out.night[1], await see(p, '#detail')];
+  await p.unroute('**/sessions.json*');
+  await click(p, dx); await p.waitForTimeout(150); out.nightBehind.push(at(p));
   await click(p, '#earlier');
   out.earlier = at(p);
   await click(p, '#later'); await click(p, '#later'); await click(p, '#later');
@@ -428,6 +438,7 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["why"][0], "true")
         self.assertIn("The filter deletes too much.", self.got["why"][1])
         self.assertEqual(self.got["why"][2], 0)
+        self.assertEqual(self.got["stays"], [True, "true"])
 
     def test_the_arrows_follow_the_filtered_list_and_one_back_leaves_them(self):
         self.assertEqual(self.got["found"], 11)                          # 1 and 10 to 19
@@ -441,6 +452,7 @@ class Browser(unittest.TestCase):
         self.assertIn("4 sessions on the night of 9 March.", head)
         self.assertEqual(links, ["./?night=2025-03-09", "sessions", "cost", "decisions?night=2025-03-09", "trends", "points", "estimate", "models", "record", "tasks", "proof", "health", "alerts", "rules"])
         self.assertEqual(self.got["nightKept"], [True, "sessions?night=2025-03-09", "‹ Night of 9 March ›"])
+        self.assertEqual(self.got["nightBehind"], [True, True, 1, "sessions?night=2025-03-09"])
         self.assertEqual(self.got["earlier"], "sessions?night=2025-03-08")
         self.assertEqual(self.got["every"], ["sessions", "‹ Every night ›", ["./", "sessions", "cost", "decisions", "trends", "points", "estimate", "models", "record", "tasks", "proof", "health", "alerts", "rules"]])
 

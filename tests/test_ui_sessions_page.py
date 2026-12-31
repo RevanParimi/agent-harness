@@ -116,6 +116,11 @@ class Choosing(Page):
         self.assertEqual(self.ids(data, order="peak"), ["c", "b", "a"])
         self.assertEqual(self.ids(data, order="tokens"), ["b", "c", "a"])
 
+    def test_another_order_of_the_same_view_is_the_view_in_that_order(self):
+        data = log(session("a", peak=830000, tokens=1), session("b", peak=50000, tokens=None), session("c", peak=None, tokens=7, start="2027-03-10T13:00:00Z"))
+        for order in ("peak", "tokens", "late"):
+            self.assertEqual(self.call("ordered", self.view(data, order="tokens" if order == "late" else "late"), 200000, order), self.view(data, order=order))
+
     def test_a_filter_does_not_change_the_scale_of_the_bars(self):
         data = log(session("a", peak=800000), session("b", peak=50000, model="sonnet"))
         self.assertEqual([self.view(data, f)["scale"] for f in (None, {"model": ["sonnet"]})], [500000, 500000])

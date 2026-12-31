@@ -125,7 +125,7 @@ function list() {
   box.id = 'list';
   const head = el('div', 'ph');
   head.append(el('h2', '', count(view.sessions.length, 'session')), Parts.segmented({ late: 'Latest', peak: 'Highest context', tokens: 'Most tokens' },
-    chosen.order, k => { chosen.order = k; chosen.shown = PAGE; view = L.view(log, filter, night(), k); relist(); }, 'Order'));
+    chosen.order, k => { chosen.order = k; chosen.shown = PAGE; view = L.ordered(view, log.budget, k); relist(); }, 'Order'));
   box.append(head);
   if (!view.sessions.length) box.append(el('p', 'none', 'No session matches. Clear a filter to see them.'));
   if (view.sessions.length) {
