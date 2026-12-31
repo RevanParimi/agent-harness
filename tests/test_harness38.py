@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_box_events import SOURCE  # noqa: E402
+from test_box_events import SOURCE, TMUX, script  # noqa: E402
 from test_push_copy import ANOMALY, Pushes  # noqa: E402
 from test_story_suite import processes_of  # noqa: E402
 
@@ -27,14 +27,18 @@ BOX_SH = Path(os.environ.get("HARNESS_BOX_SH") or SOURCE.parent / "harness-ui" /
 CHECK = ('setsid -f "$BOX_SH" sh -c \'git -C "$AUTOPILOT_REPO" ls-remote origin main > "$SCEN/at_the_check"\' '
          '>"$SCEN/box.out" 2>&1')
 COMMIT = 'echo "v = 2" > "$AUTOPILOT_REPO/done.py"; git -C "$AUTOPILOT_REPO" commit -qam finished'
-# Another guarded run takes the box and keeps it while $SCEN/busy is there (a minute at most).
+# Another guarded run takes the box, writes its name into the lock as the guard does, and keeps it while
+# $SCEN/busy is there (a minute at most).
 TAKE_BOX = r'''touch "$SCEN/busy"
-setsid -f flock "$LOCK" sh -c 'i=0; while [ -f "$SCEN/busy" ] && [ $i -lt 600 ]; do /bin/sleep 0.1; i=$((i+1)); done'
-while flock -n -s "$LOCK" true; do /bin/sleep 0.1; done'''
+setsid -f flock "$LOCK" sh -c 'printf "{\"what\": \"the full suite\", \"pid\": $$, \"since\": \"2026-12-31T12:22:00+05:30\"}" > "$LOCK"
+i=0; while [ -f "$SCEN/busy" ] && [ $i -lt 600 ]; do /bin/sleep 0.1; i=$((i+1)); done'
+while flock -n -s "$LOCK" true || ! grep -q 12:22 "$LOCK"; do /bin/sleep 0.1; done'''
+MARK = 'touch "$SANDBOX_AP/flags/push_held"'
+# The runner only waits to push at the end; the box event lets it end with the push not made.
+END_THERE = '[ -f "$SANDBOX_AP/flags/push_wait" ] && ' + ANOMALY + "; true"
 
 
-@unittest.skipUnless(BOX_SH.is_file(), "the UI track's box.sh is not on this machine")
-class TheBox(Pushes):
+class Box(Pushes):
     def setUp(self):
         super().setUp()
         self.lock = self.root / "home" / ".cache" / "stockagent-guarded-suite.lock"
@@ -59,6 +63,51 @@ class TheBox(Pushes):
         path = self.scen / name
         return path.read_text() if path.exists() else ""
 
+    def box_said(self) -> str:
+        return next((x for x in self.read("status").splitlines() if x.startswith("--- the box: ")), "")
+
+
+class TheMark(Box):
+    """What `pushing next` and `status` say; no box.sh needed."""
+
+    def test_it_counts_only_with_a_runner_commits_that_wait_and_while_it_is_new(self):
+        (self.ap / "flags" / "push_held").write_text("")
+        self.commit_file("done.py", "v = 3\n")          # commits wait, and there is no runner
+        self.assertEqual(self.ap_sh("pushing", "next").returncode, 1)
+        self.git("push", "-q", "origin", "main")
+        ask = '"$SANDBOX_AP/autopilot.sh" pushing next >>"$SCEN/next"; echo "$? {}" >>"$SCEN/next"'
+        self.scenario("phase1.sh", "\n".join((
+            MARK, ask.format("nothing waits"), COMMIT, ask.format("a commit waits"),
+            'touch -d "2 hours ago" "$SANDBOX_AP/flags/push_held"', ask.format("an old mark"), "finish NOTHING_LEFT")))
+        self.scenario("on_sleep_10.sh", END_THERE)
+        self.run_autopilot(max_phases=1)
+        said = [x for x in self.read("next").splitlines() if x[:1].isdigit()]
+        self.assertEqual(said, ["1 nothing waits", "0 a commit waits", "1 an old mark"])
+        self.assertIn("waits for the box and goes first", self.read("next"))
+
+    def test_status_says_who_holds_the_box_and_that_the_push_waits(self):
+        self.scenario("phase1.sh", "\n".join((
+            COMMIT, TAKE_BOX, MARK, '"$SANDBOX_AP/autopilot.sh" status > "$SCEN/status"',
+            'rm -f "$SCEN/busy"', "finish NOTHING_LEFT")))
+        self.scenario("on_sleep_10.sh", END_THERE)
+        self.run_autopilot(max_phases=1)
+        self.assertEqual(self.box_said(), "--- the box: held by the full suite (since 12:22) · waiting: "
+                                          "the push (next in line)")
+
+    def test_status_does_not_name_a_run_that_has_gone(self):
+        self.lock.write_text('{"what": "the full suite", "pid": 999999999, "since": "2026-12-31T12:22:00+05:30"}')
+        self.assertIn("--- the box: free\n", self.ap_sh("status").stdout)
+        self.scenario("phase1.sh", "\n".join((      # a plain flock writes no name over the old one
+            'touch "$SCEN/busy"',
+            'setsid -f flock "$LOCK" sh -c \'while [ -f "$SCEN/busy" ]; do /bin/sleep 0.1; done\'',
+            'while flock -n -s "$LOCK" true; do /bin/sleep 0.1; done',
+            '"$SANDBOX_AP/autopilot.sh" status > "$SCEN/status"', 'rm -f "$SCEN/busy"', "finish NOTHING_LEFT")))
+        self.run_autopilot(max_phases=1)
+        self.assertEqual(self.box_said(), "--- the box: held by a run that left no name")
+
+
+@unittest.skipUnless(BOX_SH.is_file(), "the UI track's box.sh is not on this machine")
+class ABrowserCheck(Box):
     def the_push_goes_first(self, before: str, while_it_waits: str) -> None:
         """A guarded run holds the box as the phase ends; while the runner only waits to push, it lets go."""
         self.scenario("phase1.sh", "\n".join((COMMIT, TAKE_BOX, before, "finish NOTHING_LEFT")))
@@ -71,49 +120,49 @@ class TheBox(Pushes):
         self.assertIn(sha, self.read("at_the_check"), "the check ran before the push\n" + self.read("box.out"))
         self.assertIn("BOX: a push waits and goes first", self.read("box.out"))
 
-    def test_a_browser_check_that_asks_while_a_push_waits_for_a_guarded_run_goes_after_it(self):
+    def test_one_that_asks_while_a_push_waits_for_a_guarded_run_goes_after_it(self):
         self.the_push_goes_first("true", CHECK)
 
     def test_so_does_one_that_was_already_in_the_queue_when_the_push_began_to_wait(self):
         self.the_push_goes_first(CHECK + "; /bin/sleep 1", "true")
 
-    def test_when_the_window_closes_with_the_push_still_waiting_the_box_is_free_at_once(self):
+    def test_when_the_window_closes_with_the_push_still_waiting_the_box_is_free(self):
         self.scenario("phase1.sh", "\n".join((
-            COMMIT, 'touch "$SANDBOX_AP/flags/push_held"',
-            'WAIT=3 "$BOX_SH" true >"$SCEN/open.out" 2>&1; echo "rc $?" >>"$SCEN/open.out"',
+            COMMIT, MARK,
+            CHECK,                                                  # one that already waits as the window closes
+            "/bin/sleep 2", 'cp "$SCEN/box.out" "$SCEN/while_open"',
             'echo 12 > "$SCEN/hour"',
-            'WAIT=30 "$BOX_SH" true >"$SCEN/closed.out" 2>&1; echo "rc $?" >>"$SCEN/closed.out"',
+            'i=0; until grep -q "given back" "$SCEN/box.out" || [ $i -ge 100 ]; do /bin/sleep 0.1; i=$((i+1)); done',
+            'cp "$SCEN/box.out" "$SCEN/once_closed"',
+            'WAIT=30 "$BOX_SH" true >"$SCEN/later.out" 2>&1; echo "rc $?" >>"$SCEN/later.out"',   # and a new one
             "finish NOTHING_LEFT")))
-        self.scenario("on_sleep_10.sh", '[ -f "$SANDBOX_AP/flags/push_wait" ] && ' + ANOMALY + "; true")
+        self.scenario("on_sleep_10.sh", END_THERE)
         self.run_autopilot(max_phases=1)
-        self.assertIn("rc 75", self.read("open.out"), "the window was open: the push goes first")
-        self.assertIn("rc 0", self.read("closed.out"))
-        self.assertNotIn("a push waits", self.read("closed.out"))
+        self.assertIn("a push waits", self.read("while_open"))
+        self.assertNotIn("BOX: yours", self.read("while_open"), "the window was open: the push goes first")
+        self.assertIn("BOX: given back, exit 0", self.read("once_closed"))
+        self.assertIn("rc 0", self.read("later.out"))
+        self.assertNotIn("a push waits", self.read("later.out"))
 
-    def test_a_mark_with_no_runner_or_nothing_to_push_holds_nothing(self):
-        (self.ap / "flags" / "push_held").write_text("")
-        for commits in (False, True):                   # nothing waits; then a commit and still no runner
-            if commits:
-                self.commit_file("done.py", "v = 3\n")
-            self.assertEqual(self.ap_sh("pushing", "next").returncode, 1)
-
-    def test_status_says_who_holds_the_box_and_who_waits(self):
-        name = '{"what": "the full suite", "pid": 4242, "since": "2026-12-31T12:22:00+05:30"}'
+    def test_one_from_another_tmux_server_waits_too(self):
+        # As tmux does: a TMUX of another server makes a plain has-session look there.
+        script(self.root / "bin" / "tmux", '#!/bin/sh\ncase "${TMUX:-}" in *another-server*) exit 1 ;; esac\n'
+               f'exec {TMUX} -L {self.socket} "$@"\n')
         self.scenario("phase1.sh", "\n".join((
-            COMMIT, f"printf '%s' '{name}' > \"$LOCK\"", TAKE_BOX,
-            'touch "$SANDBOX_AP/flags/push_held"',
-            'setsid -f "$BOX_SH" true >"$SCEN/box.out" 2>&1', "/bin/sleep 1",
-            '"$SANDBOX_AP/autopilot.sh" status > "$SCEN/status"',
-            'rm -f "$SCEN/busy"', "finish NOTHING_LEFT")))
-        self.scenario("on_sleep_10.sh", '[ -f "$SANDBOX_AP/flags/push_wait" ] && ' + ANOMALY + "; true")
+            COMMIT, MARK,
+            'TMUX=/tmp/another-server,1,0 WAIT=3 "$BOX_SH" true >"$SCEN/box.out" 2>&1; echo "rc $?" >>"$SCEN/box.out"',
+            "finish NOTHING_LEFT")))
+        self.scenario("on_sleep_10.sh", END_THERE)
         self.run_autopilot(max_phases=1)
-        line = next((x for x in self.read("status").splitlines() if x.startswith("--- the box: ")), "")
-        self.assertEqual(line, "--- the box: held by the full suite (since 12:22) · waiting: "
-                               "the push (next in line), 1 browser check(s)")
+        self.assertIn("rc 75", self.read("box.out"))
 
-    def test_status_says_a_free_box(self):
-        self.lock.touch()
-        self.assertIn("--- the box: free\n", self.ap_sh("status").stdout)
+    def test_status_counts_the_checks_that_wait(self):
+        self.scenario("phase1.sh", "\n".join((
+            COMMIT, TAKE_BOX, CHECK, "/bin/sleep 1", '"$SANDBOX_AP/autopilot.sh" status > "$SCEN/status"',
+            'rm -f "$SCEN/busy"', "finish NOTHING_LEFT")))
+        self.run_autopilot(max_phases=1)
+        self.assertEqual(self.box_said(), "--- the box: held by the full suite (since 12:22) · waiting: "
+                                          "1 browser check(s)")
 
 
 if __name__ == "__main__":

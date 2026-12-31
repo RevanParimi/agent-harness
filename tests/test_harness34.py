@@ -141,8 +141,9 @@ class ThePush(unittest.TestCase):
 
     def test_a_guarded_run_on_the_box_holds_the_push_before_the_app_is_asked(self):
         (self.root / "box_on").touch()
-        got = self.push((0, OPEN), times=2)
-        self.assertEqual((got.count("rc 6"), self.asked(), self.suites()), (2, [], []))
+        got = self.push((0, OPEN), (0, OPEN), times=2)
+        # only the timetable, for the mark (HARNESS-38): the app (--live) is not asked
+        self.assertEqual((got.count("rc 6"), self.asked(), self.suites()), (2, ["repo first --for 45"] * 2, []))
         self.assertEqual(sum("holds the box" in g for g in got), 1)
 
     def test_any_guarded_run_marks_the_push_next_in_line(self):               # HARNESS-38
@@ -152,6 +153,23 @@ class ThePush(unittest.TestCase):
         self.assertEqual(self.push((0, OPEN))[-1], "rc 6")
         self.assertTrue((self.root / "push_held").exists())
         self.assertEqual(self.suites(), [])
+
+    def test_a_push_the_guard_refuses_after_all_is_next_in_line_too(self):    # HARNESS-38
+        text = STAND_INS + "\n".join(function(n) for n in ("shadow", "in_window", "said_once", "docs_wait", "mark_next",
+                                                             "maybe_push"))
+        (self.root / "answers").write_text(f"0 {OPEN}\n" * 3)
+        got = bash(f'{text}\nsuite() {{ return 6; }}\nmaybe_push; say "rc $?"\n', self.root).splitlines()
+        self.assertEqual(got[-1], "rc 6", got)
+        self.assertTrue((self.root / "push_held").exists())
+
+    def test_a_mark_is_asked_for_the_suites_minutes(self):                   # HARNESS-38
+        text = STAND_INS + "\n".join(function(n) for n in ("in_window", "push_is_next"))
+        (self.root / "push_held").touch()
+        (self.root / "answers").write_text(f"1 closed, under 45 minutes\n0 {OPEN}\n")
+        got = bash(f'{text}\nSES=x NEXT_MAX_S=60; tmux() {{ :; }}\npush_is_next; say "rc $?"; push_is_next; say "rc $?"\n',
+                   self.root).splitlines()
+        self.assertEqual(got, ["rc 1", "rc 0"])
+        self.assertEqual(self.asked(), ["repo first --for 45"] * 2)
 
     def test_a_storys_suite_holds_the_push_and_marks_it_only_if_it_could_have_gone(self):
         (self.root / "story_on").touch()
