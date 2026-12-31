@@ -551,7 +551,7 @@ set -u
 SES=none CONTEXT_BUDGET=0 CFG_ERR="" MONEY_MODEL=strong LIGHT_MODEL=light LIGHT_EFFORT=high
 log() { :; }; note() { :; }; say() { echo "$*"; }
 health_line() { :; }; ensure_guard() { :; }; ensure_page() { :; }; ensure_tonight() { :; }
-ensure_evening() { :; }; tmux() { :; }
+ensure_evening() { :; }; ensure_pusher() { :; }; tmux() { :; }
 maybe_push() { M=$((M + 1)); [ "$STOP_PUSH" = "$M" ] && touch "$FLAGS/stop"; return 0; }
 push_beside() { maybe_push; }; push_finish() { :; }; flush_notes() { :; }
 push_wait() { say push_wait; [ "$TAKEOVER" = 0 ] || echo "1 a 0 " > "$FLAGS/takeover"; }
@@ -640,7 +640,7 @@ run_phase() { local rc=${RCS[$R]:-1}; R=$((R + 1)); PHASE_ID=id$R
 set -u
 CFG_STATE_DIR=$PWD MAX_DEFAULT=6 SES=none AP=. REPO=. ACCOUNT_B_DIR=/none
 log() { :; }; health_line() { :; }; ensure_guard() { :; }; ensure_page() { :; }; ensure_tonight() { :; }
-ensure_evening() { :; }; caller_acct() { echo a; }
+ensure_evening() { :; }; ensure_pusher() { :; }; caller_acct() { echo a; }
 box_check() { BOX_MSG=box; [ "$BOX" = 1 ]; }
 claude_stub() { [ "$LOGIN" = 1 ] && echo '{"loggedIn": true}'; }
 CLAUDE=claude_stub
