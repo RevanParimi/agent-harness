@@ -4,6 +4,7 @@ An invented plan and log, the real server, headless Chromium. Skipped where Play
 from __future__ import annotations
 
 import json
+import re
 import os
 import sqlite3
 import subprocess
@@ -58,9 +59,9 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     const got = out.sizes[width] = {};
     const see = async (name, path, row) => { const p = await open(path, width); got[name] = { row: await pair(p, row), whole: await whole(p), drawn: await p.evaluate(() => drawn), h1: await text(p, 'h1'), sub: await text(p, '#sub'), title: await p.title() }; return p; };
     const rows = async p => Promise.all([ids.short, ids.long].map(id => p.locator('#page').evaluate((e, id) => [...e.querySelectorAll('.id')].filter(x => x.textContent.includes(id)).length, id)));
-    let p = await see('sessions', 'sessions', `[data-k="open:${ids.longRun}"]`);
+    let p = await see('sessions', 'sessions', `#list [data-k$=" ${ids.long}"]`);
     got.sessions.rows = await rows(p);
-    if (width > 1000) { await p.locator(`#list .ses:has([data-k="open:${ids.longRun}"])`).hover(); got.sessions.line = await p.locator(`[data-k="open:${ids.longRun}"]`).evaluate(e => getComputedStyle(e.querySelector('.tt')).fontWeight); }
+    if (width > 1000) { await p.locator(`#list [data-k$=" ${ids.long}"]`).hover(); got.sessions.line = await p.locator(`#list [data-k$=" ${ids.long}"]`).evaluate(e => getComputedStyle(e.querySelector('.tt')).fontWeight); }
     p = await see('one', 'sessions?session=' + ids.longRun, '#detail .shead');
     await p.context().close();
     p = await see('oneShort', 'sessions?session=' + ids.shortRun, '#detail .shead');
@@ -152,7 +153,8 @@ class Titles(unittest.TestCase):
         for got in self.each():
             for page in ("sessions", "cost", "decisions", "trends"):
                 name, ident, small = got[page]["row"]
-                self.assertTrue(name.startswith(LONG[:80]) and small, (page, got[page]["row"]))
+                self.assertTrue(re.sub(r'^\d\d:\d\d', '', name).startswith(LONG[:80]) and small,      # a session's row begins with its time
+                                (page, got[page]["row"]))
                 self.assertTrue(ident.startswith(self.ids["long"]), ident)
             self.assertEqual(got["costSession"][0], LONG)
             self.assertTrue(all(got["sessions"]["rows"]), got["sessions"]["rows"])

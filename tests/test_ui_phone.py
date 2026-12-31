@@ -279,7 +279,7 @@ class Browser(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         given = {"check": str(CHECK), "sizes": sizes(),
-                 "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "tasks", "proof", "health", "health?day=2027-03-08", "alerts", "alerts?day=2027-03-10", "points", "estimate", "models", "record", "sessions", "sessions?session=big"],
+                 "pages": ["?night=2025-03-09", "", "rules", "cost", "trends", "trends?week=2025-03-09", "decisions", "decisions?night=2025-03-09", "tasks", "proof", "health", "health?day=2027-03-08", "alerts", "alerts?day=2027-03-10", "points", "estimate", "models", "record", "sessions"],      # one session, as one task, is looked at from its list: the check opens it there, part by part
                  "planted": [*FINE.items(), *BAD.items(), *((what, html) for _, what, html in SUBTLE)]}
         with every_page(Path(tmp.name)) as base:
             run = subprocess.run(["node", "-e", SCRIPT], input=json.dumps({"base": base, **given}), capture_output=True, text=True,

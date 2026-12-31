@@ -238,7 +238,6 @@ function did() {
     filters.clear();
     filter.story = data.story;
     Object.assign(chosen, { order: 'late', shown: PAGE, unfolded: [], whole: [] });
-    listNight = null;
     Shell.visit('sessions');
   })));
   return p;
@@ -346,7 +345,7 @@ function toolsPanel() {
 /* the calls just chosen may lie off the screen */
 function toSteps() {
   const r = $('#steps').getBoundingClientRect();
-  if (r.top < 0 || r.top > innerHeight * .7) $('#steps').scrollIntoView({ block: Shell.phone() ? 'start' : 'center' });
+  if (r.top < 0 || r.top > innerHeight * (Shell.phone() ? .45 : .7)) $('#steps').scrollIntoView({ block: Shell.phone() ? 'start' : 'center' });
 }
 
 function stepsPanel() {

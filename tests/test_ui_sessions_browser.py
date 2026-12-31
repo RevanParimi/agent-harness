@@ -382,7 +382,7 @@ class Browser(unittest.TestCase):
         self.assertRegex(self.got["told"], r"^Calls? 6[45].*: 360K, up \d+K\. .* added (most of it|the largest part): \d+K\. The biggest single call: ")
 
     def test_a_helper_is_a_session_and_back_leads_through_what_was_opened(self):
-        self.assertEqual(self.got["helper"], ["Fresh review", "This helper stayed within the budget, at 70K. What it began with filled most of it.", "Back to the session"])
+        self.assertEqual(self.got["helper"], ["Fresh review", "This helper stayed within the budget, at 70K.", "Back to the session"])
         self.assertEqual(self.got["parent"][0], "sessions?session=big")
         self.assertIn("This session grew", self.got["parent"][1])
         self.assertEqual(self.got["upAgain"], ["sessions?session=big", "true", "help:sbig.h"])

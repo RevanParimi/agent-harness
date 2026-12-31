@@ -221,6 +221,8 @@ h2,h3{font-size:16px;font-weight:500}
 .ses[aria-expanded=true]::after{transform:translateY(-50%) rotate(90deg)}
 .ses:hover{background:#F8F6FD}
 .ses .when{grid-column:1;grid-row:1;align-self:start;padding-top:1px;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.when strong,.sum strong{display:block;color:var(--ink);font-size:15px}      /* on Decisions and Proof */
+.when strong{white-space:nowrap}
 .ses .name{grid-column:2;grid-row:1;font-size:16px;font-weight:500}
 .ses .who{grid-column:2;font-size:14px;color:var(--ink2)}
 .ses .who:empty{display:none}
