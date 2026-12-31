@@ -725,10 +725,13 @@ beside the names of the folders and code files of the chosen repository. One at 
 Another site cannot start one: it needs a header that a foreign page cannot send, and a browser that says "cross-site" is refused. Everything else the server does is still reading.
 
 ## What the page says (`web/estimatelogic.js`, `web/estimate.js`; tests `tests/test_ui_estimate_page.py`, `tests/test_ui_estimate_browser.py`)
+- **The answer stands alone** (EASE-8): the sentence, the two ranges, and rows that a press unfolds (`Parts.unfold`, `foldsOf`): how far to trust it, which model does which job, how it was worked out, dollars last. Each row says in a line what is in it,
+  and **what changes how the answer is read is in that line, never only behind it**: the test that failed, a job not measured, a note on a chosen model. What is left out stands under the ranges. A model in the address has the jobs open. Back brings the rows as they were; a new visit has them shut.
+- **A list to pick from is one line** ("All 17 tasks picked") while that says it all; it stands open while only some are picked, or nothing is (`groups`, `open`). The dark line of a phone is there only while a list is open.
 - **It opens on all that waits**, so it answers before anything is picked. What is chosen is in the address (`estimate?stories=…&model=build:…`, `estimate?new=1&split=…&without=2`); a tick takes the place of the address before, so Back leaves the page.
 - **The page is drawn anew under someone who types**: the field gets its focus, caret and selection back (`draw`). Without the selection, words typed over others landed beside them.
 - **Units first, working time second, dollars last.** The bar runs from the lower to the upper end, the line is the middle; both scales begin at nothing. One unit is explained under them, with what the middle finished story took.
-- **It always says "an estimate, not proven"**, as its test on past runs failed (24 Dec: the range is too wide). The panel "How far can I trust it?" begins with this estimate's own width (upper end / middle, against the line of 1.5), then the tests on past runs, of units and of hours, and that the split's own test failed. Change these words only when `est6_figures` says "passed".
+- **It always says "an estimate, not proven"**, as its test on past runs failed (24 Dec: the range is too wide). The row "How far can I trust it?" begins with this estimate's own width (upper end / middle, against the line of 1.5), then the tests on past runs, of units and of hours, and that the split's own test failed. Change these words only when `est6_figures` says "passed".
 - **"8 in 10"** is what the range is made of: the 10% and the 90% point of how far past runs of as many stories were off. With fewer than ten runs that share no story it says "too few to lean on".
 - **What of a story counts** gives the record's figures as the reason, also when nothing counts (25 Dec: points were further off than the plain count, so every story counts the same). With points in use it adds what the Points page found on the newest stories (`newer`, its own verdict).
   A larger story can no longer lower the estimate: the estimator does not use points while they would do so, and holds a rare size between its neighbours. A test holds that.
@@ -753,6 +756,10 @@ Which model for which job. Read-only. The runs are `est_calib.py`'s (`est3_runs`
 
 ## What the page says (`web/modellogic.js`, `web/models.js`; tests `tests/test_ui_models_page.py`, `tests/test_ui_models_browser.py`)
 - **More, less, or no clear difference**: more only when the whole range lies above 1, less only when it lies below. A range that touches 1 is never called "the same". The headline names each model's clear jobs with their figure and follows the measure.
+- **One picture** (EASE-8): each job with what the base took, and the others' bars on one shared scale. Beside a figure stands at once what would change how it is read: how many tries passed when not all did, and a task it never passed.
+  A press on the job unfolds the tokens, the ranges in figures, what "passed" means and the same tasks try by try, with a scale of its own. How sure it is, the corrected grades, how it is counted and, last, dollars are rows; their line says how many figures rest on enough
+  tasks, whom the corrected grades help, and that the cheapest model is dearer in long calls.
+- **One task has the shared screen** (`Screen.shelf`): every try at once, each model's tries a part; the arrows go through the tasks of its job.
 - **"A first reading, not proof"** as long as a factor rests on fewer than 10 tasks (`est_factors.FEW`). It names no winner.
 - **Units are work, not price**, and every sentence says of what a model used more. The line under the headline says which model cost the most in dollars, or fewer units would read as cheaper. For Haiku a unit is no price at all: its cache prices have another ratio.
 - **A model that never passed a task** is named in its job's sentence: the factor alone would suggest that paying more gets a pass.
@@ -762,7 +769,7 @@ Which model for which job. Read-only. The runs are `est_calib.py`'s (`est3_runs`
 - **"or more"** at a range: over 5% of the draws behind it had no passed result, so it is too narrow (`est_factors.py` leaves them out).
 - **The order in dollars is another one** than in units (Haiku uses most to build and to review, and costs least), and the page says so, last. It also says that Haiku's figure does not carry over to our longer calls.
 - **How many tasks to be sure** (within a quarter) comes from drawing more tasks or tries out of those there are; "over 96" is as far as it looked. "Not be enough" for more tries is said only when it is so for every figure still open.
-- **A failed try** is a red cross, one whose grade was corrected a ring; the reason stands in the task's own sheet.
+- **A failed try** is a red cross, one whose grade was corrected a ring; the reason stands on the task's own screen.
 - **Left:** the harder faults, checking, fixing and starting a session were never compared; the tasks are the harness's own and small.
 
 # The Track record page's data (`track.py`; tests `tests/test_ui_track.py`)
@@ -778,6 +785,9 @@ Can I trust the estimate. Read-only. Which estimate counts, which stories are ju
 - **`method`** and `use` are today's, and each estimate has its own: the record also holds the estimates of earlier methods.
 
 ## What the page says (`web/recordlogic.js`, `web/record.js`; tests `tests/test_ui_track_page.py`, `tests/test_ui_track_browser.py`)
+- **One picture** (EASE-8, `cloudOf`): every judged story is a dot at what it used in times its own middle, darker outside its range. A dot is never moved along the scale: where two would touch, one stands higher. Under it a row for each place they came out (`landsOf`), the misses
+  first, with their count and how far the farthest went; a press lists them. The line to pass, the past runs, how it is counted and those not judged are rows too. A filter unfolds what it finds; a new filter starts from there again.
+- **One story has the shared screen** (`Screen.shelf`): both measures and the ways to its sessions and proof at once; where it differed and when it was estimated are parts. The arrows go through the row it stands in. Back finds it as it was left.
 - **Every row is drawn in times its own middle**, so one line runs through all rows: the bar is the range, the line its middle, the dot what the story used. The scale is that of all judged stories, so a filter moves nothing; it follows a story up to 4 times its middle, and one past the scale stands at the edge with a flat side.
 - **The worst miss first**: farthest from the middle, whether more or less (0.25 is as far as 4). Within 5% of the middle reads "as estimated".
 - **Inside, above, below** its range; the ends belong to it. The range is made to hold 8 in 10 (the 10% and 90% point of past errors), but the page names one target only, the line to pass: three shares side by side confused.
@@ -788,10 +798,10 @@ Can I trust the estimate. Read-only. Which estimate counts, which stories are ju
   The width can be known before anything is judged: it "cannot pass as it is" only when the narrowest kept range for ten is already too wide; when only some are, it is open. Its widths have two decimals, as 1.53 against a line of 1.5 would read "1.5". A group that holds an estimate kept without a range for ten
   counts for nothing, and the page says so. "Judged" is said of stories only; a group "counts" or is "full". The groups are cut again at each filling, so a verdict can change. The line and the past follow the measure, not the filter.
 - **With nothing judged** (or nothing under the filter) the past runs take the list's place, with the switch. A dot there is one run at its place in **its own** range (lower end, middle, upper end), never against another run's range: that made a true sentence look false. Runs with too few separate ones say so in their own row.
-- **Estimates of an earlier method** are named above the list, as they say little about today's. The first version let points count and put 5 points below 3; as long as the list shows that, the page says it with the figures, and that it is repaired.
-- **"Every story counts the same for now"** stands above the stories that wait when points do not count, or nobody would see why 8 points have the estimate of 2. It counts those of an earlier method apart.
+- **Estimates of an earlier method** are counted on the row "How it is counted" and explained under it, as they say little about today's. The first version let points count and put 5 points below 3; as long as the list shows that, the page says it with the figures, and that it is repaired.
+- **"Every story counts the same for now"** stands with the stories that wait when points do not count, or nobody would see why 8 points have the estimate of 2. It counts those of an earlier method apart.
 - **The past's reason** comes only from the tests that failed: one with too few separate runs says nothing, also not why (on both pages).
-- **A choice with none in it** cannot be tapped, and nothing used has no bar.
+- **A place where none came out** has no row, and nothing used has no bar.
 - **An estimate never judged is in no figure of the judged**, though its use is shown when the story is opened.
 - **Left:** a chart over time waits for more judged stories; shared work is in no single story's estimate, so nothing here speaks of it.
 

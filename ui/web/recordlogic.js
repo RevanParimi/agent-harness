@@ -13,6 +13,8 @@
     units: { say: E.units, short: E.units, bare: E.num, range: E.unitRange, did: 'used', past: 'used more than' },
     hours: { say: E.hours, short: E.brief, bare: E.brief, range: E.hourRange, did: 'took', past: 'took longer than' },
   };
+  /* where the judged ones came out, the misses first; `none`: its estimate had no range */
+  const LANDS = { over: 'Above their range', under: 'Below their range', inside: 'Inside their range', none: 'Estimated without a range' };
   const other = what => what === 'units' ? 'hours' : 'units';
 
   /* what became of a story whose estimate is not judged: its name, why, and the same for one story */
@@ -140,6 +142,26 @@
     };
   }
 
+  /* a folded row: how far those in it came out from the middle of their estimate */
+  function landsOf(list) {
+    return Object.keys(LANDS).map(key => ({ key, name: LANDS[key], list: list.filter(s => (s.landed || 'none') === key) })).filter(g => g.list.length).map(g => {
+      const ratios = g.list.map(s => s.ratio), low = Math.min(...ratios), high = Math.max(...ratios), one = r => near(r) ? 'as estimated' : `${against(r)} the estimate`;
+      return { ...g, says: g.list.length === 1 ? one(low) : g.key === 'over' ? `up to ${one(high)}` : g.key === 'under' ? `down to ${one(low)}` : `from ${P.far(low)} to ${P.far(high)}${high < 1 ? ' of' : ''} the estimate` };
+    });
+  }
+  /* all of them on one scale, each at its place, over and under each other where they would touch; `gap` is a dot's width as a share of the line */
+  function cloudOf(list, top, gap) {
+    const lanes = [];
+    const dots = [...list].sort((a, b) => a.ratio - b.ratio).map(s => {
+      const at = Math.min(1, s.ratio / top);
+      let lane = lanes.findIndex(last => at - last >= gap);
+      if (lane < 0) lane = lanes.push(0) - 1;
+      lanes[lane] = at;
+      return { id: s.id, at, lane, out: s.landed === 'over' || s.landed === 'under' };
+    });
+    return { dots, lanes: lanes.length };
+  }
+
   function openOf(list, what) {
     const w = WHAT[what];
     return Object.keys(STANDS).map(key => ({ key, name: STANDS[key][0], text: STANDS[key][1], stories: list.filter(s => s.stands === key).map(s => {
@@ -167,8 +189,8 @@
     return 'Every task counts the same for now, whatever its points: only the day of the estimate makes a difference.' + (old ? ` ${old} of these ${old === 1 ? 'was' : 'were'} estimated by an earlier method, in which points counted.` : '');
   }
 
-  /* data: track.py's; chosen: the app's filter; what: units or hours; land: which of the judged ones are listed */
-  function view(data, chosen, what = 'units', land = 'all') {
+  /* data: track.py's; chosen: the app's filter; what: units or hours */
+  function view(data, chosen, what = 'units') {
     const c = chosen || {}, w = WHAT[what], f = { story: c.story || null, words: (c.q || '').trim().toLowerCase().split(/\s+/).filter(Boolean) };
     for (const g of GROUPS) f[g] = c[g] || [];
     f.on = !!(f.story || f.words.length || GROUPS.some(g => f[g].length));
@@ -184,17 +206,23 @@
     const judged = judge(seen).map(s => ({ ...s, value: s.used, used: undefined, all: s })).sort((a, b) => miss(b) - miss(a) || (a.id < b.id ? -1 : 1));
     const every = judge(data.stories), top = Math.max(1, ...every.flatMap(s => [s.to || 0, s.ratio <= FAR ? s.ratio : 0])) * AIR;       // of all stories, so that a filter moves nothing
     const ranged = judged.filter(s => s.landed), tally = { all: judged.length, ...Object.fromEntries(['over', 'inside', 'under'].map(k => [k, ranged.filter(s => s.landed === k).length])) };
-    const list = judged.filter(s => land === 'all' || s.landed === land).map(s => ({
+    const list = judged.map(s => ({
       id: s.id, name: nameOf(s), sub: [s.title && s.id, s.size == null ? 'no size' : sized(s.size)].filter(Boolean).join(' · '), ratio: s.ratio, landed: s.landed, from: s.from, to: s.to, beyond: s.ratio > top,
       big: w.short(s.value), off: off(s.ratio, w.bare(s.mid)), why: why({ ...s, used: data.stories.find(x => x.id === s.id).used }, what),
     }));
     const v = { what, judged, sessions: seen, facets, filtered: f.on, narrowed: false, find: 'Task or word', to: '#tr-list', show: seen.length ? `Show ${some(seen.length, 'task')}` : 'No task matches',
-      list, tally, top, tallyLine: ranged.length ? `${tally.inside} of ${ranged.length} landed inside ${ranged.length === 1 ? 'its' : 'their'} range${[[tally.over, 'above'], [tally.under, 'below']].filter(([k]) => k).map(([k, w]) => `, ${k} ${w}`).join('')}.` : '',
+      list, lands: landsOf(list), tally, top, tallyLine: ranged.length ? `${tally.inside} of ${ranged.length} landed inside ${ranged.length === 1 ? 'its' : 'their'} range${[[tally.over, 'above'], [tally.under, 'below']].filter(([k]) => k).map(([k, w]) => `, ${k} ${w}`).join('')}.` : '',
       test: testOf(data, what), past: pastOf(data, what), open: openOf(seen, what), older: olderOf(data, judged, what), same: sameOf(data, seen.filter(s => s.stands !== 'judged')) };
+    v.counted = v.older ? v.older.split('. ')[0].replace(/\.$/, '') : 'What an estimate, a unit and an hour are here';
     v.to = judged.length ? '#tr-list' : v.open.length ? '#tr-open' : null;
     v.headline = headline({ ...v, judged: judged.map(s => ({ ...s, used: { [what]: s.value } })) }, f, data, what);
     v.subLine = subLine(v, f, data, what);
     return v;
+  }
+
+  function expected(s, what) {
+    const list = jobsOf(s, what);
+    return list.length ? (j => `${JOB[j.job]} the most: ${WHAT[what].short(j.expected)}.`)(list.reduce((a, b) => b.expected > a.expected ? b : a)) : 'Not on record.';
   }
 
   /* one story: both measures, the chosen one job by job, and when */
@@ -209,13 +237,14 @@
       id: s.id, name: nameOf(s), titled: !!s.title, where: s.where, size: s.size, lane: s.lane, judged, stands: s.stands, state: judged ? 'Judged' : ['late', 'partly'].includes(s.stands) ? 'Not judged' : STANDS[s.stands][0], said: said.trim(),
       measures: ['units', 'hours'].map(k => { const x = measured(s, k), say = WHAT[k]; return { what: k, used: x.used == null ? null : say.say(x.used), estimate: say.say(x.mid), range: x.up == null ? null : say.range(x), ratio: x.ratio, from: x.from, to: x.to,
         top: Math.max(1, x.to || 0, Math.min(x.ratio || 0, FAR)) * AIR, beyond: x.ratio > Math.max(1, x.to || 0, FAR) * AIR }; }),
-      jobs: jobsOf(s, what), when: `Estimated on ${moment(s.estimate.made_at)}, from ${some(s.estimate.known, 'finished task')}.` + (s.first ? ` Its work began on ${moment(s.first)} and ended on ${moment(s.last)}.` : ''),
+      jobs: jobsOf(s, what), why: !s.used ? expected(s, what) : near(m.ratio) ? 'Close to what was expected.' : judged ? why({ ...s, ...m, used: s.used }, what).replace(/^(Above|Below) its range\. /, '') : 'Each job beside what was expected of it.',
+      made: moment(s.estimate.made_at) + (s.again.length ? `, and ${s.again.length === 1 ? 'once' : s.again.length + ' times'} before` : ''), when: `Estimated on ${moment(s.estimate.made_at)}, from ${some(s.estimate.known, 'finished task')}.` + (s.first ? ` Its work began on ${moment(s.first)} and ended on ${moment(s.last)}.` : ''),
       again: s.again.map(a => `${moment(a.made_at)}: ${w.say(a[what].mid)}${a.size == null ? '' : `, sized ${sized(a.size)}`}`),
     };
   }
 
   const amount = (what, v) => WHAT[what].short(v);
-  const api = { view, one, amount };
+  const api = { view, one, amount, cloudOf };
   if (node) module.exports = api;
   else root.RecordLogic = api;
 })(this);

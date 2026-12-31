@@ -67,8 +67,8 @@ class Page(unittest.TestCase):
         self.assertNotIn("error", out)
         return out["got"]
 
-    def view(self, *stories, chosen=None, what="units", land="all", **more):
-        return self.call("view", data(*stories, **more), chosen or {}, what, land)
+    def view(self, *stories, chosen=None, what="units", **more):
+        return self.call("view", data(*stories, **more), chosen or {}, what)
 
 
 class Headline(Page):
@@ -145,10 +145,37 @@ class List(Page):
         self.assertEqual([(s["id"], round(s["ratio"], 2)) for s in got["list"]], [("WEB-1", .25), ("WEB-4", 3.0), ("WEB-3", .6), ("WEB-5", .75), ("WEB-2", 1.2), ("WEB-6", 1.0)])
         self.assertEqual([s["landed"] for s in got["list"]], ["under", "over", "inside", "inside", "inside", "inside"])
 
-    def test_where_they_landed_is_counted_and_chosen(self):
-        got = self.view(*SIX, land="over")
-        self.assertEqual((got["tally"], [s["id"] for s in got["list"]]), ({"all": 6, "over": 1, "inside": 4, "under": 1}, ["WEB-4"]))
+    def test_where_they_landed_is_a_row_each_the_misses_first(self):
+        got = self.view(*SIX)
+        self.assertEqual(got["tally"], {"all": 6, "over": 1, "inside": 4, "under": 1})
+        self.assertEqual([(g["name"], g["says"], len(g["list"])) for g in got["lands"]], [("Above their range", "3.0 times the estimate", 1), ("Below their range", "25% of the estimate", 1), ("Inside their range", "from 60% to 1.2 times the estimate", 4)])
+        self.assertEqual([[s["id"] for s in g["list"]] for g in got["lands"][:2]], [["WEB-4"], ["WEB-1"]])
         self.assertEqual(got["tallyLine"], "4 of 6 landed inside their range, 1 above, 1 below.")
+
+    def test_several_misses_say_how_far_the_farthest_went(self):
+        got = self.view(story("A-1", 12), story("A-2", 16), story("A-3", 1), story("A-4", .4))["lands"]
+        self.assertEqual([g["says"] for g in got], ["up to 4.0 times the estimate", "down to 10% of the estimate"])
+
+    def test_one_without_a_range_has_a_row_of_its_own(self):
+        got = self.view(story("A-1", 9, low=None, up=None), story("A-2", 3))["lands"]
+        self.assertEqual([(g["key"], len(g["list"])) for g in got], [("inside", 1), ("none", 1)])
+
+    def test_every_judged_one_has_a_dot_at_its_place_and_none_covers_another(self):
+        v = self.view(*[story(f"A-{i}", 2 + i / 10) for i in range(40)], story("B-1", 80), story("C-1", .4))
+        got = self.call("cloudOf", v["list"], v["top"], .03)
+        self.assertEqual(len(got["dots"]), 42)
+        self.assertEqual(sum(d["out"] for d in got["dots"]), 2)
+        by = {s["id"]: s for s in v["list"]}
+        for d in got["dots"]:
+            self.assertAlmostEqual(d["at"], min(1, by[d["id"]]["ratio"] / v["top"]))
+            self.assertEqual(d["out"], by[d["id"]]["landed"] in ("over", "under"))
+        for lane in range(got["lanes"]):
+            at = sorted(d["at"] for d in got["dots"] if d["lane"] == lane)
+            self.assertTrue(at and all(b - a >= .03 - 1e-9 for a, b in zip(at, at[1:])))
+
+    def test_estimates_of_an_earlier_method_are_said_on_the_folded_row(self):
+        self.assertEqual(self.view(story("A-1", 4, method="old"), story("A-2", 4))["counted"], "1 of these 2 was estimated by an earlier method")
+        self.assertEqual(self.view(story("A-1", 4))["counted"], "What an estimate, a unit and an hour are here")
 
     def test_the_ends_of_a_range_belong_to_it(self):
         got = self.view(story("A-1", 9.6), story("A-2", 2.0))

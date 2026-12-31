@@ -378,22 +378,29 @@ async () => {
       { name: 'those that took far less', open: () => press('[data-k="List:under"]'), shut: () => press('[data-k="List:over"]') },
       { name: 'more stories', open: () => press('[data-k="more:broke"]'), shut: () => {} },
     ] },
-    estimate: { full: () => shown($('#es-answer .big')), must: ['a story taken off', 'a model that was never compared', 'a requirement to type'], open: [
+    estimate: { full: () => shown($('#es-answer .big')), must: ['a list to pick from', 'a story taken off', 'a model that was never compared', 'how far to trust it', 'a requirement to type'], open: [
+      { name: 'a list to pick from', open: () => press('#es-pick .fold button[aria-expanded=false]'), shut: () => {} },
+      { name: 'how far to trust it', open: () => press('[data-k=trust]') && press('[data-k=how]') && press('[data-k=money]'), shut: () => press('[data-k=trust]') },
       { name: 'a story taken off', open: async () => { if (!press('.es-row')) return false; await wait(700); return true; }, shut: async () => { press('.es-row'); await wait(700); } },
       { name: 'every story of a list', open: () => press('[data-k^="more:"]'), shut: () => {} },
-      { name: 'a model that was never compared', open: async () => { const b = $('[data-k="model:build"]'); if (!shown(b)) return false; b.value = b.options[b.options.length - 1].value; b.onchange(); await wait(700); return true; },
+      { name: 'a model that was never compared', open: async () => { if (!$('[data-k="model:build"]')) press('[data-k=jobs]'); const b = $('[data-k="model:build"]'); if (!shown(b)) return false; b.value = b.options[b.options.length - 1].value; b.onchange(); await wait(700); return true; },
         shut: async () => { const b = $('[data-k="model:build"]'); b.value = ''; b.onchange(); await wait(700); } },
       { name: 'a requirement to type', open: async () => { if (!press('[data-k="Of:typed"]')) return false; await wait(400); return true; }, shut: async () => { press('[data-k="Of:waits"]'); await wait(700); } },
     ] },
-    models: { full: () => shown($('#md-jobs .band')), must: ['the working time', 'the tasks of another job', 'one task'], open: [
+    models: { full: () => shown($('#md-jobs .band')), must: ['the working time', 'a job unfolded', 'the rows beside it', 'one task', 'one task: a model'], open: [
       { name: 'the working time', open: () => press('[data-k="Measure:hours"]'), shut: () => press('[data-k="Measure:units"]') },
-      { name: 'the tasks of another job', open: () => press('[data-k="Job:review"]'), shut: () => press('[data-k="Job:build"]') },
+      { name: 'a job unfolded', open: () => press('[data-k="job:build"]'), shut: () => {} },
+      { name: 'the rows beside it', open: () => ['sure', 'grades', 'counted', 'money'].filter(k => press(`[data-k=${k}]`)).length > 1, shut: () => press('[data-k=sure]') },
+      { name: 'one task: a model', within: '#detail', sheet: true, open: async () => { const b = $('.md-task'); if (!b) return false; b.click(); await wait(400); return part('haiku'); }, shut: async () => { press('#detail .dx'); await wait(400); } },
       { name: 'one task', within: '#detail', sheet: true, open: async () => { const b = $('.md-task'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
     ] },
-    record: { full: () => shown($('#tr-list .tr-row, #tr-past.first')), must: [...(phone() ? ['the filter'] : ['Points menu', 'Lane menu']), 'a filter on', 'the working time', 'one story'], open: [
+    record: { full: () => shown($('#tr-list .tr-cloud, #tr-past')), must: [...(phone() ? ['the filter'] : ['Points menu', 'Lane menu']), 'a filter on', 'the working time', 'those above their range', 'those that wait', 'the line and the past', 'one story', 'one story: jobs'], open: [
       { name: 'the working time', open: () => press('[data-k="Measure:hours"]'), shut: () => press('[data-k="Measure:units"]') },
+      { name: 'those above their range', open: () => press('[data-k="land:over"]'), shut: () => {} },
+      { name: 'those that wait', open: () => press('[data-k="open:waits"]'), shut: () => {} },
+      { name: 'the line and the past', open: () => press('[data-k=test]') && press('[data-k=how]') && (press('[data-k=past]') || !!$('#tr-past')), shut: () => press('[data-k=test]') },
+      { name: 'one story: jobs', within: '#detail', sheet: true, open: async () => { const b = $('[data-k^="story:"]'); if (!b) return false; b.click(); await wait(400); return part('jobs'); }, shut: async () => { press('#detail .dx'); await wait(400); } },
       { name: 'one story', within: '#detail', sheet: true, open: async () => { const b = $('[data-k^="story:"]'); if (!b) return false; b.click(); await wait(400); return true; }, shut: () => press('#detail .dx') },
-      { name: 'those below their range', open: () => press('[data-k="Landed:under"]'), shut: () => press('[data-k="Landed:all"]') },
       { name: 'every one that waits', open: () => press('[data-k="more:waits"]'), shut: () => press('[data-k="more:waits"]') },
     ] },
     rules: { full: () => shown($('#may .tk')), must: ['one rule', 'the whole week', 'every decision'], open: [

@@ -114,6 +114,15 @@ function folder(key, is, press, ...inside) {
   return h;
 }
 
+/* rows that say in a few words what a press brings: the name, that line, and, unfolded, what `fill()` gives under it */
+function unfold(key, is, press, name, says, fill) {
+  const row = folder(key, is, press, el('b', '', name), el('span', '', says));
+  if (!is) return [row];
+  const body = el('div', 'fbody');
+  body.append(...fill());
+  return [row, body];
+}
+
 /* a small choice of which exactly one is on; `pick` gets its key */
 function segmented(options, current, pick, label) {
   const s = el('div', 'seg');
@@ -388,6 +397,6 @@ function filterBar(root, changed, phone) {
   return { filter, clear, closeMenus, draw, hide, place };
 }
 
-root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, called, named, keyed, mark, folder, slides, slideHint,
+root.Parts = { $, el, svg, button, badge, segmented, tip, spark, tile, stepFor, filterBar, money, count, ist, nameFor, called, named, keyed, mark, folder, unfold, slides, slideHint,
   RESULT, MARK, NAMES, colour, nameOf, paint };
 })(this);

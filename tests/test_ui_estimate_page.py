@@ -214,11 +214,48 @@ class Says(Page):
     def test_stories_that_are_gone_are_named_and_when_all_are_it_says_so(self):
         got = self.view({"ids": [], "gone": ["WEB-8"], "count": 0}, {"stories": ["WEB-8"]})
         self.assertEqual((got["headline"], got["subLine"]), ("WEB-8 no longer waits.", "It has begun, is done, or was taken off its list."))
-        self.assertIn("WEB-8 and WEB-9 no longer wait, so they are not in it.", [t["text"] for t in self.view(estimate(1, gone=["WEB-8", "WEB-9"]), {"stories": ["WEB-1", "WEB-8", "WEB-9"]})["trust"]])
+        self.assertEqual(self.view(estimate(1, gone=["WEB-8", "WEB-9"]), {"stories": ["WEB-1", "WEB-8", "WEB-9"]})["gone"], "Left out: WEB-8 and WEB-9 no longer wait.")
+        self.assertEqual((self.view(estimate(1, gone=["WEB-8"]))["gone"], self.view(estimate())["gone"]), ("Left out: WEB-8 no longer waits.", ""))
 
     def test_what_the_estimator_will_not_do_is_said(self):
         got = self.view({"ids": [], "gone": [], "count": 5, "cannot": "9 finished stories: too few to say (at least 10 are needed)"})       # the estimator's own words
         self.assertEqual((got["headline"], got["subLine"], got["ranges"]), ("No estimate can be made.", "9 finished tasks: too few to say (at least 10 are needed).", []))
+
+
+class Folded(Page):
+    """What a row says before a press: nothing that changes the answer waits behind it."""
+
+    def test_each_row_says_what_is_in_it(self):
+        got = self.view(estimate())["folds"]
+        self.assertRegex(got["jobs"], r"^As in the past\. .+ takes the most: [\d.]+ of 15 units\.$")
+        self.assertRegex(got["how"], r"^About [\d.]+ units? and .+ a task\.$")
+        self.assertRegex(got["money"], r"^About \$[\d.,]+\.$")
+
+    def test_a_failed_test_stands_on_the_row(self):
+        v = self.view(estimate())
+        self.assertEqual(v["folds"]["trust"], v["trust"][0]["head"])
+
+    def test_a_note_on_a_chosen_model_is_announced(self):
+        self.assertTrue(self.view(estimate(notes=["claude-haiku-5-5: a range too narrow"]))["folds"]["trust"].endswith(" There is a note on the models chosen."))
+
+    def test_a_job_not_measured_is_said(self):
+        got = self.view(unmeasured(), {"models": {"build": "claude-opus-5-6"}})["folds"]["jobs"]
+        self.assertRegex(got, r"^Opus 5\.6 building\. \d+ jobs? (is|are) not measured\.$")
+
+    def test_one_task_has_no_average(self):
+        self.assertEqual(self.view(estimate(1), {"stories": ["WEB-1"]})["folds"]["how"], "Units, working time, and a task of the past beside it.")
+
+    def test_a_list_stands_open_only_where_its_line_does_not_say_which(self):
+        def groups(stories):
+            return [(g["says"], g["open"]) for g in self.view(estimate(), {"stories": stories} if stories is not None else {})["groups"]]
+        ids = [s["id"] for g in self.view(estimate())["groups"] for s in g["stories"]]
+        whole = self.view(estimate())["groups"]
+        self.assertTrue(all(not g["open"] and ("All" in g["says"] or "is picked" in g["says"]) for g in whole), whole)
+        self.assertTrue(all(o for _, o in groups([])))
+        n = len(whole[0]["stories"])
+        self.assertGreater(n, 1)
+        self.assertEqual(groups(ids[:1])[0], (f"1 of {n} tasks picked", True))
+        self.assertTrue(all(not o and ("None of" in s or "not picked" in s) for s, o in groups(ids[:1])[1:]))
 
 
 class Figures(Page):

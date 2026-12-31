@@ -1,21 +1,26 @@
-/* The Track record page: every estimate kept before the work began against what the work used, the farthest off first; the line it has to pass;
-   how it did on past stories; and the estimates that cannot be judged yet. One story has an address (?story=…). It draws what recordlogic.js
-   worked out from record.json. Everything from the records is put on the page as text, never as HTML. */
+/* The Track record page: every estimate kept before the work began against what the work used, all in one picture; a row for each place they came out, the misses first, that a press
+   unfolds; the line it has to pass, how it did on past stories and how it is counted, folded too; and the estimates that cannot be judged yet. One story has a screen and an
+   address (?story=…). It draws what recordlogic.js worked out from record.json. Everything from the records is put on the page as text, never as HTML. */
 (function () {
 'use strict';
-const L = RecordLogic, { $, el, button, keyed, tip, segmented, nameOf } = Parts;
+const L = RecordLogic, { $, el, button, keyed, tip, segmented, folder, unfold, nameOf } = Parts;
 const { filters } = Shell, { filter } = filters;
 const FEW = 8, MORE = 20, SOME = 5, NAMES = 6;        // of the judged and of a group that waits, shown before "more"; and how many half ranges a scale may span with all its names
-const WHAT = { units: 'Units', hours: 'Working time' }, LAND = { all: 'All', over: 'Above', inside: 'Inside', under: 'Below' };
+const WHAT = { units: 'Units', hours: 'Working time' };
 const STATE = { met: 'Met', not: 'Not met', open: 'Open' };
 
-const chosen = { what: 'units', land: 'all', shown: FEW, more: {} };          // Back brings it again
-let got = null, view = null, reads = 0, reading = null;       // reading: the story being read, { id, from }
+const fresh = () => ({ more: {}, folds: {} });
+const chosen = { what: 'units', ...fresh() };             // `folds`: the rows that a press opened or shut. Back brings it again
+let got = null, view = null, reads = 0, drawn = null;     // drawn: of what the page was drawn, null: it is not there
 
 const asked = () => new URLSearchParams(location.search).get('story');
 const addressOf = id => 'record?story=' + encodeURIComponent(id);
 const whole = text => text.replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060');              // a story's name stays on one line
 const said = (cls, text) => el('span', cls, text);
+const isOpen = (key, first = false) => chosen.folds[key] ?? first;
+const press = (key, is, again) => () => { chosen.folds[key] = !is; again(); };
+/* a row with how many stand under it */
+const counted = (key, is, again, name, says, n) => { const what = said('gn'); what.append(el('b', '', name), ...(says ? [said('sub', says)] : [])); return folder(key, is, press(key, is, again), what, said('n', n)); };
 const at = (x, top) => Math.min(1, x / top) * 100 + '%';
 
 const panel = (id, title, ...more) => {
@@ -54,12 +59,13 @@ function spread(places, from, to) {
   for (const e of [box, line]) e.setAttribute('aria-hidden', 'true');
   return [box, line];
 }
-function scale(top) {
+/* `few`: a row's own is narrow, so its last step stands for the others */
+function scale(top, few) {
   const line = said('tr-scale'), plot = said('tr-plot'), step = Math.ceil((top - 1) / 4) || 1;
   const add = (x, text) => { const t = said('', text); t.style.left = at(x, top); plot.append(t); };
   add(0, '0');
   add(1, 'estimated');
-  for (let x = 1 + step; x <= top; x += step) add(x, `${x} times`);
+  for (let x = 1 + step; x <= top; x += step) if (!few || x + step > top) add(x, `${x} times`);
   line.append(plot);
   line.setAttribute('aria-hidden', 'true');
   return line;
@@ -74,198 +80,218 @@ function key(...parts) {
 
 const measure = () => segmented(WHAT, chosen.what, k => { chosen.what = k; render(); }, 'Measure');
 
+/* every judged one as a dot at its place, those outside their range darker */
+function cloud() {
+  const box = said('tr-cloud'), plot = said('tr-plot'), c = L.cloudOf(view.list, view.top, Shell.phone() ? .036 : .017), mid = el('i', 'mid');
+  mid.style.left = at(1, view.top);
+  plot.append(mid);
+  plot.style.height = c.lanes * 12 + 14 + 'px';
+  for (const d of c.dots) { const i = el('i', 'dot' + (d.out ? ' out' : '')); i.style.left = d.at * 100 + '%'; i.style.bottom = d.lane * 12 + 7 + 'px'; plot.append(i); }
+  box.append(plot, scale(view.top));
+  box.setAttribute('role', 'img');
+  box.setAttribute('aria-label', `${view.list.length} judged ${view.list.length === 1 ? 'task' : 'tasks'}, by what each used against its estimate. ${view.tallyLine}`);
+  return box;
+}
 function judged() {
   const p = panel('tr-list', 'Estimated, and what it used', measure()), v = view;
   if (!v.tally.all) { p.append(el('p', 'tr-says', v.filtered ? 'None of these is judged yet.' : 'The first ones appear here once a task with an estimate is finished.')); return p; }
-  if (v.tallyLine) p.append(el('p', 'tr-says', v.tallyLine));
-  if (v.older) p.append(el('p', 'mut tr-more', v.older));
-  const lands = segmented(Object.fromEntries(Object.entries(LAND).map(([k, name]) => [k, `${name} (${v.tally[k]})`])), chosen.land, k => { chosen.land = k; chosen.shown = FEW; render(); }, 'Landed');
-  Object.keys(LAND).forEach((k, i) => { lands.children[i].disabled = !v.tally[k]; });
-  p.append(lands);
-  p.append(key(['band', 'The range estimated'], ['mid', 'Its middle'], ['dot', 'What the task used']));
-  const rows = el('div', 'tr-rows'), left = v.list.length - chosen.shown;
-  const head = el('div', 'tr-row tr-top');
-  head.append(said('sub', v.list.length > 1 ? 'The farthest off first' : ''), scale(v.top), said(''));
+  p.append(key(['dot', 'A task, inside its range'], ['dot out', 'Outside it'], ['mid', 'What was estimated']), cloud());
+  for (const g of v.lands) {
+    const k = 'land:' + g.key, is = isOpen(k, v.filtered);
+    p.append(counted(k, is, listed, g.name, g.says, g.list.length));
+    if (is) p.append(landed(g));
+  }
+  return p;
+}
+function landed(g) {
+  const box = el('div', 'fbody'), rows = el('div', 'tr-rows'), few = chosen.more[g.key] || FEW, left = g.list.length - few, head = el('div', 'tr-row tr-top');
+  head.append(said('sub', g.list.length > 1 ? 'The farthest off first' : ''), scale(view.top, true), said(''));
   rows.append(head);
-  for (const s of v.list.slice(0, chosen.shown)) {
-    const k = 'story:' + s.id, b = keyed(k, button('tr-row', null, () => read(s.id, k))), what = said('what'), fig = said('fig');
-    if (reading && reading.id === s.id) b.classList.add('on');
-    what.append(said('name', whole(s.name)), said('sub', whole(s.sub)), ...(s.why ? [said('sub', s.why)] : []));
+  for (const s of g.list.slice(0, few)) {
+    const k = 'story:' + s.id, b = keyed(k, button('tr-row', null, () => shelf.read(s.id, k))), what = said('what'), fig = said('fig');
+    what.append(said('name', whole(s.name)), said('sub', whole(s.sub)), ...(s.why ? [said('sub', s.why.replace(/^(Above|Below) its range\. ?/, ''))] : []));
     fig.append(el('b', '', s.big), said('sub', s.off));
-    b.append(what, strip(s, v.top, [s.ratio]), fig);
+    b.append(what, strip(s, view.top, [s.ratio]), fig);
     rows.append(b);
   }
-  p.append(rows);
-  if (left > 0) p.append(keyed('more:list', button('all', left <= MORE ? `Show the other ${left}` : `Show ${MORE} more of ${left}`, () => { chosen.shown += MORE; render(); })));
-  p.append(el('p', 'mut foot', chosen.what === 'units' ? '1 unit costs as much as a million fresh input tokens.' : 'Working time is a model or its tools at work, not the time until it is done. It is a rough figure.'));
-  return p;
+  box.append(key(['band', 'The range estimated'], ['mid', 'Its middle'], ['dot', 'What the task used']), rows);
+  if (left > 0) box.append(keyed('more:' + g.key, button('all', left <= MORE ? `Show the other ${left}` : `Show ${MORE} more of ${left}`, () => { chosen.more[g.key] = few + MORE; listed(); })));
+  return box;
 }
 
 /* ---------- the line, and the past ---------- */
 
 function test() {
-  const p = panel('tr-test', 'The line it has to pass'), ul = el('ul');
-  p.append(el('p', 'tr-says', view.test.says));
+  const ul = el('ul');
   for (const x of view.test.lines) {
     const li = el('li', x.state);
     li.append(said('bdg', STATE[x.state]), said('name', x.head), said('sub', x.text));
     ul.append(li);
   }
-  p.append(ul, el('p', 'mut foot', 'Written down before any estimate was judged. On 25 December it was changed to count tasks in tens, in the order they began: the upper end of one task is over twice its middle, so no task alone could pass.' + (view.filtered ? ' This is always of all tasks.' : '')));
-  return p;
+  return [ul, el('p', 'mut', 'Written down before any estimate was judged. On 25 December it was changed to count tasks in tens, in the order they began: the upper end of one task is over twice its middle, so no task alone could pass.' + (view.filtered ? ' This is always of all tasks.' : ''))];
 }
 /* while nothing is judged this stands in the list's place, with the switch */
 function past(first) {
-  const v = view.past, p = panel('tr-past', 'Tried on past tasks', ...(first ? [measure()] : [])), runs = el('div', 'tr-runs');
-  p.classList.toggle('first', first);
-  p.append(el('p', 'tr-says', v.says), el('p', 'mut', 'Each run of finished tasks was estimated from what had been finished before it began. A dot is one run: where what it used lies in its own range. ' + v.tried));
+  const v = view.past, runs = el('div', 'tr-runs'), out = [el('p', 'mut', 'Each run of finished tasks was estimated from what had been finished before it began. A dot is one run: where what it used lies in its own range. ' + v.tried), runs];
   for (const r of v.rows) {
     const box = el('div', 'tr-run');
-    box.append(el('h3', '', r.name), el('p', 'typical', `Typically ${r.typical}`), ...spread(r.places, v.from, v.to), el('p', 'sub', r.text));
+    box.append(el('h4', '', r.name), el('p', 'typical', `Typically ${r.typical}`), ...spread(r.places, v.from, v.to), el('p', 'sub', r.text));
     runs.append(box);
   }
-  p.append(runs);
+  if (!first) return out;
+  const p = panel('tr-past', 'Tried on past tasks', measure());
+  p.append(el('p', 'tr-says', v.says), ...out);
   return p;
 }
-
-const side = (...panels) => { const box = el('div', 'tr-side'); box.append(...panels.filter(Boolean)); return box; };
+function how() {
+  return [...(view.older ? [el('p', '', view.older)] : []), el('p', '', 'An estimate is made before the work begins, and every one is kept: when a task is estimated again, the last one counts. Once the task is finished, what it used is set beside it.'),
+    el('p', '', chosen.what === 'units' ? '1 unit costs as much as a million fresh input tokens.' : 'Working time is a model or its tools at work, not the time until it is done. It is a rough figure.')];
+}
+function rest(first) {
+  const row = (key, name, says, fill) => unfold(key, isOpen(key), press(key, isOpen(key), () => redraw('#tr-more', () => rest(first))), name, says, fill);
+  const p = el('section', 'p folds');
+  p.id = 'tr-more';
+  p.append(...row('test', 'The line it has to pass', view.test.says, test), ...(!first && view.past ? row('past', 'Tried on past tasks', view.past.says, () => past(false)) : []), ...row('how', 'How it is counted', view.counted, how));
+  return p;
+}
 
 /* ---------- those that are not judged ---------- */
 
 function open_() {
   const p = panel('tr-open', 'Kept, not judged');
-  p.append(el('p', 'mut', 'An estimate is made before the work begins, and every one is kept: when a task is estimated again, the last one counts. Once the task is finished, what it used is set beside it.'));
-  if (view.same) { const more = el('p', 'mut tr-more', view.same + ' '); more.append(way('why', 'See why on the Estimate page', 'estimate')); p.append(more); }
-  for (const g of view.open) {
-    const box = el('div', 'tr-group'), head = el('div', 'tr-head'), list = el('div', 'tr-cells'), all = chosen.more[g.key], shown = all ? g.stories : g.stories.slice(0, SOME + 1);
-    head.append(el('h3', '', g.name), said('sub', String(g.stories.length)));
+  view.open.forEach((g, i) => {
+    const k = 'open:' + g.key, is = isOpen(k, view.filtered);
+    p.append(counted(k, is, opened, g.name, '', g.stories.length));
+    if (!is) return;
+    const box = el('div', 'fbody'), list = el('div', 'tr-cells'), all = chosen.more[g.key], shown = all ? g.stories : g.stories.slice(0, SOME + 1);
     for (const s of shown) {
-      const k = 'story:' + s.id, b = keyed(k, button('tr-cell', null, () => read(s.id, k))), what = said('what'), fig = said('fig');
-      if (reading && reading.id === s.id) b.classList.add('on');
+      const k = 'story:' + s.id, b = keyed(k, button('tr-cell', null, () => shelf.read(s.id, k))), what = said('what'), fig = said('fig');
       what.append(said('name', whole(s.name)), said('sub', whole(s.sub)));
       fig.append(el('b', '', s.big), said('sub', s.range));
       b.append(what, fig);
       list.append(b);
     }
-    box.append(head, el('p', 'mut', g.text), list);
-    if (g.stories.length > SOME + 1) box.append(keyed('more:' + g.key, button('all', all ? 'Show fewer' : `Show the other ${g.stories.length - shown.length}`, () => { chosen.more[g.key] = !all; render(); })));
+    box.append(el('p', 'mut', g.text));
+    if (view.same && i === view.open.length - 1) { const why = el('p', 'mut', view.same + ' '); why.append(way('why', 'See why on the Estimate page', 'estimate')); box.append(why); }
+    box.append(list);
+    if (g.stories.length > SOME + 1) box.append(keyed('more:' + g.key, button('all', all ? 'Show fewer' : `Show the other ${g.stories.length - shown.length}`, () => { chosen.more[g.key] = !all; opened(); })));
     p.append(box);
-  }
+  });
   return p;
 }
 
 /* ---------- one story ---------- */
 
-function read(id, from) {
-  reading = { id, from: from || (reading && reading.from) || 'story:' + id };
-  render();
-  $('#detail .dx').focus({ preventScroll: true });
-}
-function shut() {
-  const { from } = reading;
-  reading = null;
-  render();
-  if (asked() && !Shell.left()) Shell.move('record', () => {}, { instead: true });
-  const again = from && document.querySelector(`[data-k="${CSS.escape(from)}"]`);
-  if (again) again.focus({ preventScroll: true });
-}
 function way(k, text, href) {
   const a = keyed('d:' + k, el('a', 'go', whole(text)));
   a.href = href;
   a.addEventListener('click', e => {
     if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;                 // a new tab is the browser's
     e.preventDefault();
-    Shell.visit(href);
+    if (shelf.is()) shelf.visit(href, 'd:' + k); else Shell.visit(href);
   });
   return a;
 }
-function sheet() {
-  const root = $('#detail');
-  if (!reading && root.hidden) return;
-  const same = !root.hidden && root.dataset.id === (reading ? reading.id : ''), scrolled = root.scrollTop;
-  root.dataset.id = reading ? reading.id : '';
-  root.textContent = '';
-  root.hidden = !reading;
-  root.classList.toggle('slip', !!reading);
-  Shell.over(reading && shut, reading && addressOf(reading.id));
-  if (!reading) return;
-  root.setAttribute('aria-label', 'Task');
-  const top = el('div', 'dtop'), s = L.one(got, reading.id, chosen.what);
-  top.append(keyed('d:back', button('dx', 'Back to the record', shut)));
-  root.append(top);
-  if (!s) { root.append(el('p', 'mut', whole(`No estimate was kept for ${reading.id}.`))); return; }
-  root.append(said('bd', s.state), el('h2', '', whole(s.name)), el('p', 'mut', whole([s.titled && s.id, s.size == null ? 'no size' : PointLogic.sized(s.size), s.lane && nameOf('lane', s.lane)].filter(Boolean).join(' · '))), el('p', 'trust', s.said));
+const story = mine => got && L.one(got, mine.id, chosen.what);
+/* both measures side by side: what it used, what was estimated, and the ways to what it is made of */
+function picture(mine) {
+  const s = story(mine), on = el('div', 'tr-two'), box = el('div', 'tr'), ways = el('div', 'ways');
   for (const m of s.measures) {
-    const box = el('div', 'tr-measure');
-    box.append(el('h3', '', WHAT[m.what]), strip(m, m.top, m.ratio == null ? [] : [m.ratio]));
-    const dl = el('dl');
+    const box = el('div', 'tr-measure'), dl = el('dl');
     for (const [name, value] of [['Used', m.used || 'Not known yet'], ['Estimated', m.estimate], ['Likely', m.range || 'No range']]) dl.append(el('dt', '', name), el('dd', '', value));
-    box.append(dl);
-    root.append(box);
+    box.append(el('h3', '', WHAT[m.what]), strip(m, m.top, m.ratio == null ? [] : [m.ratio]), dl);
+    on.append(box);
   }
-  if (s.jobs.length) {
-    const most = Math.max(...s.jobs.flatMap(j => [j.used, j.expected])), ul = el('ul', 'pt-jobs'), known = s.measures[0].used != null;
-    for (const j of s.jobs) {
-      const li = el('li'), meter = el('span', 'pt-meter'), i = el('i'), u = el('u');
-      meter.setAttribute('aria-hidden', 'true');
-      i.style.width = (known ? j.used : j.expected) / most * 100 + '%';
-      if (known ? j.used : j.expected) meter.append(i);              // nothing has no bar
-      if (known) { u.style.left = j.expected / most * 100 + '%'; meter.append(u); }
-      const amount = v => v ? L.amount(chosen.what, v) : 'none';
-      li.append(said('', PointLogic.JOB[j.job]), el('b', '', amount(known ? j.used : j.expected)), meter, ...(known ? [said('sub', `expected ${amount(j.expected)}`)] : []));
-      ul.append(li);
-    }
-    root.append(el('h3', '', known ? 'Where it differed' : 'What is expected of each job'), ...(known ? [el('p', 'mut', 'The line marks what was expected.')] : []), ul);
-  }
-  root.append(el('h3', '', 'On record'), el('p', 'words', s.when));
-  if (s.again.length) root.append(el('p', 'words', `Estimated before that, and kept: ${s.again.join('; ')}.`));
-  if (s.measures[0].used != null) root.append(way('cost', 'See its sessions and tokens', 'cost?task=' + encodeURIComponent(s.id)), ...(s.where === 'state' ? [way('proof', 'See its proof', 'proof?task=' + encodeURIComponent(s.id))] : []));
-  else if (s.stands === 'waits') root.append(way('estimate', 'Estimate it anew', 'estimate?stories=' + encodeURIComponent(s.id)));
-  root.scrollTop = same ? scrolled : 0;
+  if (s.measures[0].used != null) ways.append(way('cost', 'See its sessions and tokens', 'cost?task=' + encodeURIComponent(s.id)), ...(s.where === 'state' ? [way('proof', 'See its proof', 'proof?task=' + encodeURIComponent(s.id))] : []));
+  else if (s.stands === 'waits') ways.append(way('estimate', 'Estimate it anew', 'estimate?stories=' + encodeURIComponent(s.id)));
+  box.append(on, ...(ways.children.length ? [ways] : []));
+  return box;
 }
+function part(id, s) {
+  if (id === 'when') return [el('p', 'words', s.when), ...(s.again.length ? [el('p', 'words', `Estimated before that, and kept: ${s.again.join('; ')}.`)] : [])];
+  const most = Math.max(...s.jobs.flatMap(j => [j.used, j.expected])), ul = el('ul', 'pt-jobs'), known = s.measures[0].used != null, amount = v => v ? L.amount(chosen.what, v) : 'none';
+  for (const j of s.jobs) {
+    const li = el('li'), meter = el('span', 'pt-meter'), i = el('i'), u = el('u');
+    meter.setAttribute('aria-hidden', 'true');
+    i.style.width = (known ? j.used : j.expected) / most * 100 + '%';
+    if (known ? j.used : j.expected) meter.append(i);              // nothing has no bar
+    if (known) { u.style.left = j.expected / most * 100 + '%'; meter.append(u); }
+    li.append(said('', PointLogic.JOB[j.job]), el('b', '', amount(known ? j.used : j.expected)), meter, ...(known ? [said('sub', `expected ${amount(j.expected)}`)] : []));
+    ul.append(li);
+  }
+  return [...(known ? [el('p', 'mut', 'The line marks what was expected.')] : []), ul];
+}
+const shelf = Screen.shelf({
+  kind: 'Task', out: 'Back to the record', own: asked, address: addressOf, home: () => 'record', picture, page: () => render(),
+  order(mine) {
+    const lists = view ? [...view.lands.map(g => g.list), ...view.open.map(g => g.stories)] : [];
+    return (lists.find(l => l.some(s => s.id === mine.id)) || []).map(s => s.id);
+  },
+  name: id => L.one(got, id).name,
+  say(mine) {
+    const s = story(mine);
+    return s && { badge: ['', s.state], title: whole(s.name), facts: whole([s.titled && s.id, s.size == null ? 'no size' : PointLogic.sized(s.size), s.lane && nameOf('lane', s.lane)].filter(Boolean).join(' · ')), now: s.said, next: '', steps: [],
+      parts: [...(s.jobs.length ? [{ id: 'jobs', name: s.measures[0].used != null ? 'Where it differed' : 'What is expected of each job', says: s.why }] : []), { id: 'when', name: 'When it was estimated', says: s.made }] };
+  },
+  fill: (id, mine) => part(id, story(mine)),
+  error: mine => view && whole(`No estimate was kept for ${mine.id}.`),
+});
 
 /* ---------- reading and drawing ---------- */
 
+const of = () => [got.seen, JSON.stringify([filter, chosen]), Shell.phone()].join('|');
+const titled = () => Shell.title('Track record');
+/* what only unfolds: its panel alone is drawn again */
+function redraw(where, draw) {
+  const held = document.activeElement && document.activeElement.dataset.k;
+  $(where).replaceWith(draw());
+  drawn = of();
+  shelf.focusOn(held);
+}
+const listed = () => redraw('#tr-list', judged), opened = () => redraw('#tr-open', open_);
 function draw() {
-  let v = view = L.view(got, filter, chosen.what, chosen.land);
-  if (chosen.land !== 'all' && !v.tally[chosen.land]) { chosen.land = 'all'; v = view = L.view(got, filter, chosen.what); }
+  const v = view = L.view(got, filter, chosen.what);
   Shell.headline(whole(v.headline), v.subLine);
-  Shell.title('Track record');
+  titled();
   if (got.stories.length) filters.draw(v, 'Every estimate'); else filters.hide();
   const grid = el('div', 'grid tr'), first = !v.tally.all && !!v.past;
-  if (v.sessions.length) grid.append(first ? past(true) : judged(), side(test(), !first && v.past && past(false)), ...(v.open.length ? [open_()] : []));
+  if (v.sessions.length) grid.append(first ? past(true) : judged(), rest(first), ...(v.open.length ? [open_()] : []));
   else grid.append(el('p', 'none', v.filtered ? 'No task fits what is chosen.' : 'It fills once a task that waits has an estimate.'), ...(v.past ? [past(true)] : []));
   $('#page').replaceChildren(grid);
-  sheet();
+  drawn = of();
+  shelf.sheet();
 }
 function render() {
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
-  if (got) draw();
+  if (got) draw(); else shelf.sheet();
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
 function changed() {
-  chosen.shown = FEW;
+  Object.assign(chosen, fresh());
   render();
 }
 function leave() {
   reads++;
-  view = reading = null;
-  $('#detail').classList.remove('slip');
+  view = null;
+  shelf.leave();
   tip(null);
 }
 function open(was) {
+  const stood = view, id = asked();
   leave();
-  if (was) { const { story, ...rest } = was; Object.assign(chosen, rest, { more: { ...rest.more } }); filter.story = story; } else Object.assign(chosen, { land: 'all', shown: FEW, more: {} });       // Cost chose the story it was opened on for every page: Back takes it off again
-  if (got) render();
+  const { open: left, row: from, story, ...rest } = was || {};
+  Object.assign(chosen, fresh(), rest);
+  if (was) filter.story = story || null;                      // Cost chose the story it was opened on for every page: Back takes it off again
+  if (got && stood && drawn === of()) { view = stood; titled(); shelf.sheet(); }       // it lies there as it was drawn
+  else if (got) render();
   else {
     $('#page').textContent = '';
     Shell.waiting();
   }
-  const id = asked(), show = () => id && got && asked() === id && !reading && read(id);
-  show();
-  return load().then(show);
+  if (!id) { shelf.focusOn(from); return load(); }
+  return Promise.all([shelf.again({ ...(left && left.id === id ? left : { id }), ...(from && { link: from }) }), load()]);
 }
 async function load() {
   const mine = ++reads;
@@ -284,5 +310,12 @@ async function load() {
   }
 }
 
-Shell.page('record', { open, close: leave, changed, tick: load, kept: () => ({ ...chosen, more: { ...chosen.more }, story: filter.story }) });
+Shell.page('record', {
+  open,
+  close() { leave(); drawn = null; },
+  changed,
+  tick: load,
+  key: e => Screen.key(e),
+  kept: how => ({ what: chosen.what, more: { ...chosen.more }, folds: { ...chosen.folds }, story: filter.story, ...shelf.kept(how) }),
+});
 })();

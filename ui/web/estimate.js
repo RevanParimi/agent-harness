@@ -1,16 +1,17 @@
-/* The Estimate page: what the stories that wait, or a new requirement, would take in units and hours, with a model for each job, how far to trust
-   it, and dollars last. What is chosen is in the address. It draws what estimatelogic.js worked out from queue.json, estimate.json and split.json.
+/* The Estimate page: what the stories that wait, or a new requirement, would take in units and hours, as one picture; a model for each job, how far to
+   trust it, how it was worked out and, last, dollars are rows that a press unfolds. What is chosen is in the address. It draws what estimatelogic.js worked out from queue.json, estimate.json and split.json.
    Everything from the records is put on the page as text, never as HTML. */
 (function () {
 'use strict';
-const L = EstimateLogic, { $, el, button, keyed, segmented } = Parts;
+const L = EstimateLogic, { $, el, button, keyed, segmented, unfold } = Parts;
 const { modelName } = RuleLogic;
 const POLL_MS = 1500, PAUSE_MS = 120;      // a split is asked after; a row of taps is one question
 
 let q = null, s = L.START, e = null, split = null;                   // what can be picked, what is chosen, its estimate, the typed requirement
 let other = L.START;                       // the choice of the other tab, brought back with it
 let words = '', repo = null, trouble = '';                           // of the form: kept while the app is open
-let more = {}, seen = [], asks = 0, reads = 0, sent = 0, later = 0, poll = 0, waits = false;
+let folds = {};                            // the rows a press opened or shut. Back brings them again
+let more = {}, seen = [], asks = 0, reads = 0, sent = 0, later = 0, poll = 0, waits = false, failed = false;        // failed: the last question had no answer
 
 const said = (cls, text) => el('span', cls, text);
 const whole = text => text.replace(/([A-Z\d])-(?=[A-Z\d])/g, '$1\u2060-\u2060');              // a story's name stays on one line
@@ -44,8 +45,7 @@ function answer(v) {
     row.append(el('h3', '', r.title), el('p', 'big', r.big), track);
     p.append(row);
   }
-  p.append(el('p', 'es-held', v.held),
-    el('p', 'mut foot', `${v.yard} 1 unit costs as much as a million fresh input tokens. Working time is a model or its tools at work, not the time until it is done.`));
+  p.append(el('p', 'es-held', v.held), ...(v.gone ? [el('p', 'es-held', whole(v.gone))] : []));
   return p;
 }
 
@@ -66,7 +66,7 @@ function chooser(v) {
   const p = panel('es-pick', 'What to estimate', ...(listing ? [said('sub', `${v.picked} of ${v.of}`), keyed('every', button('es-all', v.picked ? 'Clear all' : 'Pick all', () => set(v.picked ? { ...s, stories: [] } : L.whole(q, s, null))))] : [])), sum = el('p', 'es-sum');
   if (q.split) p.append(segmented({ waits: 'Not begun yet', typed: 'A new requirement' }, s.mode, mode => { if (mode === s.mode) return; const was = s; set({ ...other, mode, models: s.models }); other = was; }, 'Of'));
   if (s.mode === 'typed') typed(p, v); else listed(p, v);
-  if (v.ranges.length) {
+  if (v.ranges.length && (s.mode === 'typed' || v.groups.some(open_))) {
     // on a phone the answer is above, out of sight while one picks
     sum.append(...v.short.map(t => said('', t)), ...(e.total ? [] : [said('', 'with the models of the past')]));
     sum.setAttribute('aria-hidden', 'true');
@@ -80,17 +80,22 @@ function listed(p, v) {
   if (q.missing.length) p.append(el('p', 'mut', `Not here: ${q.missing.join(', ')}, as its list is missing.`));
   if (!v.groups.length) p.append(el('p', 'mut', 'Every task has begun.'));
   for (const g of v.groups) {
-    const box = el('div', 'es-group'), head = el('div', 'es-head'), all = g.picked === g.stories.length;
-    head.append(el('h3', '', g.name), said('sub', `${g.picked} of ${g.stories.length}`), keyed('all:' + g.where, button('es-all', all ? 'None' : 'All', () => set(L.whole(q, s, g.where)))));
-    head.lastChild.setAttribute('aria-label', `${all ? 'None' : 'All'} of ${g.name}`);
-    box.append(head);
-    const shown = more[g.where] ? g.stories : L.shown(g.stories, seen), left = g.stories.filter(x => !shown.includes(x)), hidden = left.filter(x => x.on).length;
-    seen.push(...shown.map(x => x.id).filter(id => !more[g.where] && !seen.includes(id)));
-    for (const x of shown) box.append(tick('pick:' + x.id, x.on, x.title, x.sub, () => set(L.toggle(q, s, x.id))));
-    if (left.length) box.append(keyed('more:' + g.where, button('all', `Show the other ${left.length}${hidden ? `, ${hidden} picked` : ''}`, () => { more[g.where] = true; draw(); })));
-    else if (more[g.where] && L.shown(g.stories, []).length < g.stories.length) box.append(keyed('more:' + g.where, button('all', 'Show fewer', () => { more[g.where] = false; seen = []; draw(); $(`[data-k="${CSS.escape('all:' + g.where)}"]`).scrollIntoView({ block: 'nearest' }); })));
-    p.append(box);
+    p.append(...unfold('group:' + g.where, open_(g), () => fold('group:' + g.where, open_(g)), g.name, g.says, () => list(g)));
   }
+}
+const open_ = g => folds['group:' + g.where] ?? g.open;
+function fold(key, is) { folds[key] = !is; draw(); }
+
+function list(g) {
+  const box = el('div', 'es-group'), all = g.picked === g.stories.length, every = keyed('all:' + g.where, button('es-all', all ? 'Pick none' : 'Pick all', () => { folds['group:' + g.where] = true; set(L.whole(q, s, g.where)); }));
+  every.setAttribute('aria-label', `${all ? 'None' : 'All'} of ${g.name}`);
+  box.append(every);
+  const shown = more[g.where] ? g.stories : L.shown(g.stories, seen), left = g.stories.filter(x => !shown.includes(x)), hidden = left.filter(x => x.on).length;
+  seen.push(...shown.map(x => x.id).filter(id => !more[g.where] && !seen.includes(id)));
+  for (const x of shown) box.append(tick('pick:' + x.id, x.on, x.title, x.sub, () => { folds['group:' + g.where] = true; set(L.toggle(q, s, x.id)); }));
+  if (left.length) box.append(keyed('more:' + g.where, button('all', `Show the other ${left.length}${hidden ? `, ${hidden} picked` : ''}`, () => { more[g.where] = true; draw(); })));
+  else if (more[g.where] && L.shown(g.stories, []).length < g.stories.length) box.append(keyed('more:' + g.where, button('all', 'Show fewer', () => { more[g.where] = false; seen = []; draw(); $(`[data-k="${CSS.escape('all:' + g.where)}"]`).scrollIntoView({ block: 'nearest' }); })));
+  return [box];
 }
 
 function typed(p, v) {
@@ -174,8 +179,7 @@ function select(k, options, value, label, pick) {
 function jobs(v) {
   const every = el('label', 'es-every');
   every.append(said('', 'Every job'), select('model:every', v.options, v.every, 'A model for every job', m => set({ ...s, models: m ? Object.fromEntries(L.JOBS.map(j => [j, m])) : {} })));
-  const p = panel('es-jobs', 'Which model does which job?', every), top = Math.max(...v.jobs.map(j => j.share));
-  if (v.note) p.append(el('p', 'mut', v.note));
+  const top = Math.max(...v.jobs.map(j => j.share));
   const list = el('ul', 'es-list');
   for (const j of v.jobs) {
     const li = el('li', j.measured ? '' : 'unsure'), what = el('div', 'what'), bar = el('span', 'es-bar'), i = el('i'), fig = el('div', 'fig');
@@ -188,8 +192,7 @@ function jobs(v) {
     if (j.key) li.append(select('model:' + j.key, v.options, j.choice, `Model for ${j.name.toLowerCase()}`, m => { const models = { ...s.models }; if (m) models[j.key] = m; else delete models[j.key]; set({ ...s, models }); }));
     list.append(li);
   }
-  p.append(list, way('to:models', 'See how the models compare', 'models'));
-  return p;
+  return [every, ...(v.note ? [el('p', 'mut', v.note)] : []), list, way('to:models', 'See how the models compare', 'models')];
 }
 
 function way(key, text, href) {
@@ -200,18 +203,22 @@ function way(key, text, href) {
 }
 const SEE = { points: 'See the Points page', record: 'See the track record', models: 'See how the models compare' };
 function trust(v) {
-  const p = panel('es-trust', 'How far can I trust it?'), dl = el('dl');
+  const dl = el('dl');
   for (const t of v.trust) {
     const dd = el('dd', '', whole(t.text));
     if (t.href) dd.append(way('to:' + t.href, SEE[t.href], t.href));
     dl.append(el('dt', '', t.head), dd);
   }
-  p.append(dl);
-  return p;
+  return [dl];
 }
-function money(v) {
-  const p = panel('es-money', 'In dollars');
-  p.append(el('p', 'es-usd', v.money.head), el('p', 'mut', v.money.text));
+/* what the answer is made of, each a row that a press unfolds */
+function rest(v) {
+  const p = el('section', 'p folds'), row = (key, name, fill, is = folds[key] ?? false) => p.append(...unfold(key, is, () => fold(key, is), name, v.folds[key], fill));
+  p.id = 'es-more';
+  row('trust', 'How far can I trust it?', () => trust(v));
+  row('jobs', 'Which model does which job?', () => jobs(v), folds.jobs ?? Object.keys(s.models).length > 0);
+  row('how', 'How it was worked out', () => [el('p', '', v.yard), el('p', '', '1 unit costs as much as a million fresh input tokens. Working time is a model or its tools at work, not the time until it is done.')]);
+  row('money', 'In dollars', () => [el('p', '', v.money.text)]);
   return p;
 }
 
@@ -229,19 +236,19 @@ function set(next, focus) {
   later = setTimeout(work, PAUSE_MS);
 }
 /* the figures of the choice before stay, paler, until the new ones are here */
-const dim = () => { for (const id of ['#es-answer', '#es-jobs', '#es-trust', '#es-money']) { const p = $(id); if (p) p.classList.toggle('was', waits); } };
+const dim = () => { for (const id of ['#es-answer', '#es-more']) { const p = $(id); if (p) p.classList.toggle('was', waits); } };
 
 function draw(focus) {
   if (!q) return;
   const held = focus || (document.activeElement && document.activeElement.dataset.k), field = document.activeElement, typing = field && field.tagName === 'TEXTAREA' ? [field.selectionStart, field.selectionEnd, field.selectionDirection] : null;
   const asked = L.question(q, s, split), v = L.view(q, s, asked || (e && !e.count) ? e : null, split);
-  Shell.headline(whole(v.headline), whole(v.subLine));
+  if (failed) Shell.headline('The estimate cannot be shown.'); else Shell.headline(whole(v.headline), whole(v.subLine));
   Shell.title('Estimate');
   Shell.filters.hide();
   const grid = el('div', 'grid es');
   if (v.ranges.length) grid.append(answer(v));
   grid.append(chooser(v));
-  if (v.ranges.length) grid.append(jobs(v), trust(v), money(v));
+  if (v.ranges.length) grid.append(rest(v));
   $('#page').replaceChildren(grid);
   dim();
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
@@ -251,6 +258,7 @@ function draw(focus) {
 /* the estimate of what is chosen; only the last question's answer is drawn */
 async function work() {
   const mine = ++asks, address = q && L.question(q, s, split);
+  failed = false;
   if (!address) { e = null; waits = false; draw(); return; }
   try {
     const came = address === 'estimate.json' && q.estimate;          // with the list, at the first visit
@@ -264,9 +272,9 @@ async function work() {
   } catch (error) {
     if (mine !== asks) return;
     waits = false;
+    failed = true;
     e = null;
     draw();
-    Shell.headline('The estimate cannot be shown.');
     Shell.unread(error, null);
   }
 }
@@ -298,8 +306,9 @@ function close() {
   waits = false;
 }
 
-function open() {
+function open(was) {
   close();
+  folds = { ...(was && was.folds) };
   s = L.parse(location.search);
   if (!s.split || !split || split.id !== s.split) split = null;
   trouble = '';
@@ -311,5 +320,5 @@ function open() {
   return load();
 }
 
-Shell.page('estimate', { open, close, tick: () => load() });
+Shell.page('estimate', { open, close, tick: () => load(), kept: () => ({ folds: { ...folds } }) });
 })();

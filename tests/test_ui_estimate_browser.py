@@ -72,12 +72,18 @@ const base = process.argv[1], out = {}, errors = [];
   out.all = { at: at(p), h1: await text(p, 'h1'), sub: await text(p, '#sub'), title: await p.title(), menu: await text(p, '.pl.on'), figures: (await model(p, 'estimate.json')).total };
   out.drawn = await p.locator('.es-plot').evaluateAll(all => all.map(b => { const r = b.getBoundingClientRect(), of = s => { const q = b.querySelector(s).getBoundingClientRect(); return [(q.left - r.left) / r.width, (q.right - r.left) / r.width]; }; return { half: of('.half'), typ: of('.typ') }; }));
   out.bigs = await texts(p, '.es-range .big');
+  out.folded = { rows: await texts(p, '.fold button'), open: await p.locator('.fold button[aria-expanded=true]').count(), picks: await p.locator('.es-row').count(), words: await p.evaluate(() => document.querySelector('#main').innerText.trim().split(/\s+/).length) };
+  await p.locator('[data-k=jobs]').click(); await p.locator('[data-k=trust]').click(); await p.locator('[data-k=how]').click(); await p.locator('[data-k=money]').click();
+  out.focus = await p.evaluate(() => document.activeElement.dataset.k);
+  out.how = await text(p, '[data-k=how] >> xpath=../following-sibling::div[1]');
+  await p.locator('[data-k="group:state"]').click(); await p.locator('[data-k="group:screens"]').click();
   out.jobs = await texts(p, '.es-list li .fig');
-  out.groups = await texts(p, '.es-head');
   out.rows = await p.locator('.es-row').count();
   out.html = await p.locator('.es-row .name b').count();
-  out.order = await p.evaluate(() => ['#es-pick', '#es-answer', '#es-jobs', '#es-trust', '#es-money'].map(s => { const b = document.querySelector(s).getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)]; }));
-  out.money = await text(p, '#es-money');
+  out.order = await p.evaluate(() => ['#es-pick', '#es-answer', '#es-more'].map(s => { const b = document.querySelector(s).getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top)]; }));
+  out.money = (await text(p, '#es-more')).slice(-150);
+  await p.locator('[data-k="to:models"]').click(); await ready(p); await p.goBack(); await ready(p); await settled(p);
+  out.brought = await p.locator('.fold button[aria-expanded=true]').evaluateAll(all => all.map(b => b.dataset.k));
 
   // 2. picking: one off, a whole list off, the keyboard, a new load
   await p.locator('[data-k="more:state"]').click();
@@ -106,16 +112,22 @@ const base = process.argv[1], out = {}, errors = [];
   out.home = [at(p), await text(p, 'h1')];
   // several quick taps are one question, and the last one counts
   let asked = 0; p.on('request', r => { if (/estimate\.json/.test(r.url())) asked++; });
+  await p.locator('[data-k="group:state"]').click();
   for (const id of ['WEB-100', 'WEB-101', 'WEB-102', 'WEB-103']) await p.locator(`[data-k="pick:${id}"]`).click();
   await settled(p);
   out.quick = [asked, await text(p, 'h1')];
 
   // 3. a model for a job: never compared, so not measured; back again
   await p.goto(base + 'estimate'); await ready(p);
+  out.shutAgain = await p.locator('[data-k="model:build"]').count();
+  await p.locator('[data-k=jobs]').click();
   await p.locator('[data-k="model:build"]').focus(); await p.locator('[data-k="model:build"]').selectOption('claude-opus-5-6'); await settled(p);
   out.model = { at: at(p), h1: await text(p, 'h1'), sub: await text(p, '#sub'), row: await text(p, '.es-list li.unsure'), heads: await texts(p, '#es-answer h2'), every: await p.locator('[data-k="model:every"]').inputValue(), focus: await p.evaluate(() => document.activeElement.dataset.k) };
   await p.locator('[data-k="model:every"]').selectOption(''); await settled(p);
   out.unmodel = [at(p), await p.locator('.es-list li.unsure').count()];
+  await p.goto(base + 'estimate?model=build:claude-opus-5-6'); await ready(p);
+  out.modelOpen = [await p.locator('.es-list li.unsure').count(), await text(p, '[data-k=jobs]')];
+  await p.goto(base + 'estimate'); await ready(p);
 
   // 4. what is typed: too short, split, a part left out, a new load, other words, no answer
   await p.locator('[data-k="Of:typed"]').click();
@@ -126,7 +138,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.waitForFunction(() => /Splitting/.test(document.querySelector('h1').textContent));
   out.running = [await p.locator('.es-go').isDisabled(), await p.locator('.es-field').isDisabled()];
   await p.waitForSelector('[data-k="part:3"]'); await settled(p);
-  out.split = { at: at(p), h1: await text(p, 'h1'), quote: await text(p, '.es-words'), rows: await texts(p, '.es-row'), trust: await text(p, '#es-trust'), own: (await model(p, 'estimate.json?planned=3')).total.units };
+  out.split = { at: at(p), h1: await text(p, 'h1'), quote: await text(p, '.es-words'), rows: await texts(p, '.es-row'), trust: await (async () => { await p.locator('[data-k=trust]').click(); return text(p, '#es-more'); })(), own: (await model(p, 'estimate.json?planned=3')).total.units };
   out.ends = await p.locator('.es-track').evaluateAll(all => all.map(t => { const r = t.getBoundingClientRect(); return [...t.querySelectorAll('.es-ends span')].map(s => { const q = s.getBoundingClientRect(); return q.left >= r.left - 1 && q.right <= r.right + 1; }); }));
   await p.locator('[data-k="part:2"]').click(); await settled(p);
   out.part = [at(p).replace(/split=\w+/, 'split=ID'), await text(p, 'h1')];
@@ -153,7 +165,9 @@ const base = process.argv[1], out = {}, errors = [];
   // 5. a phone: the answer first, and in sight while one picks
   p = await open('estimate', 390, 844);
   out.wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  out.phoneOrder = await p.evaluate(() => ['#es-answer', '#es-pick', '#es-jobs', '#es-trust', '#es-money'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().top)));
+  out.phoneOrder = await p.evaluate(() => ['#es-answer', '#es-pick', '#es-more'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().top)));
+  out.noSum = await p.locator('.es-sum').count();
+  await p.locator('[data-k="group:state"]').tap();
   await p.locator('[data-k="pick:WEB-101"]').scrollIntoViewIfNeeded();
   await p.evaluate(() => scrollBy(0, 200)); await p.waitForTimeout(100);
   await p.locator('[data-k="pick:WEB-104"]').tap(); await settled(p);
@@ -171,6 +185,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.broken = [await text(p, 'h1'), await text(p, '#stale p')];
   await p.context().close();
   p = await open('estimate', 1440, 900, { '**/queue.json*': json(q), '**/estimate.json*': { status: 503, ...json({ error: 'The estimate cannot be worked out.' }) } });
+  await p.locator('[data-k="group:state"]').click();
   out.half = [await text(p, 'h1'), await text(p, '#stale p'), await p.locator('.es-row').count()];
   await p.context().close();
   p = await open('estimate', 1440, 900, { '**/queue.json*': json(q), '**/estimate.json*': json({ ids: ['WEB-100'], gone: [], count: 1, cannot: '9 finished stories: too few to say' }) });
@@ -217,11 +232,30 @@ class Driven(unittest.TestCase):
         self.assertTrue(all(pick[0] < x for x, _ in rest))
         self.assertEqual(pick[1], rest[0][1])
         self.assertEqual(sorted(y for _, y in rest), [y for _, y in rest])
-        self.assertRegex(self.got["money"], r"^In dollars About \$[\d,.]+ Likely \$[\d,.]+ to \$[\d,.]+\. At API prices")
+        self.assertRegex(self.got["money"], r"In dollars About \$[\d,.]+\. Likely \$[\d,.]+ to \$[\d,.]+\. At API prices")
 
     def test_the_lists_are_short_at_first_and_text_is_text(self):
-        self.assertEqual(self.got["groups"], ["The plan 9 of 9 None", "Screens 2 of 2 None"])
+        self.assertEqual([r for r in self.got["folded"]["rows"] if "picked" in r], ["The plan All 9 tasks picked", "Screens All 2 tasks picked"])
+        self.assertEqual((self.got["folded"]["open"], self.got["folded"]["picks"]), (0, 0))
         self.assertEqual((self.got["rows"], self.got["more"], self.got["html"]), (8, 11, 0))
+
+    def test_the_answer_stands_alone_and_a_press_brings_the_rest(self):
+        rows = [r for r in self.got["folded"]["rows"] if "picked" not in r]
+        self.assertEqual([r.split("?")[0] for r in rows[:2]], ["How far can I trust it", "Which model does which job"])
+        self.assertRegex(rows[0], r"Its test failed|Too few past runs")
+        self.assertRegex(rows[3], r"^In dollars About \$[\d,.]+\.$")
+        self.assertLess(self.got["folded"]["words"], 250)
+        self.assertEqual(self.got["focus"], "money")
+        self.assertIn("1 unit costs as much as a million fresh input tokens.", self.got["how"])
+
+    def test_back_brings_the_open_rows_and_a_new_visit_has_them_shut(self):
+        self.assertEqual(self.got["brought"], ["group:state", "group:screens", "trust", "jobs", "how", "money"])
+        self.assertEqual(self.got["shutAgain"], 0)
+
+    def test_an_address_with_a_model_opens_the_jobs(self):
+        n, said = self.got["modelOpen"]
+        self.assertEqual(n, 1)
+        self.assertIn("Opus 5.6 building. 1 job is not measured.", said)
 
     def test_a_story_taken_off_changes_the_answer_and_the_address_and_keeps_the_focus(self):
         at, head, checked, focus, mid = self.got["off"]
@@ -279,7 +313,7 @@ class Driven(unittest.TestCase):
         self.assertEqual(self.got["gone"], ["estimate?new=1", "This split is no longer held. Split the requirement again."])
 
     def test_a_phone_has_the_answer_first_and_in_sight_while_one_picks(self):
-        self.assertEqual(self.got["wide"], 0)
+        self.assertEqual((self.got["wide"], self.got["noSum"]), (0, 0))
         self.assertEqual(sorted(self.got["phoneOrder"]), self.got["phoneOrder"])
         got = self.got["sum"]
         self.assertTrue(got["clear"] >= 0 and got["top"] > 0, got)
@@ -289,7 +323,7 @@ class Driven(unittest.TestCase):
     def test_nothing_waits_nothing_can_be_read_and_too_few(self):
         self.assertEqual(self.got["empty"], ["Every task has begun, so there is nothing to estimate.", "What to estimate Every task has begun."])
         self.assertEqual(self.got["broken"], ["The estimate cannot be shown.", "The estimator’s data cannot be read."])
-        self.assertEqual(self.got["half"], ["The estimate cannot be shown.", "The estimate cannot be worked out.", 8])
+        self.assertEqual(self.got["half"], ["The estimate cannot be shown.", "The estimate cannot be worked out.", 6])
         self.assertEqual(self.got["few"], ["No estimate can be made.", "9 finished tasks: too few to say."])
 
 

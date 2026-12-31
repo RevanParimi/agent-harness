@@ -43,40 +43,50 @@ const [base, bare, empty] = process.argv.slice(1), out = {}, errors = [];
   const at = p => p.url().slice(base.length);
   const places = (p, rows, marks) => p.locator(rows).evaluateAll((all, marks) => all.map(e => { const plot = e.querySelector('.md-plot'), b = plot.getBoundingClientRect();
     return [...plot.querySelectorAll(marks)].map(m => { const r = m.getBoundingClientRect(); return [(r.left - b.left) / b.width, (r.right - b.left) / b.width]; }); }), marks);
-  const model = (p, what, job) => p.evaluate(async ([what, job]) => ModelLogic.view(await (await fetch('models.json')).json(), what, job), [what, job]);
+  const model = (p, what) => p.evaluate(async what => ModelLogic.view(await (await fetch('models.json')).json(), what), what);
 
   // 1. a computer
   let p = await open('models');
   out.head = [await text(p, 'h1'), await text(p, '#sub'), await p.title(), await text(p, '.pl.on'), await p.locator('#bar').isVisible()];
-  out.model = await model(p, 'units', 'build');
+  out.model = await model(p, 'units');
   const row = '#md-jobs .md-row:not(.md-axis)';
-  out.drawn = { rows: await texts(p, row), bands: await places(p, row, '.band'), ticks: await places(p, row, '.tick'), lines: await places(p, row, 'u'), axis: await places(p, '#md-jobs .md-rows > .md-axis', 'span') };
-  out.oneScale = await p.locator('#md-jobs .md-axis').evaluateAll(all => all.filter(e => e.offsetHeight).length);
+  out.folded = { rows: (await texts(p, row)).map(t => t.replace(/\u2060/g, '')), heads: await texts(p, '#md-jobs .fold'), more: await texts(p, '#md-more .fold'), axis: await p.locator('#md-jobs .md-axis').count(), ticks: await places(p, row, '.tick'), tasks: await p.locator('.md-task').count(), words: await p.evaluate(() => document.querySelector('#main').innerText.trim().split(/\s+/).length) };
+  for (const j of ['plan', 'build', 'review']) await p.locator(`[data-k="job:${j}"]`).click();
+  for (const k of ['sure', 'grades', 'money', 'counted']) await p.locator(`[data-k=${k}]`).click();
+  out.drawn = { rows: await texts(p, row), bands: await places(p, row, '.band'), ticks: await places(p, row, '.tick'), lines: await places(p, row, 'u'), axis: await places(p, '#md-jobs .md-row.md-axis', 'span') };
+  out.oneScale = await p.locator('#md-jobs .md-row.md-axis').count();
   out.straight = await p.locator('#md-jobs u').evaluateAll(all => [...new Set(all.map(e => Math.round(e.getBoundingClientRect().left)))].length);
   out.colours = await p.locator('#md-jobs .md-plot .band').evaluateAll(all => [...new Set(all.map(e => e.style.background))]);
-  const tries = '#md-tasks .md-task .md-try';
+  await p.locator('[data-k="job:plan"]').click(); await p.locator('[data-k="job:review"]').click();
+  const tries = '.md-task .md-try';
   out.tries = { places: await places(p, tries, '.try'), marks: await p.locator(tries).evaluateAll(all => all.map(e => [...e.querySelectorAll('.try')].map(t => t.className.slice(4) + (getComputedStyle(t, '::before').backgroundColor === 'rgb(210, 51, 76)' ? '✕' : '')))), names: await texts(p, '.md-task .md-head'), html: await p.locator('.md-task b b').count(),
     said: await p.locator(tries + ' .md-plot').first().getAttribute('aria-label') };
-  out.sure = await text(p, '#md-sure'); out.grades = await text(p, '#md-grades'); out.money = await text(p, '#md-money');
+  out.sure = out.grades = out.money = await text(p, '#md-more');
 
   // 2. the other measure and another job, the focus stays
   await p.locator('[data-k="Measure:hours"]').click();
-  out.hours = [await text(p, 'h1'), await text(p, row + ' .fig'), await text(p, '#md-tasks .md-axis'), await p.evaluate(() => document.activeElement.dataset.k)];
-  await p.locator('[data-k="Job:review"]').click();
-  out.review = [(await texts(p, '.md-task .name'))[0], await p.locator('#md-tasks .cross').count(), await p.evaluate(() => document.activeElement.dataset.k)];
-  await p.locator('[data-k="Job:build"]').click();
+  out.hours = [await text(p, 'h1'), await text(p, row + '.base .fig'), await text(p, '.md-try.md-axis'), await p.evaluate(() => document.activeElement.dataset.k)];
+  await p.locator('[data-k="job:build"]').click(); await p.locator('[data-k="job:review"]').click();
+  out.review = [(await texts(p, '.md-task .name'))[0], await p.locator('#md-jobs .cross').count(), await p.evaluate(() => document.activeElement.dataset.k)];
+  await p.locator('[data-k="job:review"]').click(); await p.locator('[data-k="job:build"]').click();
   await p.locator('[data-k="Measure:units"]').click();
 
   // 3. one task, its address, shut and back; Back from another page brings the choice again
   await p.locator('[data-k="task:build-3"]').click();
   out.task = [at(p), await text(p, '#detail'), await p.evaluate(() => document.activeElement.className)];
+  out.pic = [await p.locator('#detail .md-pic .md-try:not(.md-axis)').count(), await p.locator('#detail .md-pic .try').count()];
+  for (const k of ['opus', 'haiku', 'why']) { await p.locator(`[data-k="part:${k}"]`).click(); out.task[1] += ' ' + await text(p, '#detail .sbody'); }
+  await p.locator('[data-k="part:opus"]').click();
+  await p.keyboard.press('ArrowRight'); await p.waitForTimeout(80);
+  out.next = [at(p), await text(p, '#detail h2'), await p.locator('[data-k="part:opus"]').getAttribute('aria-expanded'), await text(p, '#detail .place')];
+  await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(80);
   await p.keyboard.press('Escape'); await p.waitForTimeout(100);
   out.shut = [at(p), await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k)];
-  await p.locator('[data-k="Job:plan"]').click();
+  await p.locator('[data-k="job:plan"]').click();
   await p.locator('[data-k="to:estimate"]').click(); await ready(p);
   out.on = at(p);
   await p.goBack(); await ready(p);
-  out.kept = [at(p), await p.locator('[data-k="Job:plan"]').getAttribute('aria-pressed')];
+  out.kept = [at(p), await p.locator('[data-k="job:plan"]').getAttribute('aria-expanded')];
   await p.context().close();
   p = await open('models?task=build-5');
   out.direct = await text(p, '#detail h2');
@@ -92,6 +102,7 @@ const [base, bare, empty] = process.argv.slice(1), out = {}, errors = [];
     (out.under = out.under || []).push(await p.evaluate(() => { const r = document.querySelector('.md-row.more'), a = r.querySelector('.what').getBoundingClientRect(), s = r.querySelector('.md-plot').getBoundingClientRect(); return s.top >= a.bottom - 1 && s.width > r.getBoundingClientRect().width - 4; }));
     (out.scales = out.scales || []).push(await p.locator('#md-jobs .md-axis').evaluateAll(all => all.filter(e => e.offsetHeight).length));
     if (width === 390) {
+      await p.locator('[data-k="job:build"]').tap();
       await p.locator('[data-k="task:build-1"]').tap();
       out.sheet = [at(p), await p.locator('#detail').isVisible(), await p.evaluate(() => { const d = document.querySelector('#detail'); return d.scrollWidth - d.clientWidth; })];
       await p.goBack(); await p.waitForTimeout(100);
@@ -102,7 +113,7 @@ const [base, bare, empty] = process.argv.slice(1), out = {}, errors = [];
 
   // 5. tries without factors, none at all, and what cannot be read
   p = await open(bare + 'models');
-  out.bare = [await text(p, 'h1'), await p.locator('#md-jobs .band').count(), await p.locator('#md-jobs u').count(), await p.locator('#md-jobs .md-axis').count(), await p.locator('.md-task').count(), await p.locator('#md-sure').count()];
+  out.bare = [await text(p, 'h1'), await p.locator('#md-jobs .band').count(), await p.locator('#md-jobs u').count(), await p.locator('#md-jobs .md-axis').count(), await p.locator('#md-jobs .md-row').count(), await p.locator('[data-k=sure]').count()];
   await p.context().close();
   p = await open(empty + 'models');
   out.empty = [await text(p, 'h1'), await text(p, '#page')];
@@ -153,16 +164,33 @@ class Driven(unittest.TestCase):
             else:
                 self.assertAlmostEqual(bands[0][0], r["from"], delta=.004)
                 self.assertAlmostEqual(bands[0][1], r["to"], delta=.004)
-        for tick, seen in zip(self.got["model"]["scale"]["ticks"], drawn["axis"][0], strict=True):
-            self.assertAlmostEqual(sum(seen) / 2, tick["at"], delta=.004)
+        for axis in drawn["axis"]:
+            for tick, seen in zip(self.got["model"]["scale"]["ticks"], axis, strict=True):
+                self.assertAlmostEqual(sum(seen) / 2, tick["at"], delta=.004)
         self.assertEqual(self.got["colours"], ["rgb(160, 139, 224)", "rgb(181, 118, 42)"])
 
     def test_a_row_says_how_many_passed_the_tokens_the_figure_and_what_it_means(self):
-        self.assertEqual(self.got["drawn"]["rows"][3:6], ["Opus All 12 passed · 404K tokens a try 0.33 units The others are set against it", "Sonnet All 12 passed · 404K tokens a try 0.9 times 0.7 to 1.2 No clear difference",
-                                                          "Haiku 9 of 12 passed · 404K tokens a try 3.4 times 2.4 to 7.4 More units than Opus"])
+        self.assertEqual(self.got["drawn"]["rows"][3:6], ["Opus All 12 passed 404K tokens a try 0.33 units The others are set against it", "Sonnet All 12 passed 404K tokens a try 0.9 times 0.7 to 1.2 No clear difference",
+                                                          "Haiku 9 of 12 passed 404K tokens a try 3.4 times 2.4 to 7.4 More units than Opus"])
+
+    def test_a_job_is_a_picture_until_it_is_pressed(self):
+        got = self.got["folded"]
+        self.assertEqual(got["heads"], ["Planning Opus took 0.33 units", "Building Opus took 0.33 units", "Reviewing Opus took 0.33 units"])
+        self.assertEqual((len(got["rows"]), got["tasks"]), (6, 0))
+        self.assertEqual(got["rows"][3], "Haiku 9 of 12 passed, never the 5-point task 3.4 times More units than Opus")
+        want = [r["at"] for j in self.got["model"]["jobs"] for r in j["rows"] if not r["base"]]
+        for at, tick in zip(want, got["ticks"], strict=True):
+            self.assertAlmostEqual(sum(tick[0]) / 2, at, delta=.004)
+        self.assertEqual([m.split("?")[0].split(" Units")[0] for m in got["more"]][0], "How sure is this")
+        self.assertEqual(len(got["more"]), 4)
+        self.assertLess(got["words"], 260)
+
+    def test_a_task_shows_every_try_at_once_and_the_arrows_stay_in_its_job(self):
+        self.assertEqual(self.got["pic"], [3, 9])
+        self.assertEqual(self.got["next"], ["models?task=build-5", "The build of a <b>part 5</b>", "true", "4 of 4"])
 
     def test_every_try_stands_at_its_value_and_wears_its_result(self):
-        tasks, tries = self.got["model"]["tasks"], self.got["tries"]
+        tasks, tries = self.got["model"]["jobs"][1]["tasks"], self.got["tries"]
         dots = [m["dots"] for r in tasks["rows"] for m in r["models"]]
         for want, seen, marks in zip(dots, tries["places"], tries["marks"], strict=True):
             for d, place, mark in zip(want, seen, marks, strict=True):
@@ -183,12 +211,12 @@ class Driven(unittest.TestCase):
         self.assertTrue(head.startswith("By working time, "))
         self.assertEqual((first, focus), ("5 min The others are set against it", "Measure:hours"))
         self.assertRegex(axis, r"^0 2 min 4 min a try$")
-        self.assertEqual(self.got["review"], ["The review of a <b>part 1</b>", 0, "Job:review"])
+        self.assertEqual(self.got["review"], ["The review of a <b>part 1</b>", 0, "job:review"])
 
     def test_one_task_its_address_and_the_way_back(self):
         at, text, focus = self.got["task"]
         self.assertEqual((at, focus), ("models?task=build-3", "dx"))
-        for part in ("Building · 3 points · build-3", "Opus 5.6 0.36 units a try", "Try 1 Passed, grade corrected 0.33 units · 5 min · 404K tokens · 7 calls 2 of 34 tests failed", "Haiku 5.5 0.90 units a try, 2.5 times Opus", WHY):
+        for part in ("Building · 3 points · build-3", "Opus 5.6 3 of 3 passed · 0.36 units a try", "Try 1 Passed, grade corrected 0.33 units · 5 min · 404K tokens · 7 calls 2 of 34 tests failed", "0.90 units a try, 2.5 times Opus", WHY):
             self.assertIn(part, text)
         self.assertEqual(self.got["shut"], ["models", True, "task:build-3"])
         self.assertEqual((self.got["direct"], "no-1 is not among the tasks" in self.got["unknown"]), ("The build of a <b>part 5</b>", True))
@@ -198,11 +226,11 @@ class Driven(unittest.TestCase):
 
     def test_on_a_phone_the_bar_lies_under_its_model_and_back_shuts_the_sheet(self):
         self.assertEqual((self.got["wide"], self.got["under"]), ([0, 0], [True, True]))
-        self.assertEqual((self.got["scales"], self.got["oneScale"]), ([3, 3], 1))                    # on a phone each job has the scale under it
+        self.assertEqual((self.got["scales"], self.got["oneScale"], self.got["folded"]["axis"]), ([1, 1], 3, 1))                    # folded, the jobs share one scale; unfolded, each has its own
         self.assertEqual((self.got["sheet"], self.got["back"]), (["models?task=build-1", True, 0], ["models", True]))
 
     def test_tries_without_factors_none_at_all_and_nothing_to_read(self):
-        self.assertEqual(self.got["bare"], ["The tries are in, but the models are not compared yet.", 0, 0, 0, 4, 0])
+        self.assertEqual(self.got["bare"], ["The tries are in, but the models are not compared yet.", 0, 0, 0, 9, 0])
         self.assertEqual(self.got["empty"], ["No model has been compared yet.", "It fills once the same tasks have been done by more than one model."])
         self.assertEqual(self.got["broken"][0], "The models cannot be compared here.")
         self.assertIn("cannot be read", self.got["broken"][1])

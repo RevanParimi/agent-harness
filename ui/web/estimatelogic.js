@@ -83,6 +83,8 @@
         sub: [x.id, x.size == null ? 'no size' : sized(x.size), x.lane && (x.lane === 'decision' ? 'decision path' : x.lane), x.begun && 'partly done already'].filter(Boolean).join(' · ') });
       g.picked += on.has(x.id);
     }
+    // folded, it says how many are picked; it stands open where that does not say which, and while there is all to pick
+    for (const g of out) { const n = g.stories.length; g.says = n === 1 ? `Its one task is ${g.picked ? '' : 'not '}picked` : `${g.picked === n ? 'All' : `${g.picked || 'None'} of`} ${n} tasks picked`; g.open = !on.size || (g.picked > 0 && g.picked < n); }
     return out;
   }
 
@@ -165,7 +167,6 @@
     if (e.planned) out.push({ head: e.planned.passed ? 'How many tasks it becomes is the largest unknown.' : 'The number of tasks failed its test' + (out[0].head.startsWith('Its test failed') ? ' too.' : '.'), text: `One planned task became ${num(e.planned.middle)} real ones in ${e.planned.cases} past requirements, from ${num(e.planned.low)} to ${num(e.planned.high)}. The range holds both bad cases together, so it is wide. Each planned task counts the same.` });
     else out.push({ head: 'What of a task counts', ...counting(e) });
     if (e.notes.length) out.push({ head: 'About the models chosen', text: e.notes.map(n => upper(n.replace(/claude-[a-z\d-]+/g, modelName)) + '.').join(' '), href: 'models' });
-    if (e.gone.length) out.push({ head: 'Left out', text: `${and(e.gone)} no longer wait${e.gone.length === 1 ? 's, so it is' : ', so they are'} not in it.` });
     if (e.shared.chats || e.shared.bench) out.push({ head: 'Not in it', text: `Chats that belong to no task took another ${percent(e.shared.chats)} lately, and test runs of models ${percent(e.shared.bench)}.` });
     return out;
   }
@@ -232,9 +233,22 @@
     return `That is about ${units(each.units)} and ${hours(each.hours)} a task.` + (long.length && !e.planned ? ` ${middle}: a few long ones pull the average ${long.length === 1 ? `of the ${long[0]} ` : ''}up.` : '');
   }
 
+  const goneOf = e => e.gone.length ? `Left out: ${and(e.gone)} no longer wait${e.gone.length === 1 ? 's' : ''}.` : '';
+
+  /* what each folded row says: what is in it, and first what changes how the answer is read */
+  function foldsOf(e, t, jobs, tested, yard, money, by) {
+    const most = jobs.reduce((a, b) => b.share > a.share ? b : a), open = jobs.filter(j => !j.measured).length, about = tested.find(x => x.href === 'models');
+    return {
+      jobs: (by ? upper(by) + '. ' : 'As in the past. ') + (open ? `${some(open, 'job')} ${open === 1 ? 'is' : 'are'} not measured.` : `${most.name} takes the most: ${most.units} of ${units(t.units.mid)}.`),
+      trust: [...tested.slice(0, e.planned ? 2 : 1).map(x => x.head), about && 'There is a note on the models chosen.'].filter(Boolean).join(' '),
+      how: e.count > 1 ? yard.split('. ')[0].replace('That is about', 'About').replace(/\.?$/, '.') : 'Units, working time, and a task of the past beside it.',
+      money: money.head + '.',
+    };
+  }
+
   /* q: what can be picked; s: what is chosen; e: the estimate of it, or null; split: the typed requirement */
   function view(q, s, e, split) {
-    const base = { groups: groups(q, s), ranges: [], jobs: [], trust: [], money: null, held: '', note: '', options: [['', 'As in the past'], ...q.models.map(m => [m, modelName(m)])] };
+    const base = { groups: groups(q, s), ranges: [], jobs: [], trust: [], folds: null, gone: '', money: null, held: '', note: '', options: [['', 'As in the past'], ...q.models.map(m => [m, modelName(m)])] };
     const kinds = new Set(JOBS.map(j => s.models[j] || ''));
     base.every = kinds.size === 1 ? [...kinds][0] : null;
     base.left = left(s, split);
@@ -250,12 +264,13 @@
     const from = `From ${some(e.known, 'finished task')}${clock ? `, in the log as of ${S.date(S.dayOf(q.collected_at))}, ${clock}` : ''}.`;
     const named = s.mode === 'waits' && e.count === 1 && who[0] === '“' ? `${e.ids[0]}. ` : '';
     const ranges = [['Units', t.units, units], ['Working time', t.hours, hours]].map(([title, r, say]) => rangeOf(title, r, say));
+    const jobs = jobsOf(e, s), tested = trust(q, s, e), yard = yardOf(q, e, t), money = moneyOf(e, past);
     return {
       ...base,
       headline: past ? `What ${who.replace('what you typed', 'you typed')} would take with ${by} is not measured.` : upper(`${by ? `with ${by}, ` : ''}${who} would take ${about}${planned}.`),
       subLine: named + (past ? `With the models of the past: ${about}${wide ? ', ' + wide : ''}. An estimate, not proven. ${from}` : `An estimate, not proven${wide ? ': ' + wide : ''}. ${from}`),
-      ranges, short: ranges.map((r, i) => (i ? '' : 'About ') + r.big + (r.from ? ` (${r.from} to ${r.to})` : '')), yard: yardOf(q, e, t), title: 'What it would take' + (past ? ' with the models of the past' : ''),
-      held: held(e, t.units), jobs: jobsOf(e, s), trust: trust(q, s, e), money: moneyOf(e, past),
+      ranges, short: ranges.map((r, i) => (i ? '' : 'About ') + r.big + (r.from ? ` (${r.from} to ${r.to})` : '')), yard, gone: goneOf(e), folds: foldsOf(e, t, jobs, tested, yard, money, by), title: 'What it would take' + (past ? ' with the models of the past' : ''),
+      held: held(e, t.units), jobs, trust: tested, money,
       note: [!e.compared && 'No two models have been compared on the same job yet. Choose another model and its job reads “Not measured”.', ...e.same_as.map(([a, b]) => `${modelName(a)} counts as ${modelName(b)}.`), 'Under each job: the models of the past.'].filter(Boolean).join(' '),
     };
   }

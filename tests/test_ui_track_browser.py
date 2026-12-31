@@ -75,47 +75,59 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   // 1. a computer
   let p = await open('record');
   out.head = [await text(p, 'h1'), await text(p, '#sub'), await p.title(), await text(p, '.pl.on')];
-  out.model = await p.evaluate(async () => { const d = await (await fetch('record.json')).json(), v = RecordLogic.view(d, {}, 'units'); return { top: v.top, rows: v.list.map(s => ({ id: s.id, ratio: s.ratio, from: s.from, to: s.to })) }; });
+  out.folded = { rows: await texts(p, '.fold button'), open: await p.locator('.fold button[aria-expanded=true]').count(), words: await p.evaluate(() => document.querySelector('#main').innerText.trim().split(/\s+/).length),
+    dots: await p.locator('.tr-cloud .dot').count(), out: await p.locator('.tr-cloud .dot.out').count(), said: await p.locator('.tr-cloud').getAttribute('aria-label') };
+  const cloud = await p.locator('.tr-cloud > .tr-plot').evaluate(b => { const r = b.getBoundingClientRect(), of = e => { const q = e.getBoundingClientRect(); return ((q.left + q.right) / 2 - r.left) / r.width; }; return { dots: [...b.querySelectorAll('.dot')].map(of), mid: of(b.querySelector('.mid')) }; });
+  out.cloud = cloud;
+  const all = async p => { for (let n; (n = await p.locator('#page .fold button[aria-expanded=false]').count());) await p.locator('#page .fold button[aria-expanded=false]').first().click(); };
+  await all(p);
+  out.model = await p.evaluate(async () => { const d = await (await fetch('record.json')).json(), v = RecordLogic.view(d, {}, 'units'); return { top: v.top, rows: v.lands.flatMap(g => g.list).map(s => ({ id: s.id, ratio: s.ratio, from: s.from, to: s.to })) }; });
   out.drawn = await marks(p, 'button.tr-row .tr-plot');
   out.lines = await p.locator('button.tr-row .mid').evaluateAll(all => [...new Set(all.map(e => Math.round(e.getBoundingClientRect().left)))].length);
   out.rows = await texts(p, 'button.tr-row');
   out.html = await p.locator('.tr-row .name b').count();
-  out.lands = await texts(p, '#tr-list .seg >> nth=1 >> button');
-  out.test = await texts(p, '#tr-test li');
-  out.states = await p.locator('#tr-test li').evaluateAll(all => all.map(e => e.className));
-  out.past = [await text(p, '#tr-past'), await p.locator('#tr-past .dot').count()];
-  out.places = await p.evaluate(async () => { const r = RecordLogic.view(await (await fetch('record.json')).json(), {}, 'units').past, plot = document.querySelector('#tr-past .tr-strip .tr-plot'), b = plot.getBoundingClientRect(), of = e => { const q = e.getBoundingClientRect(); return [(q.left - b.left) / b.width, (q.right - b.left) / b.width]; };
+  out.test = await texts(p, '#tr-more li');
+  out.states = await p.locator('#tr-more li').evaluateAll(all => all.map(e => e.className));
+  out.past = [await text(p, '#tr-more'), await p.locator('#tr-more .dot').count()];
+  out.places = await p.evaluate(async () => { const r = RecordLogic.view(await (await fetch('record.json')).json(), {}, 'units').past, plot = document.querySelector('#tr-more .tr-strip .tr-plot'), b = plot.getBoundingClientRect(), of = e => { const q = e.getBoundingClientRect(); return [(q.left - b.left) / b.width, (q.right - b.left) / b.width]; };
     const at = x => (x - r.from) / (r.to - r.from), band = of(plot.querySelector('.band')); return { band: [band[0] - at(0), band[1] - at(2)], dots: Math.max(...[...plot.querySelectorAll('.dot')].map((d, i) => { const [a, z] = of(d); return Math.abs((a + z) / 2 - at(r.rows[0].places[i])); })) }; });
-  out.groups = await texts(p, '.tr-head');
-  out.same = await texts(p, '.tr-more');
+  out.groups = await texts(p, '#tr-open .fold');
+  out.same = await texts(p, '#tr-open .fbody > .mut:has(a)');
   await p.locator('[data-k="d:why"]').click(); await ready(p);
-  out.why = [at(p), await text(p, '#es-trust')];
+  await p.locator('[data-k=trust]').click();
+  out.why = [at(p), await text(p, '#es-more')];
   await p.locator('[data-k="to:record"]').click(); await ready(p);
   out.home = at(p);
 
   out.stubs = 0;
 
   // 2. where they landed, the hours, and the focus that stays
-  await p.locator('[data-k="Landed:under"]').click();
+  out.fresh = await p.locator('.fold button[aria-expanded=true]').count();
+  await p.locator('[data-k="land:under"]').click();
   out.under = [(await texts(p, 'button.tr-row')).length, await text(p, 'button.tr-row .name')];
-  await p.locator('[data-k="Measure:hours"]').click();
+  await p.locator('[data-k="Measure:hours"]').click(); await p.locator('#tr-list .fold button').first().click(); await p.locator('[data-k="Measure:hours"]').focus();
   out.hours = [await text(p, 'h1'), (await texts(p, 'button.tr-row')).length, await p.evaluate(() => document.activeElement.dataset.k)];
   await p.locator('[data-k="Measure:units"]').click();
 
   // 3. one story, its ways on and back
+  await all(p);
   await p.locator('[data-k="story:WEB-100"]').click();
   out.story = [at(p), await text(p, '#detail'), await p.evaluate(() => document.activeElement.className)];
+  await p.locator('[data-k="part:when"]').click(); out.story[1] += ' ' + await text(p, '#detail .sbody');
+  await p.locator('[data-k="part:jobs"]').click();
   out.stubs = await p.locator('#detail .pt-jobs li').evaluateAll(all => all.filter(e => e.querySelector('b').textContent === 'none').map(e => e.querySelectorAll('.pt-meter i').length));
   out.big = await marks(p, '#detail .tr-plot');
   await p.locator('[data-k="d:cost"]').click(); await ready(p);
   out.cost = at(p);
   await p.goBack(); await ready(p);
   out.again = [at(p), await p.locator('#detail').isVisible()];
+  out.partKept = [await p.locator('[data-k="part:jobs"]').getAttribute('aria-expanded'), await p.evaluate(() => document.activeElement.dataset.k)];
   await p.keyboard.press('Escape'); await p.waitForTimeout(100);
   out.shut = [at(p), await p.locator('#detail').isHidden()];
-  await p.locator('[data-k="more:waits"]').count().then(n => out.more = n);
+  out.stillOpen = await p.locator('.fold button[aria-expanded=false]').count();
   await p.locator('.tr-cell[data-k="story:WEB-106"]').click();
   out.waiting = await text(p, '#detail');
+  out.place = await text(p, '#detail .place');
   await p.locator('[data-k="d:estimate"]').click(); await ready(p);
   out.anew = at(p);
   await p.context().close();
@@ -125,7 +137,7 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   await p.fill('.find', 'menu a/long'); await ready(p);
   out.found = await text(p, 'h1');
   await p.fill('.find', 'web-106'); await ready(p);
-  out.none = [await text(p, 'h1'), await p.locator('#tr-past.first').count(), await p.locator('#tr-list').count()];
+  out.none = [await text(p, 'h1'), await p.locator('#tr-past').count(), await p.locator('#tr-list').count()];
   await p.fill('.find', 'zzz'); await ready(p);
   out.nothing = [await text(p, 'h1'), await text(p, '#page .none')];
   await p.context().close();
@@ -137,6 +149,7 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   for (const width of [390, 360]) {
     p = await open('record', width, 800);
     (out.wide = out.wide || []).push(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth));
+    await all(p);
     (out.under2 = out.under2 || []).push(await p.evaluate(() => { const r = document.querySelector('button.tr-row'), a = r.querySelector('.what').getBoundingClientRect(), s = r.querySelector('.tr-strip').getBoundingClientRect(); return s.top >= a.bottom - 1 && s.width > r.getBoundingClientRect().width - 30; }));
     if (width === 390) {
       await p.locator('[data-k="story:WEB-101"]').tap();
@@ -154,15 +167,15 @@ const [base, early] = process.argv.slice(1), out = {}, errors = [];
   await p.locator('.fshow').tap(); await p.waitForTimeout(300);
   out.led = await p.evaluate(() => { const b = document.querySelector('#tr-open').getBoundingClientRect(); return b.top < innerHeight && b.bottom > 0; });
   await p.context().close();
-  // none landed there: no choice
+  // a filter shows its finds, and only the rows that hold one
   p = await open('record');
   await p.fill('.find', 'web-101'); await ready(p);
-  out.shutOff = await p.locator('#tr-list .seg >> nth=1 >> button').evaluateAll(all => all.map(b => b.disabled));
+  out.filtered = await p.locator('#tr-list .fold button').evaluateAll(all => all.map(b => [b.dataset.k, b.getAttribute('aria-expanded')]));
   await p.context().close();
 
   // 6. nothing judged yet: what past stories say stands first
   p = await open(early + 'record');
-  out.early = [await text(p, 'h1'), await p.locator('#tr-past.first').count(), await p.locator('#tr-list').count(), await p.locator('#tr-past [data-k="Measure:hours"]').count(), (await texts(p, '.tr-head'))];
+  out.early = [await text(p, 'h1'), await p.locator('#tr-past').count(), await p.locator('#tr-list').count(), await p.locator('#tr-past [data-k="Measure:hours"]').count(), (await texts(p, '#tr-open .fold'))];
   await p.locator('[data-k="Measure:hours"]').click();              // the hours were never tried here: the switch stays all the same
   out.stuck = await p.locator('[data-k="Measure:units"]').count();
   await p.context().close();
@@ -208,27 +221,37 @@ class Driven(unittest.TestCase):
 
     def test_every_mark_stands_where_its_figure_is_and_the_middles_make_one_line(self):
         top = self.got["model"]["top"]
-        self.assertEqual([r["id"] for r in self.got["model"]["rows"]], ["WEB-102", "WEB-100", "WEB-103", "WEB-101"])
+        self.assertEqual([r["id"] for r in self.got["model"]["rows"]], ["WEB-100", "WEB-102", "WEB-103", "WEB-101"])
         for row, seen in zip(self.got["model"]["rows"], self.got["drawn"], strict=True):
             self.assertAlmostEqual(seen["band"][0], row["from"] / top, delta=.005)
             self.assertAlmostEqual(seen["band"][1], row["to"] / top, delta=.005)
             self.assertAlmostEqual(sum(seen["mid"]) / 2, 1 / top, delta=.005)
             self.assertAlmostEqual(sum(seen["dot"]) / 2, min(1, row["ratio"] / top), delta=.005)
-        self.assertEqual(([s["edge"] for s in self.got["drawn"]], self.got["lines"]), ([False, True, False, False], 1))
+        self.assertEqual(([s["edge"] for s in self.got["drawn"]], self.got["lines"]), ([True, False, False, False], 1))
+
+    def test_every_judged_task_is_a_dot_of_the_one_picture(self):
+        got, cloud, top = self.got["folded"], self.got["cloud"], self.got["model"]["top"]
+        self.assertEqual((got["dots"], got["out"]), (4, 2))
+        self.assertTrue(got["said"].startswith("4 judged tasks, by what each used against its estimate. 2 of 4 landed inside their range"), got["said"])
+        self.assertAlmostEqual(cloud["mid"], 1 / top, delta=.005)
+        for at, row in zip(cloud["dots"], sorted(self.got["model"]["rows"], key=lambda r: r["ratio"]), strict=True):
+            self.assertAlmostEqual(at, min(1, row["ratio"] / top), delta=.005)
+        self.assertLess(got["words"], 300)
 
     def test_a_row_says_what_was_used_how_far_off_and_why(self):
         by = {r["id"]: t for r, t in zip(self.got["model"]["rows"], self.got["rows"], strict=True)}
-        self.assertRegex(by["WEB-100"], r"^The new part 0 WEB-100 · 1 point Above its range\. .+ expected\. .+ 9\.0 times the .+ estimated$")
+        self.assertRegex(by["WEB-100"], r"^The new part 0 WEB-100 · 1 point .+ expected\. .+ 9\.0 times the .+ estimated$")
         self.assertRegex(by["WEB-102"], r"10% of the .+ estimated$")
         self.assertTrue(by["WEB-101"].endswith("as estimated"), by["WEB-101"])
         self.assertTrue(by["WEB-101"].startswith(LONG[:20]))
         self.assertEqual(self.got["html"], 0)
 
-    def test_where_they_landed_is_a_choice(self):
-        self.assertEqual(self.got["lands"], ["All (4)", "Above (1)", "Inside (2)", "Below (1)"])
+    def test_where_they_landed_are_rows_with_their_count(self):
+        self.assertRegex(" | ".join(self.got["folded"]["rows"][:3]), r"^Above their range 9\.0 times the estimate 1 \| Below their range 10% of the estimate 1 \| Inside their range from .+ to 1\.5 times the estimate 2$")
+        self.assertEqual((self.got["folded"]["open"], self.got["fresh"]), (0, 0))
         self.assertEqual(self.got["under"], [1, "The new part 2"])
 
-    def test_the_hours_are_another_answer_and_an_empty_choice_goes_back_to_all(self):
+    def test_the_hours_are_another_answer(self):
         head, rows, focus = self.got["hours"]
         self.assertEqual(head, "Too few to say: 4 tasks are judged; the test takes at least 100. So far all 4 took more than estimated.")
         self.assertEqual((rows, focus), (4, "Measure:hours"))
@@ -240,7 +263,7 @@ class Driven(unittest.TestCase):
     def test_what_the_review_found(self):
         self.assertEqual(self.got["stubs"], [0, 0, 0])                     # checking, fixing, reviewing: nothing, so no bar
         self.assertTrue(self.got["led"])
-        self.assertEqual(self.got["shutOff"], [False, True, False, True])
+        self.assertEqual(self.got["filtered"], [["land:inside", "true"]])
 
     def test_the_line_and_the_past(self):
         self.assertEqual(len(self.got["test"]), 2)
@@ -262,6 +285,8 @@ class Driven(unittest.TestCase):
     def test_one_story_and_its_ways(self):
         address, text, focus = self.got["story"]
         self.assertEqual((address, focus), ("record?story=WEB-100", "dx"))
+        self.assertEqual((self.got["partKept"], self.got["stillOpen"]), (["true", "d:cost"], 0))
+        self.assertEqual(self.got["place"], "3 of 5")
         for said in ("Judged The new part 0", "9.0 times the", "That is above its range.", "Where it differed", "from 73 finished tasks", "See its sessions and tokens", "See its proof"):
             self.assertIn(said, text)
         self.assertEqual([m["edge"] for m in self.got["big"]], [True, False])

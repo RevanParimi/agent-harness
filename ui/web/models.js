@@ -1,20 +1,20 @@
-/* The Models page: what one passed result takes on each model against the base model, job by job; the same tasks try by try; how sure that is;
-   what the corrected grades change; dollars last. One task has an address (?task=…). It draws what modellogic.js worked out from
-   models.json. Everything from the records is put on the page as text, never as HTML. */
+/* The Models page: what one passed result takes on each model against the base model, as one picture; a press on a job unfolds its figures and the same tasks try by try; how sure
+   that is, what the corrected grades change, how it is counted and, last, dollars are rows that a press unfolds. One task has a screen and an address (?task=…). It draws what
+   modellogic.js worked out from models.json. Everything from the records is put on the page as text, never as HTML. */
 (function () {
 'use strict';
-const L = ModelLogic, { $, el, button, keyed, tip, segmented, stepFor, colour } = Parts;
+const L = ModelLogic, { $, el, button, keyed, tip, segmented, unfold, stepFor, colour } = Parts;
 const WHAT = { units: 'Units', hours: 'Working time' };
 const LANES = [22, 50, 78];                // three tries lie on three heights, so that neighbours do not cover each other
 
-const chosen = { what: 'units', job: 'build' };          // Back brings it again
-let got = null, view = null, reads = 0, reading = null;       // reading: the task being read, { id, from }
+const chosen = { what: 'units', folds: {} };             // `folds`: the rows that a press opened. Back brings it again
+let got = null, view = null, reads = 0, drawn = null;    // drawn: of what the page was drawn, null: it is not there
 
 const asked = () => new URLSearchParams(location.search).get('task');
 const addressOf = id => 'models?task=' + encodeURIComponent(id);
 const said = (cls, text) => el('span', cls, text);
 const pc = v => v * 100 + '%';
-const mouse = e => e.pointerType === 'mouse';
+const row = (key, name, says, fill) => unfold(key, !!chosen.folds[key], () => { chosen.folds[key] = !chosen.folds[key]; if (/^job:/.test(key)) redraw('#md-jobs', jobs); else redraw('#md-more', rest); }, name, says, fill);
 
 const panel = (id, title, ...more) => {
   const p = el('section', 'p'), head = el('div', 'ph');
@@ -53,31 +53,30 @@ function axis(name) {
   line.append(el('div'), plot, said('sub', `times ${name}, each step twice as much`));
   return line;
 }
+/* a row says the figure and what it means; where its job is unfolded also how many passed, the tokens and the range */
+function line(r, full) {
+  const e = el('div', 'md-row ' + r.says), what = el('div', 'what'), plot = el('div', 'md-plot'), fig = el('div', 'fig');
+  what.append(named(r.key, r.name), ...(full ? [facts(r)] : r.short ? [said('sub', fives(r.short))] : []));
+  if (view.scale.one != null && got.base) { const u = el('u'); u.style.left = pc(view.scale.one); plot.append(u); }
+  if (r.from != null) { const b = el('i', 'band'); b.style.left = pc(r.from); b.style.width = pc(r.to - r.from); b.style.background = colour('model', r.key); plot.append(b); }
+  if (r.at != null) { const d = el('i', 'tick'); d.style.left = pc(r.at); d.style.background = colour('model', r.key); plot.append(d); }
+  plot.setAttribute('aria-hidden', 'true');
+  fig.append(el('b', '', r.big), ...(full && r.range ? [' ', said('sub', r.range)] : []), said('word', r.word));
+  e.append(what, plot, fig);
+  return e;
+}
+const fives = text => text.replace(/(\d)-point/g, '$1\u2060-\u2060point');       // "5-point" stays on one line
 function jobs() {
-  const p = panel('md-jobs', 'What one passed result takes', segmented(WHAT, chosen.what, k => { chosen.what = k; render(); }, 'Measure')), base = got.base && view.jobs[0].rows.find(r => r.base);
+  const p = panel('md-jobs', 'What one passed result takes', segmented(WHAT, chosen.what, k => { chosen.what = k; render(); }, 'Measure')), base = got.base && view.jobs[0].rows.find(r => r.base), box = el('div', 'md-rows');
   if (base) p.append(legend(['line', base.name], ['tick', 'Measured, as times ' + base.name], ['band', 'Where the true figure likely lies']));
-  const box = el('div', 'md-rows');
   for (const j of view.jobs) {
-    const g = el('section', 'md-job');
-    // "5-point" stays on one line
-    g.append(el('h3', '', j.name), el('p', 'md-says', j.says.replace(/(\d)-point/g, '$1\u2060-\u2060point')), el('p', 'mut', j.means));
-    for (const r of j.rows) {
-      const row = el('div', 'md-row ' + r.says), what = el('div', 'what'), plot = el('div', 'md-plot'), fig = el('div', 'fig');
-      what.append(named(r.key, r.name), facts(r));
-      if (view.scale.one != null && got.base) { const u = el('u'); u.style.left = pc(view.scale.one); plot.append(u); }
-      if (r.from != null) { const b = el('i', 'band'); b.style.left = pc(r.from); b.style.width = pc(r.to - r.from); b.style.background = colour('model', r.key); plot.append(b); }
-      if (r.at != null) { const d = el('i', 'tick'); d.style.left = pc(r.at); d.style.background = colour('model', r.key); plot.append(d); }
-      plot.setAttribute('aria-hidden', 'true');
-      fig.append(el('b', '', r.big), ...(r.range ? [' ', said('sub', r.range)] : []), said('word', r.word));
-      row.append(what, plot, fig);
-      g.append(row);
-    }
-    if (got.base) g.append(axis(base.name));               // on a phone each job has its own (page.css)
+    const g = el('section', 'md-job'), full = !!chosen.folds['job:' + j.job], rows = j.rows.filter(r => full || !r.base).map(r => line(r, full));
+    const [head, body] = row('job:' + j.job, j.name, fives(j.head), () => [el('p', 'md-says', fives(j.says)), el('p', 'mut', j.means), ...rows, ...(got.base ? [axis(base.name)] : []), ...tasks(j)]);
+    g.append(head, ...(body ? [body] : rows));
     box.append(g);
   }
-  if (got.base) box.append(axis(base.name));
-  p.append(box, el('p', 'mut foot', (chosen.what === 'units' ? 'Units weigh tokens the same way for every model: 1 unit is as much as a million fresh input tokens. They are not a price. ' : 'Working time is a model or its tools at work, without waiting. ')
-    + 'A passed result pays for the failed tries too.'));
+  if (got.base && view.jobs.some(j => !chosen.folds['job:' + j.job])) box.append(axis(base.name));
+  p.append(box);
   if (got.base) p.append(way('to:estimate', 'Estimate a task with these figures', 'estimate'));
   return p;
 }
@@ -97,24 +96,27 @@ function marks(m, top) {
   plot.setAttribute('aria-label', `${m.name}: ${m.dots.map(d => `${d.text}, ${d.state === 'failed' ? 'failed' : 'passed'}`).join('; ')}`);
   return plot;
 }
-function tasks() {
-  const t = view.tasks, p = panel('md-tasks', 'The same task on every model', segmented(t.names, t.job, k => { chosen.job = k; render(); }, 'Job')), top = t.top * 1.04, box = el('div', 'md-rows');
-  p.append(el('p', 'mut', t.means), legend(['dot', 'A try that passed'], ...(t.righted ? [['ring', 'Passed after its grade was corrected']] : []), ...(t.failed ? [['cross', 'A try that failed']] : [])));
-  for (const r of t.rows) {
-    const k = 'task:' + r.id, b = keyed(k, button('md-task', null, () => read(r.id, k))), head = said('md-head');
-    if (reading && reading.id === r.id) b.classList.add('on');
-    head.append(said('name', r.name), said('sub', r.size));
-    b.append(head);
-    for (const m of r.models) { const row = said('md-try'); row.append(named(m.key, m.name), marks(m, top), el('b', '', m.big)); b.append(row); }
-    box.append(b);
-  }
-  const line = el('div', 'md-try md-axis'), plot = el('div', 'md-plot'), minutes = chosen.what === 'hours', most = minutes ? top * 60 : top, step = stepFor(most);
+function tasks(j) {
+  const t = j.tasks, top = t.top * 1.04;
+  return [el('h4', '', 'The same tasks, try by try'), triesKey(t.rows.flatMap(r => r.models)),
+    ...t.rows.map(r => {
+      const k = 'task:' + r.id, b = keyed(k, button('md-task', null, () => shelf.read(r.id, k))), head = said('md-head');
+      head.append(said('name', r.name), said('sub', r.size));
+      b.append(head, ...tries(r.models, top));
+      return b;
+    }), below(top)];
+}
+function triesKey(models) {
+  const has = state => models.some(m => m.dots.some(d => d.state === state));
+  return legend(['dot', 'A try that passed'], ...(has('righted') ? [['ring', 'Passed after its grade was corrected']] : []), ...(has('failed') ? [['cross', 'A try that failed']] : []));
+}
+const tries = (models, top) => models.map(m => { const e = said('md-try'); e.append(named(m.key, m.name), marks(m, top), el('b', '', m.big)); return e; });
+function below(top) {
+  const e = el('div', 'md-try md-axis'), plot = el('div', 'md-plot'), minutes = chosen.what === 'hours', most = minutes ? top * 60 : top, step = stepFor(most);
   for (let a = 0; a <= most; a += step) { const s = said('', a ? +a.toFixed(1) + (minutes ? ' min' : '') : '0'); s.style.left = pc(a / most); plot.append(s); }
-  line.setAttribute('aria-hidden', 'true');
-  line.append(el('span'), plot, said('sub', 'a try'));
-  box.append(line);
-  p.append(box);
-  return p;
+  e.setAttribute('aria-hidden', 'true');
+  e.append(el('span'), plot, said('sub', 'a try'));
+  return e;
 }
 
 /* ---------- beside them ---------- */
@@ -131,110 +133,91 @@ function table(heads, rows, cls) {
   }
   return t;
 }
-function sure() {
-  const s = view.sure, p = panel('md-sure', 'How sure is this?');
-  p.append(el('p', '', s.text), table(s.heads, s.rows, 'md-need'), el('h3', '', 'What it leaves open'));
-  const ul = el('ul');
-  for (const n of s.notes) ul.append(el('li', '', n));
-  p.append(ul);
-  return p;
-}
-function grades() {
-  const g = view.grades, p = panel('md-grades', g.title);
-  p.append(el('p', '', g.says), ...(g.helps ? [el('p', '', g.helps)] : []));
-  if (g.rows.length) p.append(table(['As first graded', 'Now'], g.rows.map(r => ({ name: r.name, cells: [r.was, r.now] })), 'md-was'));
-  return p;
-}
-function money() {
-  const m = view.money, p = panel('md-money', 'Dollars, last');
-  if (m.says) p.append(el('p', '', m.says));
-  p.append(table(m.heads, m.rows, 'md-paid'), ...(m.jump ? [el('p', '', m.jump)] : []), el('p', 'mut foot', 'For one passed result of these small tasks, at API prices: it measures use and is no bill.'));
+function rest() {
+  const p = el('section', 'p folds'), s = view.sure, g = view.grades, m = view.money;
+  p.id = 'md-more';
+  if (s) p.append(...row('sure', 'How sure is this?', s.says, () => { const ul = el('ul'); ul.append(...s.notes.map(n => el('li', '', n))); return [el('p', '', s.text), table(s.heads, s.rows, 'md-need'), el('h4', '', 'What it leaves open'), ul]; }));
+  if (g) p.append(...row('grades', g.title, g.brief, () => [el('p', '', g.says), ...(g.helps ? [el('p', '', g.helps)] : []), ...(g.rows.length ? [table(['As first graded', 'Now'], g.rows.map(r => ({ name: r.name, cells: [r.was, r.now] })), 'md-was')] : [])]));
+  p.append(...row('counted', 'How it is counted', chosen.what === 'units' ? 'Units are work, not a price' : 'Work without the waiting', () => [el('p', '', (chosen.what === 'units' ? 'Units weigh tokens the same way for every model: 1 unit is as much as a million fresh input tokens. They are not a price. ' : 'Working time is a model or its tools at work, without waiting. ')
+    + 'A passed result pays for the failed tries too.')]));
+  if (m) p.append(...row('money', 'Dollars, last', m.brief, () => [...(m.says ? [el('p', '', m.says)] : []), table(m.heads, m.rows, 'md-paid'), ...(m.jump ? [el('p', '', m.jump)] : []), el('p', 'mut', 'For one passed result of these small tasks, at API prices: it measures use and is no bill.')]));
   return p;
 }
 
 /* ---------- one task ---------- */
 
-function read(id, from) {
-  reading = { id, from: from || (reading && reading.from) || 'task:' + id };
-  render();
-  $('#detail .dx').focus({ preventScroll: true });
-}
-function shut() {
-  const { from } = reading;
-  reading = null;
-  render();
-  if (asked() && !Shell.left()) Shell.move('models', () => {}, { instead: true });
-  const again = from && document.querySelector(`[data-k="${CSS.escape(from)}"]`);
-  if (again) again.focus({ preventScroll: true });
-}
-function sheet() {
-  const root = $('#detail');
-  if (!reading && root.hidden) return;
-  const same = !root.hidden && root.dataset.id === (reading ? reading.id : ''), scrolled = root.scrollTop;
-  root.dataset.id = reading ? reading.id : '';
-  root.textContent = '';
-  root.hidden = !reading;
-  root.classList.toggle('slip', !!reading);
-  Shell.over(reading && shut, reading && addressOf(reading.id));
-  if (!reading) return;
-  root.setAttribute('aria-label', 'Task');
-  const top = el('div', 'dtop'), t = L.one(got, reading.id, chosen.what);
-  top.append(keyed('d:back', button('dx', 'Back to the models', shut)));
-  root.append(top);
-  if (!t) { root.append(el('p', 'mut', `${reading.id} is not among the tasks that every model did.`)); return; }
-  root.append(el('h2', '', t.name), el('p', 'mut', t.sub), el('p', 'words', t.means));
-  for (const m of t.models) {
-    const h = el('h3'), ul = el('ul', 'md-runs');
-    h.append(swatch(m.key), m.name);
-    for (const r of m.runs) {
-      const li = el('li', r.state);
-      li.append(said('n', r.n), el('b', '', (r.state === 'failed' ? '✕ ' : '') + r.word), said('sub', r.text), ...(r.said ? [said('sub', r.said)] : []));
-      ul.append(li);
-    }
-    root.append(h, el('p', 'mut', m.says), ul);
+const task = mine => got && got.jobs.length ? L.one(got, mine.id, chosen.what) : undefined;
+function runs(m) {
+  const ul = el('ul', 'md-runs');
+  for (const r of m.runs) {
+    const li = el('li', r.state);
+    li.append(said('n', r.n), el('b', '', (r.state === 'failed' ? '✕ ' : '') + r.word), said('sub', r.text), ...(r.said ? [said('sub', r.said)] : []));
+    ul.append(li);
   }
-  if (t.why.length) root.append(el('h3', '', 'Why its grade was corrected'), el('p', 'mut', 'In the words of the session that corrected it:'), ...t.why.map(w => el('p', 'words', w)));
-  root.scrollTop = same ? scrolled : 0;
+  return [ul];
 }
+const shelf = Screen.shelf({
+  kind: 'Task', out: 'Back to the models', own: asked, address: addressOf, home: () => 'models', page: () => render(),
+  order(mine) { const j = view && view.jobs.find(j => j.tasks.rows.some(r => r.id === mine.id)); return j ? j.tasks.rows.map(r => r.id) : []; },
+  name: id => L.one(got, id).name,
+  say(mine) {
+    const t = task(mine);
+    return t && { badge: t.badge, title: t.name, facts: t.sub, now: t.now, next: t.means, steps: [],
+      parts: [...t.models.map(m => ({ id: m.key, name: m.name, says: `${m.passed} · ${m.says}` })), ...(t.why.length ? [{ id: 'why', name: 'Why its grade was corrected', says: 'In the words of the session that did it' }] : [])] };
+  },
+  picture(mine) { const t = task(mine), box = el('div', 'md md-pic'); box.append(triesKey(t.plot), ...tries(t.plot, t.top * 1.04), below(t.top * 1.04)); return box; },
+  fill(id, mine) { const t = task(mine); return id === 'why' ? t.why.map(w => el('p', 'words', w)) : runs(t.models.find(m => m.key === id)); },
+  error: mine => view && `${mine.id} is not among the tasks that every model did.`,
+});
 
 /* ---------- reading and drawing ---------- */
 
+const of = () => [got.seen, JSON.stringify(chosen), Shell.phone()].join('|');
+const titled = () => Shell.title('Models');
+/* what only unfolds: its panel alone is drawn again */
+function redraw(where, draw) {
+  const held = document.activeElement && document.activeElement.dataset.k;
+  $(where).replaceWith(draw());
+  drawn = of();
+  shelf.focusOn(held);
+}
 function draw() {
-  view = L.view(got, chosen.what, chosen.job);
+  view = L.view(got, chosen.what);
   Shell.headline(view.headline.replace(/(\d) times/g, '$1\u00a0times'), view.subLine);
-  Shell.title('Models');
+  titled();
   Shell.filters.hide();
   const grid = el('div', 'grid md');
-  if (view.jobs.length) {
-    grid.append(jobs(), tasks(), ...(view.sure ? [sure()] : []), ...(view.grades ? [grades()] : []), ...(view.money ? [money()] : []));
-  } else grid.append(el('p', 'none', 'It fills once the same tasks have been done by more than one model.'));
+  if (view.jobs.length) grid.append(jobs(), rest()); else grid.append(el('p', 'none', 'It fills once the same tasks have been done by more than one model.'));
   $('#page').replaceChildren(grid);
-  sheet();
+  drawn = of();
+  shelf.sheet();
 }
 function render() {
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
-  if (got) draw();
+  if (got) draw(); else shelf.sheet();
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
 function leave() {
   reads++;
-  view = reading = null;
-  $('#detail').classList.remove('slip');
+  view = null;
+  shelf.leave();
   tip(null);
 }
 function open(was) {
+  const stood = view, id = asked();
   leave();
-  Object.assign(chosen, was || { job: 'build' });
-  if (got) render();
+  const { open: left, row: from, ...rest } = was || {};
+  Object.assign(chosen, { folds: {} }, rest);
+  if (got && stood && drawn === of()) { view = stood; titled(); shelf.sheet(); }       // it lies there as it was drawn
+  else if (got) render();
   else {
     $('#page').textContent = '';
     Shell.waiting();
   }
-  const id = asked(), show = () => id && got && asked() === id && !reading && read(id);
-  show();
-  return load().then(show);
+  if (!id) { shelf.focusOn(from); return load(); }
+  return Promise.all([shelf.again({ ...(left && left.id === id ? left : { id }), ...(from && { link: from }) }), load()]);
 }
 async function load() {
   const mine = ++reads;
@@ -253,5 +236,11 @@ async function load() {
   }
 }
 
-Shell.page('models', { open, close: leave, tick: load, kept: () => ({ ...chosen }) });
+Shell.page('models', {
+  open,
+  close() { leave(); drawn = null; },
+  tick: load,
+  key: e => Screen.key(e),
+  kept: how => ({ what: chosen.what, folds: { ...chosen.folds }, ...shelf.kept(how) }),
+});
 })();

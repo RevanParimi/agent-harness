@@ -133,7 +133,7 @@ class Headline(Page):
 
     def test_nothing_compared_yet(self):
         got = self.view({"now": "x", "seen": "x", "made_at": None, "base": None, "models": [], "effort": [], "from": None, "to": None, "left": {}, "newer": 0, "jobs": [], "grades": []})
-        self.assertEqual((got["headline"], got["jobs"], got["tasks"]), ("No model has been compared yet.", [], None))
+        self.assertEqual((got["headline"], got["jobs"], got["sure"], got["grades"], got["money"]), ("No model has been compared yet.", [], None, None, None))
 
     def test_runs_without_factors(self):
         def change(d):
@@ -225,8 +225,9 @@ class Rows(Page):
 
 class Tasks(Page):
     def test_every_try_of_every_model_on_each_task(self):
-        got = self.view()["tasks"]
-        self.assertEqual((got["job"], got["names"]), ("build", {"plan": "Planning", "build": "Building", "review": "Reviewing"}))
+        jobs = self.view()["jobs"]
+        self.assertEqual([(j["name"], [r["id"] for r in j["tasks"]["rows"]]) for j in jobs], [(name, [f"{job}-{n}" for n in (1, 2, 3, 5)]) for name, job in (("Planning", "plan"), ("Building", "build"), ("Reviewing", "review"))])
+        got = jobs[1]["tasks"]
         self.assertEqual([(r["id"], r["name"], r["size"]) for r in got["rows"]][0], ("build-1", "The build of part 1", "1 point"))
         haiku = got["rows"][3]["models"][2]
         self.assertEqual((haiku["key"], haiku["big"], [d["state"] for d in haiku["dots"]]), ("haiku", "1.5", ["failed"] * 3))
@@ -236,22 +237,57 @@ class Tasks(Page):
     def test_a_grade_put_right_is_marked(self):
         def change(d):
             d["jobs"][1]["tasks"][2]["models"]["opus"]["runs"][0].update(graded=0, passed=1)
-        got = self.view(but(change))["tasks"]
+        got = self.view(but(change))["jobs"][1]["tasks"]
         self.assertEqual([d["state"] for d in got["rows"][2]["models"][0]["dots"]], ["righted", "passed", "passed"])
-        self.assertEqual((got["righted"], self.view()["tasks"]["righted"]), (True, False))
+        self.assertEqual((got["righted"], self.view()["jobs"][1]["tasks"]["righted"]), (True, False))
 
     def test_the_time_is_in_minutes(self):
-        self.assertEqual(self.view(what="hours")["tasks"]["rows"][0]["models"][0]["big"], "1 min")
-        dots = self.view(what="hours")["tasks"]["rows"][3]["models"][2]["dots"]
+        self.assertEqual(self.view(what="hours")["jobs"][1]["tasks"]["rows"][0]["models"][0]["big"], "1 min")
+        dots = self.view(what="hours")["jobs"][1]["tasks"]["rows"][3]["models"][2]["dots"]
         self.assertEqual([round(d["value"], 2) for d in dots], [.27, .3, .33])
-
-    def test_a_job_that_is_not_there_falls_back_to_the_first(self):
-        self.assertEqual(self.view(job="paint")["tasks"]["job"], "plan")
 
     def test_a_task_without_a_name_has_its_id(self):
         def change(d):
             d["jobs"][1]["tasks"][0]["title"] = None
-        self.assertEqual(self.view(but(change))["tasks"]["rows"][0]["name"], "build-1")
+        self.assertEqual(self.view(but(change))["jobs"][1]["tasks"]["rows"][0]["name"], "build-1")
+
+
+class Folded(Page):
+    """What stands there before a press: whether it passed, and what changes how a figure is read."""
+
+    def test_a_job_says_what_the_base_took_and_whether_it_passed(self):
+        self.assertEqual([j["head"] for j in self.view()["jobs"]], ["Opus took 0.30 units", "Opus took 0.39 units, 11 of 12 passed", "Opus took 0.16 units"])
+
+    def test_a_model_that_did_not_always_pass_says_so_beside_its_figure(self):
+        rows = [[r["short"] for r in j["rows"]] for j in self.view()["jobs"]]
+        self.assertEqual(rows[0], ["", "10 of 12 passed", "11 of 12 passed"])
+        self.assertEqual(rows[1][2], "8 of 12 passed, never the 5-point task")
+
+    def test_the_rows_under_them(self):
+        got = self.view()
+        self.assertEqual(got["sure"]["says"], "2 of the 6 figures rest on enough tasks")
+        self.assertTrue(got["grades"]["brief"].startswith("It helps Opus most: 11 of 12 passed instead of 8"))
+        self.assertEqual(got["money"]["brief"], "Haiku cost the least for every job, but its price is 5 times higher in long calls")
+
+    def test_no_figure_and_every_figure_that_is_sure_enough(self):
+        def change(tasks):
+            def do(d):
+                for j in d["jobs"]:
+                    for m in j["models"].values():
+                        if m["enough"]:
+                            m["enough"]["units"]["tasks"] = tasks
+            return but(do)
+        self.assertEqual([self.view(change(t))["sure"]["says"] for t in ([6, 8], [0, 4])], ["No figure rests on enough tasks", "Every figure rests on enough tasks"])
+
+    def test_a_task_says_who_passed_it(self):
+        got = self.call("one", DATA, "build-5")
+        self.assertEqual((got["badge"], got["now"]), (["", "6 of 9 tries passed"], "Opus and Sonnet passed every try, and Haiku passed none."))
+        self.assertEqual([m["passed"] for m in got["models"]], ["3 of 3 passed", "3 of 3 passed", "0 of 3 passed"])
+        def change(d):
+            d["jobs"][0]["tasks"][0]["models"]["sonnet"]["runs"][1]["passed"] = 0
+        self.assertEqual(self.call("one", but(change), "plan-1")["now"], "Opus and Haiku passed every try, and Sonnet passed 2 of 3.")
+        got = self.call("one", DATA, "plan-1")
+        self.assertEqual((got["badge"], got["now"]), (["done", "Every try passed"], "Every model passed it every time."))
 
 
 class Sure(Page):

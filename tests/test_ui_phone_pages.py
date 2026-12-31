@@ -231,6 +231,7 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   record: async () => {
   // 5. Track record: a story's name has the card's whole width and is not cut
   let p = await open('record');
+  for (const b of await p.locator('#tr-list .fold button').all()) await b.click();
   out.record = await p.locator('button.tr-row').evaluateAll(all => all.map(r => {
     const wide = r.getBoundingClientRect(), name = r.querySelector('.name'), what = r.querySelector('.what').getBoundingClientRect(), fig = r.querySelector('.fig').getBoundingClientRect(), strip = r.querySelector('.tr-strip').getBoundingClientRect();
     return { wide: what.width / wide.width, cut: name.scrollHeight - name.clientHeight, order: fig.top >= what.bottom - 1 && strip.top >= fig.bottom - 1 };
@@ -241,6 +242,7 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   models: async () => {
   // 6. Models: "a try" stays with its number
   let p = await open('models');
+  for (const b of await p.locator('#md-jobs .fold button').all()) await b.click();
   out.tries = await p.evaluate(`(() => { const lines = ${lines}; return [...document.querySelectorAll('#md-jobs .md-facts span')].filter(s => /a try/.test(s.textContent) && !s.children.length).map(s => [s.textContent.trim(), lines(s)]); })()`);
   await shut(p);
   },
