@@ -193,14 +193,6 @@ const base = process.argv[1], out = {}, errors = [];
   p = await open('alerts?day=2027-03-06');
   out.unreadDay = [await text(p, 'h1'), await text(p, '.none')];
 
-  p = await open('alerts', 1440, 900, changed(g => { g.problems.find(x => x.id === 'WEB-3').fix.again = ['2027-03-07']; }));
-  out.note = [await text(p, '[data-k="group:out"] .sub')];
-  await click(p, '[data-k="group:out"]');
-  out.note.push(await text(p, '[data-k="problem:WEB-3"] .sub'));
-  // the key of an opened problem shows the marks of its strip
-  await click(p, '[data-k="problem:B-1"]');
-  out.sameMark = await p.evaluate(() => ['.strip .noted', '.skey .noted'].map(s => getComputedStyle(document.querySelector('#detail ' + s)).backgroundImage)).then(([a, b]) => [a === b, a.includes('gradient')]);
-
   // 5. a phone and a tablet
   p = await open('alerts', 390, 844);
   out.phoneFold = [await p.locator('#found .bars').count(), await p.locator('#problems .strip:visible').count(), await p.locator('#problems .skey:visible').count()];
@@ -222,6 +214,13 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 6. the reading that is missing, and records that cannot be read
   const changed = f => async r => { const got = await (await r.fetch()).json(); f(got); await r.fulfill({ contentType: 'application/json', body: JSON.stringify(got) }); };
+  p = await open('alerts', 1440, 900, changed(g => { g.problems.find(x => x.id === 'WEB-3').fix.again = ['2027-03-07']; }));
+  out.note = [await text(p, '[data-k="group:out"] .sub')];
+  await click(p, '[data-k="group:out"]');
+  out.note.push(await text(p, '[data-k="problem:WEB-3"] .sub'));
+  // the key of an opened problem shows the marks of its strip
+  await click(p, '[data-k="problem:B-1"]');
+  out.sameMark = await p.evaluate(() => ['.strip .noted', '.skey .noted'].map(s => getComputedStyle(document.querySelector('#detail ' + s)).backgroundImage)).then(([a, b]) => [a === b, a.includes('gradient')]);
   p = await open('alerts', 1440, 900, changed(g => { g.read.late = true; }));
   out.late = await text(p, '.warn1');
   p = await open('alerts', 1440, 900, changed(g => { g.problems = []; g.noise = []; }));

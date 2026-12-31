@@ -779,7 +779,7 @@ button.srow.marked{min-height:52px}
 #found .hbar i.known{background:#A48DE0}
 .skey{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--ink2)}
 .skey span{display:flex;align-items:center;gap:7px}
-.skey i{width:14px;height:14px;border-radius:3px;flex:none}
+.skey i{width:14px;height:14px;padding:0;margin:0;border-radius:3px;flex:none}
 .skey .seen,.strip .seen{background:var(--violet)}
 .skey .known{background:#A48DE0}
 .skey .noted,.strip .noted{background:linear-gradient(to top,var(--violet) 45%,#ECE8F6 45%)}      /* half as high: a line around it fills up where a day is narrow */
@@ -804,7 +804,7 @@ div.al.flat{padding:10px 0;min-height:44px;line-height:1.35;overflow-wrap:anywhe
 .al .hit::before{content:'Found: '}
 .agroup .all,#nofault .all{width:100%;margin-top:8px}
 .strip{display:flex!important;gap:3px;height:22px}
-.strip i{position:relative;flex:1;min-width:0;border-radius:3px}
+.strip i{position:relative;flex:1;min-width:0;min-height:0;margin:0;padding:0;border-radius:3px}      /* a day not read is also called .none, as an empty page is */
 .strip .out::before{content:'';position:absolute;left:-3px;top:-5px;bottom:-5px;width:3px;background:var(--ink)}
 .dates{display:flex;justify-content:space-between;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums}
 .days1{margin-top:20px}
@@ -976,7 +976,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
 .hx span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .hx span:first-child{transform:none}
 .hx span:last-child{transform:translateX(-100%)}
-#detail .skey .noted{height:6px;border-radius:2px;background:#8E86A8;box-shadow:none}
+#detail .skey:not(.days1 *) .noted{height:6px;border-radius:2px;background:#8E86A8;box-shadow:none}
 .note1{margin:12px 0 8px;padding:10px 14px;border-radius:9px;background:#F1EEF8;font-size:15px;line-height:1.4}
 .mdot{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none;margin-inline-end:9px}
 #who dl{margin-top:6px}
