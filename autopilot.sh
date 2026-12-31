@@ -26,7 +26,8 @@
 #                            before HARNESS-16, from the checkout itself (off); holds for the next push, no restart
 #   autopilot.sh suite start COMMIT | result COMMIT | status | stop   a story's full suite on that commit, in a
 #                            clean copy of its own, detached: the checkout stays free (story-suite.sh)
-#   autopilot.sh pushing [wait]  is a push under way (its suite runs beside the phases); wait: until none is
+#   autopilot.sh pushing [wait|next]  is a push under way (its suite runs beside the phases); wait: until none
+#                            is; next: exit 0 while a push waits for the box and goes first (HARNESS-38)
 #   autopilot.sh guard       start the task guard if it is not running, and show its log
 #   autopilot.sh page        start the phone's status page and the Tonight page if missing, and say where
 set -u
@@ -337,6 +338,45 @@ said_once() {  # $1 flag, $2 value: true the first time; in a file, for the push
 BOX_LOCK=${AUTOPILOT_BOX_LOCK:-$HOME/.cache/stockagent-guarded-suite.lock}   # guarded_suite.py DEFAULT_LOCK
 box_busy() { [ -e "$BOX_LOCK" ] && ! flock -n -s "$BOX_LOCK" true 2>/dev/null; }
 push_busy() { [ -e "$FLAGS/push.lock" ] && ! flock -n -s "$FLAGS/push.lock" true 2>/dev/null; }
+# HARNESS-38: a push that waits for a held box and could still go in this window is next in line: the next
+# story suite (`suite start`) and browser check (harness-ui/run/box.sh, `pushing next`) wait for it.
+mark_next() {  # not a push this window has had already
+  ! { in_window --for 45 && { [ -z "${PUSH_SAID:-}" ] || [ "$(cat "$FLAGS/pushed_in" 2>/dev/null)" != "${PUSH_SAID:-}" ]; }; } ||
+    touch "$FLAGS/push_held"
+}
+push_is_next() {  # the mark counts only while the push could go: a runner to push, an open window, commits that wait
+  [ -f "$FLAGS/push_held" ] && tmux has-session -t "$SES" 2>/dev/null && in_window --for 45 && [ "$(ahead)" -gt 0 ]
+}
+box_waiters() {  # $1: the holder's pid. Checks queued in box.sh: each keeps the lock's file open on 9
+  local d pid ppid n=0 found=" "
+  for d in /proc/[0-9]*; do
+    [ "$d/fd/9" -ef "$BOX_LOCK" ] || continue
+    pid=${d#/proc/}
+    ! tr '\0' '\n' 2>/dev/null < "$d/cmdline" | grep -qE '(^|/)box\.sh$' || found+="$pid "
+  done
+  for pid in $found; do      # its own subshells are not checks of their own
+    read -r _ _ _ ppid _ 2>/dev/null < "/proc/$pid/stat" || continue
+    [[ $pid == "$1" || $found == *" $ppid "* ]] || n=$((n + 1))
+  done
+  echo "$n"
+}
+box_line() {  # one line: who holds the box, and who waits for it
+  local held=free holder="" n waits=""
+  if box_busy; then      # guarded_suite.py and box.sh write who they are into the lock
+    held=$(python3 -I -c 'import json, sys
+try:
+    h = json.JSONDecoder().raw_decode(open(sys.argv[1]).read())[0]
+    print(int(h["pid"]), "held by %s (since %s)" % (str(h["what"])[:80], str(h["since"])[11:16]))
+except Exception:
+    print(0, "held by a run that left no name")' "$BOX_LOCK")
+    holder=${held%% *} held=${held#* }
+  fi
+  ! push_is_next || waits+=", the push (next in line)"
+  ! { story_busy && push_busy; } || waits+=", a story's suite (after the push's)"
+  n=$(box_waiters "$holder")
+  [ "$n" = 0 ] || waits+=", $n browser check(s)"
+  echo "--- the box: $held${waits:+ · waiting: ${waits#, }}"
+}
 push_now() {  # maybe_push under that lock; 6 also when another push holds it
   local fd rc
   exec {fd}>>"$FLAGS/push.lock"
@@ -401,7 +441,7 @@ docs_wait() {  # $1 commit: true while its documents wait
 maybe_push() {  # fast-forward pushes of main only, inside a window; never forces. Every hold writes a log line.
   local a sha at=$REPO why left rc=0 later=0 CHECK_AT="" fx="" passing=hold      # fx: the record's facts
   [ -z "${CFG_PUSH_CHECK:-}" ] || { later=6 passing=later fx=" check=1"; }     # a check's "no" passes: push_wait asks again
-  rm -f "$FLAGS/push_held"      # set again below if this attempt, too, waits for a story's suite
+  rm -f "$FLAGS/push_held"      # set again below if this attempt, too, waits for the box
   git -C "$REPO" fetch -q origin main 2>/dev/null || { shadow "push$fx fetched=0 did=$passing:fetch_failed"; log "push: fetch failed"; return "$later"; }
   sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}' 2>/dev/null) && a=$(ahead) ||
     { shadow "push$fx main=0 did=hold:main_unreadable"; log "push: main could not be read in $REPO; next time"; return 0; }
@@ -417,14 +457,13 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   fi
   if story_busy; then      # 6: not now. It holds the box, and the proof before ours would run beside it (HARNESS-31)
     shadow "push$fx suite=1 did=later:story_suite"
-    # it waited for the box only if it could have gone: open for the suite's minutes, its push not yet had
-    ! { in_window --for 45 && { [ -z "${PUSH_SAID:-}" ] || [ "$(cat "$FLAGS/pushed_in" 2>/dev/null)" != "${PUSH_SAID:-}" ]; }; } ||
-      touch "$FLAGS/push_held"
+    mark_next
     ! said_once story_said "$sha" || log "push: $a commit(s) wait: a story's suite holds the box"
     return 6
   fi
   if box_busy; then        # 6: nothing could run beside it, so neither the app is asked nor a copy made
     shadow "push$fx busy=1 did=later:box_busy"
+    mark_next              # HARNESS-38: any guarded run, not only a story's suite
     ! said_once box_said "$sha" || log "push: $a commit(s) wait: a guarded run holds the box"
     return 6
   fi
@@ -895,6 +934,7 @@ case "${1:-}" in
     echo "--- push: $(copy_on && echo "from the runner's clean copy" || echo "from the checkout (pushcopy is off)") · last: $(cat "$CFG_STATE_DIR/runs/last_push" 2>/dev/null || echo "none recorded")"
     echo "    now: $(ahead) commit(s) on main wait · only in the checkout: $(left_behind)"
     ! push_busy || echo "    a push is under way: $(cat "$FLAGS/push_testing" 2>/dev/null || echo 'its copy is being made')"
+    box_line
     [ ! -d "$CFG_STATE_DIR/runs/suite" ] || echo "--- $("$AP/story-suite.sh" status)"
     # HARNESS-33: every Claude session at work, however it was started (titles and tasks only)
     [ ! -f "$AP/sessions.py" ] || timeout 10 python3 -I "$AP/sessions.py" --state-dir "$CFG_STATE_DIR" --workspace "${CFG_WORKSPACE:-$AP/..}" 2>&1 ||
@@ -962,6 +1002,8 @@ case "${1:-}" in
     if copy_on; then echo "pushcopy: on. Main is pushed from the runner's clean copy, $PUSH_COPY"
     else echo "pushcopy: OFF. Main is pushed from the checkout, only when it is on main with no unfinished file"; fi ;;
   pushing)                     # HARNESS-31: is a push under way, or (wait) until none is
+    # next (HARNESS-38): exit 0 while a push waits for the box and could still go; then others wait
+    if [ "${2:-}" = next ]; then push_is_next && echo "a push of $(ahead) commit(s) waits for the box and goes first"; exit; fi
     if [ "${2:-}" = wait ]; then
       flock -s -w 10800 "$FLAGS/push.lock" true || { echo "a push is still under way after 3 h"; exit 1; }
     fi
@@ -969,7 +1011,7 @@ case "${1:-}" in
     else echo "no push is running"; fi ;;
   suite)
     # HARNESS-31. A push that waited for the box goes first, or suites back to back could hold it all night.
-    if [ "${2:-}" = start ] && [ -f "$FLAGS/push_held" ] && tmux has-session -t "$SES" 2>/dev/null && in_window && [ "$(ahead)" -gt 0 ]; then
+    if [ "${2:-}" = start ] && push_is_next; then
       echo "suite not started: $(ahead) commit(s) have waited for the box to be pushed; the runner pushes them between phases, first. Record the next step and end the phase."; exit 1
     fi
     AUTOPILOT_REPO="$REPO" exec "$AP/story-suite.sh" "${@:2}" ;;
