@@ -265,12 +265,12 @@ class Order(Page):
         self.assertEqual(self.open(many, 10, True, True)[0], {"03-10:0:A": 7, "03-10:0:B": 3})              # these very decisions were asked for
         self.assertEqual(self.call("unfolded", [], 6), {})
 
-    def test_light_work_stays_a_row_beside_other_work_unless_little_else_is_there_or_it_was_asked_for(self):
+    def test_light_work_stays_a_row_beside_other_work_unless_it_was_asked_for(self):
         light = entry("late", at="2027-03-10T20:00:00Z", story="L", took=list("ABCDE"), lane="light")
         money = [entry(f"m{i}", at="2027-03-10T15:00:00Z", story=f"M{i}", took=["E."], lane="decision") for i in range(3)]
         self.assertEqual(self.open(log(light, *money), 9)[0], {"03-10:0:M0": 1, "03-10:0:M1": 1, "03-10:0:M2": 1})
         self.assertEqual(self.open(log(light, *money), 9, True)[0]["03-10:2:L"], 3)
-        self.assertEqual(self.open(log(light, money[0]), 9)[0], {"03-10:0:M0": 1, "03-10:2:L": 2})             # three of a night at least
+        self.assertEqual(self.open(log(light, money[0]), 9)[0], {"03-10:0:M0": 1})
         self.assertEqual(self.open(log(light), 9)[0], {"03-10:2:L": 3})        # alone it is what the night has
 
     def test_a_rest_of_one_is_no_rest(self):

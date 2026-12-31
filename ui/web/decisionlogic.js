@@ -209,22 +209,19 @@
   /* how many of `n` are shown where `most` may be: a rest of one is no rest */
   const fit = (n, most) => n <= most + 1 ? n : most;
   /* What stands unfolded at first: from the newest night down, part by part, some of each task, until `lines` decisions are in sight. Of each such task: how many it shows.
-     Light work stays a row where its night has other work too (three decisions of it), so that it does not stand before what decides about money the night before.
+     Light work stays a row where its night has other work too, so that it does not stand before what decides about money the night before.
      `every`: it was asked for, light work too; `whole`: so were these very decisions, and a task shows more than its first */
   function unfolded(groups, lines, every, whole) {
     const out = {};
     let left = lines;
     for (const g of groups) {
       if (left <= 0) break;
-      let seen = 0;
       out[g.key] = true;
       for (const p of g.parts) for (const t of p.tasks) {
-        const spare = p.rank === 2 && g.parts.length > 1 && !every ? LEAST - seen : LEAST;
-        if (left <= 0 || spare <= 0) break;
-        const n = fit(t.items.length, whole ? Math.max(left, LEAST) : Math.min(spare, LEAST));
+        if (left <= 0 || (p.rank === 2 && g.parts.length > 1 && !every)) break;
+        const n = fit(t.items.length, whole ? Math.max(left, LEAST) : LEAST);
         out[p.key] = true;
         out[t.key] = n;
-        seen += n;
         left -= n;
       }
     }

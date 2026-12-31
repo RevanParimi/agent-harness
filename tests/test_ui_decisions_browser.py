@@ -107,7 +107,7 @@ const base = process.argv[1], out = {}, errors = [];
   await p.setViewportSize({ width: 1440, height: 900 });
   // the newest night stands unfolded, a line a decision; the others are rows with what they hold
   const lines = () => texts(p, '#took .one'), folds = () => texts(p, '#took .srow'), screen = async () => [await text(p, '#detail .bd'), await text(p, '#detail h2'), await text(p, '#detail .snow'), await text(p, '#detail .snext')];
-  out.lines = [await folds(), await lines(), await texts(p, '#took h4'), await texts(p, '#took .whose .when')];
+  out.lines = [await folds(), await lines(), await texts(p, '#took h4')];
   await p.evaluate(() => { document.querySelector('#took [data-night="2025-03-30"]').dataset.same = 'yes'; });
   // a night unfolds where it stands, and alone is drawn again
   await click(p, '[data-k="n:2025-03-28"]');
@@ -140,7 +140,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.session.push(at(p), await text(p, '#detail h2'), await p.evaluate(() => document.activeElement.dataset.k));
   await click(p, '#detail .dx');
   out.session.push(at(p), await p.locator('#detail').isHidden());
-  await click(p, '[data-k^="more:t:2025-03-30:0"]');
+  if (await p.locator('[data-k^="more:t:2025-03-30:0"]').count()) await click(p, '[data-k^="more:t:2025-03-30:0"]');
   await click(p, '[data-k="take:t30.3"]');
   await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
   await p.goBack(); await p.waitForTimeout(250);
@@ -307,7 +307,8 @@ const base = process.argv[1], out = {}, errors = [];
     out.lanes.push(got);
     if (w > 1000) {
       await click(p, '[data-k="p:2025-03-30:1"]');
-      out.asks = await text(p, '[data-k="take:drafted.0"]');
+      out.proposed = await texts(p, '#took .whose h4 .bd');
+      out.askrow = await text(p, '[data-k="take:drafted.0"]');
       await click(p, '[data-k="take:drafted.0"]');
       out.draft = await screen();
       out.place = await text(p, '#detail .place');
@@ -392,13 +393,13 @@ class Browser(unittest.TestCase):
         self.assertEqual(self.got["apart"], ["2 recent questions with no answer on record", "1 from your other chats", "From your chats about other things: 1", 3])
 
     def test_the_newest_night_is_unfolded_a_line_a_decision(self):
-        folds, lines, tasks, when = self.got["lines"]
-        self.assertEqual(folds[:4], ["Night of Sun 30 Mar 8 decisions, money or access: 7", "Work that touches money or access 7 decisions", "Other work 1 decision", "Night of Sat 29 Mar 2 decisions"])
-        self.assertEqual(lines, ["Kept <b>part 30</b> small: it is read often", "One page, not two", "Extra choice 1", "Left it alone", "Kept <b>part 29</b> small: it is read often", "One page, not two"])
-        self.assertEqual((tasks, when), (["WEB-30 7", "The login", "WEB-29 2"], ["20:00", "20:30", "20:00"]))
+        folds, lines, tasks = self.got["lines"]
+        self.assertEqual(folds[:4], ["Sun 30 Mar 8 decisions, money or access: 7", "Work that touches money or access 7", "Other work 1", "Sat 29 Mar 2 decisions"])
+        self.assertEqual(lines, ["Kept <b>part 30</b> small: it is read often", "One page, not two", "Extra choice 1", "Left it alone"])
+        self.assertEqual(tasks, ["WEB-30 7", "The login"])
         self.assertEqual(self.got["unfolded"], [2, "n:2025-03-28", 1, "true", 0])
         self.assertEqual(self.got["task1"], [8, "take:t30.3", 0, 1, 8, ["Kept <b>part 30</b> small: it is read often", "One page, not two", *(f"Extra choice {n}" for n in range(1, 6)), "Left it alone"]])
-        self.assertEqual(self.got["nights"], [5, "Show 20 more of 25 earlier nights", 25, "Show the 5 earlier nights", 30, 0, "n:2025-03-05"])
+        self.assertEqual(self.got["nights"], [3, "27 earlier nights", 23, "7 earlier nights", 30, 0, "n:2025-03-07"])
 
     def test_a_press_opens_the_reason_at_an_address_of_its_own(self):
         said, at, title, rows, place, beside, heads, summary, table = self.got["one"]
@@ -408,33 +409,34 @@ class Browser(unittest.TestCase):
         self.assertEqual(beside, ["One page, not two.", *(f"Extra choice {n}." for n in range(1, 6))])
         self.assertEqual((heads, len(summary), table), (["What I did", "Decisions I took"], 8, ["Task WEB-<i>30</i> Before 6 of 20"]))
         # the next one keeps the part that is open, and a reload finds it again
-        self.assertEqual(self.got["next"], ["One page, not two", "decisions?decision=t30.1", "2 of 7", ["What I did", "Decisions I took"], "One page, not two", 6])
+        self.assertEqual(self.got["next"], ["One page, not two", "decisions?decision=t30.1", "2 of 7", ["What I did", "Decisions I took"], "One page, not two", 4])
         self.assertEqual(self.got["session"], ["sessions?session=p30", "decisions?decision=t30.1", "One page, not two", "d:session", "decisions", True, "decisions", True, "take:t30.3", "yes"])
         self.assertEqual(self.got["phoneOne"], ["One page, not two", "decisions?decision=t30.1", True, "decisions", True])
 
     def test_a_chats_decision_and_one_that_is_not_there(self):
         self.assertEqual(self.got["chat"], [["Decision", "Left it alone", "", ""], 0, "What it asked you No answer on record", ["May I sign in again?"]])
         self.assertIn("This decision is not on record.", self.got["wrong"][0])
-        self.assertEqual(self.got["wrong"][1:], [5, "decisions", True])
+        self.assertEqual(self.got["wrong"][1:], [3, "decisions", True])
 
     def test_on_a_phone_fewer_stand_there_and_the_bars_and_tasks_are_a_row_each(self):
-        self.assertEqual((self.got["few"], self.got["toList"]), ([5, 6], True))
+        self.assertEqual((self.got["few"], self.got["toList"]), ([3, 5], True))
         self.assertEqual(self.got["onPhone"], [0, 0, 1, 1, "chart"])
 
     def test_a_night_has_the_work_about_money_first_and_its_later_parts_as_rows(self):
-        rows = ["Night of Sun 30 Mar 40 decisions and 1 proposal, money or access: 35", "Work that touches money or access 35 decisions", "Other work 1 decision and 1 proposal", "Light work and other chats 4 decisions"]
-        for got, first, more in zip(self.got["lanes"], (6, 6), ("18 more of this task", "10 of 18 more of this task")):
+        rows = ["Sun 30 Mar 40 decisions and 1 proposal, money or access: 35", "Work that touches money or access 35", "Other work 1 decision and 1 proposal", "Light work and other chats 4"]
+        for got, first, more in zip(self.got["lanes"], (6, 6), ("18 more", "10 more of 18")):
             self.assertEqual(got[:4], [rows, first, ["WEB-30 21", "WEB-8 14"], more])        # some of each task: the long one does not hide the next
-            self.assertEqual((got[4], got[5].split(".")[0]), (35, "take:more3"))              # the first of what the last press brought has the keyboard's place
+            self.assertEqual((got[4], got[5].split(".")[0]), (35, "take:more2"))              # the first of what the last press brought has the keyboard's place
             self.assertEqual(got[6:8], [[], 0])
             self.assertEqual(got[8:], [["WEB-29 2", "WEB-28 2"], 0, True])
-        self.assertEqual(self.got["asks"], "Yes, but one thing +\u00a0more Asks you".replace("\u00a0", " "))
+        self.assertEqual(self.got["proposed"], ["Only proposed"])
+        self.assertEqual(self.got["askrow"], "Yes, but one thing +\u00a0more Asks you".replace("\u00a0", " "))
         self.assertEqual(self.got["draft"], ["Proposal", "Yes, but one thing", "Say if not: it is a long way from the old hall to the new one, and back.", "Nothing is decided."])
         self.assertEqual((self.got["place"], self.got["kept1"]), ("2 of 2", [4, "false"]))               # Back brings it as it was left
 
     def test_an_optional_question_is_marked_wherever_it_stands(self):
         note, row, marks, cards, badges = self.got["optional"]
-        self.assertEqual((note, row, marks), ("1 of the 3 is optional. Some may be answered already.", "May <i>it</i> go live? · and 1 more Optional WEB-28 · Sat 29 Mar 18:30", 1))
+        self.assertEqual((note, row, marks), ("1 is optional. Some may be answered already.", "May <i>it</i> go live? · and 1 more Optional WEB-28 · Sat 29 Mar 18:30", 1))
         self.assertEqual(cards, ["WEB-28 Optional asked Sat 29 Mar 18:30 Optional: may <i>it</i> go live? To know: it is slow. Open the session"])
         self.assertEqual(badges, ["No answer on record", "Optional"])
         self.assertEqual(self.got["ask"], "18:30 WEB-28, build No answer on record Optional Autopilot · Build Optional: may <i>it</i> go live? To know: it is slow.")

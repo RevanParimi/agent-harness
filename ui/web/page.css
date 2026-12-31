@@ -453,19 +453,17 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 #took.lines .day{margin:0;contain:layout}
 #took.lines .ph+.day{margin-top:14px}
 #took.lines .fold .srow{min-height:48px}
-#took .day>.fold:first-child .srow b{font-size:18px;white-space:nowrap}
+#took [data-k^="n:"] b{font-size:18px;white-space:nowrap}
 #took .day>.fold:not(:first-child),#took .seg+.day>.fold{border-top-color:#EEEBF5}
 #took .fold .n{white-space:nowrap}
-.whose{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr);gap:0 12px;padding:6px 0}
+.whose{padding:6px 0 6px 24px}
 .whose+.whose{border-top:1px solid #EEEBF5}
-.whose .when{padding-block:9px;font-size:14px;line-height:1.45;color:var(--ink2);font-variant-numeric:tabular-nums}
 .whose h4{padding-block:9px;font-size:14px;font-weight:400;line-height:1.45;color:var(--ink2);overflow-wrap:anywhere}
 .whose h4:has(button){padding:0}
 .whose h4 button{position:relative;display:flex;gap:12px;align-items:baseline;width:calc(100% + 8px);min-height:40px;margin:0 -8px;padding:9px 34px 9px 8px;border-radius:8px;text-align:start;color:inherit}
-.whose h4 b{margin-left:auto;font-weight:400;font-variant-numeric:tabular-nums}
+.whose h4 b{margin-left:auto;white-space:nowrap;font-weight:400;font-variant-numeric:tabular-nums}
 .whose.shut h4{font-size:16px;color:var(--ink)}
-.whose.shut .when{padding-block:11px}
-.whose ul{grid-column:2;list-style:none;margin:0;padding:0}
+.whose ul{list-style:none;margin:0;padding:0}
 .whose li{margin:0}
 .whose .rest{min-height:40px;margin:0;font-size:15px}
 .one{position:relative;width:calc(100% + 8px);min-height:40px;margin:0 -8px;padding:7px 34px 7px 8px;border-radius:8px;text-align:start;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
@@ -1338,12 +1336,9 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   #took .seg{flex:1}
   .dec{grid-template-columns:minmax(0,1fr);gap:3px;padding:14px 2px 14px 16px}
   .dec::before{left:2px}
-  .whose{grid-template-columns:minmax(0,1fr) auto}
-  .whose .when{grid-column:2;grid-row:1}
-  .whose h4{grid-column:1;grid-row:1}
-  .whose ul{grid-column:1/-1}
+  .whose{padding-left:0}
   .one,.whose h4 button,.whose .rest{min-height:44px}
-  #took .day>.fold:first-child .srow{flex-wrap:wrap}
+  #took [data-k^="n:"]{flex-wrap:wrap}
   .dec>*,.dec .when{grid-column:1;grid-row:auto}
   .dec .when{display:flex;gap:0 8px;align-items:baseline}
   #rings,.tile,#you,#bad,#line,#late{grid-column:1/-1;grid-row:auto}

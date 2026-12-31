@@ -10,8 +10,8 @@ const { filters } = Shell, { filter } = filters;
 const step = () => Shell.phone() ? 10 : 20;   // how many more at a press: a slow phone draws ten in time
 const page = () => Shell.phone() ? 6 : 20;   // questions before "more"; few on a phone, where the bars and the tasks come after them
 const asked = () => !!(view.night || view.words.length || filter.story);
-const first = () => asked() ? (Shell.phone() ? 12 : 30) : Shell.phone() ? 5 : 6;      // decisions in sight before a press: more where the owner asked for something
-const NIGHTS = 5, ROWS = 8;                // and nights, and tasks of a part of one
+const first = () => asked() ? (Shell.phone() ? 12 : 30) : 4;      // decisions in sight before a press: more where the owner asked for something
+const NIGHTS = 3, ROWS = 8;                // and nights, and tasks of a part of one
 const TASKS = 6;                           // tasks before "more"
 const FIRST = () => Shell.phone() ? 3 : 4; // open questions on the page itself
 const { STATE } = L;
@@ -133,7 +133,7 @@ function waits() {
   p.classList.toggle('folded', folded);
   if (!n) p.classList.add('calm');
   says.append(el('h2', 't', !folded && n > first.length ? `The newest ${first.length} of ${n} recent questions` : title(n)));
-  if (!folded && n) says.append(el('p', 'mut', `${!view.optional ? '' : view.optional === n ? (n > 1 ? 'All are optional. ' : 'It is optional. ') : `${view.optional} of the ${n} ${view.optional > 1 ? 'are' : 'is'} optional. `}Some may be answered already.`));
+  if (!folded && n) says.append(el('p', 'mut', `${!view.optional ? '' : view.optional === n ? (n > 1 ? 'All are optional. ' : 'It is optional. ') : `${view.optional} ${view.optional > 1 ? 'are' : 'is'} optional. `}Some may be answered already.`));
   head.append(says);
   p.append(head);
   const feet = el('div', 'wfeet');
@@ -270,13 +270,13 @@ function shelves(box) {
   box.append(...shown.map(oneNight));
   if (left) {
     const more = Math.min(left, step());
-    box.append(keyed('nights', button('all', more === left ? `Show the ${left} earlier nights` : `Show ${more} more of ${left} earlier nights`, () => { chosen.nights = most + more; relist(); })));
+    box.append(keyed('nights', button('all', `${left} earlier nights`, () => { chosen.nights = most + more; relist(); })));
   }
 }
 function oneNight(g) {
   const box = el('div', 'day'), is = !!view.night || isOpen(g.key, start[g.key]);
   box.dataset.night = g.night;
-  if (!view.night) box.append(folder(g.key, is, () => turn(g, g.key, is), el('b', '', dated(g.night)), el('span', '', L.holding(g))));
+  if (!view.night) box.append(folder(g.key, is, () => turn(g, g.key, is), el('b', '', dated(g.night).replace('Night of ', '')), el('span', '', L.holding(g))));
   if (is) for (const p of g.parts) box.append(...onePart(g, p));
   return box;
 }
@@ -284,7 +284,7 @@ function oneNight(g) {
 function onePart(g, p) {
   // a night that was unfolded by a press shows its first part at once
   const single = g.parts.length === 1, is = single || isOpen(p.key, start[p.key] || (!start[g.key] && p === g.parts[0])), out = [];
-  if (!single) out.push(folder(p.key, is, () => turn(g, p.key, is), el('b', '', p.name), el('span', 'n', L.amount(p))));
+  if (!single) out.push(folder(p.key, is, () => turn(g, p.key, is), el('b', '', p.name), el('span', 'n', p.drafted ? L.amount(p) : p.count)));
   if (!is) return out;
   const most = L.fit(p.tasks.length, Math.max(chosen.more[p.key] || ROWS, p.tasks.filter(t => start[t.key]).length)), left = p.tasks.length - most;
   // where a press unfolded the part, its first task shows some of its decisions at once
@@ -299,7 +299,7 @@ function onePart(g, p) {
 /* One task's decisions, a line each: its name with their number is a row that folds them, one alone stands there at once. What a search found is there whole, as the word may be in
    the reason. `at_first`: how many are in sight before a press */
 function oneTask(g, t, at_first) {
-  const n = t.items.length, is = n === 1 || isOpen(t.key, at_first), box = el('section', 'whose' + (is ? '' : ' shut')), when = el('span', 'when', time(t.at)), h = el('h4');
+  const n = t.items.length, is = n === 1 || isOpen(t.key, at_first), box = el('section', 'whose' + (is ? '' : ' shut')), h = el('h4');
   const name = [...called(view.titles[t.story], t.name, words), ...(t.draft ? [' ', el('span', 'bd', 'Only proposed')] : [])];
   if (n === 1) h.append(...name);
   else {
@@ -309,7 +309,7 @@ function oneTask(g, t, at_first) {
     b.append(what, ' ', el('b', '', n));
     h.append(b);
   }
-  box.append(when, h);
+  box.append(h);
   if (!is) return box;
   const most = L.fit(n, chosen.more[t.key] || (chosen.folds[t.key] ? step() : at_first) || 1), ul = el('ul');
   for (const item of t.items.slice(0, most)) {
@@ -322,7 +322,7 @@ function oneTask(g, t, at_first) {
   }
   if (most < n) {
     const li = el('li'), more = Math.min(n - most, step());
-    li.append(keyed('more:' + t.key, button('rest', more === n - most ? `${more} more of this task` : `${more} of ${n - most} more of this task`, () => { chosen.more[t.key] = most + more; again(g, 'take:' + t.items[most].id); })));
+    li.append(keyed('more:' + t.key, button('rest', more === n - most ? `${more} more` : `${more} more of ${n - most}`, () => { chosen.more[t.key] = most + more; again(g, 'take:' + t.items[most].id); })));
     ul.append(li);
   }
   box.append(ul);
