@@ -126,6 +126,10 @@ class AtOnce(Screen):
         run = {"look_at": "2027-03-11 09:00", "done_file": "/nowhere/done"}
         got = self.say(task("WEB-1", "in_progress", waits_for_run=run), history=[{"date": "2027-03-09", "event": "Autopilot 0309-p1 (Opus): WEB-2 has main with WEB-1."}])
         self.assertEqual(got["next"], "")
+        lines = ["Autopilot 0309-0225-p39 (Opus): WEB-2 has main with WEB-1 (7b3b).", "Autopilot 0309-0111-p37 (Sonnet): WEB-1 took main.", "Autopilot 0308-2246-p35 (Sonnet): WEB-2's suite passed. WEB-1 step 1 built.",
+                 "Autopilot 0309-0009-p36 (Opus): WEB-2 accepted.", "Autopilot 0309-0121-p38 (Opus): WEB-1 step 1 accepted, merged. WEB-2: main."]
+        got = self.say(task("WEB-1", "in_progress", waits_for_run=run), history=[{"date": "2027-03-09", "event": x} for x in lines])
+        self.assertEqual(got["next"], "9 Mar: WEB-1 step 1 accepted, merged.")              # the newest that is about it, though the file has them in no order
 
     def test_a_done_task_names_the_last_day_of_the_check_that_is_to_come(self):
         got = self.say(task("WEB-1", "done"), got=receipt(), pending_production_checks=[{"id": "W", "story": "WEB-1", "status": "pending", "check": "Read it.", "due_ist": "deadline Thu 18 Mar 2027"}])

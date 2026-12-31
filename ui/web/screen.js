@@ -61,7 +61,7 @@ function draw({ kind, say, back, shut, step, before, after, place, open, press, 
   }
   box.append(head, parts);
   if (!beside) return;
-  if (!body.children.length) { body.classList.add('none2'); body.append(el('p', 'mut', 'Press one to read it here.')); }
+  if (!body.children.length) { body.classList.add('none2'); body.append(el('p', 'mut', 'Choose one.')); }
   box.append(body);
 }
 

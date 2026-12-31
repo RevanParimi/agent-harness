@@ -222,7 +222,7 @@ def checks_of(state: dict, now: datetime) -> list[dict]:
 
 def when(event: dict) -> tuple[str, str]:
     """The file holds its record in two orders, so an event's place is its day and the run it names ("autopilot 1223-1854-p15"), if any."""
-    day, run = event.get("date") or "", re.search(r"\bautopilot (\d\d)(\d\d)-(\d{4})\b", event.get("event") or "")
+    day, run = event.get("date") or "", re.search(r"\bautopilot (\d\d)(\d\d)-(\d{4})\b", event.get("event") or "", re.I)
     if not run or not re.match(r"\d{4}-\d\d", day):
         return day, ""
     year = int(day[:4]) - (run[1] == "12" and day[5:7] == "01")       # a run of New Year's Eve told on New Year's Day

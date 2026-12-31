@@ -24,10 +24,13 @@
   /* a blocked task, or one put back, can have been worked on: then its receipt has something of it */
   const begunIs = (t, r) => inHand(t) || !!(r && r.begun);
   const builtIs = t => t.state === 'waits' && /^built\b(?! (?:in part|partly))/i.test(t.reason || '');          // the file's own words; its commits can lie where this copy has none
+  /* a line can open with the run that wrote it, "Autopilot 1226-0121-p38 (Opus 5.6): "; what it is about begins after that */
+  const bare = text => text.replace(/^autopilot \d{4}-\d{4}(?:-p\d+)?(?: \([^()]*\))?: */i, '');
+
   /* the newest line of its record that speaks of this task itself: [its day, in a few words], or null */
   function news(history, id, today) {
     for (const h of history) {
-      const own = mine(h.text, id).own;
+      const own = bare(mine(h.text, id).own);
       if (own.startsWith(id)) return `${h.date ? dayName(h.date, today).replace(/^\w+ /, '') + ': ' : ''}${ends(first(T.gist(own, id)))}`;
     }
     return '';
@@ -37,7 +40,7 @@
      the sentences that name this one first. { own, whole: null when that is all, about: the task it begins with } */
   function mine(text, id) {
     const all = plain(text), names = new RegExp('(?<![\\w-])' + id.replace(/[-]/g, '\\-') + '(?![\\w]|-\\w)'), said = all.split(/(?<=[.!?;])\s+(?=[A-Z“"'\d(])/);
-    const about = all.match(/^[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+(?![\w-])/);
+    const about = bare(all).match(/^[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+(?![\w-])/);
     if (about ? about[0] === id : names.test(said[0])) return { own: all, whole: null, about: null };
     const own = said.filter(s => names.test(s)).join(' ').replace(/[;,]$/, '…');
     return own && own.length < .8 * all.length ? { own, whole: all, about: about && about[0] } : { own: all, whole: null, about: null };
@@ -122,7 +125,7 @@
     if (!d) out.push(row('story', 'Its story'), row('yours', 'Your decisions'));
     else {
       const card = got && got.criteria.length, made = on && got && got.made, why = d.reason && t.state !== 'done' && !(t.why && t.why.kind === 'you'), from = d.origin || d.note;
-      out.push(row('story', 'Its story', !r ? null : card && made ? 'What was asked and what was done' : made ? `What was done${why ? ' and why it waits' : ''}` : card ? `What it ${t.state === 'done' ? 'had' : 'has'} to do` : why ? `Why it waits${from ? ' and where it came from' : ''}` : from ? 'Where it came from' : 'Nothing recorded', !!r && !card && !made && !why && !from));
+      out.push(row('story', 'Its story', !r ? null : card && made ? 'What was asked and what was done' : made ? `What was done${why ? ' and why it waits' : ''}` : card ? `What it ${t.state === 'done' || t.state === 'aside' ? 'had' : 'has'} to do` : why ? `Why it waits${from ? ' and where it came from' : ''}` : from ? 'Where it came from' : 'Nothing recorded', !!r && !card && !made && !why && !from));
       const n = d.decided.length, asks = (t.why && t.why.kind === 'you' ? 1 : 0) + d.checks.filter(c => c.yours).length;
       out.push(row('yours', 'Your decisions', asks ? `${asks} asked of you${n ? `, ${n} on record` : ''}` : n ? `${n} on record` : 'None recorded', !asks && !n));
     }
