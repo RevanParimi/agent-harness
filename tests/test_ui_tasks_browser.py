@@ -241,7 +241,7 @@ const base = process.argv[1], out = {}, errors = [];
     await click(p, `[data-k="${list}"]`);
     await click(p, `#detail [data-k="${id}"]`);
     await stands(p);
-    out.why.push(await texts(p, '.srow[aria-expanded=true] b'), (await text(p, '.sbody')).includes('Keeps a/long/path'));
+    out.why.push(await texts(p, '.srow[aria-expanded=true] b'), (await text(p, '.sbody')).includes('Keeps a/long/path'), (await texts(p, '.sbody h3'))[0]);
     await p.keyboard.press('Escape'); await ready(p);
     await p.keyboard.press('Escape');
   }
@@ -540,7 +540,7 @@ class Browser(unittest.TestCase):
                                             "These wait for your word", 5, "Which blue it is Your word on blue. API-9", ["3", False]])
 
     def test_from_what_waits_a_task_opens_with_its_whole_reason(self):
-        self.assertEqual(self.got["why"], [["Its story"], True, ["Your decisions"], True])
+        self.assertEqual(self.got["why"], [["Its story"], True, "Why it waits", ["Your decisions"], True, "What it asks of you"])
 
     def test_the_owners_checks_say_the_day_that_counts_also_on_a_phone(self):
         self.assertEqual(self.got["days"], ["2 end today", "1 past its last day, 1 ends today", "Next last day: DAY", "No last day is set"])

@@ -26,7 +26,7 @@
   const unbracketed = text => plain(text).replace(/\s*\([^()]*\)/g, '');
   /* what a live check found: the last entry of its record, and there from the words that say what was missed */
   function seen(text) {
-    const last = unbracketed(text.split(' | ').pop()), missed = last.match(/(?<=^|[.;] )(?:(?:only|one) [^.;:]*missed\b|missed:)[\s\S]*/i), words = begun(missed ? missed[0] : last).trim().split(/\s+/);
+    const last = unbracketed(text.split(' | ').pop().replace(/(\bfailed on [^().]*?) \(([^()]*)\)/i, '$1: $2')), missed = last.match(/(?<=^|[.;] )(?:(?:only|one) [^.;:]*missed\b|missed:)[\s\S]*/i), words = begun(missed ? missed[0] : last).trim().split(/\s+/);
     return words.length <= SEEN ? words.join(' ') : words.slice(0, SEEN).join(' ').replace(/[,;:.]+$/, '') + '…';
   }
   /* a reason can tell first what is done: then the part of it that says what it waits for */

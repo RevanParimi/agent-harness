@@ -184,6 +184,7 @@ class Card(Screen):
         self.assertEqual(seen("Deployed with a1 (a day). Watch: it. | 9 Mar 2027 (by hand): W-1 FAILED. The page, the menu and the rest are right. Missed: the button is red (card WEB-9)."), "Missed: the button is red.")
         self.assertEqual(seen("Accepted. | 9 Mar 2027: the page passed. Only the blue line missed: 4 of 5."), "Only the blue line missed: 4 of 5.")
         self.assertEqual(seen("Deployed. | 9 Mar 2027: W-1 FAILED on 'none is wrong'."), "9 Mar 2027: W-1 FAILED on 'none is wrong'.")
+        self.assertEqual(seen("Deployed. | 9 Mar 2027 (by hand): W-1 FAILED on 'none is wrong' (two rows are red; one is cut), both card WEB-9."), "9 Mar 2027: W-1 FAILED on 'none is wrong': two rows are red; one is cut, both card WEB-9.")
         self.assertEqual(len(seen("one two " * 40).split()), 36)
 
     def test_when_the_file_and_the_newest_summary_differ_both_are_told(self):

@@ -292,8 +292,9 @@ function part(id, t, d, r, say) {
   const paper = Receipt.of({ now: view.now, open: reading.parts, render: redraw, known: id => view.all.some(t => t.id === id), read: id => read(id, 'led:' + id), visit: (href, key) => { reading.link = key; Shell.visit(href, { behind: true, state: { from: 'tasks' } }); } });
   const mine = t.why && t.why.kind === 'you', lost = reading.receipt && reading.receipt.error;
   const before = r && !r.begun;          // what was noted about it while nobody had begun it
-  if (id === 'story') return [...(r && !before ? paper.made(r) : []), ...text('How far it is, by its newest summary', say.whole.how), ...(r ? paper.asked(r, 5) : []),
-    ...(mine || t.state === 'done' ? [] : text(t.state === 'waits' ? 'Why it waits' : 'What is recorded about its start', d.reason)), ...text('Where it came from', d.origin), ...(t.state === 'done' ? [] : text('Its place in the order', d.note)), ...(before ? paper.made(r) : [])];
+  const why = mine || t.state === 'done' ? [] : text(t.state === 'waits' ? 'Why it waits' : 'What is recorded about its start', d.reason);
+  if (id === 'story') return [...(t.state === 'waits' ? why : []), ...(r && !before ? paper.made(r) : []), ...text('How far it is, by its newest summary', say.whole.how), ...(r ? paper.asked(r, 5) : []),
+    ...(t.state === 'waits' ? [] : why), ...text('Where it came from', d.origin), ...(t.state === 'done' ? [] : text('Its place in the order', d.note)), ...(before ? paper.made(r) : [])];
   if (id === 'yours') return [...d.checks.filter(c => c.yours).flatMap(toCheck), ...(mine ? [el('h3', 'open-ask', 'What it asks of you'), el('p', 'words', L.with_done(L.why(t, view.all, view.now), view.all, t.id))] : []),
     ...(d.decided.length ? [el('h3', '', 'What you decided'), ...paper.some('decided', d.decided, 5, paper.line)] : [])];
   if (id === 'proof') return lost ? [el('p', 'words', lost)] : [...(r ? [el('p', 'trust', Receipt.whole(say.trust)), ...paper.checks(r)] : reading.receipt === undefined ? wait : []), ...(t.live_says ? [el('p', 'mut', t.live_says + '.')] : []), ...d.checks.filter(c => !c.yours).flatMap(toCheck),
