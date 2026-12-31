@@ -105,7 +105,8 @@ function of({ now, open, render, known, read, visit = address => Shell.visit(add
 
   /* what was done, in a session's own words, and what it had to do */
   function made(r) {
-    return [el('h3', '', r.made && !r.made.whole ? 'What was done last' : r.state === 'doing' ? 'What is done so far' : 'What was done'),
+    if (!r.made && !r.sessions && r.status !== 'done') return [];          // of a task that no session of the log worked on nothing is missing
+    return [el('h3', '', r.made && !r.made.whole ? 'What was done last' : r.begun === false ? 'Noted before it began' : r.state === 'doing' ? 'What is done so far' : 'What was done'),
       ...(r.made ? [...some('made', r.made.items, 2, line), el('p', 'mut', L.madeBy(r.made, now))] : [el('p', 'mut', 'Not on record: no session in the log says it.')])];
   }
   function asked(r, few) {

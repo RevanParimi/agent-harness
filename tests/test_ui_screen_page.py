@@ -71,7 +71,7 @@ class AtOnce(Screen):
     def test_what_waits_says_for_what(self):
         self.assertEqual(self.say(task("WEB-1", needs=["WEB-2"]), task("WEB-2"))["now"], "It waits for “Title of WEB-2” (WEB-2), which can start now.")
         got = self.say(task("WEB-1", "blocked", blocked_reason="Not before 11 Mar 2027 06:30 IST (the owner). Then it runs."))
-        self.assertEqual((got["now"], got["next"]), ("Held until Thu 11 Mar 06:30.", "Not before 11 Mar 2027 06:30 IST (the owner)."))
+        self.assertEqual((got["now"], got["next"]), ("Held until Thu 11 Mar 06:30.", "Not before 11 Mar 2027 06:30 IST."))
 
     def test_a_background_run_says_when_it_is_looked_at_again(self):
         got = self.say(task("WEB-1", "in_progress", waits_for_run={"look_at": "2027-03-11 09:00", "done_file": "/nowhere/done"}))
@@ -106,9 +106,26 @@ class AtOnce(Screen):
     def test_a_finished_one_says_what_it_has_come_to_and_a_real_gap_first(self):
         now = lambda **checks: self.say(task("WEB-1", "done"), got=receipt("gap", **checks))["now"]  # noqa: E731
         self.assertEqual(now(push=("waits", "open")), "It is finished, but it is not out yet: that waits for the next push.")
-        self.assertEqual(now(review=("missing", "gap")), "It is finished, but it is on the decision path and no review is on record.")
+        self.assertEqual(now(review=("missing", "gap")), "It is finished, but no fresh review is on record.")
+        self.assertEqual(now(tests=("missing", "gap")), "It is finished, but no test came with its code.")
         self.assertEqual(now(tests=("earlier", "thin"), live=("unneeded", "na")), "It is finished.")          # how thin the record is stands with its proof
         self.assertEqual(now(live=("failed", "gap")), "It is finished, but its live check failed. What was done about it is not on record.")
+
+    def test_a_blocked_one_says_in_plain_words_that_it_is_built_or_being_built(self):
+        def said(reason, **more):
+            got = self.say(task("WEB-1", "blocked", blocked_reason=reason, **more))
+            return got["badge"][1], got["now"]
+        self.assertEqual(said("Built (origin/cloud/WEB-1 e489); the autopilot owes it one fresh review, verdict to runs/x.md."), ("Waits for its fresh review", "It is built. Its fresh review comes next."))
+        self.assertEqual(said("Owner, 3 Mar 2027: a Claude Code cloud session builds step 1 on cloud/WEB-1 (runs/x.md); not here."), ("Being built elsewhere", "A cloud session is building it, since 3 Mar."))
+        got = self.say(task("WEB-1", "blocked", blocked_reason="Owner, 3 Mar 2027: a cloud session builds it."), got=untouched(status="blocked"))
+        self.assertEqual((self.steps(got)[1], [self.part(got, i)["says"] for i in ("proof", "runs")]), (("built", "is", "under way"), ["Nothing on record here", "None in the log"]))
+        self.assertEqual(said("Owner, 3 Mar 2027: it stays (runs/x.md) until the test is mended. Then it goes."), ("Marked as blocked", "It stays until the test is mended."))
+        self.assertEqual(self.say(task("WEB-1", scope="removed"))["now"], "It was dropped, so it will not be built.")
+
+    def test_a_background_runs_news_is_of_the_task_itself_or_none(self):
+        run = {"look_at": "2027-03-11 09:00", "done_file": "/nowhere/done"}
+        got = self.say(task("WEB-1", "in_progress", waits_for_run=run), history=[{"date": "2027-03-09", "event": "Autopilot 0309-p1 (Opus): WEB-2 has main with WEB-1."}])
+        self.assertEqual(got["next"], "")
 
     def test_a_done_task_names_the_last_day_of_the_check_that_is_to_come(self):
         got = self.say(task("WEB-1", "done"), got=receipt(), pending_production_checks=[{"id": "W", "story": "WEB-1", "status": "pending", "check": "Read it.", "due_ist": "deadline Thu 18 Mar 2027"}])
@@ -204,6 +221,8 @@ class Parts(Screen):
         text = "WEB-2 session (0309): its review sent it back. Four names were wrong. WEB-1 is free: its run goes. WEB-11 is not meant."
         self.assertEqual(mine(text), {"own": "WEB-1 is free: its run goes.", "whole": text, "about": "WEB-2"})
         self.assertEqual(mine("WEB-1 is built. Then WEB-2."), {"own": "WEB-1 is built. Then WEB-2.", "whole": None, "about": None})
+        self.assertEqual(mine("WEB-2 went on (as WEB-1 did). Four names were wrong, and that took the whole of the night. It ends.")["about"], "WEB-2")          # it begins with another, whatever its first sentence names
+        self.assertEqual(mine("WEB-2 went back and was mended after a long night. WEB-1 third arm; Then the fourth of them ran.")["own"], "WEB-1 third arm…")
         self.assertEqual(mine("Nothing names it here. Nor here."), {"own": "Nothing names it here. Nor here.", "whole": None, "about": None})
 
     def test_a_gap_is_named_in_the_row_of_its_proof(self):

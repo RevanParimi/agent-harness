@@ -42,6 +42,8 @@ SAID = r"(not accepted|accepted|changes[ _]requested|rejected)\b"
 VERDICT = re.compile(rf"\bverdict\b\W{{0,40}}{SAID}|^#[^\n]*\breview\W{{1,12}}{SAID}", re.I | re.M)
 WAIVED = re.compile(r"\bno fresh-session review\b|\breview waived by the owner\b", re.I)
 FOLLOWS = re.compile(rf"\b(?:cards?|follow-ups?|backlog|routed to)\b:? ((?:B-\d+|{night.STORY_ID.pattern})(?:(?:, | and )(?:B-\d+|{night.STORY_ID.pattern}))*)", re.I)
+# a number of the backlog right before a bracket ends: "the box said 9 Mar (B-7)"; only the backlog has such numbers
+NOTED = re.compile(r"(?:\(|, )(B-\d+)\)")
 SUITE = re.compile(r"push: full suite on ([0-9a-f]{7,40})\b")
 CARD = re.compile(r"^(#+) *(?:acceptance|done when)\b[^\n]*\n(.*?)(?=^#|\Z)", re.I | re.M | re.S)
 # in what a session wrote: what the change does, something made, and what every session does first
@@ -334,9 +336,9 @@ class Book:
         return card if card and of[card].get("status") == "done" and (of[card].get("production_verification") or {}).get("status") in ("verified", "passed") else None
 
     def led_to(self, task: dict) -> list[dict]:
-        """Where a failed live check says its fault went ("card WEB-42", "backlog B-7"), and how each stands. A task it only mentions is none."""
+        """Where a failed live check says its fault went ("card WEB-42", "backlog B-7", "(B-7)"), and how each stands. A task it only mentions is none."""
         text, of = str((task.get("production_verification") or {}).get("evidence") or ""), {t["id"]: t for t in self.state["tasks"]}
-        found = dict.fromkeys(i for words in FOLLOWS.findall(text) for i in re.split(", | and ", words))
+        found = dict.fromkeys([*(i for words in FOLLOWS.findall(text) for i in re.split(", | and ", words)), *NOTED.findall(text)])
         return [{"id": i, "done": of[i].get("status") == "done", "live": live_of(of[i])["state"], "listed": False} if i in of else {"id": i, "done": False, "live": "unknown", "listed": True}
                 for i in found if i in of or i.startswith("B-")]
 

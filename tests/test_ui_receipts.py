@@ -359,6 +359,8 @@ class Whole(Proven):
         self.plan_is(task("WEB-41", "done", production_verification=failed), task("WEB-42", "done", production_verification={"status": "verified"}), task("API-9"), task("WEB-7", "done"))
         self.assertEqual([(t["id"], t["done"], t["live"], t["listed"]) for t in self.one()["led_to"]],
                          [("WEB-42", True, "seen", False), ("API-9", False, "unknown", False), ("B-67", False, "unknown", True)])
+        self.plan_is(task("WEB-41", "done", production_verification={"status": "failed", "evidence": "The box said 9 Mar (B-7). The word is cut ('the me…', B-8). As in B-9."}))
+        self.assertEqual([(t["id"], t["listed"]) for t in self.one()["led_to"]], [("B-7", True), ("B-8", True)])          # a number that ends a bracket says where that went
         self.plan_is(task("WEB-41", "done", production_verification={**failed, "status": "verified"}), task("WEB-42", "done"))
         self.assertEqual(self.one()["led_to"], [])
 

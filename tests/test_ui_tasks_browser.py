@@ -543,7 +543,7 @@ class Browser(unittest.TestCase):
         where, title, now, then, steps, rows, bodies = self.got["task"]
         self.assertEqual((where, title, now, then, bodies), ("tasks?task=WEB-1", name, "Tue 10 Mar 2099 11:30: <b>built</b>, review owed.", "After that: its fresh review.", 0))
         self.assertEqual([s.split()[0] for s in steps], ["Planned", "Built", "Reviewed", "Pushed", "Seen"])
-        self.assertEqual([rows[0], rows[1], rows[4], rows[5]], ["Its story What was asked and what was done", "Your decisions 1 on record", "What waits for it 1 task", "Its history 12 entries, the last on 9 Mar 2027"])
+        self.assertEqual([rows[0], rows[1], rows[4], rows[5]], ["Its story What was done", "Your decisions 1 on record", "What waits for it 1 task", "Its history 12 entries, the last on 9 Mar 2027"])
         self.assertEqual(self.got["box"], [True] * 5)             # over the page, whole without scrolling, the page and the menu wait behind it
         self.assertEqual(self.got["ring"], ["dx", False])
         self.assertEqual(self.got["parts"], [[1, 8], [1, 12], [1, ["What was done last", "How far it is, by its newest summary", "Where it came from"]], [1, ["What you decided"], ["Blue, not red."]], 0])
