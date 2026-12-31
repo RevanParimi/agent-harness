@@ -588,7 +588,7 @@ async function load() {
   }
 }
 
-Screen.turned(redraw);
+Screen.turned(() => reading && redraw());       // what is open may be another page's
 Shell.page('sessions', {
   open,
   close() { leave(); drawn = null; },

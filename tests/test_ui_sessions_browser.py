@@ -189,6 +189,11 @@ const base = process.argv[1], out = {}, errors = [];
   await p.locator('.find').fill('did the thing'); await ready(p);
   out.hits = [await p.locator('#list .grp').first().getAttribute('aria-expanded'), await see(p, '.inside .ses')];
   await click(p, '#list .grp'); out.hits.push(await p.locator('#list .grp').first().getAttribute('aria-expanded'));
+  // a window that turns narrow and wide again leaves it open, though the page of tasks, which has such a screen too, is loaded beside this one
+  await p.goto(base + 'sessions?session=big'); await ready(p); await p.waitForFunction(() => window.ScreenLogic && document.querySelector('script[src*="app.js"]'));
+  await p.waitForTimeout(400);
+  out.turned = [];
+  for (const width of [900, 1440]) { await p.setViewportSize({ width, height: 900 }); await p.waitForTimeout(150); out.turned.push(await see(p, '#detail'), await p.locator('#detail.beside').count()); }
   // sent back, it says at once why, until something else is pressed; and it does not open the next one's
   await p.goto(base + 'sessions?night=2025-03-08'); await ready(p);
   out.end = [await text(p, '#out')];
@@ -413,10 +418,13 @@ class Browser(unittest.TestCase):
     def test_a_search_shows_the_words_it_found_and_opens_the_row_they_are_in(self):
         self.assertEqual(self.got["hit"][0], 1)
         self.assertIn("true news", self.got["hit"][1])
-        self.assertEqual(self.got["hits"], ["true", 2, "false"])
+        self.assertEqual(self.got["hits"], ["true", 4, "false"])
+
+    def test_a_window_that_turns_keeps_the_session_open(self):
+        self.assertEqual(self.got["turned"], [1, 0, 1, 1])
 
     def test_a_nights_bad_end_is_one_press_away_and_says_why(self):
-        self.assertEqual(self.got["end"], ["1 sent back", 1, 0, "Result: Sent back"])
+        self.assertEqual(self.got["end"], ["1 sent back", 1, 0, "Sent back"])
         self.assertEqual(self.got["why"][0], "true")
         self.assertIn("The filter deletes too much.", self.got["why"][1])
         self.assertEqual(self.got["why"][2], 0)
