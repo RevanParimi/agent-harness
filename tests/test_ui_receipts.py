@@ -527,6 +527,18 @@ class One(Proven):
         with self.assertRaises(receipts.NotFound):
             receipts.receipt_data(self.path, self.plan, "WEB-9")
 
+    def test_one_that_is_not_in_hand_is_given_only_when_asked_for_and_says_whether_it_was_begun(self):
+        self.plan_is(task("WEB-41", "blocked"), task("WEB-42"))
+        self.product.commit("WEB-41: blue", "core/menu.py")
+        self.product.commit("WEB-42: planned", "docs/note.md")
+        with self.assertRaises(receipts.NotFound):
+            receipts.receipt_data(self.path, self.plan, "WEB-41", NOW)
+        got = {i: receipts.receipt_data(self.path, self.plan, i, NOW, waits=True) for i in ("WEB-41", "WEB-42")}
+        self.assertEqual([(g["begun"], g["state"]) for g in got.values()], [(True, "doing"), (False, "doing")])
+        self.assertEqual(receipts.receipts_data(self.path, self.plan, None, NOW)["receipts"], [])          # the page Proof has none of them
+        with self.assertRaises(receipts.NotFound):
+            receipts.receipt_data(self.path, self.plan, "WEB-9", NOW, waits=True)
+
     def test_without_a_repository_nothing_is_known_and_nothing_breaks(self):
         alone = Path(self.tmp.name) / "alone" / "STATE.json"
         alone.parent.mkdir()
@@ -556,7 +568,11 @@ class Served(Proven):
         again = get("/receipts.json?seen=" + first["seen"])[1]
         self.assertEqual(again["receipts"][0]["checks"]["tests"]["state"], "missing")
         self.assertEqual(get("/receipt.json?id=WEB-41")[1]["id"], "WEB-41")
-        self.assertEqual(get("/receipt.json?id=NOT-1"), (404, {"error": "This task has no receipt: it is not in the planning file, or not begun."}))
+        none = (404, {"error": "This task has no receipt: it is not in the planning file, or not begun."})
+        self.assertEqual(get("/receipt.json?id=NOT-1"), none)
+        self.plan_is(task("WEB-41", "done"), task("WEB-42"))
+        self.assertEqual(get("/receipt.json?id=WEB-42"), none)
+        self.assertFalse(get("/receipt.json?waits=1&id=WEB-42")[1]["begun"])                # a task's own screen asks for any
 
     def test_it_changes_nothing_in_a_repository(self):
         self.product.commit("WEB-41: blue", "core/menu.py")

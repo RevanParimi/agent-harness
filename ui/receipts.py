@@ -289,6 +289,7 @@ class Book:
             self.shared |= set(r["shared"] or ())
         self.tasks = {t["id"]: t for t in self.state["tasks"] if t.get("status") == "done" or t.get("status") in plan.IN_HAND}
         self.rows = {i: self.row(t) for i, t in self.tasks.items()}
+        self.every = {t["id"]: t for t in self.state["tasks"]}
 
     def own(self, ident: str) -> tuple[list[dict], list[dict]]:
         """Its commits, and those of them with code; one left on a branch counts only when nothing of the task is on main."""
@@ -342,7 +343,7 @@ class Book:
     def made(self, ident: str) -> dict | None:
         """What was done, as a session wrote it. `whole`: a line of it sums the task up ("What it does: ...", or something made that names the task or its title), or only one session built it.
         Else it is what the last session did, and the page says that. What is about another task is left out."""
-        words = {w for w in re.findall(r"[a-z]{4,}", self.tasks[ident].get("title", "").lower())} - COMMON
+        words = {w for w in re.findall(r"[a-z]{4,}", self.every[ident].get("title", "").lower())} - COMMON
         named = re.compile(rf"\b{re.escape(ident)}\b(?![-'’])")
 
         def other(item: str) -> bool:
@@ -388,13 +389,14 @@ class Book:
         row, items = (built or rows)[0]
         return {"at": row["ts"], "session": self.phase(row), "items": [sessionlist.short(i, WORDS) for i in items]}
 
-    def one(self, ident: str) -> dict:
-        if ident not in self.tasks:
+    def one(self, ident: str, waits: bool = False) -> dict:
+        """`waits`: also of a task that is not in hand, as a blocked one can have been worked on; `begun`: a session worked on it, or code of it was committed; a document alone can be the note that it is planned."""
+        if ident not in (self.every if waits else self.tasks):
             raise NotFound(ident)
-        task, (every, code) = self.tasks[ident], self.own(ident)
+        task, (every, code) = self.every[ident], self.own(ident)
         decided = task.get("owner_decisions") or []
         criteria = criteria_of(text_of(self.product, task.get("story")))
-        return {**self.rows[ident], "origin": task.get("origin") or task.get("routed_from"), "criteria": criteria[:CRITERIA], "more_criteria": max(0, len(criteria) - CRITERIA),
+        return {**(self.rows.get(ident) or self.row(task)), "begun": bool(code or self.by.get(ident)), "origin": task.get("origin") or task.get("routed_from"), "criteria": criteria[:CRITERIA], "more_criteria": max(0, len(criteria) - CRITERIA),
                 "decided": [plan.said(d) for d in (decided if isinstance(decided, list) else [decided])],
                 "proofs": [{"said": self.passed(p["why"]), "tests": p["tests"]} for p in reversed(self.proofs.get(ident, []))], "told": self.told(ident), "made": self.made(ident),
                 "verdict": self.verdict(task)["words"], "live_said": (task.get("production_verification") or {}).get("evidence"),
@@ -447,8 +449,8 @@ def receipts_data(db_path: Path = night.DB, plan_path: Path = plan.STATE, seen: 
     return {**head, "collected_at": book.collected, "receipts": sorted(book.rows.values(), key=lambda r: (r["at"] or "", r["id"]), reverse=True)}
 
 
-def receipt_data(db_path: Path, plan_path: Path, ident: str, now: datetime | None = None) -> dict:
-    return book_of(db_path, plan_path, now or datetime.now(timezone.utc))[1].one(ident)
+def receipt_data(db_path: Path, plan_path: Path, ident: str, now: datetime | None = None, waits: bool = False) -> dict:
+    return book_of(db_path, plan_path, now or datetime.now(timezone.utc))[1].one(ident, waits)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -110,7 +110,7 @@ function of({ now, open, render, known, read, visit = address => Shell.visit(add
   }
   function asked(r, few) {
     if (!r.criteria.length) return [];
-    return [el('h3', '', 'What it had to do'), ...some('asked', r.criteria, few, line), ...(r.more_criteria && (open.asked || r.criteria.length <= few) ? [el('p', 'mut', `Its card has ${r.more_criteria} more.`)] : [])];
+    return [el('h3', '', r.status === 'done' ? 'What it had to do' : 'What it has to do'), ...some('asked', r.criteria, few, line), ...(r.more_criteria && (open.asked || r.criteria.length <= few) ? [el('p', 'mut', `Its card has ${r.more_criteria} more.`)] : [])];
   }
 
   return { way, some, line, checks, total, made, asked };

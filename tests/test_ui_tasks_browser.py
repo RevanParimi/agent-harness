@@ -149,12 +149,12 @@ const base = process.argv[1], out = {}, errors = [];
   // what is pressed stands beside the rows, and none of them moves; scrolled far down in a long one, the next opens at its beginning
   const lies = () => p.evaluate(() => { const b = document.querySelector('.sbody').getBoundingClientRect(), r = document.querySelector('.sparts').getBoundingClientRect(), t = document.querySelector('.dtop').getBoundingClientRect(); return [b.left > r.right, b.top >= t.bottom - 1]; });
   out.beside.push(...await lies());
-  await p.setViewportSize({ width: 1440, height: 560 });
+  await p.locator('#detail').evaluate(e => { e.style.maxHeight = '300px'; });          // so low that the rows alone are longer than it
   await p.locator('#detail').evaluate(e => { e.scrollTop = 99999; });
   out.beside.push(await p.locator('#detail').evaluate(e => e.scrollTop > 0) && (await lies())[1]);
   await press(p, 'story');
   out.beside.push(...await lies());
-  await p.setViewportSize({ width: 1440, height: 900 });
+  await p.locator('#detail').evaluate(e => { e.style.maxHeight = ''; });
   out.parts.push([await bodies(p), await texts(p, '.sbody h3')]);
   await press(p, 'yours');
   out.parts.push([await bodies(p), await texts(p, '.sbody h3'), await texts(p, '.sbody li')]);
@@ -303,11 +303,17 @@ const base = process.argv[1], out = {}, errors = [];
   const lie = () => p.locator('[data-k="part:around"]').evaluate(e => Math.round(e.getBoundingClientRect().top)), was = await lie();
   await press(p, 'around');
   out.held2 = [Math.abs(await lie() - was) <= 1 || await lie() < was, await p.locator('.sbody').evaluate(e => { const r = e.getBoundingClientRect(), f = document.querySelector('.dtop').getBoundingClientRect(); return r.top >= 0 && r.bottom <= f.top + 1; })];
+  // on a short phone too, where the row stands at the foot
+  await press(p, 'around');
+  await p.setViewportSize({ width: 390, height: 520 });
+  await press(p, 'around');
+  out.held2.push(await p.locator('.sbody').evaluate(e => e.getBoundingClientRect().bottom <= document.querySelector('.dtop').getBoundingClientRect().top + 1));
+  await p.setViewportSize({ width: 390, height: 844 });
   // a finger's swipe goes to the next one; one that goes down does not
   const swipe = (x1, y1, x2, y2) => p.evaluate(([x1, y1, x2, y2]) => { const d = document.querySelector('#detail'), t = (x, y) => new Touch({ identifier: 1, target: d, clientX: x, clientY: y });
     d.dispatchEvent(new TouchEvent('touchstart', { touches: [t(x1, y1)], changedTouches: [t(x1, y1)] })); d.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [t(x2, y2)] })); }, [x1, y1, x2, y2]);
   out.swipe = [];
-  for (const way of [[300, 300, 260, 600], [385, 300, 200, 300], [300, 300, 200, 310], [100, 300, 220, 310]]) { await swipe(...way); await ready(p); out.swipe.push(at(p)); }
+  for (const way of [[300, 300, 200, 600], [385, 300, 200, 300], [300, 300, 200, 310], [100, 300, 220, 310]]) { await swipe(...way); await ready(p); out.swipe.push(at(p)); }
   await stands(p);
   await p.goBack(); await ready(p); await p.waitForTimeout(200);
   out.sheetShut = [await p.locator('#detail').isHidden(), at(p), await focus(p)];
@@ -581,7 +587,7 @@ class Browser(unittest.TestCase):
     def test_a_phone_has_the_plan_in_order_and_one_task_in_a_sheet(self):
         self.assertEqual(self.got["order"], sorted(self.got["order"]))
         self.assertEqual(self.got["sheet"], ["Title of API-3", True, [0, 0, 390, 844, True]])          # the whole screen
-        self.assertEqual(self.got["held2"], [True, True])
+        self.assertEqual(self.got["held2"], [True, True, True])
         self.assertEqual(self.got["swipe"], ["tasks?task=API-3", "tasks?task=API-3", "tasks?task=WEB-2", "tasks?task=API-3"])
         self.assertEqual(self.got["sheetShut"], [True, "tasks", "next:API-3"])
         self.assertEqual(self.got["show"], "Show 3 open tasks")

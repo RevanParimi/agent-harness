@@ -10,9 +10,9 @@ const MARKS = { ok: 'good', na: 'na', to: 'open', thin: 'thin', gap: 'gap', is: 
 const DONE = { ok: 'done', wait: 'still being read' };        // for a screen reader, where the mark alone says it
 let on = null;                             // what is drawn: { step }
 
-/* `say`: { badge, title, facts, now, next, asks, steps, parts }; `back`: the words of its way out; `shut()`; `step(way)` with `before` and `after`, the names of the ones beside it or null;
+/* `say`: { badge, title, facts, now, next, asks, steps, parts }; `back`: the words of its way out; `shut()`; `step(way)` with `before` and `after`, the names of the ones beside it or null, and `place`, [which one it is, of how many];
    `open`: the id of the part that is open; `press(id)` on a part's row; `fill(id)` gives what stands in it */
-function draw({ kind, say, back, shut, step, before, after, open, press, fill, error }) {
+function draw({ kind, say, back, shut, step, before, after, place, open, press, fill, error }) {
   const box = $('#detail');
   box.textContent = '';
   box.classList.add('screen');
@@ -24,6 +24,8 @@ function draw({ kind, say, back, shut, step, before, after, open, press, fill, e
     const b = keyed('d:' + way, button('hop', sign, () => step(way)));
     b.setAttribute('aria-label', name ? `${way === 'before' ? 'Before' : 'After'} it: ${name}` : `Nothing ${way} it`);
     b.disabled = !name;
+    if (name) b.title = name;
+    if (way === 'after' && place) top.append(el('span', 'place', `${place[0]} of ${place[1]}`));
     top.append(b);
   }
   box.append(top);
@@ -41,7 +43,7 @@ function draw({ kind, say, back, shut, step, before, after, open, press, fill, e
     list.append(li);
   }
   list.setAttribute('aria-label', 'Its steps');
-  head.append(list);
+  if (say.steps.length) head.append(list);
   for (const p of say.parts) {
     const sec = el('section', 'spart'), is = open === p.id && !p.empty, name = el('b', '', p.name), says = el('span', '', p.says);
     if (p.empty) { const row = el('p', 'srow none1'); row.append(name, ' ', says); sec.append(row); parts.append(sec); continue; }

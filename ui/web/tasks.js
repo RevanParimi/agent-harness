@@ -45,7 +45,6 @@ function opens(list, cls, ...inside) {
 
 const addressOf = id => 'tasks?task=' + encodeURIComponent(id);
 const own = () => new URLSearchParams(location.search).get('task');
-const HAND = ['in_progress', 'changes_requested', 'review_required'];
 const shown = () => $('#detail');
 
 /* A task has an address, so the browser's Back leads from it to what lay there before: the page, a list, or the task it was opened from. The page behind it
@@ -68,7 +67,7 @@ async function fill(mine) {
   };
   const t = view && view.all.find(t => t.id === mine.id);
   if (!t) return;                       // not in the plan: that is said, and nothing is asked
-  await Promise.all([get('data', 'task.json?id='), (t.state === 'done' || HAND.includes(t.status)) && get('receipt', 'receipt.json?id=')]);
+  await Promise.all([get('data', 'task.json?id='), get('receipt', 'receipt.json?waits=1&id=')]);
 }
 /* the ones before and after it, in the order of the page; one that the filter leaves out stands among all of its kind */
 function order(id) {
@@ -101,6 +100,7 @@ async function again({ y, link, ...was }, loaded) {
   shown().scrollTop = y || 0;
   const from = link && document.querySelector(`#detail [data-k="${CSS.escape(link)}"]`);
   if (from) from.focus({ preventScroll: true });
+  else if (!shown().contains(document.activeElement)) { shown().tabIndex = -1; shown().focus({ preventScroll: true }); }      // the next Tab is in the window, not on the page behind it
 }
 /* what Back needs for that: never what was read, that is read again */
 const opened = () => reading && { id: reading.id, list: reading.list, from: reading.from, row: reading.row, under: reading.under, part: reading.part, parts: reading.parts, link: reading.link, y: shown().scrollTop };
@@ -265,6 +265,15 @@ function others(title, list, from) {
 const toCheck = c => [el('h3', c.yours ? 'open-ask' : '', c.yours ? `Your check, ${c.id}` : `Live check ${c.id}`),
   el('p', 'words', c.check ? begun(L.plain(c.check)) : 'What to look at is not recorded.'), el('p', 'mut', c.due ? 'When: ' + L.plain(c.due) : 'When is not recorded.'), ...(c.moved && c.last ? [el('p', 'words', `Its last day was moved to ${L.dayName(c.last, L.dayOf(view.now))}.`)] : [])];
 
+/* a line of the record: first what it says of this task, and the rest of it behind a press */
+function said(h, id, i) {
+  const m = ScreenLogic.mine(h.text, id), key = 'whole:' + i, all = !!reading.parts[key];
+  if (!m.whole) return [words('', m.own)];
+  const b = keyed('d:' + key, button('rest', all ? 'Show only what is about this task' : 'Show the whole entry', () => { reading.parts[key] = !all; redraw(); }));
+  b.setAttribute('aria-expanded', all);
+  return [...(m.about ? [words('sub', `From an entry that begins with ${m.about}`)] : []), words('', all ? m.whole : m.own), b];
+}
+
 /* what stands behind each press; `t` the page's row, `d` task.json, `r` the receipt, when there is one */
 function part(id, t, d, r, say) {
   const wait = [el('p', 'mut', 'Reading…')], text = (title, words) => words ? [el('h3', '', title), el('p', 'words', begun(L.plain(words)))] : [];
@@ -275,14 +284,14 @@ function part(id, t, d, r, say) {
     ...(mine || t.state === 'done' ? [] : text(t.state === 'waits' ? 'Why it waits' : 'What is recorded about its start', d.reason)), ...text('Where it came from', d.origin), ...(t.state === 'done' ? [] : text('Its place in the order', d.note))];
   if (id === 'yours') return [...d.checks.filter(c => c.yours).flatMap(toCheck), ...(mine ? [el('h3', 'open-ask', 'What it asks of you'), el('p', 'words', L.with_done(L.why(t, view.all, view.now), view.all, t.id))] : []),
     ...(d.decided.length ? [el('h3', '', 'What you decided'), ...paper.some('decided', d.decided, 5, paper.line)] : [])];
-  if (id === 'proof') return lost ? [el('p', 'words', lost)] : [...(r ? [el('p', 'trust', Receipt.whole(say.trust)), ...paper.checks(r)] : reading.receipt === undefined && say.begun ? wait : []), ...(t.live_says ? [el('p', 'mut', t.live_says + '.')] : []), ...d.checks.filter(c => !c.yours).flatMap(toCheck),
-    ...(r ? [paper.way('proof', 'Its receipt on the page Proof', 'proof?task=' + encodeURIComponent(t.id))] : [])];
-  if (id === 'runs') return lost ? [el('p', 'words', lost)] : r ? [paper.total(r, 12)] : say.begun ? wait : [el('p', 'words', 'They are listed here while it is in hand and once it is done.'), paper.way('cost', 'Its tokens and sessions on the page Cost', 'cost?task=' + encodeURIComponent(t.id))];
+  if (id === 'proof') return lost ? [el('p', 'words', lost)] : [...(r ? [el('p', 'trust', Receipt.whole(say.trust)), ...paper.checks(r)] : reading.receipt === undefined ? wait : []), ...(t.live_says ? [el('p', 'mut', t.live_says + '.')] : []), ...d.checks.filter(c => !c.yours).flatMap(toCheck),
+    ...(r && say.hand ? [paper.way('proof', 'Its receipt on the page Proof', 'proof?task=' + encodeURIComponent(t.id))] : [])];
+  if (id === 'runs') return lost ? [el('p', 'words', lost)] : r ? [paper.total(r, 12)] : wait;
   if (id === 'around') {
-    const way = t.state === 'waits' && L.way(view.all, t.id);
-    return [...(d.waits_for.length ? [others(t.why && t.why.kind === 'turn' ? 'It comes after' : 'It needs', d.waits_for)] : []), ...(way ? [el('p', 'words', way)] : []), ...(d.holds.length ? [others('These wait for it', d.holds)] : [])];
+    const way = t.state === 'waits' && L.way(view.all, t.id), further = ScreenLogic.further(t.id, view.all);
+    return [...(d.waits_for.length ? [others(t.why && t.why.kind === 'turn' ? 'It comes after' : 'It needs', d.waits_for)] : []), ...(way ? [el('p', 'words', way)] : []), ...(d.holds.length ? [others('These wait for it', d.holds)] : []), ...(further.length ? [others('And these wait for those', further)] : [])];
   }
-  return [...paper.some('record', d.history, 8, h => { const li = el('li'); li.append(el('strong', '', h.date ? L.dayName(h.date, L.dayOf(view.now)) : 'No date'), words('', L.plain(h.text))); return li; }, 'record')];
+  return [...paper.some('record', d.history, 8, h => { const li = el('li'); li.append(el('strong', '', h.date ? L.dayName(h.date, L.dayOf(view.now)) : 'No date'), ...said(h, t.id, d.history.indexOf(h))); return li; }, 'record')];
 }
 
 /* the screen alone is drawn again, and what had the focus has it still */
@@ -312,7 +321,7 @@ function sheet() {
   }
   const t = view.all.find(t => t.id === reading.id), d = reading.data && !reading.data.error ? reading.data : null, got = reading.receipt, r = got && !got.error ? got : null;
   const under = reading.under, say = t && ScreenLogic.task(t, d, got || null, view), [before, after] = ScreenLogic.beside(t ? order(t.id) : [], reading.id), name = id => id && view.all.find(t => t.id === id).title;
-  Screen.draw({ kind: 'Task', say, back: !under ? 'Back to the tasks' : under.list ? 'Back to the list' : `Back to ${under.id}`, shut, step: turn, before: name(before), after: name(after), open: reading.part, press: id => Screen.hold(id, () => { reading.part = reading.part === id ? null : id; redraw(); }),
+  Screen.draw({ kind: 'Task', say, back: !under ? 'Back to the tasks' : under.list ? 'Back to the list' : `Back to ${under.id}`, shut, step: turn, before: name(before), after: name(after), place: t ? [order(t.id).indexOf(t.id) + 1, order(t.id).length] : null, open: reading.part, press: id => Screen.hold(id, () => { reading.part = reading.part === id ? null : id; redraw(); }),
     fill: id => part(id, t, d, r, say), error: `“${reading.id}” is not in the planning file.` });
   if (t && reading.data && reading.data.error) root.querySelector('.shead').append(el('p', 'mut', reading.data.error));
   root.scrollTop = same ? scrolled : 0;

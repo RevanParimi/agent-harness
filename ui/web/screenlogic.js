@@ -16,10 +16,41 @@
   }
   const ends = text => /[.!?…]$/.test(text) ? text : text + '.';
   const low = text => text[0].toLowerCase() + text.slice(1);
-  const begunIs = t => t.state === 'done' || HAND.includes(t.status);
+  const inHand = t => t.state === 'done' || HAND.includes(t.status);
+  /* a blocked task, or one put back, can have been worked on: then its receipt has something of it */
+  const begunIs = (t, r) => inHand(t) || !!(r && r.begun);
+  const builtIs = t => t.state === 'waits' && /^built\b(?! (?:in part|partly))/i.test(t.reason || '');          // the file's own words; its commits can lie where this copy has none
+  const news = (h, id) => { const m = mine(h.text, id); return ends(first(T.gist(m.own, id))); };
+
+  /* What a line of the record says of this task. The file writes the news of several tasks in one line; one that begins with another task shows
+     the sentences that name this one first. { own, whole: null when that is all, about: the task it begins with } */
+  function mine(text, id) {
+    const all = plain(text), names = new RegExp('(?<![\\w-])' + id.replace(/[-]/g, '\\-') + '(?![\\w]|-\\w)'), said = all.split(/(?<=[.!?;])\s+(?=[A-Z“"'\d(])/);
+    if (names.test(said[0])) return { own: all, whole: null, about: null };
+    const own = said.filter(s => names.test(s)).join(' '), about = all.match(/^[A-Z][A-Z\d]*(?:-[A-Z\d]+)*-\d+(?![\w-])/);
+    return own && own.length < .8 * all.length ? { own, whole: all, about: about && about[0] } : { own: all, whole: null, about: null };
+  }
 
   /* its receipt in a sentence, with what was done about a live check that failed */
   const trust = r => r && !r.error ? P.says(r) + (r.checks.live.state === 'failed' ? ' ' + P.followed(r) : '') : '';
+
+  /* what a finished task has come to, in one sentence: a gap first, for that is the owner's to know; how thin its record is stands with its proof */
+  function came(r) {
+    if (!r || r.error) return 'It is finished.';
+    const { push, live } = r.checks, gaps = P.gapsOf(r);
+    if (live.state === 'failed') return 'It is finished, but ' + low(trust(r).replace(/^It has a gap: /, ''));
+    if (gaps.length) return `It is finished, but ${gaps.join(', and ')}.`;
+    if (push.state === 'waits' || push.state === 'part') return `It is finished, but ${push.state === 'part' ? 'a part of it is' : 'it is'} not out yet: that waits for the next push.`;
+    if (push.state === 'branch') return 'It is finished, but still on a branch of its own.';
+    return live.state === 'seen' || live.state === 'repaired' ? 'It is finished, and was seen working.' : live.state === 'waits' ? 'It is finished and out. It has not been looked at in the live app yet.' : 'It is finished.';
+  }
+  /* the one task it waits for, by its name */
+  function named(t, v) {
+    const ids = t.why.kind === 'turn' ? t.after : t.needs, on = ids.length === 1 && v.all.find(x => x.id === ids[0]);
+    if (!on || !['turn', 'task'].includes(t.why.kind)) return null;
+    const until = on.state === 'waits' && on.why.until, how = on.state === 'next' ? ', which can start now' : on.state === 'doing' ? ', which is in progress' : until ? `, which waits until ${dayName(dayOf(until), dayOf(v.now)).replace(/^\w+ /, '')}` : on.state === 'waits' ? ', which waits too' : '';
+    return `It ${t.why.kind === 'turn' ? 'comes after' : 'waits for'} “${plain(on.title)}” (${on.id})${how}.`;
+  }
 
   /* [where it stands, what it waits for or what comes next] */
   function stands(t, d, r, v) {
@@ -27,11 +58,12 @@
     const asked = check && `Your check: ${first(check.check || 'what to look at is not recorded.')}`;
     if (t.state === 'waits') {
       const { kind, until } = t.why, why = T.why(t, v.all, v.now), reason = t.reason ? first(t.reason) : '';
-      if (kind === 'run') return ['A background run is still going.', asked || `It is looked at again on ${dayName(dayOf(until), today)} ${T.clock(until)}.`];
+      if (kind === 'run') { const h = d && d.history[0]; return [`A background run is going. Next look: ${dayName(dayOf(until), today)} ${T.clock(until)}.`, asked || (h ? `${h.date ? dayName(h.date, today).replace(/^\w+ /, '') + ': ' : ''}${news(h, t.id)}` : '')]; }
       if (kind === 'you') return ['It waits for your word.', reason];
       if (kind === 'later') return ['You put it off.', asked || reason];
       if (kind === 'said') return [first(why), asked || ''];
-      return [why, asked || reason];
+      const names = (kind === 'turn' ? t.after : t.needs).every(id => reason.includes(id));      // a reason that only names them again says nothing more
+      return [named(t, v) || why, asked || ((kind === 'task' || kind === 'turn') && names ? '' : reason)];
     }
     if (t.state === 'aside') return ['It was set aside, so it is not in the order of work.', asked || (t.reason ? first(t.reason) : '')];
     if (t.state === 'next') return [v.expected === t.id ? 'It should come next.' : 'It can start now.', asked || ''];
@@ -41,46 +73,49 @@
       const after = t.status === 'review_required' ? 'What comes now: its fresh review.' : t.status === 'changes_requested' ? 'After that: another fresh review.' : t.lane === 'decision' ? 'After that: its fresh review.' : 'After that: the next push.';
       return [said, asked || after];
     }
-    const proof = trust(r) || 'It is done.';
-    return [proof, asked || (left && left.last ? `Live check: last day ${left.last < today ? 'was ' : ''}${dayName(left.last, today)}.` : '')];
+    return [came(r), asked || (left && left.last ? `Live check: last day ${left.last < today ? 'was ' : ''}${dayName(left.last, today)}.` : '')];
   }
 
-  /* planned, built, reviewed, pushed, seen live. Of a task that is not finished what is out is "so far", never done. `wait`: its receipt is still being read */
-  function steps(t, r, now) {
-    const done = t.state === 'done', on = begunIs(t), out = (id, name, level, says = '') => ({ id, name, level, says });
+  /* planned, built, reviewed, pushed, seen live. Of a task that is not finished what is out is "so far", never done; one set aside has none to come. `wait`: its receipt is still being read */
+  function steps(t, r, now, asks) {
+    if (t.state === 'aside') return [];
+    const done = t.state === 'done', on = begunIs(t, r), hand = inHand(t), built = builtIs(t), out = (id, name, level, says = '') => ({ id, name, level, says });
     const AS = { good: 'ok', na: 'na', open: 'to', thin: 'thin', gap: 'gap' };
     const of = (id, name, key) => {
       if (key === 'review' && t.status === 'review_required') return out(id, name, 'is', 'comes now');
       if (key === 'review' && t.status === 'changes_requested') return out(id, name, 'gap', 'sent back');
-      if (!on) return key === 'review' && t.lane === 'light' ? out(id, name, 'na', 'not needed') : out(id, name, 'to', 'to come');
+      if (key === 'live' && t.live === 'not_applicable') return out(id, name, 'na', 'not needed');
+      if (key === 'review' && !done && asks && t.lane === 'light') return out(id, name, 'to', 'to come');
       if (!r) return out(id, name, 'wait');
+      if (key === 'review' && built && !(on && !r.error && ['accepted', 'back'].includes(r.checks.review.state))) return out(id, name, 'is', 'comes next');
+      if (!on && !r.error) return key === 'review' && t.lane === 'light' ? out(id, name, 'na', 'not needed') : out(id, name, 'to', 'to come');
       if (r.error) return out(id, name, 'thin', 'not read');
       const c = r.checks[key], { level, short } = P.cell(key, c, now);
-      if (!done && key === 'push' && (c.state === 'pushed' || c.state === 'part')) return out(id, name, 'is', 'so far');
-      if (!done && level === 'thin') return out(id, name, 'to', 'to come');
+      if (!done && key === 'push' && (c.state === 'pushed' || c.state === 'part')) return out(id, name, 'is', `part out${c.at ? ', ' + short : ''}`);
+      if (!done && level === 'thin' && key !== 'review') return out(id, name, 'to', 'to come');
       return out(id, name, AS[level], /^\d/.test(short) ? short : low(short));
     };
-    return [t.state === 'aside' ? out('planned', 'Planned', 'na', 'set aside') : out('planned', 'Planned', 'ok'),
-      done || t.status === 'review_required' ? out('built', 'Built', 'ok') : t.status === 'changes_requested' ? out('built', 'Built', 'is', 'being reworked') : on ? out('built', 'Built', 'is', 'under way') : out('built', 'Built', 'to', 'to come'),
+    return [out('planned', 'Planned', 'ok'),
+      done || built || t.status === 'review_required' ? out('built', 'Built', 'ok') : t.status === 'changes_requested' ? out('built', 'Built', 'is', 'being reworked') : hand ? out('built', 'Built', 'is', 'under way') : !r ? out('built', 'Built', 'wait') : r.error ? out('built', 'Built', 'thin', 'not read') : on ? out('built', 'Built', 'is', 'begun') : out('built', 'Built', 'to', 'to come'),
       of('reviewed', 'Reviewed', 'review'), of('pushed', 'Pushed', 'push'), of('live', 'Seen live', 'live')];
   }
 
   /* one row for each part: its name, and in a few words what is in it. `empty`: there is nothing to open */
   function parts(t, d, r, v) {
-    const row = (id, name, says, empty) => ({ id, name, says: says || 'Reading…', empty: !!empty }), on = begunIs(t), got = r && !r.error && r, lost = r && r.error;
+    const row = (id, name, says, empty) => ({ id, name, says: says || 'Reading…', empty: !!empty }), on = begunIs(t, r), got = r && !r.error && r, lost = r && r.error;
     const out = [];
     if (!d) out.push(row('story', 'Its story'), row('yours', 'Your decisions'));
     else {
-      const asked = d.origin || d.reason || d.note || (got && got.criteria.length), made = got && got.made;
-      out.push(row('story', 'Its story', asked && made ? 'What was asked and what was done' : made ? 'What was done' : asked ? 'What was asked' : on && !r ? null : 'Nothing recorded', !asked && !made && (!on || r)));
+      const card = got && got.criteria.length, made = got && got.made, why = d.reason && t.state !== 'done' && !(t.why && t.why.kind === 'you'), from = d.origin || d.note;
+      out.push(row('story', 'Its story', !r ? null : card && made ? 'What was asked and what was done' : made ? `What was done${why ? ' and why it waits' : ''}` : card ? `What it ${t.state === 'done' ? 'had' : 'has'} to do` : why ? `Why it waits${from ? ' and where it came from' : ''}` : from ? 'Where it came from' : 'Nothing recorded', !!r && !card && !made && !why && !from));
       const n = d.decided.length, asks = (t.why && t.why.kind === 'you' ? 1 : 0) + d.checks.filter(c => c.yours).length;
       out.push(row('yours', 'Your decisions', asks ? `${asks} asked of you${n ? `, ${n} on record` : ''}` : n ? `${n} on record` : 'None recorded', !asks && !n));
     }
     // a live check that is still to come belongs to its proof, also before the task is begun
-    const checks = d ? d.checks.filter(c => !c.yours).length : 0, tried = d && d.history.length;        // blocked or put back: it can have been worked on, and only Cost knows its sessions then
-    out.push(!d || (on && !r) ? row('proof', 'Its proof') : lost ? row('proof', 'Its proof', lost) : !got ? row('proof', 'Its proof', checks ? 'A live check to come' : tried ? 'No receipt while it is not in hand' : 'Not begun', !checks)
+    const checks = d ? d.checks.filter(c => !c.yours).length : 0, none = got && !on;
+    out.push(!d || !r ? row('proof', 'Its proof') : lost ? row('proof', 'Its proof', lost) : none ? row('proof', 'Its proof', checks ? 'A live check to come' : builtIs(t) ? 'Nothing on record here' : 'Not begun', !checks)
       : row('proof', 'Its proof', { gap: `A gap: ${P.gapsOf(got).join(', and ')}`, doing: 'Not finished yet', whole: 'All on record', thin: 'A thin record', open: 'No gap so far, not all is there yet' }[got.state]));
-    out.push(!d || (on && !r) ? row('runs', 'Its sessions and tokens') : lost ? row('runs', 'Its sessions and tokens', lost) : !got ? row('runs', 'Its sessions and tokens', tried ? 'If it had any, on the page Cost' : 'Not begun', !tried)
+    out.push(!d || !r ? row('runs', 'Its sessions and tokens') : lost ? row('runs', 'Its sessions and tokens', lost) : none ? row('runs', 'Its sessions and tokens', builtIs(t) ? 'None in the log' : 'Not begun', true)
       : row('runs', 'Its sessions and tokens', got.sessions ? `${some(got.sessions, 'session')}, ${got.tokens == null ? 'tokens not on record' : S.tokens(got.tokens) + ' tokens'}` : 'None in the log', !got.sessions));
     if (!d) return [...out, row('around', 'What waits for it'), row('history', 'Its history')];
     const needs = d.waits_for.length, holds = d.holds.length, more = t.behind - holds, wait = n => `${n} ${n > 1 ? 'wait' : 'waits'} for it`;
@@ -93,11 +128,11 @@
 
   /* `t` a task of the page's view, `d` task.json or null, `r` its receipt, { error } or null, `v` the view */
   function task(t, d, r, v) {
-    if (!begunIs(t)) r = null;             // it has no receipt, which is no fault
+    const fresh = /\bfresh review\b/i.test([t.title, ...(r && r.criteria || [])].join(' '));          // a light task whose own card asks for one
     const [now, next] = stands(t, d, r, v), asks = t.why && t.why.kind === 'you' || !!d && d.checks.some(c => c.yours);
     const NAME = { decision: 'Decision path', light: 'Light' };
     return { badge: [{ done: 'done', doing: 'running' }[t.state] || (asks ? 'you' : ''), T.stateName(t)], title: plain(t.title), facts: [t.id, t.priority, d && d.points && some(d.points, 'point'), NAME[t.lane], t.state === 'done' && r && !r.error && (r.at ? `finished ${P.date(r.at, v.now)}` : 'no day on record')].filter(Boolean).join(' · '),
-      now, next, asks: !!asks, steps: steps(t, r, v.now), parts: parts(t, d, r, v), begun: begunIs(t), trust: trust(r), whole: { reason: t.reason ? begun(plain(t.reason)) : null, how: t.ends ? T.how(t.ends.text) : null } };
+      now, next, asks: !!asks, steps: steps(t, r, v.now, fresh), parts: parts(t, d, r, v), begun: begunIs(t, r), hand: inHand(t), trust: trust(r), whole: { reason: t.reason ? begun(plain(t.reason)) : null, how: t.ends ? T.how(t.ends.text) : null } };
   }
 
   /* the ones before and after it, in the order of the page */
@@ -106,7 +141,14 @@
     return i < 0 ? [null, null] : [order[i - 1] || null, order[i + 1] || null];
   }
 
-  const api = { task, beside, first };
+  /* those that wait for what waits for it */
+  function further(id, all) {
+    const over = t => [...t.needs, ...t.after], waits = all.filter(t => t.state === 'waits'), found = new Set([id]);
+    for (let n = 0; n !== found.size;) { n = found.size; for (const t of waits) if (over(t).some(i => found.has(i))) found.add(t.id); }
+    return waits.filter(t => found.has(t.id) && t.id !== id && !over(t).includes(id));
+  }
+
+  const api = { task, beside, first, mine, further };
   if (node) module.exports = api;
   else root.ScreenLogic = api;
 })(this);

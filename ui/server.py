@@ -225,8 +225,9 @@ def make_server(port: int = PORT, db: Path = night.DB, font: Path = FONT, plan_f
                 seen = parse_qs(url.query).get("seen", [None])[0]
                 self.answer(lambda: receipts.receipts_data(db, plan_file, seen), "The receipts cannot be worked out.")
             elif url.path == "/receipt.json":
-                ident = parse_qs(url.query).get("id", [""])[0]
-                self.answer(lambda: receipts.receipt_data(db, plan_file, ident), "The receipt cannot be worked out.")
+                asked = parse_qs(url.query)
+                ident, waits = asked.get("id", [""])[0], "waits" in asked
+                self.answer(lambda: receipts.receipt_data(db, plan_file, ident, waits=waits), "The receipt cannot be worked out.")
             elif url.path == "/health.json":
                 self.answer(lambda: health.health_data(places), "The machine's logs cannot be read.")
             elif url.path == "/alerts.json":

@@ -90,7 +90,8 @@ class Rules(unittest.TestCase):
         for text in ("Waits for the owner's choice of blue (card).", "Starts at the owner's word after they saw it.", "Needs the owner: a login.",
                      "The owner's answer is needed.", "Owner to say which colour."):
             self.assertEqual(self.why("WEB-1", "blocked", blocked_reason=text), ("you", None), text)
-        for text in ("Waits for a library (the owner's word of 3 March stands).", "The test failed twice. The owner knows.", "It failed early."):
+        for text in ("Waits for a library (the owner's word of 3 March stands).", "The test failed twice. The owner knows.", "It failed early.",
+                     "Owner, 3 Mar 2027: a cloud session builds it, not this one.", "The owner, 3 March: it goes to a cloud session."):
             self.assertEqual(self.why("WEB-1", "blocked", blocked_reason=text), ("said", None), text)
         self.assertEqual(self.why("WEB-1", "blocked"), ("said", None))
 
