@@ -240,6 +240,7 @@ h2,h3{font-size:16px;font-weight:500}
 .inside .ses .name{font-size:15px;font-weight:400}
 .inside>.rest{margin:4px 0 8px 22px}
 .ses .who .bd{margin-left:5px}
+#out .end{margin:4px 8px 0 0;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:15px;text-decoration:none}      /* a filter, and drawn as one */
 .sesh{font-size:13px;line-height:18px;height:30px;color:var(--ink2);text-align:right;padding:11px 34px 0 0}
 #list .sesh+.day{margin-top:-30px}
 #sizes>.srow{width:100%;margin:0}

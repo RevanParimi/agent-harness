@@ -91,6 +91,9 @@
     return `${some(n, 'session')}${where}. ${over}.`;
   }
 
+  /* it stopped for the owner, and that is over; one the log says nothing more about may still wait */
+  const settled = s => !!s.asks && s.asks !== 'open';
+
   /* `night`: only the sessions that began on it (18:00 to 08:00), null for every session */
   function view(data, chosen, night, order) {
     const now = Date.parse(data.now), f = filterOf(chosen), titles = data.titles || {};
@@ -117,7 +120,7 @@
     const v = {
       night: night || null, all, sessions, titles, facets, alone: !!f.story, filtered: f.on, narrowed: false, over, tokens: total, q: f.q,
       // the ends of a night that are no good ones, each to be asked for; over the whole log they are history
-      ends: night && !f.result.length ? ['you', 'failed', 'back'].map(key => [key, sessions.filter(s => s.result === key).length]).filter(([, n]) => n) : [],
+      ends: night && !f.result.length ? ['you', 'failed', 'back'].map(key => { const those = sessions.filter(s => s.result === key); return [key, those.length, key === 'you' && those.length > 0 && those.every(settled)]; }).filter(([, n]) => n) : [],
       // from "every night" the arrow leads to the newest one
       earlier: (night ? nights.filter(n => n < night) : nights).pop() || null,
       later: night ? nights.find(n => n > night) || null : null,
@@ -156,12 +159,15 @@
   const RUN = /^\d{4}-\d{4}-p\d+$/;          // a run's name in a task's place says nothing
   const called = s => s.story && s.step && RUN.test(s.story) ? cap(s.step) : s.story ? s.step ? `${s.story}, ${s.step}` : s.story : KIND[s.kind] ? s.text || UNNAMED[s.kind] : s.result === 'running' ? 'Running, named when it ends' : 'Task not recorded';
 
-  /* what it did, under its task: that one's number, and what stands in brackets after it, are above already. Left where "it" would not read well */
+  /* what it did, under its task: that one's number, and what stands in brackets after it, are above already. The brackets stay where the sentence says little
+     else, the number where "it" would not read well: it does after a verb, or at the beginning, and before a full stop or a place */
   function brief(text, story) {
-    const id = story.replace(/[^\w-]/g, '\\$&'), after = "(?=[.,:;)]|$|\\s+(?:in|is|was|from|and|to|on|at|for|with|by|has|as|after|again)\\b)";
-    let out = plain(text).replace(new RegExp(`\\s*\\(${id}\\)`), '').replace(new RegExp(`((?:^|\\s)${id})\\s+\\([^()]*\\)`), '$1');
-    out = out.replace(new RegExp(`^${id}:\\s+`), '').replace(new RegExp(`(^|\\s)${id}(['’]s\\b|${after})`, 'g'), (all, gap, own, at) => /\b(?:the|a|an|whole|this|story|task)$/i.test(out.slice(0, at)) ? all : gap + (own ? 'its' : 'it'));
-    return cap(out);
+    const id = story.replace(/[^\w-]/g, '\\$&'), own = new RegExp(`(^|\\s)${id}['’]s\\b`, 'g'), out = plain(text).replace(new RegExp(`\\s*\\(${id}\\)`), '').replace(new RegExp(`^${id}:\\s+`), '');
+    const less = out.replace(new RegExp(`((?:^|\\s)${id})\\s+\\([^()]*\\)`), '$1');
+    return cap((less.split(/[.:;](?:\s|$)/)[0].split(' ').length > 5 ? less : out)
+      .replace(own, (all, gap, at, whole) => /\b(?:the|a|an|whole|this|story|task)$/i.test(whole.slice(0, at)) ? all : gap + 'its')
+      .replace(new RegExp(`^${id}(?=\\s(?:is|was|has)\\b)`), 'It')
+      .replace(new RegExp(`(\\b(?:\\w+ed|built|took|began|ran|wrote|read)\\s)${id}(?=[.:]|$|\\s\\(|\\s(?:in|on|from|at|with|as)\\b)`, 'i'), '$1it'));
   }
 
   /* where a search found a session by words that its row does not show: the few words around them, or null */
@@ -189,7 +195,7 @@
   /* what a folded row says of its sessions, the newest first: how many, how the last ended, and each kind of end that is not a good one */
   function group(sessions) {
     const last = sessions[0].result || 'none', of = r => sessions.filter(s => s.result === r), marks = [], n = sessions.length;
-    const you = of('you'), open = you.filter(s => !s.asks || s.asks === 'open').length, over = you.length - open;
+    const you = of('you'), open = you.filter(s => !settled(s)).length, over = you.length - open;
     if (open) marks.push(['you', `${open} stopped for you`]);
     if (of('failed').length) marks.push(['failed', `${of('failed').length} failed`]);
     if (of('back').length) marks.push(['back', `${of('back').length} sent back`]);

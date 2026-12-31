@@ -167,7 +167,7 @@ function drawList() {
   Shell.behind(view.behind);
   const out = $('#out');                    // how a night's bad ends are found, however far down they stand
   out.hidden = !view.ends.length || !!instead;
-  out.replaceChildren(...view.ends.flatMap(([key, n], i) => [i ? ' · ' : '', keyed('end:' + key, button('', `${n} ${RESULT[key].toLowerCase()}`, () => { filter.result = [key]; changed(); }))]));
+  out.replaceChildren(...view.ends.map(([key, n, over]) => keyed('end:' + key, button('end', `${n} ${RESULT[key].toLowerCase()}${over ? ', settled' : ''}`, () => { filter.result = [key]; changed(); }))));
   ways = { earlier: view.earlier, later: view.later || (n && 'every') };       // after the newest night comes every night
   Shell.away(!!n);
   Shell.drawNight(n, { ...ways, label: 'Every night', today: n && 'Every night' });

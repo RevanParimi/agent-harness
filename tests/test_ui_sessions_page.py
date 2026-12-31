@@ -203,12 +203,15 @@ class Nights(Page):
 
     def test_under_its_task_a_row_does_not_say_the_tasks_number_again(self):
         brief = lambda text: self.call("brief", text, "WEB-41")
-        for text, said in (("Reviewed WEB-41 (the menu, the foot). I built none of it.", "Reviewed it. I built none of it."), ("Queued WEB-41's full suite.", "Queued its full suite."),
+        for text, said in (("Reviewed WEB-41 (the menu, the foot) as one who wrote none of it.", "Reviewed it as one who wrote none of it."), ("Queued WEB-41's full suite.", "Queued its full suite."),
                            ("WEB-41: the menu stays.", "The menu stays."), ("WEB-41 is the list.", "It is the list."), ("Built scripts/a.py (WEB-41): it counts.", "Built scripts/a.py: it counts."),
+                           # the brackets stay where little else is said
+                           ("Reviewed WEB-41 (the menu, the foot). I built none of it.", "Reviewed it (the menu, the foot). I built none of it."),
+                           ("The next story is WEB-41.", "The next story is WEB-41."), ("WEB-41 and WEB-2 are done.", "WEB-41 and WEB-2 are done."), ("Reviewed WEB-41, which another built.", "Reviewed WEB-41, which another built."),
                            # left where "it" would not read, or where it is part of another name
                            ("Read the whole WEB-41 change.", "Read the whole WEB-41 change."), ("Fixed it on story/WEB-41 and WEB-410.", "Fixed it on story/WEB-41 and WEB-410."), ("Merged the WEB-41.", "Merged the WEB-41.")):
             self.assertEqual(brief(text), said)
-        self.assertEqual(self.call("line", session("a", text="Reviewed WEB-41 (the menu)."), {"WEB-41": "The menu"}, "in")["name"], "Reviewed it.")
+        self.assertEqual(self.call("line", session("a", text="Reviewed WEB-41 (the menu)."), {"WEB-41": "The menu"}, "in")["name"], "Reviewed it (the menu).")
 
     def test_a_runs_name_is_no_tasks_name(self):
         self.assertEqual(self.call("called", session("a", story="0310-2100-p1", step="watch reads")), "Watch reads")
@@ -225,7 +228,9 @@ class Nights(Page):
 
     def test_a_night_says_its_bad_ends_wherever_they_stand(self):
         data = log(session("a", result="failed"), session("b", result="you"), session("c", result="failed"), session("d"))
-        self.assertEqual(self.view(data, night="2027-03-10")["ends"], [["you", 1], ["failed", 2]])
+        self.assertEqual(self.view(data, night="2027-03-10")["ends"], [["you", 1, False], ["failed", 2, False]])
+        settled = [session("a", result="you", asks="settled"), session("b", result="you", asks="again")]
+        self.assertEqual([self.view(log(*some), night="2027-03-10")["ends"] for some in (settled, [*settled, session("c", result="you", asks="open")])], [[["you", 2, True]], [["you", 3, False]]])
         self.assertEqual((self.view(data)["ends"], self.view(data, {"result": ["failed"]}, night="2027-03-10")["ends"]), ([], []))       # the whole log's are history; what is chosen needs no way to it
 
     def test_a_size_that_is_not_recorded_is_never_called_a_small_one(self):
