@@ -189,15 +189,25 @@ def recent(path: Path, now: datetime | None = None) -> int:
     return sum(bool(e["asks"]) and e["asks"]["state"] == "open" and not e.get("beside") for e in entries_of(rows, fate, now or datetime.now(timezone.utc)))
 
 
+def table_of(text: str) -> tuple[str, list[list[str]] | None]:
+    """The text without its table, and the table's rows, its head first; None: it has none that can be read as one."""
+    lines = text.splitlines()
+    rows = [[cell.strip().replace("**", "").replace("`", "") for cell in line.strip().strip("|").split("|")] for line in lines if line.strip().startswith("|")]
+    if len(rows) < 3 or not all(re.fullmatch(r":?-+:?", cell) for cell in rows[1]):
+        return text, None
+    return "\n".join(line for line in lines if not line.strip().startswith("|")), [rows[0], *rows[2:]]
+
+
 def parts_of(body: str) -> list[dict]:
     """A summary in its parts: what stands before the first name in bold has no title."""
     lines = re.sub(rf"{night.INLINE}(?=\*\*(?:{night.PARTS}):?\*\*)", "\n", body or "")
     out = []
     for piece in re.split(r"^(?=\*\*[^*\n]+\*\*)", lines, flags=re.M):
         head = re.match(r"\*\*([^*\n]+?):?\*\*[ \t:—-]*", piece)
-        items = night.bullets(piece[head.end():] if head else piece)
-        if head or items:
-            out.append({"title": head.group(1) if head else None, "items": items})
+        body, table = table_of(piece[head.end():] if head else piece)
+        items = night.bullets(body)
+        if head or items or table:
+            out.append({"title": head.group(1) if head else None, "items": items, **({"table": table} if table else {})})
     return out
 
 

@@ -40,7 +40,7 @@ def decided_log(folder: Path) -> Path:
         add("sessions", session_id=f"s{i}", kind="phase", run_id=f"p{i}", started=f"{day}T14:00:00Z", ended=f"{day}T14:30:00Z", model="claude-opus-5-6",
             context_peak=90000, tool_calls=1, cost_usd=1)
         step = "review" if i % 5 == 0 else "build"
-        body = f"**What I did**\n- Did it.\n**Decisions I took**\n- Kept <b>part {i}</b> small: it is read often.\n- One page, not two.\n"
+        body = f"**What I did**\n- Did it.\n| Task | Before |\n|---|---|\n| WEB-<i>{i}</i> | 6 of 20 |\n**Decisions I took**\n- Kept <b>part {i}</b> small: it is read often.\n- One page, not two.\n"
         if i == 30:
             body += "".join(f"- Extra choice {n}.\n" for n in range(1, 6))
         needs = {2: "- An old one?", 27: "- Shall the blue one stay?", 28: "- May <i>it</i> go live?\n- And when?", 29: "- Which colour?"}.get(i)
@@ -110,10 +110,17 @@ const base = process.argv[1], out = {}, errors = [];
   out.lines = [await folds(), await lines(), await texts(p, '#took h4'), await texts(p, '#took .whose .when')];
   await p.evaluate(() => { document.querySelector('#took [data-night="2025-03-30"]').dataset.same = 'yes'; });
   // a night unfolds where it stands, and alone is drawn again
-  await click(p, '[data-k="n:2025-03-29"]');
-  out.unfolded = [await p.locator('#took [data-night="2025-03-29"] .one').count(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took .day[data-same]').count(), await p.locator('[data-k="n:2025-03-29"]').getAttribute('aria-expanded')];
-  await click(p, '[data-k="n:2025-03-29"]');
-  out.unfolded.push(await p.locator('#took [data-night="2025-03-29"] .one').count());
+  await click(p, '[data-k="n:2025-03-28"]');
+  out.unfolded = [await p.locator('#took [data-night="2025-03-28"] .one').count(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took .day[data-same]').count(), await p.locator('[data-k="n:2025-03-28"]').getAttribute('aria-expanded')];
+  await click(p, '[data-k="n:2025-03-28"]');
+  out.unfolded.push(await p.locator('#took [data-night="2025-03-28"] .one').count());
+  // the rest of a task's decisions, and folding them under its name
+  await click(p, '[data-k^="more:t:2025-03-30:0"]');
+  out.task1 = [await p.locator('#took [data-night="2025-03-30"] .one').count(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('[data-k^="more:t:2025-03-30:0"]').count()];
+  await click(p, '[data-k^="t:2025-03-30:0"]');
+  out.task1.push(await p.locator('#took [data-night="2025-03-30"] .one').count());
+  await click(p, '[data-k^="t:2025-03-30:0"]');
+  out.task1.push(await p.locator('#took [data-night="2025-03-30"] .one').count(), await texts(p, '#took [data-night="2025-03-30"] .one.bare'));
   // a press on a decision: its reason, on a screen of its own with an address; the page behind it is not drawn again
   await click(p, '[data-k="take:t30.0"]');
   out.one = [await screen(), at(p), await p.title(), await texts(p, '#detail .srow'), await text(p, '#detail .place')];
@@ -121,7 +128,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.one.push(await texts(p, '#detail .sbody li'));
   await click(p, '#detail [data-k="part:summary"]');
   await p.waitForSelector('#detail .sbody h3');
-  out.one.push(await texts(p, '#detail .sbody h3'), await texts(p, '#detail .sbody li'));
+  out.one.push(await texts(p, '#detail .sbody h3'), await texts(p, '#detail .sbody li'), await texts(p, '#detail .sbody dl'));
   await p.keyboard.press('ArrowRight'); await p.waitForTimeout(250);
   out.next = [await text(p, '#detail h2'), at(p), await text(p, '#detail .place'), await texts(p, '#detail .sbody h3')];
   await p.reload(); await ready(p);
@@ -133,12 +140,12 @@ const base = process.argv[1], out = {}, errors = [];
   out.session.push(at(p), await text(p, '#detail h2'), await p.evaluate(() => document.activeElement.dataset.k));
   await click(p, '#detail .dx');
   out.session.push(at(p), await p.locator('#detail').isHidden());
+  await click(p, '[data-k^="more:t:2025-03-30:0"]');
   await click(p, '[data-k="take:t30.3"]');
   await p.evaluate(() => { document.querySelector('#took').dataset.same = 'yes'; });
   await p.goBack(); await p.waitForTimeout(250);
   out.session.push(at(p), await p.locator('#detail').isHidden(), await p.evaluate(() => document.activeElement.dataset.k), await p.locator('#took').getAttribute('data-same'));
   // a chat's decision has no session: its summary is read in it
-  await click(p, '[data-k="p:2025-03-30:1"]');
   await click(p, '[data-k="take:x1.0"]');
   out.chat = [await screen(), await p.locator('#detail [data-k="d:session"]').count()];
   await click(p, '#detail [data-k="part:asks"]');
@@ -285,23 +292,25 @@ const base = process.argv[1], out = {}, errors = [];
   // a night with every kind of work: what decides about money first, the later parts are rows; what is only proposed says so
   const lanes = got => { if (!got.entries) return got; const of = id => got.entries.find(e => e.id === id), to = (id, more) => Object.assign(of(id), { night: '2025-03-30' }, more), first = of('t30');
     to('t29', { lane: 'light' }); to('t28', { lane: 'light', at: '2025-03-29T13:00:00Z' }); to('x1', { beside: false }); of('t28').asks.optional = true; of('t28').asks.items = ['Optional: may <i>it</i> go live?', 'To know: it is slow.'];
-    return { ...got, entries: [...got.entries, ...Array.from({ length: 4 }, (_, n) => ({ ...first, id: 'more' + n })), { ...first, id: 'drafted', name: 'WEB-30', lane: null, asks: null, draft: true, remark: 'nothing is decided', took: ['Yes?'] }] }; };
+    return { ...got, entries: [...got.entries, ...Array.from({ length: 4 }, (_, n) => ({ ...first, id: 'more' + n, story: n < 2 ? first.story : 'WEB-8', name: n < 2 ? first.name : 'WEB-8' })), { ...first, id: 'drafted', name: 'WEB-30', lane: null, asks: null, draft: true, remark: 'nothing is decided', took: ['Yes, but one thing. Say if not: it is a long way from the old hall to the new one, and back.'] }] }; };
   out.lanes = [];
   for (const [w, h] of [[1440, 900], [360, 800]]) {
     p = await open('decisions', w, h, lanes);
     const night = '#took [data-night="2025-03-30"]';
-    const got = [await texts(p, night + ' .srow'), await p.locator(night + ' .one').count(), await texts(p, night + ' h4'), await text(p, night + ' .all')];
-    await click(p, night + ' .all');
-    got.push(await p.locator(night + ' .one').count(), await text(p, night + ' .all'), await p.evaluate(() => document.activeElement.dataset.k));
-    while (await p.locator(night + ' .all').count()) await click(p, night + ' .all');
+    const got = [await texts(p, night + ' .srow'), await p.locator(night + ' .one').count(), await texts(p, night + ' h4'), await text(p, night + ' .rest')];
+    while (await p.locator(night + ' .rest').count()) await click(p, night + ' .rest');
     got.push(await p.locator(night + ' .one').count(), await p.evaluate(() => document.activeElement.dataset.k));
     await click(p, '[data-k="p:2025-03-30:0"]');
-    await click(p, '[data-k="p:2025-03-30:1"]');
-    got.push(await texts(p, night + ' .whose .bd'), await p.locator(night + ' .one').count(), await p.locator('#took button').evaluateAll(all => all.filter(e => e.offsetHeight < 40).length), await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    got.push(await texts(p, night + ' .whose .bd'), await p.locator(night + ' .one').count());
+    await click(p, '[data-k="p:2025-03-30:2"]');
+    got.push(await texts(p, night + ' h4'), await p.locator('#took button').evaluateAll(all => all.filter(e => e.offsetHeight < 40).length), await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     out.lanes.push(got);
     if (w > 1000) {
+      await click(p, '[data-k="p:2025-03-30:1"]');
+      out.asks = await text(p, '[data-k="take:drafted.0"]');
       await click(p, '[data-k="take:drafted.0"]');
       out.draft = await screen();
+      out.place = await text(p, '#detail .place');
       await p.keyboard.press('Escape'); await ready(p);
       await click(p, '#menu a[data-page=trends]');
       await p.goBack(); await ready(p);
@@ -385,41 +394,43 @@ class Browser(unittest.TestCase):
     def test_the_newest_night_is_unfolded_a_line_a_decision(self):
         folds, lines, tasks, when = self.got["lines"]
         self.assertEqual(folds[:4], ["Night of Sun 30 Mar 8 decisions, money or access: 7", "Work that touches money or access 7 decisions", "Other work 1 decision", "Night of Sat 29 Mar 2 decisions"])
-        self.assertEqual(lines, ["Kept <b>part 30</b> small: it is read often", "One page, not two", *(f"Extra choice {n}" for n in range(1, 6))])
-        self.assertEqual((tasks, when), (["WEB-30"], ["20:00"]))
-        self.assertEqual(self.got["unfolded"], [2, "n:2025-03-29", 1, "true", 0])
+        self.assertEqual(lines, ["Kept <b>part 30</b> small: it is read often", "One page, not two", "Extra choice 1", "Left it alone", "Kept <b>part 29</b> small: it is read often", "One page, not two"])
+        self.assertEqual((tasks, when), (["WEB-30 7", "The login", "WEB-29 2"], ["20:00", "20:30", "20:00"]))
+        self.assertEqual(self.got["unfolded"], [2, "n:2025-03-28", 1, "true", 0])
+        self.assertEqual(self.got["task1"], [8, "take:t30.3", 0, 1, 8, ["Kept <b>part 30</b> small: it is read often", "One page, not two", *(f"Extra choice {n}" for n in range(1, 6)), "Left it alone"]])
         self.assertEqual(self.got["nights"], [5, "Show 20 more of 25 earlier nights", 25, "Show the 5 earlier nights", 30, 0, "n:2025-03-05"])
 
     def test_a_press_opens_the_reason_at_an_address_of_its_own(self):
-        said, at, title, rows, place, beside, heads, summary = self.got["one"]
-        self.assertEqual(said, ["Decision", "Kept <b>part 30</b> small: it is read often", "The summary says no more about it.", "It belongs to work that touches money or access."])
-        self.assertEqual((at, title, place), ("decisions?decision=t30.0", "Harness · Kept <b>part 30</b> small: it is read often", "1 of 8"))
+        said, at, title, rows, place, beside, heads, summary, table = self.got["one"]
+        self.assertEqual(said, ["Decision", "Kept <b>part 30</b> small: it is read often", "", "It belongs to work that touches money or access."])
+        self.assertEqual((at, title, place), ("decisions?decision=t30.0", "Harness · Kept <b>part 30</b> small: it is read often", "1 of 7"))       # of its part, not of the night
         self.assertEqual(rows, ["Decided with it 6 more in the same summary", "What it asked you Nothing", "The whole summary What the session wrote at its end"])
         self.assertEqual(beside, ["One page, not two.", *(f"Extra choice {n}." for n in range(1, 6))])
-        self.assertEqual((heads, len(summary)), (["What I did", "Decisions I took"], 8))
+        self.assertEqual((heads, len(summary), table), (["What I did", "Decisions I took"], 8, ["Task WEB-<i>30</i> Before 6 of 20"]))
         # the next one keeps the part that is open, and a reload finds it again
-        self.assertEqual(self.got["next"], ["One page, not two", "decisions?decision=t30.1", "2 of 8", ["What I did", "Decisions I took"], "One page, not two", 7])
+        self.assertEqual(self.got["next"], ["One page, not two", "decisions?decision=t30.1", "2 of 7", ["What I did", "Decisions I took"], "One page, not two", 6])
         self.assertEqual(self.got["session"], ["sessions?session=p30", "decisions?decision=t30.1", "One page, not two", "d:session", "decisions", True, "decisions", True, "take:t30.3", "yes"])
         self.assertEqual(self.got["phoneOne"], ["One page, not two", "decisions?decision=t30.1", True, "decisions", True])
 
     def test_a_chats_decision_and_one_that_is_not_there(self):
-        self.assertEqual(self.got["chat"], [["Decision", "Left it alone", "The summary says no more about it.", ""], 0, "What it asked you No answer on record", ["May I sign in again?"]])
+        self.assertEqual(self.got["chat"], [["Decision", "Left it alone", "", ""], 0, "What it asked you No answer on record", ["May I sign in again?"]])
         self.assertIn("This decision is not on record.", self.got["wrong"][0])
         self.assertEqual(self.got["wrong"][1:], [5, "decisions", True])
 
     def test_on_a_phone_fewer_stand_there_and_the_bars_and_tasks_are_a_row_each(self):
-        self.assertEqual((self.got["few"], self.got["toList"]), ([5, 7], True))
+        self.assertEqual((self.got["few"], self.got["toList"]), ([5, 6], True))
         self.assertEqual(self.got["onPhone"], [0, 0, 1, 1, "chart"])
 
     def test_a_night_has_the_work_about_money_first_and_its_later_parts_as_rows(self):
         rows = ["Night of Sun 30 Mar 40 decisions and 1 proposal, money or access: 35", "Work that touches money or access 35 decisions", "Other work 1 decision and 1 proposal", "Light work and other chats 4 decisions"]
-        for got, (first, more, then, left) in zip(self.got["lanes"], ((6, "Show 20 more of 29", 26, "Show the other 9"), (5, "Show 10 more of 30", 15, "Show 10 more of 20"))):
-            self.assertEqual(got[:7], [rows, first, ["WEB-30"], more, then, left, "more:p:2025-03-30:0"])
-            self.assertEqual(got[7], 35)
-            self.assertRegex(got[8], r"^take:")                          # the button is gone: the first of what it brought has the keyboard's place
-            self.assertEqual(got[9:], [["Only proposed"], 2, 0, True])
-        self.assertEqual(self.got["draft"], ["Proposal", "Yes?", "The summary says no more about it.", "Nothing is decided."])
-        self.assertEqual(self.got["kept1"], [2, "false"])               # Back brings it as it was left
+        for got, first, more in zip(self.got["lanes"], (6, 6), ("18 more of this task", "10 of 18 more of this task")):
+            self.assertEqual(got[:4], [rows, first, ["WEB-30 21", "WEB-8 14"], more])        # some of each task: the long one does not hide the next
+            self.assertEqual((got[4], got[5].split(".")[0]), (35, "take:more3"))              # the first of what the last press brought has the keyboard's place
+            self.assertEqual(got[6:8], [[], 0])
+            self.assertEqual(got[8:], [["WEB-29 2", "WEB-28 2"], 0, True])
+        self.assertEqual(self.got["asks"], "Yes, but one thing +\u00a0more Asks you".replace("\u00a0", " "))
+        self.assertEqual(self.got["draft"], ["Proposal", "Yes, but one thing", "Say if not: it is a long way from the old hall to the new one, and back.", "Nothing is decided."])
+        self.assertEqual((self.got["place"], self.got["kept1"]), ("2 of 2", [4, "false"]))               # Back brings it as it was left
 
     def test_an_optional_question_is_marked_wherever_it_stands(self):
         note, row, marks, cards, badges = self.got["optional"]

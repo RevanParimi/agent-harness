@@ -263,6 +263,18 @@ class Elsewhere(Decisions):
         self.assertEqual(len(self.read()["needs_you"]), 1)
 
 
+class Tables(unittest.TestCase):
+    def test_a_table_in_a_summary_is_read_as_one_and_leaves_the_bullets_alone(self):
+        body = "**What I did**\n- One.\n\n**Tasks**\n| Task | Before |\n|---|:--:|\n| **WEB-1** (done) | 6 of 20 |\n| WEB-2 | |\n\n**Next**\n- WEB-3 | WEB-4"
+        self.assertEqual(decisions.parts_of(body), [{"title": "What I did", "items": ["One."]},
+            {"title": "Tasks", "items": [], "table": [["Task", "Before"], ["WEB-1 (done)", "6 of 20"], ["WEB-2", ""]]}, {"title": "Next", "items": ["WEB-3 | WEB-4"]}])
+        under = decisions.parts_of("**What I did**\n- One.\n| Task | Before |\n|---|---|\n| WEB-1 | 6 |\n- Two.")
+        self.assertEqual(under, [{"title": "What I did", "items": ["One.", "Two."], "table": [["Task", "Before"], ["WEB-1", "6"]]}])
+
+    def test_bars_that_are_no_table_stay_as_they_are_written(self):
+        self.assertEqual(decisions.parts_of("- a\n| b | c |\n| d | e |\n| f | g |"), [{"title": None, "items": ["a | b | c | | d | e | | f | g |"]}])
+
+
 class Whole(Decisions):
     def test_a_summary_can_be_read_whole_in_its_parts(self):
         self.add("summaries", id="x", ts="2027-03-10T10:00:00Z", title="Why it slowed down · done", story="Why it slowed down", run_id=None,

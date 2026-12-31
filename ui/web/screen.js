@@ -10,7 +10,7 @@ const MARKS = { ok: 'good', na: 'na', to: 'open', thin: 'thin', gap: 'gap', is: 
 const DONE = { ok: 'done', wait: 'still being read' };        // for a screen reader, where the mark alone says it
 let on = null;                             // what is drawn: { step }
 
-/* `say`: { badge, title, facts, now, next, asks, steps, parts }; `back`: the words of its way out; `shut()`; `step(way)` with `before` and `after`, the names of the ones beside it or null, and `place`, [which one it is, of how many];
+/* `say`: { badge, title, facts (`long`: the title is a whole text; `quiet`: `now` has nothing to tell), now, next, asks, steps, parts }; `back`: the words of its way out; `shut()`; `step(way)` with `before` and `after`, the names of the ones beside it or null, and `place`, [which one it is, of how many];
    `picture`: what is drawn between those and the parts; a part with a `level` wears the mark of a check;
    `open`: the id of the part that is open; `press(id)` on a part's row; `fill(id)` gives what stands in it */
 function draw({ kind, say, back, shut, step, before, after, place, picture, open, press, fill, error }) {
@@ -34,7 +34,7 @@ function draw({ kind, say, back, shut, step, before, after, place, picture, open
   const head = el('div', 'shead'), list = el('ol', 'steps'), parts = el('div', 'sparts'), beside = BESIDE.matches, body = el('div', 'sbody');
   box.classList.toggle('beside', beside);
   body.id = 'opened';
-  head.append(el('span', 'bd ' + say.badge[0], say.badge[1]), el('h2', '', say.title), el('p', 'mut', say.facts), el('p', 'snow', say.now));
+  head.append(el('span', 'bd ' + say.badge[0], say.badge[1]), el('h2', say.long ? 'long' : '', say.title), el('p', 'mut', say.facts), el('p', say.quiet ? 'mut' : 'snow', say.now));
   const next = el('p', 'snext' + (say.asks ? ' asks' : ''), say.next);
   if (say.next) head.append(next);
   for (const s of say.steps) {

@@ -5,13 +5,14 @@
   const S = typeof module !== 'undefined' && module.exports ? require('./sessionlogic.js') : root.SessionLogic;
   const { date, quoted } = S;
   const HOUR = 3600000, DAY = 24 * HOUR;
-  const GROUPS = ['work', 'kind', 'when'];
+  const GROUPS = ['work', 'lane', 'kind', 'when'];
+  const LANE = { decision: 'Money or access', light: 'Light work', unknown: 'Not named' };
   const WHEN = { d1: DAY, d7: 7 * DAY, d30: 30 * DAY };
   const LAST = { d1: 'the last 24 hours', d7: 'the last 7 days', d30: 'the last 30 days' };
   const STATES = ['open', 'beside', 'old', 'again', 'settled'];        // beside: asked in a chat about something else, and no answer either
   const STATE = { open: 'No answer on record', beside: 'From other chats', old: 'Older, no answer', again: 'Asked again', settled: 'No longer asked' };
-  const LINE = 84, WHOLE = 60;             // letters: the longest line of a decision, and what is short enough to stand there as it is written
-  const LEAST = 3, OVER = 2;               // decisions: the fewest an unfolded part shows, and a rest too small for a button
+  const LINE = 84, WHOLE = 60, TWO = 120;  // letters: the longest line of a decision, what is short enough to stand there as it is written, and what may where the line has no end of its own
+  const LEAST = 3;                         // decisions of a task at first
   const WEEKS_FROM = 62;                   // more nights than this are drawn by the week
   const OUTSIDE = 'Outside the autopilot'; // chats and other sessions: their summaries do not say which
   const WORD = { took: 'decision', asks: 'question' };
@@ -40,13 +41,14 @@
     const c = chosen || {}, f = { story: c.story || null, words: wordsOf(c.q) };
     for (const g of GROUPS) f[g] = c[g] || [];
     if (night) f.when = [];                // on one night "the last 7 days" says nothing: not offered, not applied
-    f.picks = !!(f.story || f.words.length || f.work.length || f.kind.length);
+    f.picks = !!(f.story || f.words.length || f.work.length || f.lane.length || f.kind.length);
     f.on = f.picks || !!f.when.length;
     return f;
   }
 
   function fits(e, f, skip) {
     if (skip !== 'work' && f.work.length && !f.work.includes(e.work)) return false;
+    if (skip !== 'lane' && f.lane.length && !f.lane.includes(e.lane)) return false;
     if (skip !== 'kind' && f.kind.length && !f.kind.includes(e.kind)) return false;
     if (skip !== 'when' && f.when.length && !f.when.some(k => e.age <= WHEN[k])) return false;
     return skip === 'story' || !f.story || e.story === f.story;
@@ -72,7 +74,7 @@
     if (f.on && !took && !asked && v.drafted) return `No decision matches, but ${some(v.drafted, 'proposal')} ${v.drafted > 1 ? 'do' : 'does'}${on}.`;
     if (f.on && !took && !asked) return 'Nothing matches. Change the search or a filter to see the decisions again.';
     const last = f.when.length ? ` in ${LAST[f.when[0]]}` : '';
-    if (f.picks) return f.story && !f.words.length && !f.work.length && !f.kind.length ? `${quoted(v.titles, f.story)}: ${both}${on || last}.` : `${big(both)} match${on || last}.`;
+    if (f.picks) return f.story && !f.words.length && !f.work.length && !f.lane.length && !f.kind.length ? `${quoted(v.titles, f.story)}: ${both}${on || last}.` : `${big(both)} match${on || last}.`;
     if (f.when.length) return `${big(both)}${last}.`;
     if (v.night && !took && !asked) return `No decision and no question${on}${v.drafted ? `, but ${some(v.drafted, 'proposal')}` : ''}.`;
     const taken = `${big(some(took, 'decision'))} ${took > 1 ? 'were' : 'was'} taken for you`;
@@ -91,7 +93,7 @@
   /* `night`: only what belongs to it and the day after it, null for all; `what`: the list, 'took' or 'asks'; `state`: of the questions */
   function view(data, chosen, night, what, state) {
     const now = Date.parse(data.now), f = filterOf(chosen, night), titles = data.titles || {};
-    const every = data.entries.map(e => ({ ...e, work: e.work || 'unknown', kind: e.kind || 'unknown', age: now - Date.parse(e.at),
+    const every = data.entries.map(e => ({ ...e, work: e.work || 'unknown', lane: e.lane || 'unknown', kind: e.kind || 'unknown', age: now - Date.parse(e.at),
       ...(e.beside && e.asks && ['open', 'old'].includes(e.asks.state) ? { asks: { ...e.asks, state: 'beside' } } : {}) }))
       .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     const all = night ? every.filter(e => e.night === night) : every;
@@ -104,13 +106,13 @@
     const sum = (list, of) => list.reduce((a, e) => a + of(e), 0);
     const seen = all.filter(e => fits(e, f)), asked = seen.filter(e => size(e, 'asks'));
 
-    const KEYS = { work: ['build', 'review', 'care', 'unknown'], kind: ['phase', 'manual', 'unknown'], when: Object.keys(WHEN) }, facets = {};
+    const KEYS = { work: ['build', 'review', 'care', 'unknown'], lane: Object.keys(LANE), kind: ['phase', 'manual', 'unknown'], when: Object.keys(WHEN) }, facets = {};
     for (const g of GROUPS) {
       if (g === 'when' && night) continue;
       const there = new Set(all.map(e => e[g]));
       const keys = g === 'when' ? KEYS.when : [...new Set([...KEYS[g].filter(k => there.has(k)), ...f[g]])];
       const pool = all.filter(e => fits(e, f, g));
-      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), ...(g === 'kind' && key === 'manual' ? { name: OUTSIDE } : key === 'unknown' ? { name: 'Not recorded' } : {}),
+      facets[g] = keys.map(key => ({ key, on: f[g].includes(key), ...(g === 'lane' ? { name: LANE[key] } : g === 'kind' && key === 'manual' ? { name: OUTSIDE } : key === 'unknown' ? { name: 'Not recorded' } : {}),
         count: sum(pool.filter(e => g === 'when' ? e.age <= WHEN[key] : e[g] === key), mine) }));
     }
 
@@ -190,7 +192,7 @@
       if (!p || p.rank !== r) g.parts.push(p = { key: `p:${e.night}:${r}`, rank: r, name: RANK[r], count: 0, drafted: 0, tasks: [], of: new Map() });
       const name = `${e.story || e.id}|${!!e.draft}`;
       let t = p.of.get(name);
-      if (!t) { p.of.set(name, t = { story: e.story, name: inShort(e), draft: !!e.draft, at: e.at, items: [] }); p.tasks.push(t); }
+      if (!t) { p.of.set(name, t = { key: `t:${e.night}:${r}:${name}`, story: e.story, name: inShort(e), draft: !!e.draft, at: e.at, items: [] }); p.tasks.push(t); }
       const has = v.words.length ? holds(e, v.words, v.titles) : null, n = e.draft ? 'drafted' : 'count';
       e.took.forEach((text, i) => { if (!has || has(text)) t.items.push({ id: `${e.id}.${i}`, text }); });
       p[n] += e.texts.length;
@@ -204,29 +206,29 @@
   /* what a folded night says */
   const holding = g => amount(g) + (g.money && g.parts.length > 1 ? `, money or access: ${g.money}` : '');
 
-  /* What stands unfolded at first: from the newest night down, part by part, until `lines` decisions are in sight. Of each such part: how many it shows.
-     Light work stays a row where its night has other work too, so that it does not stand before what decides about money the night before; `every`: it was asked for */
-  function unfolded(groups, lines, every) {
+  /* how many of `n` are shown where `most` may be: a rest of one is no rest */
+  const fit = (n, most) => n <= most + 1 ? n : most;
+  /* What stands unfolded at first: from the newest night down, part by part, some of each task, until `lines` decisions are in sight. Of each such task: how many it shows.
+     Light work stays a row where its night has other work too (three decisions of it), so that it does not stand before what decides about money the night before.
+     `every`: it was asked for, light work too; `whole`: so were these very decisions, and a task shows more than its first */
+  function unfolded(groups, lines, every, whole) {
     const out = {};
     let left = lines;
     for (const g of groups) {
       if (left <= 0) break;
+      let seen = 0;
       out[g.key] = true;
-      for (const p of g.parts) {
-        if (left <= 0) break;
-        if (p.rank === 2 && g.parts.length > 1 && !every) continue;
-        out[p.key] = Math.max(left, LEAST);
-        left -= p.count + p.drafted;
+      for (const p of g.parts) for (const t of p.tasks) {
+        const spare = p.rank === 2 && g.parts.length > 1 && !every ? LEAST - seen : LEAST;
+        if (left <= 0 || spare <= 0) break;
+        const n = fit(t.items.length, whole ? Math.max(left, LEAST) : Math.min(spare, LEAST));
+        out[p.key] = true;
+        out[t.key] = n;
+        seen += n;
+        left -= n;
       }
     }
     return out;
-  }
-  /* the first `most` decisions of a part under their tasks, and how many are left; a rest of one or two is no rest */
-  function firsts(part, most) {
-    const all = part.count + part.drafted, take = all <= most + OVER ? all : most, tasks = [];
-    let n = take;
-    for (const t of part.tasks) { if (n <= 0) break; tasks.push({ ...t, items: t.items.slice(0, n) }); n -= t.items.length; }
-    return { tasks, left: all - take };
   }
 
   /* a bar in words */
@@ -262,22 +264,26 @@
     return `The most: ${some(top, WORD[v.what])}, ${ties.length > 1 ? `on ${ties.length} ${v.unit}s` : name[0].toLowerCase() + name.slice(1) + (/so far/.test(rest) ? ', so far' : '')}.`;
   }
 
-  /* A decision in one line, and what is left for the press: `says`, and `why`, the rest of it (null: the line is all of it). It ends where the reason begins: a colon, a
-     semicolon, a full stop, "because", ", as", ", since", ", so". A few words before a colon are a label ("Left as limits:"), which alone says nothing. Where no such place
-     comes in time the line is broken off, with "…", and `why` is the whole text */
+  /* A decision in one line, and what is left for the press: `says`, and `why`, the rest of it (null: the line is all of it). It ends where the reason begins: a colon,
+     "because", ", as", ", since", ", so"; or with its first sentence. A few words before a colon are a label ("Left as limits:"), which alone says nothing. What follows a
+     sentence can be another decision or a condition: `more` says so. A sentence that takes back the first ("It now …", "But …") is not cut off from it. Where no such place comes in
+     time the text stands whole if two lines hold it, else it is broken off with "…" (`broken`), and `why` is the whole text. `asks`: it asks the owner to say something */
   const ENDS = /: (?=\S)|; |\. (?=["“`(A-Z\d])|,? because |, (?:as|since|so) /g;
+  const NEXT = /; |\. (?=["“`(A-Z\d])/, BACK = /^(?:It now|But|Only|Except|Not)\b/, ASKS = /\b(?:say if|tell me if|your call)\b/i;
   const open = text => (text.match(/\(/g) || []).length > (text.match(/\)/g) || []).length || (text.match(/`/g) || []).length % 2 === 1 || (text.match(/"/g) || []).length % 2 === 1 || (text.match(/“/g) || []).length > (text.match(/”/g) || []).length;
   function gist(text) {
-    const t = begun(text), bare = t.replace(/([^.])\.$/, '$1');
-    if (t.length <= WHOLE) return { says: bare, why: null };
+    const t = begun(text), bare = t.replace(/([^.])\.$/, '$1'), asks = ASKS.test(t), whole = { says: bare, why: null, more: false, broken: false, asks };
+    if (t.length <= WHOLE) return whole;
     for (const m of t.matchAll(ENDS)) {
-      const says = t.slice(0, m.index);
+      const says = t.slice(0, m.index), colon = m[0][0] === ':', sentence = /^[;.]/.test(m[0]);
       if (m.index > LINE) break;
-      if (says.split(' ').length < (m[0][0] === ':' ? 5 : 3) || open(says)) continue;
-      return { says, why: big(t.slice(m.index).replace(/^[\s,;:.]+/, '')) };
+      if (says.split(' ').length < (colon ? 5 : 3) || open(says)) continue;
+      const rest = t.slice(m.index).replace(/^[\s,;:.]+/, '');
+      if (sentence && BACK.test(big(rest))) break;
+      return { says, why: big(rest), more: sentence || NEXT.test(rest), broken: false, asks };
     }
-    if (bare.length <= LINE) return { says: bare, why: null };
-    return { says: t.slice(0, LINE + 1).replace(/[\s,;:.(]*\s\S*$/, '') + '…', why: t };
+    if (bare.length <= TWO) return whole;
+    return { says: t.slice(0, LINE + 1).replace(/[\s,;:.(]*\s\S*$/, '') + '…', why: t, more: false, broken: true, asks };
   }
 
   /* one decision by its address; null: there is none such */
@@ -287,9 +293,9 @@
   }
   /* what stands on its own screen; `by`: who wrote it and which kind of work, in words */
   function one(v, id, by) {
-    const { e, text } = pick(v, id), { says, why } = gist(text), n = e.took.length - 1, title = v.titles[e.story];
+    const { e, text } = pick(v, id), { says, why, broken } = gist(text), n = e.took.length - 1, title = v.titles[e.story];
     return {
-      badge: ['', e.draft ? 'Proposal' : 'Decision'], title: says, now: why || 'The summary says no more about it.',
+      badge: ['', e.draft ? 'Proposal' : 'Decision'], title: broken ? why : says, long: broken, now: (!broken && why) || 'That is all that was written about it.', quiet: broken || !why,
       facts: [title ? `${title} (${e.story})` : begun(e.name), e.step, moment(e.at), ...by].filter(Boolean).join(' · '),
       next: e.remark ? big(e.remark) + '.' : rank(e) ? '' : 'It belongs to work that touches money or access.', asks: false, steps: [],
       parts: [
@@ -314,7 +320,7 @@
     return state === 'old' ? 'No answer on record.' : `${state === 'again' ? 'Asked again' : then.named ? 'Settled' : 'Not asked again'} by ${by(e, titles)}, ${moment(then.at)}.`;
   }
 
-  const api = { view, nights, shelves, unfolded, firsts, amount, holding, gist, pick, one, inShort, asking, big, told, most, begun, marked, became, moment, weekday, STATES, STATE };
+  const api = { view, nights, shelves, unfolded, fit, amount, holding, gist, pick, one, inShort, asking, big, told, most, begun, marked, became, moment, weekday, STATES, STATE, LEAST };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DecisionLogic = api;
 })(this);

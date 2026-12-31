@@ -206,6 +206,9 @@ class Listed(Page):
         facets = self.view()["facets"]
         self.assertEqual({o["key"]: o["count"] for o in facets["work"]}, {"build": 3, "review": 1, "unknown": 0})
         self.assertEqual({o["key"]: o["count"] for o in facets["kind"]}, {"phase": 4, "manual": 0})
+        lanes = log({**ONE, "lane": "decision"}, {**TWO, "lane": "light"}, DONE)
+        self.assertEqual([(o["name"], o["count"]) for o in self.view(lanes)["facets"]["lane"]], [("Money or access", 2), ("Light work", 1), ("Not named", 1)])
+        self.assertEqual(self.view(lanes, chosen={"lane": ["decision"]})["headline"], "2 decisions and 1 question match.")
         self.assertEqual([o["count"] for o in facets["when"]], [3, 4, 4])
         asks = self.view(what="asks", chosen={"work": ["build"]})["facets"]
         self.assertEqual({o["key"]: (o["count"], o["on"]) for o in asks["work"]}, {"build": (2, True), "review": (0, False), "unknown": (1, False)})
@@ -250,27 +253,28 @@ class Order(Page):
         got = self.shelves(log(entry("a", took=["Red.", "Blue.", "Red again."])), chosen={"q": "again"})
         self.assertEqual((got[0]["count"], got[0]["parts"][0]["tasks"][0]["items"]), (1, [{"id": "a.2", "text": "Red again."}]))
 
+    def open(self, data, *how, **more):
+        """What stands unfolded: of each part each task's decisions in sight."""
+        got = self.call("unfolded", self.shelves(data, **more), *how)
+        return {k.split("|")[0][7:]: v for k, v in got.items() if k[0] == "t"}, [k for k in got if k[0] != "t"]
+
     def test_the_newest_stands_unfolded_until_enough_is_in_sight(self):
-        got = self.shelves(self.DATA)
-        self.assertEqual(self.call("unfolded", got, 1), {"n:2027-03-10": True, "p:2027-03-10:0": 3})
-        self.assertEqual(self.call("unfolded", got, 5), {"n:2027-03-10": True, "p:2027-03-10:0": 5, "p:2027-03-10:1": 4, "n:2027-03-09": True, "p:2027-03-09:0": 3})
-        self.assertEqual(self.call("unfolded", got, 2), {"n:2027-03-10": True, "p:2027-03-10:0": 3, "p:2027-03-10:1": 3})
+        many = log(*(entry(f"{s}{d}", at=f"2027-03-{d}T15:00:00Z", night=f"2027-03-{d}", story=s, took=list("ABCDEFG"), lane="decision") for d in ("10", "09") for s in ("A", "B", "C")))
+        self.assertEqual(self.open(many, 6), ({"03-10:0:A": 3, "03-10:0:B": 3}, ["n:2027-03-10", "p:2027-03-10:0"]))        # some of each task, so that one long task does not hide the next
+        self.assertEqual(self.open(many, 10)[0], {"03-10:0:A": 3, "03-10:0:B": 3, "03-10:0:C": 3, "03-09:0:A": 3})
+        self.assertEqual(self.open(many, 10, True, True)[0], {"03-10:0:A": 7, "03-10:0:B": 3})              # these very decisions were asked for
         self.assertEqual(self.call("unfolded", [], 6), {})
 
-    def test_light_work_stays_a_row_beside_other_work_unless_it_was_asked_for(self):
-        got = self.shelves(self.DATA)
-        self.assertNotIn("p:2027-03-10:2", self.call("unfolded", got, 9))
-        self.assertEqual(self.call("unfolded", got, 9, True)["p:2027-03-10:2"], 7)
-        self.assertEqual(self.call("unfolded", self.shelves(log(entry("l", took=["A."], lane="light"))), 9), {"n:2027-03-10": True, "p:2027-03-10:2": 9})        # alone it is what the night has
+    def test_light_work_stays_a_row_beside_other_work_unless_little_else_is_there_or_it_was_asked_for(self):
+        light = entry("late", at="2027-03-10T20:00:00Z", story="L", took=list("ABCDE"), lane="light")
+        money = [entry(f"m{i}", at="2027-03-10T15:00:00Z", story=f"M{i}", took=["E."], lane="decision") for i in range(3)]
+        self.assertEqual(self.open(log(light, *money), 9)[0], {"03-10:0:M0": 1, "03-10:0:M1": 1, "03-10:0:M2": 1})
+        self.assertEqual(self.open(log(light, *money), 9, True)[0]["03-10:2:L"], 3)
+        self.assertEqual(self.open(log(light, money[0]), 9)[0], {"03-10:0:M0": 1, "03-10:2:L": 2})             # three of a night at least
+        self.assertEqual(self.open(log(light), 9)[0], {"03-10:2:L": 3})        # alone it is what the night has
 
-    def test_the_first_of_a_part_and_how_many_are_left(self):
-        part = self.shelves(log(entry("a", took=list("ABCD")), entry("b", at="2027-03-10T12:00:00Z", story="API-9", took=list("EFGH"))))[0]["parts"][0]
-        def says(most):
-            got = self.call("firsts", part, most)
-            return [[x["text"] for x in t["items"]] for t in got["tasks"]], got["left"]
-        self.assertEqual(says(3), ([["A", "B", "C"]], 5))
-        self.assertEqual(says(5), ([["A", "B", "C", "D"], ["E"]], 3))
-        self.assertEqual(says(6), ([list("ABCD"), list("EFGH")], 0))            # a rest of two is shown
+    def test_a_rest_of_one_is_no_rest(self):
+        self.assertEqual([self.call("fit", n, 3) for n in (2, 3, 4, 5)], [2, 3, 4, 3])
 
     def test_a_chats_name_leaves_out_what_its_heading_says(self):
         self.assertEqual(self.call("inShort", entry("x", beside=True) | {"name": "the seat map (owner's chat, not a StockAgent task)", "step": None}), "The seat map")
@@ -291,15 +295,34 @@ class Line(Page):
         for text, line, why in (
                 ("The old name of the seat map is kept: nobody reads it, and a new one costs a day.", "The old name of the seat map is kept", "Nobody reads it, and a new one costs a day."),
                 ("no second lock is built beside theirs; the first one holds, as the test shows.", "No second lock is built beside theirs", "The first one holds, as the test shows."),
-                ("The seat map waits for the new hall. It opens on 3 May.", "The seat map waits for the new hall. It opens on 3 May", None),
                 ("The seat map waits for the new hall in the old town. It opens on 3 May.", "The seat map waits for the new hall in the old town", "It opens on 3 May."),
                 ("The new page is built on the branch, because its tests need both of the halls.", "The new page is built on the branch", "Because its tests need both of the halls."),
                 ("Accepted on the condition that all of it passes, as main had changed one file.", "Accepted on the condition that all of it passes", "As main had changed one file.")):
             self.assertEqual(self.says(text), (line, why))
 
+    def test_it_says_where_more_than_a_reason_is_left_out(self):
+        more = lambda text: self.call("gist", text)["more"]
+        self.assertFalse(more("The old name of the seat map is kept: nobody reads it, and a new one costs a day."))
+        self.assertTrue(more("The old name of the seat map is kept: nobody reads it. The new one waits for May."))
+        self.assertTrue(more("No second lock is built beside theirs; the first one is taken out on Monday."))
+        self.assertTrue(more("The seat map waits for the new hall in the old town. It opens on 3 May."))
+
+    def test_a_sentence_that_takes_back_the_first_is_not_cut_off_from_it(self):
+        text = "The first map showed the seats of the old hall only. It now shows every hall, and goes before the page of prices, which waits for the end of the month."
+        got = self.call("gist", text)
+        self.assertEqual((got["says"], got["broken"], got["why"]), ("The first map showed the seats of the old hall only. It now shows every hall, and…", True, text))
+        self.assertTrue(self.says("The seat map of the old hall is kept as it is. Button and colour are new, and the prices follow in the month of May, by then.")[0].endswith("as it is"))
+
+    def test_one_that_asks_the_owner_says_so(self):
+        asks = lambda text: self.call("gist", text)["asks"]
+        self.assertTrue(asks("The seat map of the old hall goes first. Say if the prices should."))
+        self.assertTrue(asks("Kept it: that is your call."))
+        self.assertFalse(asks("All as recommended, by your word of 26 March."))
+
     def test_a_short_one_stands_as_it_is_written(self):
         self.assertEqual(self.says("Kept the old name: nobody reads it."), ("Kept the old name: nobody reads it", None))
         self.assertEqual(self.says("And so on..."), ("And so on...", None))
+        self.assertEqual(self.says("The old name of the map is kept: nobody reads it."), ("The old name of the map is kept: nobody reads it", None))
         long = "The seat map keeps the colours that the old hall had on its own printed plan."
         self.assertEqual(self.says(long), (long[:-1], None))
 
@@ -315,7 +338,9 @@ class Line(Page):
         self.assertEqual(self.says('The page of the hall says "it is full: come back" and no more; it was asked for.')[0], 'The page of the hall says "it is full: come back" and no more')
 
     def test_one_with_no_such_place_is_broken_off_and_says_so_and_the_press_has_all_of_it(self):
-        text = "The seat map of the old hall and the one of the new hall are drawn from the same list of seats and are never edited by hand"
+        whole = "The seat map of the old hall and the one of the new hall are drawn from the same list of seats, never edited by hand"
+        self.assertEqual(self.says(whole), (whole, None))                       # two lines hold it
+        text = "The seat map of the old hall and the one of the new hall are drawn from the same list of seats and are never edited by hand by anybody"
         line, why = self.says(text)
         self.assertEqual((line, why), ("The seat map of the old hall and the one of the new hall are drawn from the same…", text))
         self.assertLessEqual(len(line), 86)
@@ -337,7 +362,11 @@ class One(Page):
                          [("beside", "1 more in the same summary", False), ("asks", "No answer on record", False), ("summary", "What the session wrote at its end", False)])
 
     def test_one_that_is_all_said_and_one_only_proposed(self):
-        self.assertEqual((self.one("a.1")["title"], self.one("a.1")["now"]), ("One page", "The summary says no more about it."))
+        self.assertEqual([self.one("a.1")[k] for k in ("title", "now", "quiet", "long")], ["One page", "That is all that was written about it.", True, False])
+        self.assertEqual([self.one("a.0")[k] for k in ("quiet", "long")], [False, False])
+        text = "The seat map of the old hall and the one of the new hall are drawn from the same list of seats and are never edited by hand by anybody"
+        got = self.call("one", self.view(log(entry("t", took=[text]))), "t.0", [])
+        self.assertEqual((got["title"], got["long"], got["quiet"]), (text, True, True))              # what was broken off is the title, whole, and is not said twice
         got = self.one("b.0")
         self.assertEqual((got["badge"][1], got["next"]), ("Proposal", "Nothing is decided."))
         self.assertEqual([p["empty"] for p in got["parts"][:2]], [True, True])

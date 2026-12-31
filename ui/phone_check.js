@@ -339,7 +339,7 @@ async () => {
       { name: 'one task', open: () => press('#most .part'), shut: () => $('.clear').click() },
     ] },
     // the bars and the tasks are rows on a phone, unfolded first
-    decisions: { full: () => shown($('#took .one')), get must() { return [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the open questions', ...($('#took .one') ? ['one decision', 'one decision: summary'] : []), 'an earlier night', 'the list of questions', 'a bar of the chart', 'one task']; }, open: [
+    decisions: { full: () => shown($('#took .one')), get must() { return [...(phone() ? ['the filter'] : ['Work menu', 'Lane menu', 'Started by menu']), 'a filter on', 'the open questions', ...($('#took .one') ? ['one decision', 'one decision: summary'] : []), ...($('#took .srow[aria-expanded=false]') ? ['an earlier night'] : []), 'the list of questions', 'a bar of the chart', 'one task']; }, open: [
       { name: 'the open questions', within: '#detail', sheet: true, open: () => press('[data-k=waits]'), shut: () => press('#detail .dx') },
       ...['', 'beside', 'summary'].map(id => ({ name: 'one decision' + (id && ': ' + id), within: '#detail', sheet: true, open: async () => { const b = $('#took .one'); if (!b) return false; b.click(); await wait(400); return !id || part(id); }, shut: async () => { press('#detail .dx'); await wait(400); } })),
       { name: 'an earlier night', open: () => press('#took .srow[aria-expanded=false]'), shut: () => {} },

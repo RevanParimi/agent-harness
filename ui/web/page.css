@@ -456,15 +456,30 @@ button.part:hover,a.part:hover{background:#F3F0FB}
 #took .day>.fold:first-child .srow b{font-size:18px;white-space:nowrap}
 #took .day>.fold:not(:first-child),#took .seg+.day>.fold{border-top-color:#EEEBF5}
 #took .fold .n{white-space:nowrap}
-.whose{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr);gap:0 12px;padding:10px 0 8px}
+.whose{position:relative;display:grid;grid-template-columns:64px minmax(0,1fr);gap:0 12px;padding:6px 0}
 .whose+.whose{border-top:1px solid #EEEBF5}
-.whose .when{font-size:14px;line-height:1.45;color:var(--ink2);font-variant-numeric:tabular-nums}
-.whose h4{font-size:14px;font-weight:400;line-height:1.45;color:var(--ink2);overflow-wrap:anywhere}
+.whose .when{padding-block:9px;font-size:14px;line-height:1.45;color:var(--ink2);font-variant-numeric:tabular-nums}
+.whose h4{padding-block:9px;font-size:14px;font-weight:400;line-height:1.45;color:var(--ink2);overflow-wrap:anywhere}
+.whose h4:has(button){padding:0}
+.whose h4 button{position:relative;display:flex;gap:12px;align-items:baseline;width:calc(100% + 8px);min-height:40px;margin:0 -8px;padding:9px 34px 9px 8px;border-radius:8px;text-align:start;color:inherit}
+.whose h4 b{margin-left:auto;font-weight:400;font-variant-numeric:tabular-nums}
+.whose.shut h4{font-size:16px;color:var(--ink)}
+.whose.shut .when{padding-block:11px}
 .whose ul{grid-column:2;list-style:none;margin:0;padding:0}
 .whose li{margin:0}
+.whose .rest{min-height:40px;margin:0;font-size:15px}
 .one{position:relative;width:calc(100% + 8px);min-height:40px;margin:0 -8px;padding:7px 34px 7px 8px;border-radius:8px;text-align:start;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
-.one:hover{background:#F3F0FB}
-.one::after{content:'›';position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-55%);font-size:22px;line-height:1;color:var(--ink2)}
+.one:hover,.whose h4 button:hover{background:#F3F0FB}
+.one .sub{font-size:14px;color:var(--ink2);white-space:nowrap}
+.one::after,.whose h4 button::after{content:'›';position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-55%);font-size:22px;line-height:1;color:var(--ink2)}
+.one.bare::after{color:#C9C5D8}
+.whose h4 button[aria-expanded=true]::after{transform:translateY(-50%) rotate(90deg)}
+#detail .shead h2.long{font-size:21px;line-height:1.35;letter-spacing:0}
+#detail .shead .mut+.mut{margin-top:14px}
+.asrow{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 14px;margin:0 0 14px;padding:12px 0 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.asrow dt{color:var(--ink2)}
+.asrow dd{margin:0}
+.asrow .first{grid-column:1/-1;font-size:16px;font-weight:500}
 #took .day>.all{width:100%;margin:4px 0 12px}
 .dec>.mut,.then{margin-top:6px;font-size:14px;color:var(--ink2)}
 .then a{display:inline-flex;align-items:center;min-height:40px;margin:-6px 0;color:var(--ink);text-underline-offset:4px}
@@ -1327,7 +1342,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .whose .when{grid-column:2;grid-row:1}
   .whose h4{grid-column:1;grid-row:1}
   .whose ul{grid-column:1/-1}
-  .one{min-height:44px}
+  .one,.whose h4 button,.whose .rest{min-height:44px}
   #took .day>.fold:first-child .srow{flex-wrap:wrap}
   .dec>*,.dec .when{grid-column:1;grid-row:auto}
   .dec .when{display:flex;gap:0 8px;align-items:baseline}
