@@ -151,6 +151,12 @@ class Answered(Made):
         said = self.ask("autopilot status")["reason"]
         self.assertIn("Autopilot: no phase now, its runner is still up · account a", said)
         self.assertIn("Push: nothing waits", said)
+        for now, told in (("nothing waits", "Push: nothing waits"),
+                          ("3 commit(s) held: pushes are off (autopilot.sh push on)", "Push: 3 commit(s) held: pushes are off"),
+                          ("3 commit(s) held 2 times; a task is in the inbox", "Push: 3 commit(s) held 2 times\n"),
+                          ("3 commit(s) go out by themselves in the next window", "Push: 3 commits wait")):
+            self.say(SAID.replace("28 commit(s) on main wait", now))
+            self.assertIn(told, self.ask("autopilot status")["reason"])
         self.assertNotIn("Now:", said)
         self.say(SAID.replace("RUNNING: runner p3", "NOT RUNNING"))
         said = self.ask("autopilot status")["reason"]

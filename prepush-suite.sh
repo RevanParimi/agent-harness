@@ -18,7 +18,7 @@ LOCK=$HOME/.cache/stockagent-guarded-suite.lock
 # two browser tests ran out of time, and a good push was held. The suite below takes it again by itself.
 mkdir -p "${LOCK%/*}"
 exec 9<>"$LOCK"
-flock -n 9 || { echo "another guarded run holds the box; nothing ran" >&2; exit 6; }
+flock -w 2 9 || { echo "another guarded run holds the box; nothing ran" >&2; exit 6; }   # 2 s: a look at the lock is no run
 : > "$LOCK"; printf '{"what": "the proof before a push", "pid": %s, "repo": "%s", "since": "%s"}' "$$" "$PWD" "$(TZ=Asia/Kolkata date +%FT%T+05:30)" >&9
 SHA=$(git rev-parse --verify -q 'HEAD^{commit}') || { echo "no commit is checked out in $PWD; push held" >&2; exit 1; }
 # Exit 9: harness.toml of this commit is missing or bad, so there is no suite to run.

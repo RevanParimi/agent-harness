@@ -256,7 +256,7 @@ ensure_evening() {
 }
 pusher_running() { (unset TMUX TMUX_PANE; tmux has-session -t '=pusher' 2>/dev/null); }
 ensure_pusher() {
-  [ -f "$AP/pusher.sh" ] || return 0
+  [ -f "$AP/pusher.sh" ] && [ -z "$CFG_ERR" ] || return 0      # a copy in another worktree must not take the one name
   pusher_running && return 0
   if (unset TMUX TMUX_PANE; tmux new-session -d -s pusher "exec bash '$AP/pusher.sh'" 2>/dev/null); then log "push runner started"
   else log "push runner could not be started"; fi
@@ -404,54 +404,78 @@ push_now() {  # maybe_push under that lock; 6 also when another push holds it
   return $rc
 }
 # The push runner's look (pusher.sh, every 5 minutes). While an autopilot runner is there, that one pushes. A held
-# push is tried again after PUSH_AGAIN_S, so in the next window, and at once when main has a new commit. The same
-# commit held PUSH_TRIES times is a task for the next phase: a line in the inbox, no question and no more tries.
-PUSH_AGAIN_S=9000 PUSH_TRIES=2
+# push is tried again after PUSH_AGAIN_S, so in the next window, and at once when main has new code; held twice with
+# the same code, once a day, as the cause may lie outside main. The second hold since the last push is a task for
+# the next phase, one line in the inbox, and so are commits that waited PUSH_LATE_S for whatever reason.
+# flags/push_tries: the commit, the holds since the last push, those with this code, the time of the last.
+PUSH_AGAIN_S=9000 PUSH_DAILY_S=72000 PUSH_LATE_S=129600
 push_look() {
-  local sha was=0 n=0 at=0 r
+  local sha was="" n=0 same=0 at=0 r wait=$PUSH_AGAIN_S
   [ -z "$CFG_ERR" ] && [ ! -f "$FLAGS/push_off" ] || return 0
-  ! tmux has-session -t "=$SES" 2>/dev/null && ! push_busy || return 0
-  git -C "$REPO" fetch -q origin main 2>/dev/null && [ "$(ahead)" -gt 0 ] || return 0
+  git -C "$REPO" fetch -q origin main 2>/dev/null; r=$?
+  if [ "$(ahead)" = 0 ]; then rm -f "$FLAGS/push_since" "$FLAGS/push_tries"; return 0; fi
+  [ $r = 0 ] || ! said_once fetch_said "$(date +%F)" || log "push: fetch failed; tried again every 5 minutes"
+  push_late
+  ! tmux has-session -t "=$SES" 2>/dev/null && ! push_busy && [ $r = 0 ] || return 0
   sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}') || return 0
-  read -r was n at 2>/dev/null < "$FLAGS/push_tries" || :
-  if [ "$was" != "$sha" ]; then n=0
-  elif (( n >= PUSH_TRIES || $(date +%s) - at < PUSH_AGAIN_S )); then return 0; fi
+  read -r was n same at 2>/dev/null < "$FLAGS/push_tries" || :
+  if [ -n "$was" ]; then
+    # documents alone are no repair that has to go at once: a red main would cost a suite for each record
+    if git -C "$REPO" diff --quiet "$was" "$sha" -- . ':(exclude)docs' ':(exclude,glob)*.md' 2>/dev/null; then
+      [ "$same" -lt 2 ] || wait=$PUSH_DAILY_S
+      (( $(date +%s) - at >= wait )) || return 0
+    else same=0; fi
+  fi
   box_check || return 0                            # status says it; the owner's `seen` lets it go on
-  # with a fixed window maybe_push says at each look that it is closed, and takes it for a held push
-  [ -n "${CFG_PUSH_CHECK:-}" ] || in_window || return 0
-  push_now; r=$?
-  [ $r != 6 ] || return 0                          # not now: the window, the box, documents that wait
-  git -C "$REPO" merge-base --is-ancestor "$sha" origin/main 2>/dev/null && { rm -f "$FLAGS/push_tries"; return 0; }
-  n=$((n + 1)); echo "$sha $n $(date +%s)" > "$FLAGS/push_tries"
-  [ $n -lt $PUSH_TRIES ] || push_task "$sha"
+  # Asked first, so no copy is made every 5 minutes outside a window: in the last clean copy, as the checkout may be
+  # unfinished. maybe_push asks again, in what goes out. With a fixed window it takes a closed one for a hold.
+  if [ -z "${CFG_PUSH_CHECK:-}" ] || [ -d "$PUSH_COPY" ]; then CHECK_AT=$PUSH_COPY in_window --for 45 || return 0; fi
+  PUSH_RAN=""; push_now; r=$?
+  [ $r != 6 ] || [ -n "$PUSH_RAN" ] || return 0    # not now: the window, the box, documents that wait
+  git -C "$REPO" merge-base --is-ancestor "$sha" origin/main 2>/dev/null && { rm -f "$FLAGS/push_tries" "$FLAGS/push_since"; return 0; }
+  [ ! -f "$FLAGS/push_off" ] || return 0           # switched off during the suite: no fault of the commit
+  n=$((n + 1)) same=$((same + 1)); echo "$sha $n $same $(date +%s)" > "$FLAGS/push_tries"
+  [ $n != 2 ] || push_task "The push of ${sha:0:7} was held twice"
 }
-push_task() {  # $1: the commit. Said once: the count above does not come back to it
-  python3 -I - "$AP/INBOX.md" "${1:0:7}" "$PUSH_TRIES" "$(grep ' push: ' "$LOG" 2>/dev/null | tail -n 1 | cut -c1-300)" <<'PY'
+push_late() {  # commits that wait longer than any gap between windows: nobody would be told of a fetch, copy or box fault
+  local since
+  [ ! "$CFG_STATE_DIR/runs/last_push" -nt "$FLAGS/push_since" ] || rm -f "$FLAGS/push_since"      # one went out meanwhile
+  since=$(cat "$FLAGS/push_since" 2>/dev/null) || { date +%s > "$FLAGS/push_since"; return 0; }
+  [[ $since =~ ^[0-9]+$ ]] || return 0             # said: "told", until the next push
+  (( $(date +%s) - since >= PUSH_LATE_S )) || return 0
+  push_task "$(ahead) commit(s) have waited $(( ($(date +%s) - since) / 3600 )) hours to be pushed"
+  echo told > "$FLAGS/push_since"
+}
+push_task() {  # $1: what is wrong, one line in the inbox
+  python3 -I - "$AP/INBOX.md" "$1" "$(grep -E ' (push( failed| of [0-9]+ commit\(s\) held)?:?|CANNOT PUSH) ' "$LOG" 2>/dev/null | tail -n 1 | cut -c1-300)" <<'PY'
 import sys
 from pathlib import Path
-path, sha, tries, last = Path(sys.argv[1]), *sys.argv[2:]
+path, what, last = Path(sys.argv[1]), *sys.argv[2:]
 text = path.read_text() if path.exists() else "# Owner's inbox\n\n## New\n\n## Taken\n"
-line = (f"- (push runner) **The push of {sha} was held {tries} times.** Last: {last}. Find the cause, repair it on "
-        "main; the push then goes out by itself.\n")
+line = (f"- (push runner) **{what}.** Last in the log: {last or 'nothing'}. Find the cause. A repair on main goes out by "
+        "itself; when main is not at fault: `autopilot.sh push on` tries again at once, else it is tried once a day.\n")
 if "## New\n" in text:
     path.write_text(text.replace("## New\n", f"## New\n\n{line}", 1))
 PY
 }
 push_when() {  # one line for status, page and `push`: when the waiting commits go out
-  local a sha was="" n=0 at=0
+  local a sha was="" n=0 same=0 at=0
   a=$(ahead) || { echo "main could not be read"; return 0; }
   [ "$a" -gt 0 ] || { echo "nothing waits"; return 0; }
-  [ ! -f "$FLAGS/push_off" ] || { echo "$a commit(s) held: pushes are off (autopilot.sh push on)"; return 0; }
+  if [ -f "$FLAGS/push_off" ]; then
+    echo "$a commit(s) held: pushes are off (autopilot.sh push on)$(! push_busy || echo '; the test under way ends without a push')"; return 0
+  fi
   ! push_busy || { echo "$a commit(s): a push is under way"; return 0; }
   box_check || { echo "$a commit(s) held by a box event (autopilot.sh status)"; return 0; }
-  read -r was n at 2>/dev/null < "$FLAGS/push_tries" || :
+  read -r was n same at 2>/dev/null < "$FLAGS/push_tries" || :
   sha=$(git -C "$REPO" rev-parse main 2>/dev/null)
-  if [ "$was" = "$sha" ] && [ "$n" -ge $PUSH_TRIES ]; then echo "$a commit(s) held $n times; a task is in the inbox, and they go out after its repair"; return 0; fi
+  if [ "$was" = "$sha" ] && [ "$same" -ge 2 ]; then echo "$a commit(s) held $same times; a task is in the inbox, and they go out after its repair"; return 0; fi
   if in_window --for 45; then echo "$a commit(s) go out in this window, once the box is free${PUSH_SAID:+ ($PUSH_SAID)}"
   else echo "$a commit(s) go out by themselves in the next window${PUSH_SAID:+ ($PUSH_SAID)}"; fi
 }
 push_beside() {  # between phases: start the push and go on to the phase once its suite runs in the copy
-  copy_on || { push_now; return 0; }     # from the checkout itself: nothing may work in it meanwhile
+  # from the checkout itself: nothing may work in it meanwhile, nor beside a push of the push runner's
+  copy_on || { flock -s -w 10800 "$FLAGS/push.lock" true; push_now; return 0; }
   push_busy && return 0                  # the one under way; the next look is after the next phase
   [ -z "$PUSH_PID" ] || wait "$PUSH_PID"
   flush_notes
@@ -509,6 +533,7 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   sha=$(git -C "$REPO" rev-parse -q --verify 'refs/heads/main^{commit}' 2>/dev/null) && a=$(ahead) ||
     { shadow "push$fx main=0 did=hold:main_unreadable"; log "push: main could not be read in $REPO; next time"; return 0; }
   [ "$a" -gt 0 ] || return 0
+  [ ! -f "$FLAGS/push_off" ] || return 6           # the owner holds every push (autopilot.sh push off)
   box_gate "push of $a commit(s)" || { shadow "push$fx box=0 did=hold:box"; return 0; }
   push_clear "$sha" || { shadow "push$fx story=0 did=hold:held_story"; log "push: $a commit(s) held until $CFG_HOLD_STORY is done (owner, 26 Nov)"; return 0; }
   [ -n "${CFG_PUSH_CHECK:-}" ] || in_window || { shadow "push$fx window=0 did=hold:window"; log "push: $a commit(s) wait for a job-free window"; return 0; }
@@ -562,6 +587,7 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   log "push: full suite on ${sha:0:7} before pushing $a commit(s)$([ "$at" = "$REPO" ] || echo ", in the clean copy")"
   echo "${sha:0:7}" > "$FLAGS/push_testing"
   (cd "$at" && "$PREPUSH" >"$CFG_STATE_DIR/last_suite.log" 2>&1) || rc=$?
+  [ "$rc" = 6 ] || PUSH_RAN=1                      # for push_look: a real try, also when the window closed meanwhile
   if [ "$rc" != 0 ]; then
     box_gate "push of $a commit(s)" || { shadow "push$fx rc=$rc box_after=0 did=hold:box"; return 0; }   # the run before the push met a box event
     # 6: the guard ran nothing, another guarded run held the box (HARNESS-1); not a failed suite.
@@ -584,6 +610,7 @@ maybe_push() {  # fast-forward pushes of main only, inside a window; never force
   # a phase may have worked beside the suite: what it took off main again is not pushed
   git -C "$REPO" merge-base --is-ancestor "$sha" refs/heads/main ||
     { shadow "push$fx rc=0 onmain=0 did=hold:main_rewritten"; log "push: main was rewritten during the suite, ${sha:0:7} is not on it any more; not pushed"; return 0; }
+  [ ! -f "$FLAGS/push_off" ] || { log "push: held after its suite: pushes are off"; return 6; }
   shadow "push$fx rc=0 did=push"
   if git -C "$at" push -q origin "$sha:refs/heads/main" 2>>"$LOG"; then
     [ -z "${PUSH_SAID:-}" ] || echo "$PUSH_SAID" > "$FLAGS/pushed_in"
@@ -972,7 +999,7 @@ case "${1:-}" in
         if push_busy; then kill -KILL $(push_holders) 2>/dev/null; sleep 2; fi      # looked up again
         git -C "$REPO" fetch -q origin main 2>/dev/null
         # the push runner does not start it again a moment later
-        echo "$(git -C "$REPO" rev-parse main 2>/dev/null) 1 $(date +%s)" > "$FLAGS/push_tries"
+        echo "$(git -C "$REPO" rev-parse main 2>/dev/null) 1 1 $(date +%s)" > "$FLAGS/push_tries"
         if push_busy; then log "stop now: a process of the push still holds its lock and could not be ended; $(ahead) commit(s) still wait"
         elif [ "$(ahead)" = 0 ]; then log "stop now: the push had already gone through; nothing waits"
           note "stop now: the push under way had already gone through (Railway redeploys)."

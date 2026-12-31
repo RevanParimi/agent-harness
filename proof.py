@@ -183,9 +183,9 @@ def exists(rev: str, path: str) -> bool:
                           capture_output=True, timeout=60).returncode == 0
 
 
-def run_tests(tree: Path, tests: list[str], strict: bool = False) -> tuple[bool | None, str]:
+def run_tests(tree: Path, tests: list[str], strict: bool = False, keep: bool = False) -> tuple[bool | None, str]:
     """(passed, the last words). None: no verdict (timed out, nothing ran; with `strict`, the Python
-    tests did not even load)."""
+    tests did not even load). `keep`: a failure's whole output goes to last-failed.log."""
     said = []
     for command in (
         [str(REPO / ".stockai/bin/python"), "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", *[t for t in tests if PY_TEST.match(t)]],
@@ -204,8 +204,9 @@ def run_tests(tree: Path, tests: list[str], strict: bool = False) -> tuple[bool 
         if strict and "pytest" in command and r.returncode not in (0, 1):
             return None, f"they fail to load: {said[-1]}"
         if r.returncode != 0:
-            PROOFS.mkdir(parents=True, exist_ok=True)
-            (PROOFS / "last-failed.log").write_text("\n".join(lines)[-200_000:])
+            if keep:
+                PROOFS.mkdir(parents=True, exist_ok=True)
+                (PROOFS / "last-failed.log").write_text("\n".join(lines)[-200_000:])
             names = list(dict.fromkeys(m.group(1) for m in map(FAILED.match, lines) if m))
             return False, "; ".join([x[:120] for x in names[:3]] + [said[-1]])
     return True, "; ".join(said)
@@ -261,7 +262,7 @@ def prove(name: str, shas: list[str], end: str, exempt: dict[str, str] | None = 
         git("worktree", "add", "-q", "--detach", str(tree), tip)
         if (REPO / "node_modules").is_dir():
             (tree / "node_modules").symlink_to(REPO / "node_modules")
-        with_fix, said_with = run_tests(tree, tests)
+        with_fix, said_with = run_tests(tree, tests, keep=True)
         if with_fix is not True:
             return {**about, "ok": False, "why": f"its tests do not pass with the {what} ({said_with})"}
         # It must fail both ways: with the product files alone put back (a test that only reads a register

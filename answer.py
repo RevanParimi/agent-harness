@@ -77,7 +77,10 @@ def brief(text: str, push: str | None) -> str | None:
     wait = next((m[1] for line in lines if (m := re.match(r"now: (\d+) commit", line))), None)
     if any(line.startswith("now: nothing waits") for line in lines):
         wait = "0"
-    if wait:
+    held = next((m[1] for line in lines if (m := re.match(r"now: (\d+ commit\(s\) held[^·(;]*)", line))), None)
+    if held:
+        out.append(cut(f"Push: {held.strip()}", 90))
+    elif wait:
         opens = push and re.search(r"opens (?:at )?(.+)", push)
         when = f"window opens {opens[1]}" if opens else (push or "").removeprefix("push ")
         out.append(cut(f"Push: {wait} commits wait" + (f", {when}" if when else ""), 90) if wait != "0"

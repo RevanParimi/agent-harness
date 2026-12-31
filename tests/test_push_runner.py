@@ -10,16 +10,19 @@ Run: python3 -B -m unittest discover -s /home/coder/project/autopilot/tests
 from __future__ import annotations
 
 import shutil
+import subprocess
 import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import evening  # noqa: E402
 import proof  # noqa: E402
 from test_box_events import SOURCE  # noqa: E402
-from test_push_copy import Pushes  # noqa: E402
+from test_push_copy import ANOMALY, Pushes  # noqa: E402
 
 
 class Looks(Pushes):
@@ -37,8 +40,14 @@ class Looks(Pushes):
     def tries(self, ago: int) -> None:
         """The last try was so long ago."""
         path = self.ap / "flags" / "push_tries"
-        sha, n, _ = path.read_text().split()
-        path.write_text(f"{sha} {n} {int(time.time()) - ago}\n")
+        path.write_text(" ".join(path.read_text().split()[:3] + [str(int(time.time()) - ago)]) + "\n")
+
+    def inbox(self) -> str:
+        path = self.ap / "INBOX.md"
+        return path.read_text().split("## Taken")[0] if path.exists() else ""
+
+    def closed(self) -> None:
+        (self.scen / "hour").write_text("14")
 
     def says(self) -> str:
         return self.ap_sh("push").stdout
@@ -79,21 +88,49 @@ class WaitingCommits(Looks):
         self.assertEqual(self.pushed(), repaired, self.runner_log())
         self.assertFalse((self.ap / "flags" / "push_tries").exists())
 
-    def test_the_next_window_tries_again_and_twice_held_is_one_task(self):
+    def test_the_next_window_tries_again_twice_held_is_one_task_then_once_a_day(self):
         self.commit_file("done.py", "v = 2\n")
         (self.ap / "INBOX.md").write_text("# Owner's inbox\n\n## New\n\n- the owner's line\n\n## Taken\n")
         self.suite_ends(1)
         self.look()
-        self.assertNotIn("push runner", (self.ap / "INBOX.md").read_text())
+        self.assertNotIn("push runner", self.inbox())
         for _ in range(3):
             self.tries(ago=3 * 3600)
             self.look()
         self.assertEqual(self.suites(), 2)
-        new = (self.ap / "INBOX.md").read_text().split("## Taken")[0]
-        self.assertEqual(new.count("(push runner) **The push of"), 1)
-        self.assertIn("suite failed", new)
-        self.assertIn("the owner's line", new)
+        self.assertEqual(self.inbox().count("(push runner) **The push of"), 1)
+        self.assertIn("suite failed", self.inbox())
+        self.assertIn("the owner's line", self.inbox())
         self.assertIn("a task is in the inbox", self.says())
+        self.suite_ends(0)                            # the cause lay outside main: nobody has to do anything
+        self.tries(ago=21 * 3600)
+        self.look()
+        self.assertEqual(self.pushed(), self.git("rev-parse", "main"))
+
+    def test_a_record_on_a_red_main_costs_no_suite_and_red_repairs_are_told(self):
+        self.commit_file("done.py", "v = 2\n")
+        self.suite_ends(1)
+        self.look()
+        self.commit_file("NOTES.md", "a record\n")
+        self.look()
+        self.assertEqual(self.suites(), 1)
+        self.commit_file("done.py", "v = 3\n")       # new code goes at once, and it is the second hold
+        self.look()
+        self.assertEqual(self.suites(), 2)
+        self.assertEqual(self.inbox().count("was held twice"), 1)
+
+    def test_commits_that_wait_too_long_for_any_reason_are_told_once(self):
+        self.commit_file("done.py", "v = 2\n")
+        self.closed()
+        self.look()
+        self.assertEqual(self.inbox(), "")
+        (self.ap / "flags" / "push_since").write_text(str(int(time.time()) - 40 * 3600))
+        self.git("remote", "set-url", "origin", str(self.root / "gone.git"))
+        for _ in range(3):
+            self.look()
+        self.assertEqual(self.inbox().count("1 commit(s) have waited 40 hours to be pushed"), 1)
+        self.assertIn("fetch failed", self.inbox())
+        self.assertEqual(self.runner_log().count("fetch failed"), 1)
 
     def test_a_suite_that_did_not_run_is_no_failed_try(self):
         self.commit_file("done.py", "v = 2\n")
@@ -135,6 +172,39 @@ class TheOwnersSwitch(Looks):
         self.look()
         self.assertNotEqual(self.pushed(), old)
 
+    def test_off_during_the_suite_holds_that_push_and_counts_no_failure(self):
+        old = self.pushed()
+        self.commit_file("done.py", "v = 2\n")
+        self.scenario("during_suite.sh", '"$SANDBOX_AP/autopilot.sh" push off > "$SCEN/said"')
+        self.look()
+        self.assertEqual((self.pushed(), self.suites()), (old, 1))
+        self.assertIn("the test under way ends without a push", (self.scen / "said").read_text())
+        self.assertFalse((self.ap / "flags" / "push_tries").exists())
+
+    def test_off_holds_the_autopilot_runners_push_too(self):
+        old = self.pushed()
+        self.commit_file("done.py", "v = 2\n")
+        self.ap_sh("push", "off")
+        self.scenario("on_sleep_10.sh", '[ -f "$SANDBOX_AP/flags/push_wait" ] && ' + ANOMALY + "; true")
+        self.run_autopilot(max_phases=1)
+        self.assertEqual((self.pushed(), self.suites()), (old, 0))
+
+    def test_stop_now_is_not_undone_by_the_next_look(self):
+        old = self.pushed()
+        self.commit_file("done.py", "v = 2\n")
+        self.scenario("during_suite.sh", 'touch "$SCEN/in_suite"; exec /bin/sleep 60')
+        look = subprocess.Popen(["bash", str(self.ap / "autopilot.sh"), "_push_look"], env=self.env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(200):
+            if (self.scen / "in_suite").exists():
+                break
+            time.sleep(0.1)
+        self.ap_sh("stop", "now")
+        look.wait(timeout=30)
+        self.scenario("during_suite.sh", "")
+        self.look()
+        self.assertEqual((self.pushed(), self.suites()), (old, 1), self.runner_log())
+
     def test_it_says_when_and_status_says_the_same(self):
         self.assertIn("push: nothing waits", self.says())
         self.commit_file("done.py", "v = 2\n")
@@ -157,6 +227,75 @@ class TheLoop(Looks):
         self.ap_sh("push")
         self.assertEqual(self.runner_log().count("push runner started"), 1)
         self.assertNotIn("push runner NOT RUNNING", self.ap_sh("status").stdout)
+
+
+    def test_a_copy_in_another_worktree_does_not_take_its_place(self):
+        shutil.copy2(SOURCE / "pusher.sh", self.ap / "pusher.sh")
+        toml = self.repo / "harness.toml"             # its settings name another folder, as from a worktree
+        toml.write_text(toml.read_text().replace(f'state = "{self.ap}"', f'state = "{self.root}/live"'))
+        self.git("commit", "-qam", "elsewhere")
+        self.ap_sh("page")
+        self.assertNotIn("push runner started", self.runner_log())
+
+    def test_the_scheduler_brings_it_back(self):
+        asked = []
+        with mock.patch.object(evening, "AP", self.ap), \
+             mock.patch.object(evening, "command", lambda args, limit, cwd=None: asked.append(args[1:]) or (0, "")):
+            evening.keep_pusher()
+            self.assertEqual(asked, [], "an older folder has no push runner")
+            shutil.copy2(SOURCE / "pusher.sh", self.ap / "pusher.sh")
+            evening.keep_pusher()
+        self.assertEqual(asked, [["push"]])
+
+
+class TheProductsOwnWindow(Looks):
+    """StockAgent's real mode: push.check, asked in the clean copy."""
+
+    def setUp(self):
+        super().setUp()
+        toml = self.repo / "harness.toml"
+        text = toml.read_text()
+        toml.write_text(text[: text.index("[push]")] + '[push]\ncheck = ["sh", "window.sh"]\ndocs_alone_from = "04:45"\n'
+                        'hold_story = "OPS-002"\n')
+        (self.repo / "window.sh").write_text('echo "$PWD $*" >> "$SCEN/asked"\n'
+                                             'cat "$SCEN/window_says" 2>/dev/null || echo "push window: open until 05:45"\n'
+                                             'exit "$(cat "$SCEN/window_rc" 2>/dev/null || echo 0)"\n')
+        self.git("add", "harness.toml", "window.sh")
+        self.git("commit", "-qm", "the product's own window")
+
+    def window(self, rc: int, says: str) -> None:
+        (self.scen / "window_rc").write_text(str(rc))
+        (self.scen / "window_says").write_text(says + "\n")
+
+    def test_it_pushes_when_open_and_makes_no_copy_when_closed(self):
+        self.look()
+        self.assertEqual(self.pushed(), self.git("rev-parse", "main"), self.runner_log())
+        self.commit_file("done.py", "v = 2\n")
+        self.window(1, "push window: closed; opens Fri 12:05")
+        made = self.copy.stat().st_ino
+        for _ in range(3):
+            self.look()
+        self.assertEqual((self.suites(), self.copy.stat().st_ino), (1, made))
+        self.assertIn("in the next window (push window: closed; opens Fri 12:05)", self.says())
+        self.window(0, "push window: open until 14:20")
+        self.look()
+        self.assertEqual(self.pushed(), self.git("rev-parse", "main"), self.runner_log())
+
+    def test_a_window_that_closes_during_the_suite_counts_as_a_try(self):
+        old = self.pushed()
+        self.scenario("during_suite.sh", 'echo 1 > "$SCEN/window_rc"')
+        self.look()
+        self.window(0, "push window: open until 14:20")
+        self.look()
+        self.assertEqual((self.pushed(), self.suites()), (old, 1), "no second suite at once")
+
+    def test_a_waiting_push_is_next_in_line_with_only_the_push_runner(self):
+        shutil.copy2(SOURCE / "pusher.sh", self.ap / "pusher.sh")
+        (self.ap / "flags" / "push_held").write_text("")
+        self.assertEqual(self.ap_sh("pushing", "next").returncode, 1, "nobody is there to push")
+        self.window(0, "push window: open until 14:20")
+        subprocess.run(["tmux", "new-session", "-d", "-s", "pusher", "/bin/sleep 60"], env=self.env, check=True)
+        self.assertEqual(self.ap_sh("pushing", "next").returncode, 0)
 
 
 class TheProofHoldsTheBox(Looks):
