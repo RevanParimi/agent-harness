@@ -172,7 +172,7 @@ const base = process.argv[1], out = {}, errors = [];
   out.untask = await text(p, 'h1');
   await click(p, '.dec a.open');
   out.session = at(p);
-  await click(p, '#leave');
+  await click(p, '#detail .dx');
   out.returned = at(p);
   await p.context().close();
 

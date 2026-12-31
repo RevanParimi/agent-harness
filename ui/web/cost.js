@@ -265,7 +265,6 @@ function draw() {
   Shell.away(!!d || !!param('task'));
   Shell.drawNight(d, { ...ways, label: 'Every day', today: d && 'Every day', unit: 'day' });
   Shell.title(['Cost', param('task') && L.cutName(view.titles[param('task')] || param('task')), d && Shell.dateOf(d)].filter(Boolean).join(', '));
-  $('#one').hidden = true;
   if (log.rows.length) filters.draw(view, d ? 'The whole day' : 'Every token'); else filters.hide();
   const grid = el('div', 'grid');
   if (instead) grid.append(instead);

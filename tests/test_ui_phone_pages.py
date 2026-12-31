@@ -194,7 +194,7 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   let p = await open('sessions');
   out.cards = await p.locator('#list .ses').evaluateAll(all => all.slice(0, 8).map(s => {      // from the words of one line to the words of the next
     const words = e => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
-    return words(s.querySelector('h3')).top - Math.max(...[...s.querySelectorAll('.when strong,.sum strong')].map(e => words(e).bottom));
+    return words(s.querySelector('.who')).top - words(s.querySelector('.name')).bottom;
   }));
   await shut(p);
   },
@@ -251,6 +251,7 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   out.slide = {};
   for (const [name, path, box] of [['cost', 'cost', '#days .bars'], ['session', 'sessions?session=big', '#grow .bars'], ['health', 'health', '#peaks .bars'], ['trends', weeks + 'trends', '#per .bars']]) {
     p = await open(path);
+    if (name === 'session') await p.locator('[data-k="part:size"]').click();
     const told = () => p.locator(box.split(' ')[0] + ' .told').first().innerText(), on = () => p.locator(box).evaluate(b => [...b.children].findIndex(x => x.classList.contains('on')));
     const before = await told(), hint = await p.locator(box.split(' ')[0] + ' .slide').isVisible();
     await slide(p, box, .15, .55);
@@ -283,7 +284,9 @@ const base = process.argv[1], weeks = process.argv[2], out = {}, errors = [];
   steps: async () => {
   // the calls of one session: the words over the whole width
   let p = await open('sessions?session=big');
+  await p.locator('[data-k="part:size"]').click();
   out.fill = await p.locator('#fill dl>div').evaluateAll(all => all.filter(d => !/under/.test(d.textContent)).map(d => [parseFloat(d.querySelector('dd span').textContent), d.querySelector('.bar i').getBoundingClientRect().width / d.querySelector('.bar').getBoundingClientRect().width * 100]));
+  await p.locator('[data-k="part:tools"]').click();
   out.steps = await p.locator('#steps li').evaluateAll(all => all.map(li => { const w = li.querySelector('div').getBoundingClientRect(), n = li.querySelector('strong').getBoundingClientRect(), r = document.createRange(), first = li.querySelector('p'); r.selectNodeContents(first); return [w.width / li.getBoundingClientRect().width, n.left - Math.max(...[...r.getClientRects()].map(q => q.right)), Math.abs(n.top - w.top) < 8]; }));
   await shut(p);
   },

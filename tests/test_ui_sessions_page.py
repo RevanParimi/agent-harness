@@ -25,7 +25,7 @@ def log(*sessions, now="2027-03-11T04:00:00Z", read="2027-03-11T03:50:00Z"):
 
 
 def detail(**more):
-    return {**session("p1"), "budget": 200000, "has_session": True, "peak": 383000, "bars": [], "questions": [], "steps": [],
+    return {**session("p1"), "budget": 200000, "has_session": True, "calls": 2, "peak": 383000, "bars": [], "questions": [], "steps": [],
             "filled": [{"key": "read", "tokens": 200000}, {"key": "start", "tokens": 183000}], **more}
 
 
@@ -138,14 +138,65 @@ class Nights(Page):
         self.assertEqual(ways("2027-03-10"), ["2027-03-06", None])
         self.assertEqual(ways("2027-03-06"), [None, "2027-03-10"])
 
+    def rows(self, *sessions, order="late", most=99, chosen=None):
+        got = self.call("days", self.view(log(*sessions), chosen, order=order), order, most)
+        return got, [[g["day"], [[s["id"] for s in r["sessions"]] for r in g["rows"]]] for g in got["days"]]
+
     def test_the_list_is_cut_into_days_that_count_all_their_sessions(self):
-        data = log(session("a"), session("b", start="2027-03-10T13:00:00Z"), session("c", start="2027-03-09T19:00:00Z"),
-                   session("d", start="2027-03-09T10:00:00Z"))                       # c: 00:30 on the 10th
-        view = self.view(data)
-        got = self.call("days", view, "late", 2)
-        self.assertEqual([(g["day"], g["count"], [s["id"] for s in g["sessions"]]) for g in got], [("2027-03-10", 3, ["a", "b"])])
-        self.assertEqual([g["day"] for g in self.call("days", view, "late", 9)], ["2027-03-10", "2027-03-09"])
-        self.assertEqual([g["day"] for g in self.call("days", view, "peak", 9)], [None])
+        day = [session("a", story="WEB-1"), session("b", start="2027-03-10T13:00:00Z", story="WEB-2"), session("c", start="2027-03-09T19:00:00Z", story="WEB-3"),
+               session("d", start="2027-03-09T10:00:00Z", story="WEB-1")]                       # c: 00:30 on the 10th
+        got, rows = self.rows(*day, most=2)
+        self.assertEqual(rows, [["2027-03-10", [["a"], ["b"]]]])
+        self.assertEqual((got["days"][0]["count"], got["days"][0]["tokens"], got["left"], got["older"]), (3, 3000000, 2, 2))
+        self.assertEqual([d for d, _ in self.rows(*day)[1]], ["2027-03-10", "2027-03-09"])
+        self.assertEqual(self.rows(*day, order="peak")[1][0][0], None)
+
+    def test_the_sessions_of_one_task_on_one_day_are_one_row_where_its_newest_stands(self):
+        some = [session("n5", start="2027-03-10T15:00:00Z"), session("chat", start="2027-03-10T14:50:00Z", kind="manual", story=None), session("n4", start="2027-03-10T14:40:00Z"),
+                session("lone", start="2027-03-10T14:30:00Z", story="WEB-9"), session("n3", start="2027-03-10T14:20:00Z"), session("chat2", start="2027-03-10T14:10:00Z", kind="manual", story=None),
+                session("old", start="2027-03-09T14:00:00Z")]
+        got, rows = self.rows(*some)
+        self.assertEqual(rows, [["2027-03-10", [["n5", "n4", "n3"], ["chat"], ["lone"], ["chat2"]]], ["2027-03-09", [["old"]]]])
+        self.assertEqual([r["key"] for r in got["days"][0]["rows"]][0], "2027-03-10 WEB-41")
+        # what is left is counted in rows and in sessions
+        got, _ = self.rows(*some, most=1)
+        self.assertEqual((got["left"], got["older"]), (4, 4))
+
+    def test_the_trials_of_a_day_are_one_row(self):
+        trials = [session(f"t{n}", start=f"2027-03-10T1{n}:00:00Z", kind="bench", story=None, result=None, text=f"Trial {n}", peak=n * 1000) for n in (3, 2, 1)]
+        got, rows = self.rows(*trials, session("a"))
+        self.assertEqual(rows, [["2027-03-10", [["a"], ["t3", "t2", "t1"]]]])
+        self.assertEqual(self.call("group", got["days"][0]["rows"][1]["sessions"]), {"name": "3 bench trials", "says": "", "marks": [], "last": "none", "peak": 3000, "tokens": 3000000})
+
+    def test_nothing_is_folded_where_one_compares_sizes_or_asked_for_one_task(self):
+        some = [session("a"), session("b", start="2027-03-10T13:00:00Z", peak=9)]
+        self.assertEqual(self.rows(*some)[1], [["2027-03-10", [["a", "b"]]]])
+        self.assertEqual(self.rows(*some, order="peak")[1], [[None, [["a"], ["b"]]]])
+        self.assertEqual(self.rows(*some, chosen={"story": "WEB-41"})[1], [["2027-03-10", [["a"], ["b"]]]])
+
+    def test_a_folded_row_says_how_many_how_the_last_ended_and_never_hides_what_went_wrong(self):
+        say = lambda *results, **more: self.call("group", [session(f"s{n}", result=r, **more) for n, r in enumerate(results)])
+        self.assertEqual([say("handed", "done")[k] for k in ("says", "marks", "last")], ["2 sessions, the last handed over", [], "handed"])
+        self.assertEqual(say("done", "failed", "handed", "failed", "back")["marks"], [["failed", "2 failed"], ["back", "1 sent back"]])
+        self.assertEqual([say("you", "done")[k] for k in ("says", "marks")], ["2 sessions", [["you", "1 stopped for you"]]])          # said once
+        self.assertEqual(say("running", "done")["says"], "2 sessions, the last running")
+        self.assertEqual(say(None, None)["says"], "2 sessions")
+        self.assertEqual((say("done", "done", peak=None)["peak"], say("done", "done", tokens=None)["tokens"]), (None, None))
+        self.assertEqual(self.call("group", [session("a", result="you", asks="settled"), session("b")])["marks"], [["", "1 stopped for you, settled"]])
+
+    def test_a_row_says_in_a_few_words_what_it_did(self):
+        line = lambda within=False, titles={"WEB-41": "The menu jumps"}, **more: self.call("line", session("a", **more), titles, within)
+        self.assertEqual(line(step="fresh review"), {"name": "The menu jumps", "says": "WEB-41, fresh review"})
+        self.assertEqual(line(titles={}), {"name": "WEB-41, build", "says": ""})
+        long = "Tested the `built` change: its eleven tests pass, and without it they all fail, as they should do."
+        self.assertEqual(line(True, text=long), {"name": "Tested the built change: its eleven tests pass, and without it…", "says": "Build"})
+        self.assertEqual(line(True, text=None), {"name": "Build", "says": ""})
+        self.assertEqual(line(True, text=None, step=None), {"name": "What it did is not recorded", "says": ""})
+        self.assertEqual(line(kind="manual", story=None, step=None, text="Why is it slow?"), {"name": "Why is it slow?", "says": "Chat"})
+        self.assertEqual(line(kind="manual", story=None, step=None, text=None), {"name": "A chat with no words recorded", "says": "Chat"})
+        self.assertEqual(line(kind="bench", story=None, step=None, text="Trial r1"), {"name": "Trial r1", "says": "Bench trial"})
+        self.assertEqual(line(story=None, step=None, text="It cleaned up."), {"name": "It cleaned up.", "says": "Task not recorded"})
+        self.assertEqual(line(story=None, step=None, text=None, result="running"), {"name": "Running, named when it ends", "says": ""})
 
     def test_the_next_session_is_the_next_one_of_the_list_and_ends_at_its_ends(self):
         data = log(session("a"), session("b", start="2027-03-10T13:00:00Z", model="sonnet"), session("c", start="2027-03-10T12:45:00Z"))
@@ -156,15 +207,64 @@ class Nights(Page):
 
 class One(Page):
     def says(self, **more):
-        return self.call("one", detail(**more))["headline"]
+        return self.call("one", detail(**more))["now"]
 
     def test_the_headline_says_how_big_and_what_filled_it(self):
-        self.assertEqual(self.says(), "WEB-41: this session grew to 383K, 183K past the budget. The files it read filled most of it.")
+        self.assertEqual(self.says(), "This session grew to 383K, 183K past the budget. The files it read filled most of it.")
         self.assertEqual(self.says(filled=[{"key": "command", "tokens": 150000}]),
-                         "WEB-41: this session grew to 383K, 183K past the budget. The output of commands filled the largest part.")
+                         "This session grew to 383K, 183K past the budget. The output of commands filled the largest part.")
         self.assertEqual(self.says(peak=134000, story=None, kind="manual", filled=[]), "This chat stayed within the budget, at 134K.")
-        self.assertEqual(self.says(peak=200400, filled=[]), "WEB-41: this session grew to 200K, just past the budget.")
-        self.assertEqual(self.says(result="running", filled=[]), "WEB-41: this session has grown to 383K, 183K past the budget.")
+        self.assertEqual(self.says(peak=200400, filled=[]), "This session grew to 200K, just past the budget.")
+        self.assertEqual(self.says(result="running", filled=[]), "This session has grown to 383K, 183K past the budget.")
+
+    def screen(self, **more):
+        usual = dict(calls=45, tools=120, failed=3, by_tool=[{"tool": "Bash"}], done_items=["Tested it.", "Wrote it down."], needs_items=[], helpers=[], bars=[{"size": 1}],
+                     questions=[{"by": "runner"}, {"by": "system"}])
+        return self.call("one", detail(**{**usual, **more}))
+
+    def test_a_session_says_at_once_what_it_did_or_what_it_asked(self):
+        self.assertEqual((self.screen()["next"], self.screen()["asks"]), ("Tested it.", False))
+        got = self.screen(result="you", asks="open", needs_items=["Choose one of the two layouts."])
+        self.assertEqual((got["next"], got["asks"]), ("It needs you: Choose one of the two layouts.", True))
+        got = self.screen(result="you", asks="settled", needs_items=["Choose one."])
+        self.assertEqual((got["next"], got["asks"]), ("It needed you, and that is settled: Choose one.", False))
+        self.assertEqual(self.screen(asks="again", needs_items=["Choose one."])["next"], "It needed you, and asked again later: Choose one.")
+        long = " ".join(["word"] * 40)
+        self.assertEqual(len(self.screen(done_items=[long])["next"].split()), 24)
+        self.assertTrue(self.screen(done_items=[long])["next"].endswith("word…"))
+        # of a text of several sentences the first, but not one that only opens a list
+        self.assertEqual(self.screen(done_items=["Ran v2.1 of it. Then more."])["next"], "Ran v2.1 of it.")
+        self.assertEqual(self.screen(done_items=[], last_answer="What I did\n\n- Read `a.py` and more. Then b.")["next"], "Its last answer: Read a.py and more.")
+        self.assertEqual(self.screen(done_items=[], last_answer=None)["next"], "No summary was recorded for this session.")
+        self.assertEqual(self.screen(done_items=[], last_answer=None, result="running")["next"], "It is still running. Its summary comes when it ends.")
+        self.assertEqual(self.screen(kind="manual", done_items=[], last_answer=None)["next"], "")         # its title is its first words
+
+    def test_each_part_of_a_session_says_what_is_in_it_and_an_empty_one_does_not_open(self):
+        rows = lambda **more: {p["id"]: (p["name"], p["says"], p["empty"]) for p in self.screen(**more)["parts"]}
+        got = rows(tokens=9100000, cost_usd=9.5)
+        self.assertEqual(list(got), ["did", "size", "figures", "tools", "asked", "help"])
+        self.assertEqual(got["did"], ("What it did", "2 points", False))
+        self.assertEqual(got["size"], ("How it grew", "45 calls, 383K at the highest", False))
+        self.assertEqual(got["figures"], ("Its figures", "9.1M tokens, 30m", False))
+        self.assertEqual(got["tools"], ("Its tools", "120 calls, 3 failed", False))
+        self.assertEqual(got["asked"], ("What it was told", "1 message", False))
+        self.assertEqual(got["help"], ("Its helpers", "None", True))
+        got = rows(needs_items=["Choose."], helpers=[{"tokens": 4100000}, {"tokens": 1}], questions=[], by_tool=[], tools=0)
+        self.assertEqual([got[k] for k in ("did", "help", "asked", "tools")], [("What it did", "2 points, and what it asked of you", False), ("Its helpers", "2 helpers, 4.1M tokens", False), ("What it was told", "Not recorded", True), ("Its tools", "None used", True)])
+        self.assertEqual(rows(done_items=[], last_answer="Yes.")["did"], ("What it did", "Its last answer", False))
+        self.assertEqual(rows(done_items=[], last_answer=None)["did"][1], "No summary")
+        self.assertEqual(rows(kind="manual", done_items=[], questions=[{"by": "owner"}] * 3)["asked"], ("What you asked", "3 messages", False))
+        got = rows(has_session=False)
+        self.assertEqual([got[k][1:] for k in ("size", "figures", "tools", "asked", "help")], [("Not recorded", True)] * 5)
+
+    def test_a_session_is_named_whole_by_its_task_and_says_who_ran_it(self):
+        got = self.screen(title="The menu jumps", version="5.6", effort="xhigh", account="b")
+        self.assertEqual((got["title"], got["facts"]), ("The menu jumps", "WEB-41 · Build · Opus 5.6 at very high effort · account b · Wed 10 Mar, 19:30 to 20:00"))
+        self.assertEqual(self.screen()["title"], "WEB-41, build")
+        self.assertEqual(self.screen(result="running", end=None)["facts"], "Build · opus · Wed 10 Mar, 19:30, still running".replace("opus", "Opus"))
+        got = self.screen(kind="manual", story=None, step=None, text="Why is it slow? " * 9, end="2027-03-11T01:00:00Z", start="2027-03-10T14:00:00Z")
+        self.assertEqual((got["title"], got["facts"]), ("Why is it slow? Why is it slow? Why is it…", "Opus · Wed 10 Mar, 19:30 to 06:30".replace("to 06:30", "to Thu 11 Mar, 06:30")))
+        self.assertEqual(self.screen(kind="subagent", story=None, step=None, text="Fresh review")["title"], "Fresh review")
 
     def test_the_smallest_parts_are_one_line_and_the_sum_holds(self):
         parts = [("read", 380000), ("own", 2000), ("edit", 600), ("other", 400)]
@@ -173,8 +273,8 @@ class One(Page):
         self.assertEqual(len(self.call("one", detail(filled=[{"key": k, "tokens": n} for k, n in parts[:2]]))["filled"]), 2)
 
     def test_what_was_not_recorded_is_said(self):
-        self.assertEqual(self.says(has_session=False, peak=None), "WEB-41: this session left no record of its size.")
-        self.assertEqual(self.says(peak=None, filled=[]), "WEB-41: this session made no call to a model.")
+        self.assertEqual(self.says(has_session=False, peak=None), "This session left no record of its size.")
+        self.assertEqual(self.says(peak=None, filled=[]), "This session made no call to a model.")
 
     def test_a_bar_is_split_at_the_budget(self):
         got = self.call("one", detail(peak=400000, bars=[{"size": 100000}, {"size": 400000}]))

@@ -60,11 +60,12 @@ const base = process.argv[1], ids = JSON.parse(process.argv[2]), out = {}, error
     const rows = async p => Promise.all([ids.short, ids.long].map(id => p.locator('#page').evaluate((e, id) => [...e.querySelectorAll('.id')].filter(x => x.textContent.includes(id)).length, id)));
     let p = await see('sessions', 'sessions', `[data-k="open:${ids.longRun}"]`);
     got.sessions.rows = await rows(p);
-    if (width > 1000) { await p.locator(`#list .ses:has([data-k="open:${ids.longRun}"])`).hover(); got.sessions.line = await p.locator(`[data-k="open:${ids.longRun}"]`).evaluate(e => [e, e.querySelector('.tt'), e.querySelector('.id')].map(x => getComputedStyle(x).textDecorationLine)); }
-    p = await see('one', 'sessions?session=' + ids.longRun, '#did .whole');
+    if (width > 1000) { await p.locator(`#list .ses:has([data-k="open:${ids.longRun}"])`).hover(); got.sessions.line = await p.locator(`[data-k="open:${ids.longRun}"]`).evaluate(e => getComputedStyle(e.querySelector('.tt')).fontWeight); }
+    p = await see('one', 'sessions?session=' + ids.longRun, '#detail .shead');
     await p.context().close();
-    p = await see('oneShort', 'sessions?session=' + ids.shortRun, 'h1');
-    got.oneShort.whole2 = await p.locator('#did .whole').count();
+    p = await see('oneShort', 'sessions?session=' + ids.shortRun, '#detail .shead');
+    got.oneShort.now = await text(p, '#detail .snow');
+    got.oneShort.whole2 = await text(p, '#detail h2'); await p.locator('[data-k="part:did"]').click();
     got.oneShort.same = await text(p, '[data-k=same]');
     await p.locator('[data-k=same]').click(); await ready(p);
     got.listed = { h1: await text(p, 'h1'), sub: await text(p, '#sub') };
@@ -168,12 +169,10 @@ class Titles(unittest.TestCase):
 
     def test_one_session_is_named_and_a_long_title_stands_whole_in_it(self):
         for got in self.each():
-            self.assertRegex(got["one"]["h1"], "^“The words that let an announcement change the menu are read …”: this session ")
-            self.assertEqual(got["one"]["row"], [LONG, self.ids["long"], True])
-            self.assertTrue(got["one"]["sub"].startswith(self.ids["long"] + " · "), got["one"]["sub"])
-            self.assertRegex(got["oneShort"]["h1"], f"^“{SHORT}”: this session ")
-            self.assertEqual("filled" in got["oneShort"]["h1"], self.width == "1440")
-            self.assertEqual((got["oneShort"]["whole2"], got["oneShort"]["title"]), (0, "Harness · " + SHORT))
+            self.assertIn(LONG, got["one"]["row"][0])
+            self.assertIn(self.ids["long"] + " · ", got["one"]["row"][0])
+            self.assertRegex(got["oneShort"]["now"], "^This session (grew|stayed)")
+            self.assertEqual((got["oneShort"]["whole2"], got["oneShort"]["title"]), (SHORT, "Harness · " + SHORT))
             self.assertRegex(got["oneShort"]["same"], r"^See all \d+ sessions of this task$")
 
     def test_a_task_chosen_is_named_in_the_headline_and_on_a_phone_in_the_filter(self):
@@ -199,7 +198,7 @@ class Titles(unittest.TestCase):
         self.assertEqual(columns, 1)
 
     def test_the_line_under_a_pointed_name_is_under_the_title_alone(self):
-        self.assertEqual(self.got["sizes"]["1440"]["sessions"]["line"], ["none", "underline", "none"])
+        self.assertEqual(self.got["sizes"]["1440"]["sessions"]["line"], "500")
 
     def test_the_pages_raised_no_error(self):
         self.assertEqual(self.got["errors"], [])

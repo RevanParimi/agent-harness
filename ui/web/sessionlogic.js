@@ -4,6 +4,7 @@
   'use strict';
   const L = typeof module !== 'undefined' && module.exports ? require('./logic.js') : root.Logic;
   const { dur, cutName, quoted } = L;
+  const FEW = 11, FIRST = 24;             // words of what it did: on a row, and at once on its own screen
   const HOUR = 3600000, DAY = 24 * HOUR;
   const GROUPS = ['work', 'result', 'model', 'kind', 'size', 'when'];
   // how high the context went; the budget (200K) lies between two of them
@@ -109,7 +110,7 @@
     const total = sessions.reduce((a, s) => a + (s.tokens || 0), 0);
     const nights = [...new Set(every.map(s => nightOf(s.start)).filter(Boolean))].sort();
     const v = {
-      night: night || null, all, sessions, titles, facets, filtered: f.on, narrowed: false, over, tokens: total,
+      night: night || null, all, sessions, titles, facets, alone: !!f.story, filtered: f.on, narrowed: false, over, tokens: total,
       // from "every night" the arrow leads to the newest one
       earlier: (night ? nights.filter(n => n < night) : nights).pop() || null,
       later: night ? nights.find(n => n > night) || null : null,
@@ -131,20 +132,66 @@
     return v;
   }
 
-  /* the first `most` of them by the day they began; in another order there is one group with no day */
+  /* a text without its marks, cut at a word */
+  const plain = text => (text || '').replace(/`|\*\*/g, '').replace(/\s+/g, ' ').trim();
+  function few(text, most) {
+    const words = plain(text).split(' ');
+    return words.length <= most ? words.join(' ') : words.slice(0, most).join(' ').replace(/[\s,;:.]+$/, '') + '…';
+  }
+  /* its first sentence, or the beginning of a long one; a heading of a line of its own is none */
+  function first(text, most) {
+    const own = (text || '').split('\n').map(l => l.replace(/^\s*(?:[-*•]|\d+\.)\s+/, '').trim()), at = own.findIndex(l => /[.!?:]$|\s\S+\s\S+\s\S+\s/.test(l)), line = plain(own[Math.max(0, at)]);
+    const m = line.match(/^.*?[.!?](?=\s+[A-Z“"'\d(]|$)/);
+    return few(m ? m[0] : line, most);
+  }
+  const cap = text => text ? text[0].toUpperCase() + text.slice(1) : '';
+  const UNNAMED = { manual: 'A chat with no words recorded', bench: 'A trial with no name in the log', subagent: 'A helper' }, KIND = { manual: 'Chat', bench: 'Bench trial', subagent: 'Helper' };
+  const called = s => s.story ? s.step ? `${s.story}, ${s.step}` : s.story : KIND[s.kind] ? s.text || UNNAMED[s.kind] : s.result === 'running' ? 'Running, named when it ends' : 'Task not recorded';
+
+  /* a session's row: its name and a quieter line. `within`: its task is named above it, so the row says what it did */
+  function line(s, titles, within) {
+    const title = s.story && (titles || {})[s.story];
+    if (within && !KIND[s.kind]) return s.text ? { name: few(s.text, FEW), says: cap(s.step) } : { name: cap(s.step) || 'What it did is not recorded', says: '' };
+    if (title) return { name: title, says: called(s) };
+    if (KIND[s.kind] && !s.story) return { name: few(called(s), FEW), says: KIND[s.kind] };
+    if (!s.story && s.text) return { name: few(s.text, FEW), says: called(s) };
+    return { name: called(s), says: '' };
+  }
+
+  const LAST = { done: 'completed', handed: 'handed over', running: 'running' };
+  /* what a folded row says of its sessions, the newest first: how many, how the last ended, and each kind of end that is not a good one */
+  function group(sessions) {
+    const last = sessions[0].result || 'none', of = r => sessions.filter(s => s.result === r), marks = [], n = sessions.length;
+    const you = of('you'), open = you.filter(s => !s.asks || s.asks === 'open').length, over = you.length - open;
+    if (open) marks.push(['you', `${open} stopped for you`]);
+    if (of('failed').length) marks.push(['failed', `${of('failed').length} failed`]);
+    if (of('back').length) marks.push(['back', `${of('back').length} sent back`]);
+    if (over) marks.push(['', `${over} stopped for you, settled`]);
+    const trials = sessions[0].kind === 'bench', most = key => sessions.reduce((a, s) => s[key] == null ? a : Math.max(a || 0, s[key]), null);
+    return { name: trials ? some(n, 'bench trial') : null, says: trials ? '' : some(n, 'session') + (LAST[last] ? `, the last ${LAST[last]}` : ''), marks, last, peak: most('peak'),
+      tokens: sessions.reduce((a, s) => s.tokens == null ? a : (a || 0) + s.tokens, null) };
+  }
+
+  /* The list: the first `most` rows by the day they began; in another order there is one part with no day. A day's sessions of one task are one row, where its newest
+     stands, and so are its bench trials; not where sizes are compared, nor of one task alone. `left` rows and `older` sessions are not shown. */
   function days(v, order, most) {
-    const shown = v.sessions.slice(0, most);
-    if (order !== 'late') return [{ day: null, sessions: shown }];
-    const out = [];
-    for (const s of shown) {
-      const day = dayOf(s.start);
-      if (!out.length || out[out.length - 1].day !== day) {
-        const whole = v.sessions.filter(x => dayOf(x.start) === day);
-        out.push({ day, count: whole.length, tokens: whole.reduce((a, x) => a + (x.tokens || 0), 0), sessions: [] });
-      }
-      out[out.length - 1].sessions.push(s);
+    const out = [], late = order === 'late';
+    let rows = 0, shown = 0;
+    for (const s of v.sessions) {
+      const day = late ? dayOf(s.start) : null;
+      let part = out[out.length - 1];
+      if (!part || part.day !== day) out.push(part = { day, count: 0, tokens: 0, rows: [] });
+      part.count++;
+      part.tokens += s.tokens || 0;
+      const key = late && !v.alone && (s.kind === 'bench' ? 'trials' : s.story), there = key && part.rows.find(r => r.key === `${day} ${key}`);
+      if (there) { there.sessions.push(s); continue; }
+      part.rows.push({ key: key ? `${day} ${key}` : s.id, sessions: [s], n: rows++ });
     }
-    return out;
+    for (const part of out) {
+      part.rows = part.rows.filter(r => r.n < most);
+      for (const r of part.rows) { delete r.n; shown += r.sessions.length; }
+    }
+    return { days: out.filter(p => p.rows.length), left: Math.max(0, rows - most), older: v.sessions.length - shown };
   }
 
   /* the session before (-1) or after (1) in time, among those of the list; null at its ends */
@@ -165,19 +212,52 @@
   };
   const SELF = { phase: 'This session', manual: 'This chat', bench: 'This trial', subagent: 'This helper' };
 
-  /* the figures are this session's, not its task's: another session of the same task can have gone past the budget. `short`: without what filled it */
-  function sentence(d, short) {
+  /* how big it grew, and why: this session's figures, not its task's, as another of the same task can have gone past the budget */
+  function sentence(d) {
     const self = SELF[d.kind] || SELF.phase, budget = d.budget;
-    const who = d.story ? `${quoted({ [d.story]: d.title }, d.story)}: ${self[0].toLowerCase()}${self.slice(1)}` : self;
-    if (!d.has_session) return `${who} left no record of its size.`;
-    if (d.peak == null) return `${who} made no call to a model.`;
+    if (!d.has_session) return `${self} left no record of its size.`;
+    if (d.peak == null) return `${self} made no call to a model.`;
     const going = d.result === 'running', over = d.peak - budget;
     const size = tokens(d.peak);
     const grew = over > 0 ? `${going ? 'has grown' : 'grew'} to ${size}, ${over < 1000 ? 'just' : tokens(over)} past the budget`
       : `${going ? 'is within' : 'stayed within'} the budget, at ${size}`;
     const top = d.filled[0], share = top ? top.tokens / d.peak : 0;
-    const by = top && !short ? ` ${FILL[top.key][1]} ${share > .5 ? 'filled most of it' : 'filled the largest part'}.` : '';
-    return `${who} ${grew}.${by}`;
+    const by = top ? ` ${FILL[top.key][1]} ${share > .5 ? 'filled most of it' : 'filled the largest part'}.` : '';
+    return `${self} ${grew}.${by}`;
+  }
+
+  const ASKED = { open: 'It needs you', settled: 'It needed you, and that is settled', again: 'It needed you, and asked again later' };
+  /* the one thing to know beside its size: what it asked of the owner, else what it did */
+  function next(d) {
+    const needs = d.needs_items || [], did = d.done_items || [];
+    if (needs.length) return `${ASKED[d.asks] || 'It needed you'}: ${first(needs[0], FIRST - 4)}`;
+    if (did.length) return first(did[0], FIRST);
+    if (KIND[d.kind]) return '';
+    if (d.last_answer) return `Its last answer: ${first(d.last_answer, FIRST - 3)}`;
+    return d.result === 'running' ? 'It is still running. Its summary comes when it ends.' : 'No summary was recorded for this session.';
+  }
+
+  const EFFORT = { xhigh: 'very high' };
+  const dayName = text => local(text).toUTCString().slice(0, 11).replace(',', '').replace(' 0', ' ');
+  function facts(d) {
+    const hour = text => local(text).toISOString().slice(11, 16), model = d.model && cap(d.model) + (d.version ? ' ' + d.version : '') + (d.effort ? ` at ${EFFORT[d.effort] || d.effort} effort` : '');
+    const until = d.result === 'running' ? ', still running' : d.end ? ' to ' + (dayOf(d.end) === dayOf(d.start) ? '' : dayName(d.end) + ', ') + hour(d.end) : '';
+    return [d.title && d.story, cap(d.step), model, d.account && `account ${d.account}`, `${dayName(d.start)}, ${hour(d.start)}${until}`].filter(Boolean).join(' · ');
+  }
+
+  /* the rows of its screen: the name of each part, and in a few words what is in it. `empty`: there is nothing to open */
+  function sections(d) {
+    const row = (id, name, says, empty) => ({ id, name, says, empty: !!empty }), points = (d.done_items || []).length, needs = (d.needs_items || []).length, told = (d.questions || []).filter(q => q.by !== 'system').length;
+    const DID = { manual: ['What it began with', 'Your first words'], bench: ['What it was', 'A trial of a model'], subagent: ['What it was asked to do', 'And the session that started it'] }[d.kind];
+    const did = DID ? row('did', ...DID) : row('did', d.result === 'running' ? 'What it did so far' : 'What it did', (points ? some(points, 'point') : d.last_answer ? 'Its last answer' : 'No summary') + (needs ? ', and what it asked of you' : ''));
+    const lost = !d.has_session, no = (id, name) => row(id, name, 'Not recorded', true), asked = d.kind === 'manual' ? 'What you asked' : 'What it was told', helpers = d.helpers || [], m = minutes(d);
+    if (lost) return [did, no('size', 'How it grew'), no('figures', 'Its figures'), no('tools', 'Its tools'), no('asked', asked), no('help', 'Its helpers')];
+    return [did,
+      (d.bars || []).length ? row('size', 'How it grew', `${some(d.calls, 'call')}, ${tokens(d.peak || 0)} at the highest`) : no('size', 'How it grew'),
+      row('figures', 'Its figures', [d.tokens == null ? 'tokens not recorded' : tokens(d.tokens) + ' tokens', m == null ? '' : long(m)].filter(Boolean).join(', ')),
+      (d.by_tool || []).length ? row('tools', 'Its tools', `${some(d.tools || 0, 'call')}${d.failed ? `, ${d.failed} failed` : ''}`) : row('tools', 'Its tools', 'None used', true),
+      (d.questions || []).length ? row('asked', asked, told ? some(told, 'message') : 'Only notes of the system') : no('asked', asked),
+      helpers.length ? row('help', 'Its helpers', `${some(helpers.length, 'helper')}, ${tokens(helpers.reduce((a, h) => a + (h.tokens || 0), 0))} tokens`) : row('help', 'Its helpers', 'None', true)];
   }
 
   /* What one bar of the growth holds, in words: how high, how much came in, and what brought the most of it. */
@@ -209,10 +289,10 @@
     return [...all.filter(f => f.share >= .01), { key: 'rest', name: `${small.length} smaller parts`, tokens, share: tokens / d.peak }];
   }
 
-  function one(d, short) {
+  function one(d) {
     const m = minutes(d), max = Math.max(d.peak || 0, d.budget);
     return {
-      headline: sentence(d, short), minutes: m, size: m == null ? null : long(m),
+      title: d.title || few(called(d), FEW), facts: facts(d), now: sentence(d), next: next(d), asks: d.asks === 'open' && !!(d.needs_items || []).length, parts: sections(d), minutes: m, size: m == null ? null : long(m),
       over: d.peak == null ? null : d.peak - d.budget,
       top: max * 1.06,
       filled: parts(d),
@@ -236,7 +316,7 @@
     return path ? [s.target.slice(s.target.lastIndexOf('/') + 1), s.target.slice(0, s.target.lastIndexOf('/'))] : [s.target || s.tool, null];
   }
 
-  const api = { cutName, quoted, wordsIn, about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
+  const api = { cutName, quoted, wordsIn, line, group, called, about, moment, told, toolLine, view, days, beside, one, steps, tokens, nightOf, dayOf, date, long, sizeOf, FAILED, NO_TASK };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.SessionLogic = api;
 })(this);

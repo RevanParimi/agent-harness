@@ -146,8 +146,8 @@ function hold() {
 function place() {
   const phone = PHONE.matches;
   if (layer && layer.name !== 'own') layer.shut();
-  if (phone) { $('#dock').prepend($('#night'), $('#one')); $('#foot').prepend($('#stale')); }
-  else { $('#when').append($('#night'), $('#one')); $('#bar').before($('#stale')); }
+  if (phone) { $('#dock').prepend($('#night')); $('#foot').prepend($('#stale')); }
+  else { $('#when').append($('#night')); $('#bar').before($('#stale')); }
   filters.place(phone);
   hold();
 }

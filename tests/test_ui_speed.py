@@ -425,6 +425,11 @@ class First(unittest.TestCase):
         for entry in decisions.decisions_data(self.path, now=self.now, first=True)["entries"]:
             self.assertNotIn(night.LATER, (entry["asks"] or {"items": []})["items"])                # no question waits
 
+    def test_a_chat_is_named_by_its_words_so_they_come_with_the_first_answer(self):
+        rows = sessionlist.list_data(self.path, now=self.now, first=True)["sessions"]
+        self.assertEqual([(r["id"], r["text"]) for r in rows[-1:]], [("chat", "Which colour is it?")])          # the oldest of 91
+        self.assertEqual({r["text"] for r in rows[60:-1]}, {night.LATER})
+
     def test_a_short_log_is_whole_at_once_and_nothing_new_stays_nothing_new(self):
         for read in (sessionlist.list_data, decisions.decisions_data, cost.cost_data):
             seen = read(self.path)["collected_at"]
@@ -622,7 +627,7 @@ const base = process.argv[1], out = {}, errors = [];
 
   // 6. the first answer lacks long words: they come by themselves, the page stays where it is, and what was searched for meanwhile is found
   out.words = {};
-  for (const [at, rows, field, item] of [['sessions', 'sessions', 'text', '.note'], ['decisions', 'entries', 'took', '.points li'], ['cost', 'sessions', 'text', '.grid'], ['trends', 'sessions', 'text', '.grid']]) {
+  for (const [at, rows, field, item] of [['sessions', 'sessions', 'text', '#list .inside .name'], ['decisions', 'entries', 'took', '.points li'], ['cost', 'sessions', 'text', '.grid'], ['trends', 'sessions', 'text', '.grid']]) {
     let whole = null, lost = at === 'decisions';
     p = await open(at, p => p.route(/\.json(\?|$)/, async r => {
       const url = r.request().url();
@@ -636,6 +641,7 @@ const base = process.argv[1], out = {}, errors = [];
       if (whole === null) await new Promise(done => { whole = done; });
       if (lost) { lost = false; await r.abort(); } else await r.continue();
     }));
+    if (at === 'sessions') await p.locator('#list .grp').first().click();          // what they did stands in an opened row
     const words = () => p.locator(item).first().innerText().catch(() => '');
     await p.evaluate(() => scrollTo(0, 120));
     const before = [await head(p), await words(), await p.evaluate(() => scrollY)];
@@ -722,7 +728,8 @@ const base = process.argv[1], out = {}, errors = [];
   out.dropped = p.dropped.filter(a => /sessions/.test(a));
   state.done = true;
   await p.evaluate(() => Shell.go('sessions')); await ready(p); await p.waitForTimeout(500);
-  out.after_drop = [await said(p), await p.locator('.note').first().innerText()];
+  if (!await p.locator('#list .inside').count()) await p.locator('#list .grp').first().click();
+  out.after_drop = [await said(p), await p.locator('#list .inside .name').first().innerText()];
   await p.close();
 
   // 9. looked for before the words are here: no count; then the right one; and if they do not come, that is said

@@ -172,8 +172,8 @@ const base = process.argv[1], out = {}, errors = [];
   out.first = await p.locator('#most .name').evaluateAll(all => all.map(e => e.innerText).find(t => t.includes('slow')));
   out.models = await p.locator('#most .part', { hasText: 'WEB-1, review' }).innerText();
   await click(p, '#most .part');
-  out.opened = [at(p), await text(p, '#leave')];
-  await click(p, '#leave');
+  out.opened = [at(p), await text(p, '#detail .dx')];
+  await click(p, '#detail .dx');
   out.asLeft = [at(p), await see(p, '#most .part'), await p.locator('[data-k="List:sessions"]').getAttribute('aria-pressed')];
   await p.context().close();
 

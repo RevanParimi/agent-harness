@@ -21,7 +21,7 @@ const watch = () => {
   const look = () => {
     const page = document.querySelector('#page');
     const head = document.querySelector('h1'), done = !!page && page.getAttribute('aria-busy') === 'false';
-    const useful = done || (page && page.innerText.length > 40 && head && !/…$/.test(head.textContent) && !document.querySelector('.was'));
+    const useful = done || !!document.querySelector('#detail .snow') || (page && page.innerText.length > 40 && head && !/…$/.test(head.textContent) && !document.querySelector('.was'));
     if (useful && !asked) { asked = true; requestAnimationFrame(() => setTimeout(() => { seen.useful = performance.now(); }, 0)); }       // drawn, not only written
     if (done) requestAnimationFrame(() => setTimeout(() => { seen.done = performance.now(); }, 0)); else requestAnimationFrame(look);
   };

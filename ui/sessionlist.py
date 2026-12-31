@@ -185,7 +185,13 @@ def read_list(path: Path, now: datetime) -> tuple[str | None, list[dict]]:
         return collected, rows_of(db, now, collected)
 
 
-AT_ONCE = 60          # so many of the newest are sent with their words at first; the list shows 30
+AT_ONCE = 60          # so many of the newest are sent with their words at first; the list shows 14 rows, and the sessions of one task are one of them
+
+
+def named_by_words(row: dict) -> bool:
+    """A chat, or a phase whose task is not recorded: its row in the list has no other name than its words. They can lie past the first 60 and still be in sight."""
+    return not row["story"] and row["kind"] != "bench"
+
 
 
 def list_data(path: Path = night.DB, seen: str | None = None, now: datetime | None = None, first: bool = False) -> dict:
@@ -193,7 +199,7 @@ def list_data(path: Path = night.DB, seen: str | None = None, now: datetime | No
     now = now or datetime.now(timezone.utc)
     collected, rows = night.kept(path, "sessions " + night.night_of(now), lambda: read_list(path, now))
     head = {"now": stamp(now), "collected_at": collected, "tonight": night.night_of(now), "budget": BUDGET}
-    return {**head, "same": True} if seen and seen == collected else {**head, **({"brief": True, "sessions": [*rows[:AT_ONCE], *({**r, "text": r["text"] and night.LATER} for r in rows[AT_ONCE:])]} if first and len(rows) > AT_ONCE else {"sessions": rows})}
+    return {**head, "same": True} if seen and seen == collected else {**head, **({"brief": True, "sessions": [*rows[:AT_ONCE], *(r if named_by_words(r) else {**r, "text": r["text"] and night.LATER} for r in rows[AT_ONCE:])]} if first and len(rows) > AT_ONCE else {"sessions": rows})}
 
 
 # ---------- one session ----------

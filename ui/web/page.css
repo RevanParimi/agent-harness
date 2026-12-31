@@ -50,7 +50,6 @@ h1:focus{outline:none}
 #out button{min-height:40px;margin:-9px 0;padding:0 2px;color:var(--ink);text-decoration:underline;text-underline-offset:4px;font-size:16px}
 .id{font-size:max(13px,.84em);font-weight:400;color:var(--ink2);overflow-wrap:anywhere}
 .id .nb{white-space:nowrap}
-#did .whole{font-size:16px;font-weight:500;line-height:1.35;margin-top:10px}
 #names{display:flex;flex-wrap:wrap;column-gap:22px;font-size:15px;margin:2px 0 -8px}
 #names .nn{white-space:nowrap}
 #names .nn .id{margin-left:7px;display:inline-block}
@@ -195,11 +194,6 @@ h2,h3{font-size:16px;font-weight:500}
 .none{grid-column:1/-1;padding:40px 20px;text-align:center;color:var(--ink2);font-size:16px}
 
 /* ---------- Sessions ---------- */
-#one{display:flex;gap:6px;align-items:center}
-#one button{height:42px;min-width:42px;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:center;font-size:19px;line-height:1}
-#leave{padding:0 16px;font-size:15px!important;font-weight:500}
-#one button:disabled{opacity:.3;cursor:default}
-#one button:not(:disabled):hover{background:#F3F0FB}
 .past{background:#D2334C!important}
 
 #list{grid-column:span 8;min-width:0}
@@ -219,30 +213,30 @@ h2,h3{font-size:16px;font-weight:500}
 .dayhead{display:flex;gap:4px 12px;align-items:baseline;flex-wrap:wrap;padding:8px 0 6px}
 .dayhead strong{font-weight:500;font-size:16px}
 #list>.all{width:100%;margin-top:14px}
-.ses,.sesh{position:relative;display:grid;grid-template-columns:58px minmax(0,1fr) 128px 124px;gap:3px 14px;align-items:start;padding:13px 14px 13px 22px;border-top:1px solid var(--line)}
-.day .ses:last-child{border-bottom:1px solid var(--line)}
-.ses::before{content:'';position:absolute;left:8px;top:14px;bottom:14px;width:4px;border-radius:2px;background:var(--c)}
-.ses>*{min-width:0}
-.ses strong{font-weight:500}
-.ses h3{grid-column:2;grid-row:1;font-size:16px;line-height:1.3}
-.ses .open{color:inherit;text-decoration:none;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
-.ses .open:has(.id){display:inline}      /* a task's title is short enough to stand whole, and its id is never cut off */
-.ses:hover .open:not(:has(.id)),.ses:hover .open .tt{text-decoration:underline;text-underline-offset:3px}
-.ses .who,.ses .note{grid-column:2;color:var(--ink2);font-size:14px;line-height:1.35}
-.ses .who{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:2px}
-.ses .note{grid-column:2/-1}             /* under the bar and the figures, whose rows end above it */
-.ses .when,.ses .sum{grid-row:1/span 2;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums;line-height:1.35}
-.when strong,.sum strong{display:block;color:var(--ink);font-size:15px}
-.ses .when{grid-column:1}
-.when strong{white-space:nowrap}
-.dated :is(.ses,.sesh){grid-template-columns:104px minmax(0,1fr) 128px 124px}
-:is(.ses,.sesh) .sum{grid-column:4;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:0 10px;text-align:right;width:auto;min-height:0;margin:0;padding:0;background:none;align-items:baseline}      /* Proof has a .sum too */
-.ses .sum .w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.sesh{border:0;padding-top:8px;padding-bottom:0;font-size:13px;color:var(--ink2)}
-.sesh .size,.sesh .sum{grid-row:1;display:grid;min-height:0;font-size:13px}
-.sesh .sum strong{font-size:13px;font-weight:400;color:inherit}
-.sesh .size{display:block;grid-column:3;text-align:right}
-.ses .size{grid-column:3;grid-row:1/span 2;display:flex;gap:10px;align-items:center;font-size:15px;font-variant-numeric:tabular-nums;min-height:20px}
+/* one line a session, or a day's sessions of one task: when, what, how it ended, how big */
+.ses{position:relative;display:grid;grid-template-columns:52px minmax(0,1fr) 150px;gap:1px 14px;align-items:center;width:100%;padding:10px 34px 10px 22px;border-top:1px solid var(--line);color:inherit;text-decoration:none;text-align:left;line-height:1.35;min-height:62px;overflow-wrap:anywhere}
+.day:last-of-type>:last-child{border-bottom:1px solid var(--line)}
+.ses::before{content:'';position:absolute;left:8px;top:12px;bottom:12px;width:4px;border-radius:2px;background:var(--c)}
+.ses::after{content:'›';position:absolute;right:12px;top:50%;font-size:22px;line-height:1;transform:translateY(-55%);color:var(--ink2)}
+.ses[aria-expanded=true]::after{transform:translateY(-50%) rotate(90deg)}
+.ses:hover{background:#F8F6FD}
+.ses .when{grid-column:1;grid-row:1;align-self:start;padding-top:1px;font-size:14px;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ses .name{grid-column:2;grid-row:1;font-size:16px;font-weight:500}
+.ses .who{grid-column:2;font-size:14px;color:var(--ink2)}
+.ses .who:empty{display:none}
+.ses .who .id{font-size:inherit}
+.ses .size{grid-column:3;grid-row:1/span 2;display:flex;gap:10px;align-items:center;justify-content:flex-end;font-size:15px;font-variant-numeric:tabular-nums}
+.ses .size strong{font-weight:500}
+.ses .size .over{color:#8E1A30}
+.dated .ses{grid-template-columns:104px minmax(0,1fr) 150px}
+.inside{padding-left:26px;background:#FAF9FD;border-top:1px solid var(--line)}
+.inside .ses{min-height:52px;padding-block:8px}
+.inside .ses:first-child{border-top:0}
+.inside .ses .name{font-size:15px;font-weight:400}
+.inside>.rest{margin:4px 0 8px 22px}
+.sesh{font-size:13px;color:var(--ink2);text-align:right;padding:8px 34px 0 0}
+.sesh+.day{margin-top:-14px!important}
+#sizes>.srow{width:100%;margin:0}
 .size strong{min-width:44px;text-align:right}
 .lvl{position:relative;flex:1;display:flex;height:10px;border-radius:5px;background:#F1EEF8}
 .lvl i{background:var(--violet);border-radius:5px}
@@ -251,13 +245,13 @@ h2,h3{font-size:16px;font-weight:500}
 .lvl.longer i.past{border-radius:0;border-right:3px solid #fff;box-shadow:4px 0 0 #D2334C}
 .lvl b{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--ink);opacity:.55}
 
-/* one session in full */
-.pair{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:18px;align-items:start}
+/* one session's parts, on its own screen */
 .pile{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
-.pile>.p{padding:18px 20px}
+.pile>.p{padding:0;border:0;border-radius:0}
+#detail .pile h2{font-size:18px;line-height:1.3;letter-spacing:0;margin:0}
 .pile .r{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:14px;color:var(--ink2)}
 .pile h2~.mut{margin-top:3px;line-height:1.4}
-#did h2{margin-top:14px}
+#detail #did h2{margin-top:14px}
 #did h2.open-ask{display:inline-block;padding:3px 9px;border-radius:6px;background:#FFE08A;color:#3B2B00}
 .said{margin-top:6px;font-size:18px;line-height:1.4;overflow-wrap:anywhere}
 .points{padding-left:18px;margin-top:6px;line-height:1.45;font-size:16px;overflow-wrap:anywhere}
@@ -1051,7 +1045,7 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   h1:not(.bare){min-height:0}
 }
 /* beside the menu there is no room for a figure and its chart, two in a row */
-@media(max-width:920px){.four,.nogap .four{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,#for,.sides{grid-column:1/-1}.ses,.sesh{grid-template-columns:62px minmax(0,1fr) 128px 116px;column-gap:12px}.dated :is(.ses,.sesh){grid-template-columns:100px minmax(0,1fr) 112px 116px}}
+@media(max-width:920px){.four,.nogap .four{grid-template-columns:repeat(2,minmax(0,1fr))}.tile,#for,.sides{grid-column:1/-1}.ses{grid-template-columns:52px minmax(0,1fr) 120px}}
 /* a tablet held upright: the menu is a narrow rail, and the page has the width */
 @media (min-width:761px) and (max-width:920px) and (min-height:501px){
   #app{grid-template-columns:96px minmax(0,1fr);width:auto;margin:24px 24px 0;min-height:calc(100vh - 24px)}
@@ -1169,22 +1163,20 @@ h2+.ev,h2+.pu,h2+.pz{border-top:0}
   .dn{width:46px;height:46px}
   .dall{align-self:flex-start}
 
-  #one{flex:1}
-  #one button{height:46px;min-width:46px}
-  #leave{margin-right:auto}
   .pile{gap:12px}
-  .pile>.p{padding:16px 16px 14px}
-  #sizes{padding:14px 14px 8px}
+  #sizes{padding:0 14px}
+  #sizes:has(.cols){padding-bottom:8px}
   .pole{height:84px}
   /* a session as a card: when and how much, what, how big */
-  .ses,.dated .ses{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:14px 2px 14px 16px}
+  .ses,.dated .ses{grid-template-columns:auto minmax(0,1fr) auto;gap:1px 8px;padding:9px 24px 9px 14px;min-height:56px}
   .ses::before{left:2px}
-  .ses .when,.ses .sum{grid-row:1;display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
-  .sesh{display:none}
-  .ses .sum .w{position:static;width:auto;height:auto;clip-path:none}
-  .ses .sum{grid-column:2;text-align:right;width:auto;min-height:0;margin:0;padding:0;background:none}      /* Proof has a .sum too */
-  .ses h3,.ses .who,.ses .note,.ses .size{grid-column:1/-1;grid-row:auto}
-  .ses .size{margin-top:3px}
+  .ses::after{right:4px}
+  .ses .name{grid-column:1/3}
+  .ses .when{grid-row:2;align-self:auto;padding:0}
+  .ses .size{grid-row:1;align-self:start}
+  .ses .lvl{display:none}
+  .inside{padding-left:12px}
+  .sesh{padding-right:24px}
   .plot{height:190px}
   #days .plot{flex:none;min-height:0}
   #days,#kinds,#made,#for,#models,#accounts,#most,.sides{grid-column:1/-1}

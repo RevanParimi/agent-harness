@@ -1,37 +1,39 @@
-/* The Sessions page: every session with the shared filter, and one of them in full at an address of its own
-   (?session=…). It draws what sessionlogic.js worked out from sessions.json and session.json.
+/* The Sessions page: every session, one line each, a day's sessions of one task folded into one row; and one of them on a screen of its own at an address
+   of its own (?session=…). It draws what sessionlogic.js worked out from sessions.json and session.json.
    Everything from the log is put on the page as text, never as HTML. */
 (function () {
 'use strict';
 const L = SessionLogic;
-const { $, el, button, badge, tip, money, count, ist, RESULT, colour, nameOf, paint, nameFor, called, named, keyed } = Parts;
+const { $, el, button, tip, money, count, ist, RESULT, nameOf, paint, keyed } = Parts;
 const { filters } = Shell, { filter } = filters;
-const PAGE = 30, FEW = 3, ROWS = 6, STEPS = 6, TALK = 6;       // shown before "more": sessions, points, tools, calls, questions
-const WIDE = matchMedia('(min-width:1121px)');
-const EFFORT = { xhigh: 'very high' };
+const PAGE = 14, MOST = 12, FEW = 3, ROWS = 6, STEPS = 6, TALK = 6;       // shown before "more": rows, sessions of a folded one, points, tools, calls, questions
 const KEEP = 12;                           // sessions read since the app was opened, in memory only
 
-const chosen = { order: 'late', shown: PAGE };                 // of the list; Back brings it again
-let one = {};                              // what is unfolded in the session on screen
-let log = null, view = null, data = null;  // the list as read, as filtered, and the session on screen
+const chosen = { order: 'late', shown: PAGE, unfolded: [], whole: [], sizes: false };       // of the list: `unfolded` the rows that are open, `whole` those with all of theirs. Back brings it again
+let reading = null;                        // the session on screen: { id, from, under, part, parts, data or error }; `under` what lay open before it
+let one = {}, data = null;                 // of that session: what is unfolded in its parts, and what was read
+let log = null, view = null;               // the list as read, and as filtered
 let reads = 0, ways = {}, lastRead = '';
-const kept = new Map();
-let wide = WIDE.matches;
+const known = new Map();
 let listNight = null;                      // the night the list was last on
 
 const param = name => new URLSearchParams(location.search).get(name);
-const night = () => { const n = param('night'); return n && /^\d{4}-\d\d-\d\d$/.test(n) && !Number.isNaN(Date.parse(n)) ? n : null; };
+/* while a session is open its address is there, and the list behind it is on the night it was on */
+const night = () => { const n = param('session') ? listNight : param('night'); return n && /^\d{4}-\d\d-\d\d$/.test(n) && !Number.isNaN(Date.parse(n)) ? n : null; };
 const addressOf = id => 'sessions?session=' + encodeURIComponent(id);
 const listAddress = () => 'sessions' + (listNight ? '?night=' + listNight : '');
+const shown = () => $('#detail');
 
 const time = text => ist(text, { hour: '2-digit', minute: '2-digit' });
 const day = text => ist(text, { weekday: 'short', day: 'numeric', month: 'short' });
 const figure = (v, write = String) => v == null ? 'Not recorded' : write(v);
 const STATE = { settled: 'settled', again: 'asked again' };
-const badgeOf = s => s.result === 'you' && STATE[s.asks] ? el('span', 'bd', `${RESULT.you} · ${STATE[s.asks]}`) : badge(s.result);
+const badgeOf = s => s.result === 'you' && STATE[s.asks] ? ['', `${RESULT.you} · ${STATE[s.asks]}`] : [s.result, RESULT[s.result]];
 
 const byWhom = s => [nameOf('kind', s.kind), s.work && s.work !== 'unknown' ? nameOf('work', s.work) : '',
   s.model && s.model !== 'unknown' ? nameOf('model', s.model) : ''].filter(Boolean).join(' · ');
+/* a plain click only: a new tab is the browser's */
+const follows = (a, go) => { a.addEventListener('click', e => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); go(); }); return a; };
 
 /* how high the context went, as a bar with the budget marked: inside it violet, past it red */
 function level(peak, scale) {
@@ -47,32 +49,42 @@ function level(peak, scale) {
 
 /* ---------- every session ---------- */
 
-function row(s) {
-  const card = el('article', 'ses tap');
-  card.style.setProperty('--c', s.result === 'none' ? '#C9C5D8' : paint(s.result));
-  const link = keyed('open:' + s.id, el('a', 'open'));
-  link.append(...named(s, view.titles));
-  link.href = addressOf(s.id);
-  const go = () => Shell.visit(link.getAttribute('href'), { state: { from: 'sessions' } });
-  card.addEventListener('click', e => {
-    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;            // a new tab is the browser's
-    e.preventDefault();
-    go();
-  });
-  const title = el('h3'), when = el('p', 'when'), said = el('p', 'who'), size = el('p', 'size');
-  title.append(link);
-  when.append(el('strong', '', (chosen.order === 'late' ? '' : ist(s.start, { day: 'numeric', month: 'short' }) + ', ') + time(s.start)), el('span', '', s.result === 'running' ? 'running' : s.minutes == null ? '' : L.long(s.minutes)));
-  if (s.result !== 'none') said.append(badgeOf(s));
-  said.append(el('span', '', byWhom(s) + (s.paused ? ` · ${L.long(s.paused)} of it paused` : '')));
-  size.append(level(s.peak, view.scale), el('strong', '', s.peak == null ? 'Not recorded' : L.tokens(s.peak)));
-  const sum = el('p', 'sum');
-  // the word stands over the column on a computer, beside the figure on a phone; both figures keep their place when one is missing
-  sum.append(el('strong', '', s.tokens == null ? '' : L.tokens(s.tokens)), el('span', '', s.cost_usd == null ? '' : money(s.cost_usd)));
-  if (s.tokens != null) sum.firstChild.append(el('span', 'w', ' tokens'));
-  card.append(when, title, said);
-  if (s.kind === 'phase' && s.text) card.append(el('p', 'note clamp', s.text));
-  card.append(size, sum);
-  return card;
+const LOUD = ['you', 'failed', 'back', 'running'];        // how it ended, where that is more than a quiet word
+/* when, what, how it ended, how big: the same places for one session and for a folded row */
+function fill(box, { story, start, name, says, marks, quiet, peak, tokens, last }) {
+  const by = chosen.order === 'tokens', size = by ? tokens : peak, said = el('span', 'who'), big = el('span', 'size');
+  box.style.setProperty('--c', last === 'none' ? '#C9C5D8' : paint(last));
+  const id = view.titles[story] && says.startsWith(story);          // a number is never broken at its hyphen
+  const words = [says, quiet].filter(Boolean).join(' · ');
+  if (id) { said.append(el('span', 'id')); said.firstChild.append(el('span', 'nb', story)); }
+  said.append(id ? words.slice(story.length) : words);
+  for (const [cls, text] of marks) said.append(...(said.textContent ? [' '] : []), el('span', 'bd ' + cls, text));
+  if (!by) big.append(level(peak, view.scale));
+  big.append(el('strong', !by && peak > log.budget ? 'over' : '', size == null ? 'Not recorded' : L.tokens(size)));
+  if (!by && peak > log.budget) big.append(el('span', 'vh', ' past the budget'));
+  box.append(el('span', 'when', (chosen.order === 'late' ? '' : ist(start, { day: 'numeric', month: 'short' }) + ', ') + time(start)), name, said, big);
+  return box;
+}
+
+/* one session: the whole row opens it */
+function row(s, within) {
+  const { name, says } = L.line(s, view.titles, within), a = follows(keyed('open:' + s.id, el('a', 'ses' + (within === 'in' ? ' in' : ''))), () => read(s.id, 'open:' + s.id));
+  a.href = addressOf(s.id);
+  const loud = LOUD.includes(s.result);
+  return fill(a, { ...s, name: el('strong', 'name' + (!within && view.titles[s.story] ? ' tt' : ''), name), says, marks: loud ? [badgeOf(s)] : [], quiet: loud || s.result === 'none' ? '' : RESULT[s.result], last: s.result });
+}
+
+/* several of one task: the row unfolds them under it */
+function folded(r) {
+  const g = L.group(r.sessions), first = r.sessions[0], is = chosen.unfolded.includes(r.key), all = chosen.whole.includes(r.key), title = first.kind !== 'bench' && view.titles[first.story];
+  const b = keyed('fold:' + r.key, button('ses grp', null, () => { chosen.unfolded = is ? chosen.unfolded.filter(k => k !== r.key) : [...chosen.unfolded, r.key]; render(); }));
+  b.setAttribute('aria-expanded', is);
+  fill(b, { ...g, story: first.story, start: first.start, name: el('strong', 'name' + (title ? ' tt' : ''), g.name || title || first.story), says: [title && first.story, g.says].filter(Boolean).join(' · ') });
+  if (!is) return [b];
+  const box = el('div', 'inside'), n = r.sessions.length, some = all || n <= MOST + 1 ? r.sessions : r.sessions.slice(0, MOST);
+  box.append(...some.map(s => row(s, 'in')));
+  if (some.length < n) box.append(keyed('all:' + r.key, button('rest', `Show all ${n}`, () => { chosen.whole = [...chosen.whole, r.key]; render(); })));
+  return [b, box];
 }
 
 function sizes() {
@@ -93,7 +105,14 @@ function sizes() {
     b.append(pole, el('span', 'under', nameOf('size', o.key)));
     plot.append(b);
   }
-  box.append(el('h2', '', 'How big they grew'), el('p', 'mut', `By highest context. Red is past the ${log.budget / 1000}K budget. Choose one to see only those.`), plot);
+  if (Shell.phone()) {                       // the list comes first there
+    const on = chosen.sizes || !!filter.size.length, b = keyed('sizes', button('srow', null, () => { chosen.sizes = !on; if (on) filter.size = []; render(); }));
+    b.setAttribute('aria-expanded', on);
+    b.append(el('b', '', 'How big they grew'));
+    box.append(b);
+    if (!on) return box;
+  } else box.append(el('h2', '', 'How big they grew'));
+  box.append(el('p', 'mut', `By highest context. Red is past the ${log.budget / 1000}K budget. Choose one to see only those.`), plot);
   return box;
 }
 
@@ -106,26 +125,21 @@ function list() {
   box.append(head);
   if (!view.sessions.length) box.append(el('p', 'none', 'No session matches. Clear a filter to see them.'));
   if (view.sessions.length) {
-    const heads = el('div', 'sesh');
-    heads.setAttribute('aria-hidden', 'true');           // each figure says it itself, by its word
-    heads.append(el('span', 'size', 'Highest context'), el('span', 'sum'));
-    heads.lastChild.append(el('strong', '', 'Tokens'), el('span', '', 'Dollars'));
+    const heads = el('p', 'sesh', chosen.order === 'tokens' ? 'Tokens' : 'Highest context');
     box.append(heads);
   }
-  for (const group of L.days(view, chosen.order, chosen.shown)) {
+  const { days, left, older } = L.days(view, chosen.order, chosen.shown);
+  for (const group of days) {
     const part = el('div', 'day');
     if (group.day) {
       const h = el('p', 'dayhead');
       h.append(el('strong', '', day(group.day + 'T12:00:00+05:30')), el('span', 'mut', `${count(group.count, 'session')} · ${L.tokens(group.tokens)} tokens`));
       part.append(h);
     }
-    part.append(...group.sessions.map(row));
+    for (const r of group.rows) part.append(...(r.sessions.length > 1 ? folded(r) : [row(r.sessions[0], view.alone)]));
     box.append(part);
   }
-  const left = view.sessions.length - chosen.shown;
-  if (left > 0) {
-    box.append(keyed('more', button('all', `Show ${Math.min(PAGE, left)} more of ${left}`, () => { chosen.shown += PAGE; render(); })));
-  }
+  if (left) box.append(keyed('more', button('all', `Show more: ${older.toLocaleString('en-US')} ${chosen.order === 'late' ? 'older' : 'left'}`, () => { chosen.shown += 2 * PAGE; render(); })));
   return box;
 }
 
@@ -142,13 +156,13 @@ function drawList() {
   Shell.carry(n === log.tonight ? null : n);
   listNight = n;
   Shell.title(n ? `Sessions, night of ${Shell.dateOf(n)}` : 'Sessions');
-  $('#one').hidden = true;
   if (view.all.length) filters.draw(view, n ? 'The whole night' : 'Every session'); else filters.hide();
   const grid = el('div', 'grid');
   if (instead) grid.append(instead);
   else if (view.all.length) grid.append(sizes(), list());
   else grid.append(el('p', 'none', 'Another night, or every night, is one tap away.'));
   $('#page').replaceChildren(grid);
+  sheet();
 }
 
 /* ---------- one session ---------- */
@@ -164,7 +178,7 @@ const panel = (id, title, ...more) => {
 /* "Show all 12" for a list that is longer than it shows */
 function fold(key, n, most) {
   if (n <= most) return null;
-  const b = keyed('fold:' + key, button('rest', one[key] ? 'Show fewer' : `Show all ${n}`, () => { one[key] = !one[key]; render(); }));
+  const b = keyed('fold:' + key, button('rest', one[key] ? 'Show fewer' : `Show all ${n}`, () => { one[key] = !one[key]; redraw(); }));
   b.setAttribute('aria-expanded', !!one[key]);
   return b;
 }
@@ -182,46 +196,34 @@ function points(items, key) {
 }
 
 function did() {
-  const p = panel('did', null), head = el('p', 'r');
-  if (data.result) head.append(badgeOf(data));
-  head.append(el('span', '', byWhom(data)));
-  p.append(head);
-  if (data.title && L.cutName(data.title) !== data.title) {              // the headline has only its beginning
-    const whole = el('p', 'whole');
-    whole.append(...called(data.title, data.story));
-    p.append(whole);
-  }
+  const p = panel('did', null, el('p', 'r', byWhom(data) + (data.paused ? ` · ${L.long(data.paused)} of it paused` : '')));
   if (data.kind === 'subagent') {
-    const up = keyed('up', button('rest', 'Open the session that started it', () => Shell.visit(addressOf(data.parent), { state: { from: 'sessions' } })));
-    p.append(el('h2', '', 'It was asked to'), el('p', 'said', data.text || 'What it was asked is not recorded.'), up);
+    p.append(el('p', 'said', data.text || 'What it was asked is not recorded.'), keyed('up', button('rest', 'Open the session that started it', () => read(data.parent, 'up'))));
     return p;
   }
-  if (data.kind === 'bench') {
-    p.append(el('h2', '', 'A bench trial'), el('p', 'said', data.text || 'The run it belongs to is not recorded.'));
-    return p;
-  }
-  if (data.kind === 'manual') {
-    p.append(el('h2', '', 'It began with'), el('p', 'said', data.text || 'No words were recorded.'));
+  if (data.kind === 'bench' || data.kind === 'manual') {
+    p.append(el('p', 'said', data.text || (data.kind === 'bench' ? 'The run it belongs to is not recorded.' : 'No words were recorded.')));
     return p;
   }
   if (data.needs_items.length) {
     const said = { open: 'Needs you', settled: 'It needed you · settled', again: 'It needed you · asked again' }[data.asks] || 'It needed you';
     p.append(el('h2', data.asks === 'open' ? 'open-ask' : '', said), ...points(data.needs_items, 'needs').filter(Boolean));
+    if (data.done_items.length) p.append(el('h2', '', 'What it did'));
   }
   if (!data.done_items.length && data.last_answer) {
-    const text = data.last_answer, whole = one.last || text.length < 500, more = keyed('fold:last', button('rest', whole ? 'Show less' : 'Read in full', () => { one.last = !one.last; render(); }));
+    const text = data.last_answer, whole = one.last || text.length < 500, more = keyed('fold:last', button('rest', whole ? 'Show less' : 'Read in full', () => { one.last = !one.last; redraw(); }));
     more.hidden = text.length < 500;
     p.append(el('h2', '', 'Its last answer'), el('p', 'mut', data.result === 'running' ? 'Its summary comes when it ends.' : 'No summary is linked to this session, so this is the best there is on what it did.'),
       el('p', 'last' + (whole ? '' : ' clamp7'), text), more);
     if (whole && data.last_answer_cut) p.append(el('p', 'mut', `${data.last_answer_cut.toLocaleString('en-GB')} more characters are in the log.`));
-  } else p.append(el('h2', '', data.result === 'running' ? 'So far' : 'What it did'));
+  }
   if (data.done_items.length) p.append(...points(data.done_items, 'did').filter(Boolean));
   else if (!data.last_answer) p.append(el('p', 'mut', 'No summary was recorded for this session.'));
   const same = data.story && log ? log.sessions.filter(s => s.story === data.story).length : 0;
   if (same > 1) p.append(keyed('same', button('rest', `See all ${same} sessions of this task`, () => {
     filters.clear();
     filter.story = data.story;
-    Object.assign(chosen, { order: 'late', shown: PAGE });
+    Object.assign(chosen, { order: 'late', shown: PAGE, unfolded: [], whole: [] });
     listNight = null;
     Shell.visit('sessions');
   })));
@@ -254,7 +256,7 @@ const at = text => L.moment(data, text);      // with its day when the session l
 
 function growthPanel(v) {
   const n = v.bars.length, each = n ? v.bars[0].last - v.bars[0].n + 1 : 0;
-  const p = panel('grow', 'How it grew', el('p', 'mut', n === 1 ? 'One call to the model.' : `Each bar is ${each === 1 ? 'one call' : `${each} calls`} to the model, as high as the context was.`));
+  const p = panel('grow', null, el('p', 'mut', n === 1 ? 'One call to the model.' : `Each bar is ${each === 1 ? 'one call' : `${each} calls`} to the model, as high as the context was.`));
   const plot = el('div', 'plot'), axis = el('div', 'axis'), bars = el('div', 'bars');
   bars.setAttribute('role', 'img');
   bars.setAttribute('aria-label', `The context at each of ${data.calls} calls, from ${L.tokens(data.first ?? v.bars[0].size)} to ${L.tokens(data.peak)} at its highest.`);
@@ -314,10 +316,10 @@ function filledPanel(v) {
 }
 
 function toolsPanel() {
-  const p = panel('tools', 'Its tools', el('p', 'mut', 'What each one brought in, over the whole session. Choose one to see its calls.'));
+  const p = panel('tools', null, el('p', 'mut', 'What each one brought in, over the whole session. Choose one to see its calls.'));
   const all = data.by_tool;
   for (const t of one.tools ? all : all.slice(0, ROWS)) {
-    const on = one.tool === t.tool, b = keyed('tool:' + t.tool, button('tool' + (on ? ' on' : ''), null, () => { one.tool = on ? null : t.tool; render(); toSteps(); }));
+    const on = one.tool === t.tool, b = keyed('tool:' + t.tool, button('tool' + (on ? ' on' : ''), null, () => { one.tool = on ? null : t.tool; redraw(); toSteps(); }));
     b.setAttribute('aria-pressed', on);
     b.append(el('strong', '', t.tool), el('b', '', L.tokens(t.tokens)), el('span', '', L.toolLine(t)));
     p.append(b);
@@ -338,7 +340,7 @@ function stepsPanel() {
   const title = one.tool === L.FAILED ? 'The calls that failed' : one.tool ? `The biggest calls of ${one.tool}` : 'The biggest single calls';
   head.append(el('h2', '', title));
   if (one.tool || failed) head.append(Parts.segmented({ all: 'All tools', ...(one.tool && one.tool !== L.FAILED ? { [one.tool]: one.tool } : {}), ...(failed ? { [L.FAILED]: `${failed} failed` } : {}) },
-    one.tool || 'all', k => { one.tool = k === 'all' ? null : k; render(); }, 'Calls'));
+    one.tool || 'all', k => { one.tool = k === 'all' ? null : k; redraw(); }, 'Calls'));
   const p = panel('steps', null, head), some = L.steps(data, one.tool, one.tool === L.FAILED ? 99 : STEPS), ol = el('ol');
   for (const s of some) {
     const li = el('li'), what = el('div');
@@ -368,7 +370,7 @@ function talk(q, i) {
 }
 
 function askedPanel(v) {
-  const p = panel('asked', data.kind === 'manual' ? 'What you asked' : 'What it was told',
+  const p = panel('asked', null,
     el('p', 'mut', 'The figure on the right is what the context grew by until the next one. Open one to read the answer.'));
   const list = one.noted ? data.questions : v.asked, shown = one.asked ? list : list.slice(0, TALK);
   if (!list.length) p.append(el('p', 'mut', 'Nothing but notes of the system.'));
@@ -381,21 +383,16 @@ function askedPanel(v) {
   }
   const feet = el('p', 'feet'), more = fold('asked', list.length, TALK);
   if (more) feet.append(more);
-  if (v.noted.length) feet.append(keyed('noted', button('rest', one.noted ? 'Hide the notes of the system' : `With ${count(v.noted.length, 'note')} of the system`, () => { one.noted = !one.noted; render(); })));
+  if (v.noted.length) feet.append(keyed('noted', button('rest', one.noted ? 'Hide the notes of the system' : `With ${count(v.noted.length, 'note')} of the system`, () => { one.noted = !one.noted; redraw(); })));
   if (feet.children.length) p.append(feet);
   return p;
 }
 
 function helpersPanel() {
-  const p = panel('help', 'Its helpers', el('p', 'mut', 'Sessions it started. Each has a context of its own.'));
+  const p = panel('help', null, el('p', 'mut', 'Sessions it started. Each has a context of its own.'));
   for (const h of data.helpers) {
-    const a = keyed('help:' + h.id, el('a', 'tool'));
+    const a = follows(keyed('help:' + h.id, el('a', 'tool')), () => read(h.id, 'help:' + h.id));
     a.href = addressOf(h.id);
-    a.addEventListener('click', e => {
-      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      Shell.visit(a.getAttribute('href'), { state: { from: 'sessions' } });
-    });
     a.append(el('strong', '', h.what || 'What it was asked is not recorded'), el('b', '', figure(h.peak, L.tokens)),
       el('span', '', [h.model ? nameOf('model', h.model) : '', L.tokens(h.tokens) + ' tokens', count(h.tools || 0, 'tool call')].filter(Boolean).join(' · ')));
     p.append(a);
@@ -403,54 +400,101 @@ function helpersPanel() {
   return p;
 }
 
-function drawOne() {
-  const v = L.one(data, Shell.phone() && !!data.title);          // there a title takes the lines; the panel "What filled" says the rest
-  view = log ? L.view(log, filter, listNight, chosen.order) : null;
-  const step = data.step && data.step[0].toUpperCase() + data.step.slice(1);
-  Shell.headline(v.headline, [data.title && data.story, step || (data.story ? '' : nameFor(data)), data.model ? nameOf('model', data.model) + (data.version ? ' ' + data.version : '') + (data.effort ? ` at ${EFFORT[data.effort] || data.effort} effort` : '') : '',
-    data.account ? `account ${data.account}` : '', `${day(data.start)}, ${time(data.start)}${data.result === 'running' ? ', still running' : data.end ? ' to ' + (L.dayOf(data.end) === L.dayOf(data.start) ? '' : day(data.end) + ', ') + time(data.end) : ''}`].filter(Boolean).join(' · '));
-  Shell.behind(data.collected_at && Date.parse(data.now) - Date.parse(data.collected_at) > 3600000 ? data.collected_at : null);
-  Shell.title(L.cutName(data.title || nameFor(data)));
-  drawWays();
-  const say = did(), all = { did: say };
-  if (data.has_session) {
-    all.figures = figures(v);
-    if (v.bars.length) all.grow = growthPanel(v);
-    if (v.filled.length) all.fill = filledPanel(v);
-    if (data.by_tool.length) Object.assign(all, { tools: toolsPanel(), steps: stepsPanel() });
-    if (data.questions.length) all.asked = askedPanel(v);
-    if (data.helpers.length) all.help = helpersPanel();
-  } else all.figures = panel('figures', 'Not recorded', el('p', 'mut', 'The log has no session for this phase, so its size, tools and questions are not known.'));
-  // side by side where there is room, each column as long as it is; else one under the other in this order
-  const box = el('div', WIDE.matches ? 'pair' : 'pile');
-  if (WIDE.matches) {
-    const [left, right] = (data.kind === 'manual' ? [['did', 'grow', 'asked', 'steps'], ['figures', 'fill', 'tools', 'help']]
-      : data.helpers && data.helpers.length ? [['did', 'grow', 'steps', 'asked'], ['figures', 'fill', 'tools', 'help']]
-        : [['did', 'grow', 'steps'], ['figures', 'fill', 'tools', 'asked']]).map(ids => {
-      const col = el('div', 'pile');
-      col.append(...ids.map(id => all[id]).filter(Boolean));
-      return col;
-    });
-    box.append(left, right);
-  } else {
-    const order = data.kind === 'manual' ? ['did', 'figures', 'grow', 'fill', 'asked', 'tools', 'steps', 'help'] : ['did', 'figures', 'grow', 'fill', 'tools', 'steps', 'help', 'asked'];
-    box.append(...order.map(id => all[id]).filter(Boolean));
-  }
-  $('#page').replaceChildren(box);
+/* what stands behind each press */
+function part(id, v) {
+  const has = { did: () => [did()], figures: () => [figures(v)], size: () => [v.bars.length && growthPanel(v), v.filled.length && filledPanel(v)],
+    tools: () => [toolsPanel(), stepsPanel()], asked: () => [askedPanel(v)], help: () => [helpersPanel()] }[id];
+  const pile = el('div', 'pile');
+  pile.append(...has().filter(Boolean));
+  return [pile];
 }
 
-/* the way back, and the sessions beside this one in the list as it was filtered */
-function drawWays() {
-  const from = (history.state || {}).from;
-  Shell.drawNight(null);
-  $('#one').hidden = false;
-  $('#leave').textContent = from === 'tonight' ? 'Back to the night' : from ? 'Back' : 'All sessions';
-  $('#leave').onclick = () => from ? history.back() : Shell.visit(listAddress());
-  for (const [button, k] of [['#before', -1], ['#after', 1]]) {
-    const to = view && data ? L.beside(view, data.id, k) : null;
-    $(button).disabled = !to;
-    $(button).onclick = () => to && Shell.visit(addressOf(to), { instead: true });
+/* A session has an address, so the browser's Back leads from it to what lay there before: the list, or the session it was opened from. The list behind it
+   waits, so only the screen is drawn. */
+function read(id, from) {
+  reading = { id, from, under: opened(), parts: {} };
+  sheet();
+  shown().querySelector('.dx').focus({ preventScroll: true });
+  return fetched(reading);
+}
+/* what was read of it since the app was opened stands there at once, and is read again when the log is newer */
+async function fetched(mine) {
+  const had = known.get(mine.id);
+  if (had && !mine.data) { mine.data = had; redraw(); }
+  if (mine.data && log && mine.data.collected_at === log.collected_at) return;
+  let got;
+  try { got = await Shell.read('session.json?id=' + encodeURIComponent(mine.id)); } catch (error) { got = { error: error.message }; }
+  if (!got.error) {
+    known.delete(mine.id);
+    known.set(mine.id, got);
+    if (known.size > KEEP) known.delete(known.keys().next().value);
   }
+  if (reading !== mine) return;
+  mine.error = got.error;
+  if (!got.error) mine.data = got;
+  redraw();
+}
+/* the ones before and after it go by time, among those of the list; the next takes the place of this one, so that ten of them are still one Back */
+const beside = k => view && L.beside(view, reading.id, k);
+function turn(way) {
+  const id = beside(way === 'before' ? -1 : 1);
+  if (!id) return;
+  Shell.move(addressOf(id), () => {
+    reading = { id, from: reading.from, under: reading.under, part: reading.part, parts: {} };
+    sheet();
+    fetched(reading);
+    const b = shown().querySelector(`[data-k="d:${way}"]`);
+    (b.disabled ? shown().querySelector('.dx') : b).focus({ preventScroll: true });
+  }, { instead: true });
+}
+/* Back brings what lay open here: a session, its part that was open, as far down as it was read */
+async function again({ y, link, ...was }) {
+  const mine = reading = { ...was, parts: was.parts || {} };
+  sheet();
+  await fetched(mine);
+  if (reading !== mine) return;
+  shown().scrollTop = y || 0;
+  const from = link && document.querySelector(`#detail [data-k="${CSS.escape(link)}"]`);
+  if (from) from.focus({ preventScroll: true });
+  else if (!shown().contains(document.activeElement)) { shown().tabIndex = -1; shown().focus({ preventScroll: true }); }      // the next Tab is in the window, not on the page behind it
+}
+/* what Back needs for that: never what was read */
+const opened = () => reading && { id: reading.id, from: reading.from, under: reading.under, part: reading.part, parts: reading.parts, y: shown().scrollTop };
+
+const cameFrom = () => (history.state || {}).from;            // the page it was opened from: the way out leads back to it
+const focusOn = key => { const row = key && document.querySelector(`#detail:not([hidden]) [data-k="${CSS.escape(key)}"], #page [data-k="${CSS.escape(key)}"]`); if (row) row.focus({ preventScroll: true }); };
+function shut() {
+  const { from } = reading, before = history.state && history.state.address;
+  if (!Shell.left() && (before || cameFrom())) { history.back(); return; }          // Back knows what lay before it
+  reading = null;
+  if (Shell.left()) { sheet(); return; }          // the browser went there already, and draws it
+  if (param('session')) Shell.move(listAddress(), () => {}, { instead: true });         // come by its address: nothing lies before it
+  render();
+  focusOn(from);
+}
+
+/* the screen alone is drawn again, and what had the focus has it still */
+function redraw() {
+  const held = document.activeElement && document.activeElement.dataset.k;
+  sheet();
+  focusOn(held);
+}
+
+function sheet() {
+  const root = shown();
+  if (!reading) { data = null; if (!root.hidden) { root.hidden = true; Shell.over(); Screen.clear(); root.textContent = ''; } return; }
+  const same = !root.hidden && root.dataset.id === reading.id, scrolled = root.scrollTop, mine = reading, from = cameFrom();
+  data = mine.data || null;
+  one = mine.parts;
+  root.dataset.id = mine.id;
+  root.hidden = false;
+  Shell.over(shut, addressOf(mine.id), 1, true);
+  const v = data && L.one(data), name = id => { const s = id && view.all.find(s => s.id === id); return s ? L.line(s, view.titles).name + ', ' + time(s.start) : null; };
+  const say = v && { badge: data.result ? badgeOf(data) : ['', nameOf('kind', data.kind)], title: v.title, facts: v.facts, now: v.now, next: v.next, asks: v.asks, steps: [], parts: v.parts };
+  Screen.draw({ kind: 'Session', say, back: mine.under ? 'Back to the session' : from === 'tonight' ? 'Back to the night' : from === 'tasks' ? 'Back to the task' : from ? 'Back' : 'Back to the sessions', shut, step: turn,
+    before: name(beside(-1)), after: name(beside(1)), open: mine.part, press: id => Screen.hold(id, () => { mine.part = mine.part === id ? null : id; redraw(); }), fill: id => part(id, v), error: mine.error });
+  if (say) Shell.title(v.title);
+  root.scrollTop = same ? scrolled : 0;
 }
 
 /* ---------- reading and drawing ---------- */
@@ -458,8 +502,7 @@ function drawWays() {
 function render() {
   const held = document.activeElement && document.activeElement.dataset.k;
   tip(null);
-  if (param('session')) { if (data) drawOne(); }
-  else if (log) drawList();
+  if (log) drawList(); else sheet();
   const again = held && document.querySelector(`[data-k="${CSS.escape(held)}"]`);
   if (again) again.focus({ preventScroll: true });
 }
@@ -469,93 +512,66 @@ function changed() {
   render();
 }
 
-async function readList() {
-  const got = await Shell.read(Shell.ask('sessions.json', log, log && log.collected_at));
-  log = got.same ? { ...log, now: got.now, tonight: got.tonight } : got;
-}
-
 function leave() {
   reads++;
-  data = view = null;
+  view = reading = null;
+  Screen.clear();
   lastRead = '';
   tip(null);
-  $('#page').textContent = '';
 }
 
-function open(was) {
+async function open(was) {
   leave();
-  one = {};
-  const id = param('session');
-  $('#one').hidden = !id;
-  if (id) {
-    filters.hide();
-    drawWays();
-    Shell.away(true);
-    Shell.carry(null);
-    Shell.headline('Reading the session…');
-  } else {
-    if (was) Object.assign(chosen, was);
-    if (log) render(); else { Shell.drawNight(night(), { label: 'Every night' }); Shell.waiting(); }
+  const { open: left, row, ...rest } = was || {}, id = param('session'), mine = reads;
+  Object.assign(chosen, rest);
+  if (log) render();
+  else {
+    $('#page').textContent = '';
+    if (id) Shell.headline('Reading the session…'); else { Shell.drawNight(night(), { label: 'Every night' }); Shell.waiting(); }
   }
+  if (id) {                                // the session first: the list is only needed for its arrows, and to lie behind it
+    await again({ ...(left && left.id === id ? left : { id }), ...(row && { link: row }) });
+    if (mine !== reads) return;
+  } else focusOn(row);
   return load();
 }
 
 async function load() {
-  const mine = ++reads, id = param('session');
+  const mine = ++reads;
   try {
-    // the session first: the list is only needed for its arrows
-    if (id && (!data || data.collected_at !== (log && log.collected_at))) {
-      const got = await Shell.read('session.json?id=' + encodeURIComponent(id));
-      if (mine !== reads) return;
-      kept.delete(id);
-      kept.set(id, got);
-      if (kept.size > KEEP) kept.delete(kept.keys().next().value);
-      data = got;
-      render();
-    }
-    await readList();
+    const got = await Shell.read(Shell.ask('sessions.json', log, log && log.collected_at));
     if (mine !== reads) return;
+    log = got.same ? { ...log, now: got.now, tonight: got.tonight } : got;
     Shell.unread(null);
     // drawn again only when something changed, so the page does not move while it is read
-    const seen = [log.collected_at, log.tonight, id, log.brief].join();
+    const seen = [log.collected_at, log.tonight, log.brief].join();
     if (log.brief) Shell.later(load);
+    if (reading && (!reading.data || reading.data.collected_at !== log.collected_at)) fetched(reading);
     if (view && seen === lastRead) return;
     lastRead = seen;
     render();
   } catch (error) {
     if (mine !== reads) return;
     if (log) log.lost = true;
-    if (id && !data && kept.has(id)) data = kept.get(id);
     render();
-    Shell.unread(error, id ? data && data.collected_at : log && log.collected_at);
-    if (id ? !data : !log) {
-      Shell.headline(id ? 'The session cannot be shown.' : 'The sessions cannot be shown.');
-      if (!id) filters.hide();
-    }
+    Shell.unread(error, log && log.collected_at);
+    if (!log) { Shell.headline('The sessions cannot be shown.'); filters.hide(); }
   }
 }
 
-function tick() {
-  return load();
-}
-
+Screen.turned(redraw);
 Shell.page('sessions', {
   open,
   close: leave,
   changed,
-  tick,
-  resize() { if (data && WIDE.matches !== wide) { wide = WIDE.matches; render(); } },
+  tick: load,
+  key: e => Screen.key(e),
   night(way) {
     const to = way === 'today' ? 'every' : ways[way];
     if (!to) return;
     chosen.shown = PAGE;
     Shell.visit(to !== 'every' ? 'sessions?night=' + to : 'sessions');
   },
-  kept: () => param('session') ? null : { ...chosen },
-  key(e) {
-    if (!param('session') || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input')) return;
-    const b = { ArrowLeft: '#before', ArrowRight: '#after' }[e.key];
-    if (b) { e.preventDefault(); $(b).click(); }
-  },
+  kept: how => ({ ...chosen, open: how === 'under' ? reading && reading.under : how ? opened() : null, row: how === 'under' && reading ? reading.from : null }),
 });
 })();

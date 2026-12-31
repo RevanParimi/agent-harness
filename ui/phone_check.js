@@ -13,7 +13,7 @@ async () => {
   const TYPING = H - (upright ? 380 : H < 320 ? 150 : H < 500 ? 210 : 430);
   const CONTROLS = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=tab],[role=link],[onclick],[tabindex="0"]';
   // the pages, the night, the filter, and the way out of whatever lies over the page
-  const THUMB = '#tabs a,#tabs button,#night button,.pf,.fshow,.ffoot .clear,.dx,.dn,#one button,[data-thumb]';
+  const THUMB = '#tabs a,#tabs button,#night button,.pf,.fshow,.ffoot .clear,.dx,.dn,[data-thumb]';
   const FIELDS = 'textarea,select,[contenteditable=true],input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])';
 
   const $ = s => document.querySelector(s);
@@ -301,14 +301,21 @@ async () => {
     { name: 'all pages', within: '#side', sheet: true, here: () => shown($('#more')), open: () => press('#more'), shut: () => press('#more') },
   ];
   const read = async () => { for (let left = 100; left > 0 && (left > 98 || $('#page[aria-busy=true]')); left--) await wait(50); };
-  const ONE = () => [
-    { name: 'a bar of the chart', open: () => { const e = $('#grow .bars'); if (!shown(e)) return false; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.right - 4 })); return true; }, shut: () => {} },
-    { name: 'the calls of one tool', open: () => press('#tools .tool'), shut: () => press('#tools .tool.on') },
-    { name: 'the calls that failed', open: () => press('#steps [data-k="Calls:failed calls"]'), shut: () => press('#steps [data-k="Calls:all"]') },
-    { name: 'every point', open: () => press('#did [data-k^=fold]'), shut: () => press('#did [data-k^=fold]') },
-    { name: 'the notes of the system', open: () => press('[data-k=noted]'), shut: () => press('[data-k=noted]') },
-    { name: 'an answer', open: () => press('#asked summary'), shut: () => press('#asked summary') },
-  ];
+  // one session on its own screen, one part of it open, and in that part what else opens; the one the tests know by its name goes first
+  const lastBar = () => { const e = $('#grow .bars'); if (!shown(e)) return false; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.right - 4 })); return true; };
+  const session = (name, part, then) => ({ name, within: '#detail', sheet: true, open: async () => {
+    const b = $('[data-k="open:big"]') || $('#list a.ses');
+    if (!b) return false;
+    b.click();
+    await wait(700);
+    if ((!part || press(`[data-k="part:${part}"]`)) && (!then || then())) return true;
+    press('#detail .dx');
+    await wait(400);
+    return false;
+  }, shut: async () => { press('#detail .dx'); await wait(400); await read(); } });
+  const ONE = [session('one session'), session('every point', 'did', () => press('#did [data-k^=fold]')), session('a bar of the chart', 'size', lastBar), session('its figures', 'figures'),
+    session('the calls of one tool', 'tools', () => press('#tools .tool')), session('the calls that failed', 'tools', () => press('#steps [data-k="Calls:failed calls"]')),
+    session('the notes of the system', 'asked', () => press('[data-k=noted]')), session('an answer', 'asked', () => press('#asked summary')), session('its helpers', 'help')];
   const tapBar = sel => { const e = $(sel); if (!shown(e)) return false; const r = [...e.children].find(b => b.firstElementChild && b.querySelector('i').offsetHeight).getBoundingClientRect(); e.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: (r.left + r.right) / 2 })); return true; };
   // the page first: until it has read, a phone's filter button is not there, and the check would take it for a computer
   const here = typeof Pages === 'object' ? Pages.at(location.pathname) : null;
@@ -395,12 +402,12 @@ async () => {
       { name: 'the last 24 hours', open: () => press('[data-k="Time:hours"]'), shut: () => press('[data-k="Time:days"]') },
       { name: 'more pushes', open: () => press('[data-k="more:pushes"]'), shut: () => {} },
     ] },
-    sessions: /[?&]session=/.test(location.search)
-      ? { full: () => shown($('#grow')), must: ['a bar of the chart', 'the calls of one tool'], open: ONE() }
-      : { full: () => shown($('#list .ses')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the highest first', 'one session'], open: [
-        { name: 'the highest first', open: () => press('[data-k="Order:peak"]'), shut: () => press('[data-k="Order:late"]') },
-        { name: 'one session', open: async () => press('#list .open') && read(), shut: async () => { press('#leave'); await wait(100); await read(); } },
-      ] },
+    sessions: { full: () => shown($('#list .ses')), must: [...(phone() ? ['the filter'] : ['Work menu', 'Started by menu']), 'a filter on', 'the highest first', 'a folded row', 'one session'], open: [
+      { name: 'the highest first', open: () => press('[data-k="Order:peak"]'), shut: () => press('[data-k="Order:late"]') },
+      { name: 'a folded row', open: () => press('.grp[aria-expanded=false]'), shut: () => press('.grp[aria-expanded=true]') },
+      { name: 'the sizes', open: () => press('[data-k=sizes]'), shut: () => press('[data-k=sizes]') },
+      ...ONE,
+    ] },
   };
 
   if (here && reading()) fault('not ready', 'the page', 'it is still reading');

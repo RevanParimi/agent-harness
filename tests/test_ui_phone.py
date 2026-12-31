@@ -338,11 +338,8 @@ class Browser(unittest.TestCase):
         for one in self.got["pages"]:
             states = one["got"]["states"]
             if one["at"] == "sessions":
-                for name in ("the filter" if one["layout"] else "Started by menu", "a filter on", "the highest first", "one session"):
-                    self.assertIn(name, states, one["size"])
-            elif "session=" in one["at"]:
-                for name in ("a bar of the chart", "the calls of one tool", "the calls that failed", "every point",
-                             "the notes of the system", "an answer"):
+                for name in ("the filter" if one["layout"] else "Started by menu", "a filter on", "the highest first", "a folded row", "one session", "every point", "a bar of the chart", "its figures",
+                             "the calls of one tool", "the calls that failed", "the notes of the system", "an answer", "its helpers", *(["the sizes"] if one["layout"] else [])):
                     self.assertIn(name, states, one["size"])
 
     def test_the_check_leaves_the_page_as_it_found_it(self):

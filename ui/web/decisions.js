@@ -418,7 +418,6 @@ function draw() {
   Shell.drawNight(n, { ...ways, label: 'Every night', today: n && 'Every night' });
   Shell.carry(n === log.tonight ? null : n);
   Shell.title(n ? `Decisions, night of ${Shell.dateOf(n)}` : 'Decisions');
-  $('#one').hidden = true;
   if (log.entries.length) filters.draw(view, n ? 'The whole night' : 'Everything'); else filters.hide();
   const grid = el('div', 'grid');
   if (instead) grid.append(waits(), instead);            // what waits for the owner does not hang on the search
