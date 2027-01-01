@@ -187,7 +187,7 @@ Phase, from `runs/<id>.*`:
 | flag `auth` | `task.error`, `login`; `runner.stopped`, `login` |
 | permission prompt on screen, idle reminder, phone alert | `task.waiting`; `task.notice` |
 | `.hookerror` | `task.notice`, `hook_error` |
-| `.stopped`, `.transcript`, `.waiting`, `.lean`, `.p0`, `.settings.json`, `.tries.lock`, `runs/proofs/` | none: working files |
+| `.stopped`, `.transcript`, `.waiting`, `.lean`, `.p0`, `.story`, `.outcome`, `.settings.json`, `.tries.lock`, `runs/proofs/` | none: working files |
 
 Push and suite:
 

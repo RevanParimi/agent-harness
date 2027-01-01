@@ -672,18 +672,22 @@ PY
 }
 outcome() {  # $1 run id, $2 the story the phase began with. What a DONE phase left of its story (HARNESS-40):
              # DONE only says a fresh session can carry on. The phase names its story in runs/<id>.story,
-             # since it may take another than STATE named at its start
-  local story st early=""
-  story=$( { head -n 1 "$CFG_STATE_DIR/runs/$1.story" | tr -d '[:space:]' | tr 'a-z' 'A-Z'; } 2>/dev/null )
-  [[ $story =~ ^[A-Z][A-Z0-9-]{1,30}$ ]] || { story=$2 early=" (the story at its start: it named none)"; }
+             # since it may take another than STATE named at its start: the first id there counts, `none` for
+             # no story
+  local story said st early=""
+  said=$( { head -n 1 "$CFG_STATE_DIR/runs/$1.story" | tr 'a-z' 'A-Z'; } 2>/dev/null )
+  [ "${said//[[:space:]]/}" != NONE ] || { echo " · no story of its own"; return 0; }
+  story=$(grep -oE '[A-Z][A-Z0-9]*-[A-Z0-9]+(-[A-Z0-9]+)*' <<<"$said" | head -n 1)
+  [ -n "$story" ] || { story=$2 early=" (the story at its start: it named none)"; }
   [ -n "$story" ] || return 0
   st=$(next_story status "$story")
   case "$st" in
     done) st="finished" ;;
     review_required) st="built, its fresh review is owed" ;;
     blocked) ;;
-    '') story="$story:" st="status not readable" ;;
-    *) if [ -e "$CFG_STATE_DIR/runs/$1.handover" ]; then st="NOT finished: context budget reached"
+    '') story="$story:" st="STATE gives no status for it" ;;
+    *) # the handover is the phase's own: it is not said of a story the phase did not name
+       if [ -z "$early" ] && [ -e "$CFG_STATE_DIR/runs/$1.handover" ]; then st="NOT finished: context budget reached"
        else st="NOT finished ($st)"; fi ;;
   esac
   echo " · $story $st$early"

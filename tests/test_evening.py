@@ -347,9 +347,13 @@ class TriageRun(Sandbox):
         self.assertIn("P0 filed, waits for the owner's start: FIX-900", self.runner_log())
 
     def test_a_light_p0_gets_one_phase_more(self):
-        self.scenario("phase1.sh", self.P0 + "finish DONE")
+        named = 'echo FIX-900 > "$SANDBOX_AP/runs/$AUTOPILOT_RUN_ID.story"\n'
+        self.scenario("phase1.sh", self.P0 + named + "finish DONE")
         self.scenario("phase2.sh", self.set_status("done") + "finish DONE")
         self.go()
+        # HARNESS-40: a triage phase has no story; a P0 phase began with the P0, whatever STATE names
+        self.assertIn("phase 1 ended: DONE\n", self.runner_log())
+        self.assertIn("phase 2 ended: DONE · FIX-900 finished (the story at its start", self.runner_log())
         _, fix = self.phases()
         self.assertEqual(fix[:3], ("sonnet", "high", "continue"))
         self.assertIn("This phase: FIX-900", fix[3])

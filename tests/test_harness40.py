@@ -8,6 +8,7 @@ what the tracker says of it. Invented data only.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ from test_decide import bash, function
 
 sys.path.insert(0, str(SOURCE))
 import answer  # noqa: E402
+import context_budget  # noqa: E402
 
 # STATE's status of the story ─► what the end line adds
 ENDINGS = {
@@ -62,6 +64,9 @@ class Outcome(unittest.TestCase):
     def test_a_handed_over_phase_says_the_budget_cut_it(self):
         self.assertEqual(self.said("in_progress", handover=True), " · FIX-1 NOT finished: context budget reached")
 
+    def test_the_budget_is_not_blamed_on_a_story_the_phase_did_not_name(self):
+        self.assertEqual(self.said("todo", named=None, handover=True), " · FIX-1 NOT finished (todo)" + EARLY)
+
     def test_a_story_that_got_there_is_not_called_cut(self):
         for status in ("done", "review_required", "blocked"):
             with self.subTest(status):
@@ -71,16 +76,24 @@ class Outcome(unittest.TestCase):
         self.assertEqual(self.said("in_progress", named="fix-2\n"), " · FIX-2 finished")
 
     def test_a_phase_that_names_none_is_told_by_its_start_and_says_so(self):
-        for named in (None, "", "not a story!", "FIX-1, FIX-2"):
+        for named in (None, "", "not a story!", "2027-01-01"):
             with self.subTest(named=named):
                 self.assertEqual(self.said("done", named=named), " · FIX-1 finished" + EARLY)
+
+    def test_the_first_id_counts_whatever_stands_beside_it(self):
+        for named in ("FIX-1 step 2", "FIX-1, step 1", "`FIX-1`", "fix-1.", "FIX-1 FIX-2", "Story: FIX-1\n"):
+            with self.subTest(named=named):
+                self.assertEqual(self.said("blocked", named=named), " · FIX-1 blocked")
+
+    def test_a_phase_that_says_it_had_no_story_is_not_given_one(self):
+        self.assertEqual(self.said("todo", named="none\n", handover=True), " · no story of its own")
 
     def test_nothing_known_adds_nothing(self):
         self.assertEqual(self.said("done", named=None, began=""), "")
 
-    def test_a_story_the_tracker_does_not_hold_is_said_not_readable(self):
-        self.assertEqual(self.said("done", named="GONE-9"), " · GONE-9: status not readable")
-        self.assertEqual(self.said("done", tracker="not json"), " · FIX-1: status not readable")
+    def test_a_story_the_tracker_gives_no_status_for_is_said_so(self):
+        self.assertEqual(self.said("done", named="GONE-9-W1"), " · GONE-9-W1: STATE gives no status for it")
+        self.assertEqual(self.said("done", tracker="not json"), " · FIX-1: STATE gives no status for it")
 
 
 class Runner(Sandbox):
@@ -104,23 +117,26 @@ class Runner(Sandbox):
         # 1: finishes another story than the one it started with, and points STATE at the next
         self.scenario("phase1.sh", self.state("FIX-3", FIX_1="todo", FIX_2="done", FIX_3="todo") + "\n"
                       + named.format("FIX-2") + "finish DONE")
-        # 2: hands over, names nothing
-        self.scenario("phase2.sh", self.state("FIX-3", FIX_3="in_progress") + "\n"
+        # 2: hands over and names its story
+        self.scenario("phase2.sh", self.state("FIX-3", FIX_3="in_progress") + "\n" + named.format("FIX-3")
                       + 'echo 200000 > "$SANDBOX_AP/runs/$AUTOPILOT_RUN_ID.handover"\nfinish DONE')
-        # 3: any other last word keeps its line as it was
-        self.scenario("phase3.sh", named.format("FIX-3") + "finish NOTHING_LEFT")
-        self.run_autopilot(max_phases=3)
+        # 3: names nothing: the story STATE named when it started, not the one it points at when it ends
+        self.scenario("phase3.sh", self.state("FIX-4", FIX_3="in_progress", FIX_4="done") + "\nfinish DONE")
+        # 4: any other last word keeps its line as it was
+        self.scenario("phase4.sh", named.format("FIX-3") + "finish NOTHING_LEFT")
+        self.run_autopilot(max_phases=4)
         log = self.runner_log()
         self.assertIn("phase 1 ended: DONE · FIX-2 finished\n", log)
-        self.assertIn(f"phase 2 ended: DONE · FIX-3 NOT finished: context budget reached{EARLY}\n", log)
-        self.assertIn("phase 3 ended: NOTHING_LEFT\n", log)
+        self.assertIn("phase 2 ended: DONE · FIX-3 NOT finished: context budget reached\n", log)
+        self.assertIn(f"phase 3 ended: DONE · FIX-3 NOT finished (in_progress){EARLY}\n", log)
+        self.assertIn("phase 4 ended: NOTHING_LEFT\n", log)
         status = self.ap_sh("status").stdout
-        lines = [line for line in status.splitlines() if "-p1: " in line]
+        lines = [line for line in status.splitlines() if re.match(r"\s+\S+-p1: ", line)]
         self.assertEqual(len(lines), 1, status)
         self.assertIn("-p1: DONE · FIX-2 finished", lines[0])
-        self.assertRegex(status, r"-p3: NOTHING_LEFT(?! · FIX)")
+        self.assertRegex(status, r"-p4: NOTHING_LEFT(?! · FIX)")
         # answer.py takes the status word up to the first " · "
-        two = "\n".join(["NOT RUNNING"] + [line for line in status.splitlines() if "-p2: " in line])
+        two = "\n".join(["NOT RUNNING"] + [line for line in status.splitlines() if re.match(r"\s+\S+-p2: ", line)])
         self.assertIn("Last ended: phase 2, DONE\n", answer.brief(two, None) + "\n")
 
 
@@ -128,6 +144,10 @@ class Protocol(unittest.TestCase):
     def test_a_phase_is_told_to_name_its_story(self):
         text = " ".join((SOURCE / "protocol.md").read_text(encoding="utf-8").split())
         self.assertIn("`{RUN_ID}.story` beside the status file", text)
+        self.assertIn("`none` if it worked on no story", text)
+
+    def test_the_handover_message_names_the_story_file_too(self):
+        self.assertIn("`.story`", context_budget.MESSAGE)
 
 
 if __name__ == "__main__":

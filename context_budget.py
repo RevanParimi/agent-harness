@@ -41,7 +41,8 @@ MESSAGE = (
     "true status. A fresh review with only its verdict and records left is finished here; "
     "otherwise write what it covered and found, for a session that did not implement, which reads "
     "the whole diff again. Then end the phase as the autopilot protocol says (summary, the "
-    "headline phone push, status DONE; a git push keeps to its window). If you are already "
+    "headline phone push, status DONE with the story's id in `.story` beside it; a git push keeps "
+    "to its window). If you are already "
     "ending, just finish. This is said once."
 )
 

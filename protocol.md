@@ -157,8 +157,9 @@ probably away; they follow along in the Claude app, where this session is "Autop
 - To end the phase: append the summary to SESSION_LOG.md, send the one headline push, write
   exactly one word to {STATUS_FILE} as your last tool call, then give the summary as your final
   message. In the same command as that word, before it, write the id of the one story this phase
-  worked on (one word, such as `FIX-101`) into `{RUN_ID}.story` beside the status file: the
-  runner's end line then says whether that story is finished (HARNESS-40). The word is:
+  worked on (one word, such as `FIX-101`; `none` if it worked on no story) into `{RUN_ID}.story`
+  beside the status file: the runner's end line then says whether that story is finished
+  (HARNESS-40). The word is:
   - DONE: the phase ended and a fresh session can carry on.
   - NOTHING_LEFT: no ready story can proceed without the owner.
   - BLOCKED: something is broken that a fresh session cannot fix.
