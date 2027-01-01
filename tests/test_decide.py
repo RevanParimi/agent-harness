@@ -255,6 +255,7 @@ log() { case "$1" in
   esac; }
 note() { :; }; meter() { :; }; secret_hooks() { :; }; mark_stopped() { :; }; estimate_story() { :; }
 shadow_now() { SHADOW_NOW=$NOW; }                  # the runner's own asks the shell for the time
+next_story() { :; }; outcome() { :; }              # HARNESS-40: no tracker here, and no action hangs on it
 acct_env() { :; }; story_note() { :; }; push_note() { :; }
 lean_side() { echo off; }; effort_for() { echo high; }; tokens_of() { :; }
 tmux() { case "$1" in display-message) echo "$PANE" ;; esac; return 0; }

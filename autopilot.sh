@@ -670,6 +670,24 @@ v = (task.get("review_lane") or task.get("lane")) if sys.argv[2] == "lane" else 
 print((v or "").strip().lower()[:40])
 PY
 }
+outcome() {  # $1 run id, $2 the story the phase began with. What a DONE phase left of its story (HARNESS-40):
+             # DONE only says a fresh session can carry on. The phase names its story in runs/<id>.story,
+             # since it may take another than STATE named at its start
+  local story st early=""
+  story=$( { head -n 1 "$CFG_STATE_DIR/runs/$1.story" | tr -d '[:space:]' | tr 'a-z' 'A-Z'; } 2>/dev/null )
+  [[ $story =~ ^[A-Z][A-Z0-9-]{1,30}$ ]] || { story=$2 early=" (the story at its start: it named none)"; }
+  [ -n "$story" ] || return 0
+  st=$(next_story status "$story")
+  case "$st" in
+    done) st="finished" ;;
+    review_required) st="built, its fresh review is owed" ;;
+    blocked) ;;
+    '') story="$story:" st="status not readable" ;;
+    *) if [ -e "$CFG_STATE_DIR/runs/$1.handover" ]; then st="NOT finished: context budget reached"
+       else st="NOT finished ($st)"; fi ;;
+  esac
+  echo " · $story $st$early"
+}
 lean_side() {  # the phase about to start: "on" (lean), "full" (the A/B's other side) or "off" (no A/B)
   case "$LEAN_START" in on) echo on; return ;; ab) ;; *) echo off; return ;; esac
   local story side ab=$CFG_STATE_DIR/lean-ab.tsv
@@ -798,6 +816,8 @@ run_phase() {  # $1 phase number, $2 max, $3 model, $4 kind (triage, p0 or empty
   { story_note; push_note; } >> "$CFG_STATE_DIR/runs/$id.prompt"
   secret_hooks
   estimate_story "$id" "$kind"
+  local began=""
+  case "$kind" in triage) ;; p0) began=$P0 ;; *) began=$(next_story id | tr 'a-z' 'A-Z') ;; esac
   local lean settings=$AP/settings.json lean_args=""
   lean=$(lean_side)
   if [ "$lean" = on ]; then
@@ -857,7 +877,10 @@ EOF
         local k                                    # let it finish its summary message
         for k in $(seq 1 60); do [ "$CFG_STATE_DIR/runs/$id.stopped" -nt "$st" ] && break; sleep 10; done
         send "$w" "/exit"; sleep 10; tmux kill-window -t "$SES:$w" 2>/dev/null
-        log "phase $n ended: $s"
+        local said=""                              # HARNESS-40; `status` reads the same line
+        if [ "$s" = DONE ] && [ "$kind" != triage ]; then said=$(outcome "$id" "$began"); fi
+        [ -z "$said" ] || echo "$said" > "$CFG_STATE_DIR/runs/$id.outcome"
+        log "phase $n ended: $s$said"
         meter "$id"                                # before any note of the runner's own
         held_now && { shadow "closed box=0"; shadow "act did=ret_4"; return 4; }
         [ "$s" = DONE ] && { shadow "act did=ret_0"; return 0; }
@@ -1061,7 +1084,7 @@ case "${1:-}" in
       if [ -z "$m" ] && [ -e "$CFG_STATE_DIR/runs/$i.transcript" ]; then    # running, or ended without the runner's meter
         m=$(tokens_of "$i") && m="$m$(started_as "$i")$(handed "$i") (read now)" || m=""
       fi
-      echo "  $i: $s${m:+ · $m}"
+      echo "  $i: $s$(cat "$CFG_STATE_DIR/runs/$i.outcome" 2>/dev/null)${m:+ · $m}"
       [ ! -f "$CFG_STATE_DIR/runs/$i.estimate" ] || sed 's/^/      /' "$CFG_STATE_DIR/runs/$i.estimate"
       newest=0; done; }
     echo "--- log"; tail -n 8 "$LOG" 2>/dev/null ;;
