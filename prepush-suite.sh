@@ -26,7 +26,8 @@ CFG=$(python3 -I "$AP/config.py" "$PWD" "$AP" "$SHA") || { printf '%s\npush held
 eval "$CFG"
 # The notes' own checks first: they take a second, and the suite finds the same fault only after half an hour
 # (30 Dec 2026: a resume file over its 2 KB cost a push its window). Standard library only; a product without them has none.
-for check in scripts/ci/check_resume.py scripts/ci/check_handoff_size.py; do
+# check_reviewed_code.py (HARNESS-42) only reports until its own date, then holds the push here.
+for check in scripts/ci/check_resume.py scripts/ci/check_handoff_size.py scripts/ci/check_reviewed_code.py; do
   [ ! -f "$check" ] || python3 -I "$check" || { echo "a note fails its own check ($check, above); the suite did not run, push held" >&2; exit 1; }
 done
 # No fix or story change goes out without a test that fails without it (owner, 10 Dec 2026; HARNESS-6; proof.py). Exit 7 holds

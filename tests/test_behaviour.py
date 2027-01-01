@@ -833,7 +833,7 @@ class Main(unittest.TestCase):
 
     def test_the_overlay_brings_every_file_the_brief_imports(self):
         for rel in ('scripts/ci/check_handoff_size.py', 'scripts/ci/push_window.py', 'scripts/docs/phase_brief.py',
-                    'scripts/ci/check_resume.py'):
+                    'scripts/ci/check_resume.py', 'scripts/ci/check_reviewed_code.py', 'scripts/ci/reviewed_code_baseline.txt'):
             self.assertIn(rel, b.OVERLAY)
 
 

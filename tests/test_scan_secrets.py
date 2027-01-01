@@ -566,7 +566,7 @@ class PushGate(unittest.TestCase):
         self.assertTrue(self.suite.exists())
 
     def test_a_note_that_fails_its_own_check_holds_the_push_before_the_suite(self):
-        for name in ("check_resume.py", "check_handoff_size.py"):
+        for name in ("check_resume.py", "check_handoff_size.py", "check_reviewed_code.py"):
             with self.subTest(name):
                 self.commit(f"scripts/ci/{name}", "raise SystemExit('FAIL: the note is 2,056 bytes')\n")
                 r = self.gate()
