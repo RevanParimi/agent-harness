@@ -11,6 +11,8 @@
 #   autopilot.sh status      what is running, waiting or finished; every Claude session at work on the box,
 #                            however it was started (sessions.py); the box's events and memory;
 #                            each last phase's model calls and tokens
+#   autopilot.sh login a|b   renew that account's Claude sign-in: made beside, put in place only if it is the
+#                            same account (login.py); the link approves whoever is signed in to the browser
 #   autopilot.sh test [a|b]  one cheap session that sends a test push to the phone
 #   autopilot.sh check       has the box restarted or run short of memory? (exit 0: nothing new)
 #   autopilot.sh seen        the owner has seen those events: the autopilot may start again
@@ -102,7 +104,7 @@ effort_for() {  # $1 model, $2 story. A story awaiting its fresh review keeps xh
 }
 # Accounts (owner, 26 Nov 2026): a = ~/.claude (claude), b = ~/.claude-b (claude-b). The owner
 # picks one per start; the runner never switches by itself.
-ACCOUNT_B_DIR=/home/coder/.claude-b
+ACCOUNT_B_DIR=${AUTOPILOT_ACCOUNT_B:-/home/coder/.claude-b}     # override: tests
 ACCT=a
 acct_env() { [ "$1" = b ] && echo "export CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR" || echo "unset CLAUDE_CONFIG_DIR"; }
 caller_acct() { [ "${CLAUDE_CONFIG_DIR:-}" = "$ACCOUNT_B_DIR" ] && echo b || echo a; }
@@ -870,7 +872,7 @@ EOF
       log "Claude login problem ($(cat "$FLAGS/auth")); runner stops"
       mark_stopped "$id"; meter "$id"
       shadow "act did=ret_1"
-      note "Autopilot stopped: Claude login problem on account $ACCT ($(cat "$FLAGS/auth")). Log in with '$([ "$ACCT" = b ] && echo claude-b || echo claude)' (claude auth login), then: autopilot.sh start"
+      note "Autopilot stopped: Claude login problem on account $ACCT ($(cat "$FLAGS/auth")). Renew it: autopilot.sh login $ACCT. Then: autopilot.sh start"
       return 1
     elif [ -f "$FLAGS/limit" ] || [ -f "$FLAGS/retry" ]; then
       if [ -f "$FLAGS/limit" ]; then why="usage limit"; pause=$((LIMIT_RETRY_MIN * 60)); rm -f "$FLAGS/limit"
@@ -978,7 +980,7 @@ case "${1:-}" in
     box_check || { echo "$BOX_MSG"; echo "Not started."; exit 1; }
     [ -z "$CFG_ERR" ] || { log "not started: $CFG_ERR"; echo "Not started: $CFG_ERR"; exit 1; }   # last: evening.py
     if [ "$acct" = b ]; then st=$(CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR "$CLAUDE" auth status 2>/dev/null); else st=$(env -u CLAUDE_CONFIG_DIR "$CLAUDE" auth status 2>/dev/null); fi
-    grep -q '"loggedIn": true' <<<"$st" || { echo "account $acct is not logged in: run $([ "$acct" = b ] && echo claude-b || echo claude) auth login"; exit 1; }
+    grep -q '"loggedIn": true' <<<"$st" || { echo "account $acct is not logged in: run autopilot.sh login $acct"; exit 1; }
     case "$CONTEXT_BUDGET" in ''|*[!0-9]*) echo "CONTEXT_BUDGET must be a number of tokens (0: never), not '$CONTEXT_BUDGET'"; exit 1 ;; esac
     rm -f "$FLAGS"/stop; echo "$acct" > "$CFG_STATE_DIR/account"
     if [ $takeover = 1 ]; then
@@ -1154,6 +1156,8 @@ case "${1:-}" in
       else echo "Tonight page: NOT RUNNING"; rc=1; fi
     fi
     exit $rc ;;
+  login)                       # exec: a closed window's signal reaches it, and it clears up
+    exec python3 -I "$AP/login.py" "$CLAUDE" "$ACCOUNT_B_DIR" "${@:2}" ;;
   test)
     tmux kill-session -t aptest 2>/dev/null
     acct=${2:-$(caller_acct)}; [ "$acct" = b ] && pre="CLAUDE_CONFIG_DIR=$ACCOUNT_B_DIR " || pre="env -u CLAUDE_CONFIG_DIR "
