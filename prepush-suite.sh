@@ -30,6 +30,12 @@ eval "$CFG"
 for check in scripts/ci/check_resume.py scripts/ci/check_handoff_size.py scripts/ci/check_reviewed_code.py; do
   [ ! -f "$check" ] || python3 -I "$check" || { echo "a note fails its own check ($check, above); the suite did not run, push held" >&2; exit 1; }
 done
+# CI's other document steps (HARNESS-43; 2 Jan 2027: one broken link, CI red, the deployment skipped). They need the
+# product's packages, so its own Python runs them (harness.toml). Only a failing one is printed: its end says why.
+for check in scripts/docs/check_kt_docs.py scripts/ci/check_watches.py tools/architecture_map/model/check.py; do
+  [ ! -f "$check" ] || said=$("$CFG_PYTHON" -I "$check" 2>&1) ||
+    { tail -n 30 <<<"$said" >&2; echo "a document fails CI's check ($check, above); the suite did not run, push held" >&2; exit 1; }
+done
 # No fix or story change goes out without a test that fails without it (owner, 10 Dec 2026; HARNESS-6; proof.py). Exit 7 holds
 # the push, and the owner's inbox then asks the next phase for the missing test.
 if [ -f "$AP/proof.py" ]; then python3 -I "$AP/proof.py" --inbox "origin/main..$SHA" 9>&- || exit 7; fi

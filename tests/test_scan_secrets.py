@@ -535,7 +535,9 @@ class PushGate(unittest.TestCase):
             self.git(*args)
         stub = self.repo / ".stockai" / "bin"
         stub.mkdir(parents=True)
-        (stub / "python").write_text('#!/bin/sh\necho ran >> "$SUITE_LOG"\n')      # stands for the guarded suite
+        # stands for the product's Python: `-I <check>` runs the check (and is noted), anything else is the guarded suite
+        (stub / "python").write_text('#!/bin/sh\nif [ "$1" = -I ]; then echo "$2" >> "$SUITE_LOG.checks"; exec python3 "$@"; fi\n'
+                                     'echo ran >> "$SUITE_LOG"\n')
         (stub / "python").chmod(0o755)
         (self.repo / "scripts" / "ci").mkdir(parents=True)
         self.commit("harness.toml", harness_toml(root, self.ap))
@@ -550,6 +552,7 @@ class PushGate(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True, text=True)
 
     def commit(self, name, text):
+        (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
         (self.repo / name).write_text(text)
         self.git("add", name)
         self.git("commit", "-q", "--no-verify", "-m", "c " + name)
@@ -577,6 +580,44 @@ class PushGate(unittest.TestCase):
                 self.commit(f"scripts/ci/{name}", "print('OK')\n")
         self.assertEqual(self.gate().returncode, 0)
         self.assertTrue(self.suite.exists())
+
+    # HARNESS-43: CI's other document steps, which the gate did not run (2 Jan 2027: one broken link, CI red, the
+    # deployment skipped). They need the product's packages, so the product's own Python runs them.
+    DOCUMENTS = ("scripts/docs/check_kt_docs.py", "scripts/ci/check_watches.py", "tools/architecture_map/model/check.py")
+    # a stand-in link check: every link in README.md names a file that is there
+    LINKS = ("import pathlib, re, sys\n"
+             "bad = [h for h in re.findall(r'[(]([^)]+)[)]', pathlib.Path('README.md').read_text()) if not pathlib.Path(h).exists()]\n"
+             "print(''.join(f'Broken link in README.md: {h}\\n' for h in bad))\n"
+             "sys.exit(1 if bad else 0)\n")
+
+    def test_a_broken_link_holds_the_push_before_the_suite_and_whole_links_let_it_go(self):
+        self.commit("scripts/docs/check_kt_docs.py", self.LINKS)
+        self.commit("README.md", "[the entry](evidence/moved.md)\n")
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("Broken link in README.md: evidence/moved.md", r.stderr)
+        self.assertIn("check_kt_docs.py", r.stderr)
+        self.assertFalse(self.suite.exists(), "the suite must not run on a held push")
+        self.commit("README.md", "[the code](a.py)\n")
+        r = self.gate()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.suite.exists())
+
+    def test_every_document_step_of_ci_runs_in_the_products_python_and_any_of_them_holds_the_push(self):
+        for name in self.DOCUMENTS:
+            with self.subTest(name):
+                self.commit(name, "raise SystemExit('FAIL: out of step')\n")
+                r = self.gate()
+                self.assertEqual(r.returncode, 1, r.stderr)
+                self.assertIn("FAIL: out of step", r.stderr)
+                self.assertIn(name, r.stderr)
+                self.assertFalse(self.suite.exists(), "the suite must not run on a held push")
+                self.commit(name, "print('a long report of what is well')\n")
+        r = self.gate()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("a long report", r.stdout + r.stderr)      # a passing check does not fill the runner's log
+        ran = Path(f"{self.suite}.checks").read_text().split()
+        self.assertEqual(ran[-len(self.DOCUMENTS):], list(self.DOCUMENTS))
 
     def test_a_key_in_the_commits_to_push_holds_the_push_before_the_suite_and_writes_one_inbox_line(self):
         self.commit("cfg.py", f"k = '{GH}'\n")
